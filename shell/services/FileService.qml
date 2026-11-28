@@ -572,19 +572,43 @@ walk(root_dir, 1)
             const parts = lines[0].split("\t");
             const perms = parts[0] || "";
             const isDir = perms.startsWith("d");
+            const isSymlink = perms.startsWith("l");
             const rawBytes = parseInt(parts[2] || "0", 10);
             const itemCount = lines.length > 1 ? parseInt(lines[1].trim(), 10) : -1;
             const sizeLabel = isDir && !isNaN(itemCount) && itemCount >= 0
                 ? (itemCount + (itemCount === 1 ? " item" : " items"))
                 : formatSize(rawBytes);
+            const rawKind = (parts[4] || (isDir ? "directory" : "regular file")).trim();
+            let kindLabel = rawKind;
+            if (rawKind === "regular file" || rawKind === "regular empty file") kindLabel = "File";
+            else if (rawKind === "directory") kindLabel = "Folder";
+            else if (rawKind === "symbolic link") kindLabel = "Shortcut (Link)";
+            else if (rawKind.length > 0) kindLabel = rawKind.charAt(0).toUpperCase() + rawKind.slice(1);
+            const ownerParts = (parts[1] || "").split(":");
+            const ownerUser = ownerParts[0] || "";
+            const ownerGroup = ownerParts[1] || "";
+            const ownerRead = perms.length >= 2 && perms[1] === "r";
+            const ownerWrite = perms.length >= 3 && perms[2] === "w";
+            const ownerExec = perms.length >= 4 && (perms[3] === "x" || perms[3] === "s");
+            const othersRead = perms.length >= 8 && (perms[4] === "r" || perms[7] === "r");
+            const othersWrite = perms.length >= 9 && (perms[5] === "w" || perms[8] === "w");
             if (cb) cb(true, {
                 permissions: perms,
                 owner: parts[1] || "",
+                ownerUser: ownerUser,
+                ownerGroup: ownerGroup,
                 size: sizeLabel,
                 modified: (parts[3] || "").split(".")[0],
-                kind: parts[4] || (isDir ? "directory" : "regular file"),
+                kind: rawKind,
+                kindLabel: kindLabel,
                 isDir: isDir,
-                executable: !isDir && perms.indexOf("x") !== -1
+                isSymlink: isSymlink,
+                executable: !isDir && perms.indexOf("x") !== -1,
+                ownerRead: ownerRead,
+                ownerWrite: ownerWrite,
+                ownerExec: ownerExec,
+                othersRead: othersRead,
+                othersWrite: othersWrite
             }, "");
         });
     }
@@ -592,6 +616,13 @@ walk(root_dir, 1)
     function setExecutable(path, enabled, cb) {
         if (!path) return;
         runCmd(["chmod", enabled ? "+x" : "-x", "--", path], (ok, out, err) => {
+            if (cb) cb(ok, (err || "").trim());
+        });
+    }
+
+    function setPermissionMode(path, modeSpec, cb) {
+        if (!path || !modeSpec) return;
+        runCmd(["chmod", modeSpec, "--", path], (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
