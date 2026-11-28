@@ -197,7 +197,7 @@ if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
     if [[ "$FAMILY" == "fedora" ]] && ! fedora_hypr_copr_enabled; then
         for pkg in "${PKG_LIST[@]}"; do
             case "$pkg" in
-                quickshell|hyprland|hyprcursor|hyprlock|hyprpolkitagent|xdg-desktop-portal-hyprland)
+                quickshell|hyprland|hyprland-guiutils|hyprcursor|hyprlock|hyprpolkitagent|xdg-desktop-portal-hyprland)
                     NEED_FEDORA_COPR="true"
                     break
                     ;;

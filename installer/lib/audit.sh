@@ -135,6 +135,7 @@ audit_json() {
     local -a specs=(
         "core|qs|bin:qs,quickshell|Quickshell"
         "core|hyprctl|bin:hyprctl|Hyprland"
+        "core|hyprland-guiutils|bin:hyprland-dialog|Hyprland GUI Utils"
         "core|hyprcursor|bin:hyprcursor-util|Hyprcursor (Custom Cursors)"
         "core|cursor-render|py:cairo_rsvg|Cursor Renderer (Cairo/Rsvg)"
         "core|pillow|py:pillow|Wallpaper Color Engine (Pillow)"
@@ -217,6 +218,7 @@ def pkg_name(fam, mgr, item_id):
         return "ffmpeg" if (not is_mock and fedora_uses_rpmfusion_ffmpeg()) else "ffmpeg-free"
     m = {
         "hyprctl": {"arch": "hyprland", "fedora": "hyprland", "debian": "hyprland"},
+        "hyprland-guiutils": {"arch": "hyprland-guiutils", "fedora": "hyprland-guiutils", "debian": "hyprland-guiutils"},
         "hyprcursor": {"arch": "hyprcursor", "fedora": "hyprcursor", "debian": "hyprcursor-util"},
         "cursor-render": {"arch": "python-cairo librsvg python-gobject", "fedora": "python3-cairo librsvg2 python3-gobject", "debian": "python3-cairo gir1.2-rsvg-2.0 python3-gi"},
         "pillow": {"arch": "python-pillow", "fedora": "python3-pillow", "debian": "python3-pillow"},
@@ -375,7 +377,7 @@ for s in specs:
     })
 
 copr_enabled = (copr_enabled_flag == "true")
-copr_pkgs = {"quickshell", "hyprland", "hyprcursor", "hyprlock", "hyprpolkitagent", "xdg-desktop-portal-hyprland"}
+copr_pkgs = {"quickshell", "hyprland", "hyprland-guiutils", "hyprcursor", "hyprlock", "hyprpolkitagent", "xdg-desktop-portal-hyprland"}
 copr_needed = (family == "fedora") and (not copr_enabled) and any(
     (not p["installed"]) and (p["pkg"] in copr_pkgs) for p in packages
 )
