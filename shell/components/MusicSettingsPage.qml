@@ -662,7 +662,12 @@ Item {
                     });
                 }
                 root.selectMenu.menuWidth = mw;
-                root.selectMenu.openAt(pt.x, pt.y, opts);
+                root.selectMenu.openAt(pt.x, pt.y, opts, {
+                    anchorHeight: cSel.height,
+                    gap: 4,
+                    maxHeight: 260,
+                    alignRight: true
+                });
             }
         }
     }

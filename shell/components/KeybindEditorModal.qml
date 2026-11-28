@@ -15,6 +15,7 @@ FocusScope {
 
     property var selectMenu: null
     property var menuRoot: null
+    property string activeMenuTag: ""
 
     property bool open: false
     property string editingBindId: ""
@@ -115,6 +116,7 @@ FocusScope {
     Connections {
         target: root.selectMenu
         function onClosed() {
+            root.activeMenuTag = "";
             if (root.open) {
                 root.forceActiveFocus();
             }
@@ -212,6 +214,7 @@ FocusScope {
 
     function close() {
         if (root.selectMenu && root.selectMenu.isOpen) root.selectMenu.close();
+        root.activeMenuTag = "";
         root.listeningKey = false;
         root.confirmDelete = false;
         deleteResetTimer.stop();
@@ -362,12 +365,24 @@ FocusScope {
         shakeAnim.restart();
     }
 
-    function openMenuFor(anchorItem, menuItems, minWidth) {
+    function openMenuFor(tag, anchorItem, menuItems, minWidth, alignRight, maxHeight) {
         if (!root.selectMenu || !root.menuRoot) return;
+        if (root.selectMenu.isOpen && root.activeMenuTag === tag) {
+            root.selectMenu.close();
+            return;
+        }
         root.listeningKey = false;
-        const pt = anchorItem.mapToItem(root.menuRoot, 0, anchorItem.height + 4);
-        root.selectMenu.menuWidth = Math.max(minWidth || 200, anchorItem.width);
-        root.selectMenu.openAt(pt.x, pt.y, menuItems);
+        root.activeMenuTag = tag;
+        const mw = Math.max(minWidth || 200, anchorItem.width);
+        const offsetX = alignRight ? (anchorItem.width - mw) : 0;
+        const pt = anchorItem.mapToItem(root.menuRoot, offsetX, anchorItem.height + 4);
+        root.selectMenu.menuWidth = mw;
+        root.selectMenu.openAt(pt.x, pt.y, menuItems, {
+            anchorHeight: anchorItem.height,
+            gap: 4,
+            maxHeight: maxHeight || 232,
+            alignRight: Boolean(alignRight)
+        });
     }
 
     function commitEditor() {
@@ -738,14 +753,17 @@ FocusScope {
                         // Preset Dropdown (Island / Capture / Window)
                         Rectangle {
                             id: actionDropBox
+                            readonly property bool menuOpen: root.activeMenuTag === "action"
                             visible: root.editorTab === "island" || root.editorTab === "screenshot" || root.editorTab === "window"
                             Layout.fillWidth: true
                             height: 36
                             radius: 9
                             clip: true
-                            color: actM.containsMouse ? Theme.cardHover : Theme.surfaceRaised
+                            color: (menuOpen || actM.containsMouse) ? Theme.cardHover : Theme.surfaceRaised
                             border.width: 1
-                            border.color: actM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
+                            border.color: menuOpen
+                                ? Theme.accent
+                                : (actM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle)
                             scale: actM.pressed ? 0.98 : 1.0
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                             Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -770,8 +788,10 @@ FocusScope {
                                 SvgIcon {
                                     sourceName: "chevron-right"
                                     iconSize: 13
-                                    color: Theme.textMuted
-                                    rotation: 90
+                                    color: actionDropBox.menuOpen ? Theme.accent : Theme.textMuted
+                                    rotation: actionDropBox.menuOpen ? 270 : 90
+                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                 }
                             }
 
@@ -801,7 +821,7 @@ FocusScope {
                                             action: () => root.selectPresetAction("window", a.label, a.desc, a.lua, "", "")
                                         }));
                                     }
-                                    root.openMenuFor(actionDropBox, opts, actionDropBox.width);
+                                    root.openMenuFor("action", actionDropBox, opts, actionDropBox.width, false, 232);
                                 }
                             }
                         }
@@ -1248,14 +1268,21 @@ FocusScope {
                                 // Quick Special Key picker
                                 Rectangle {
                                     id: specialKeyBtn
+                                    readonly property bool menuOpen: root.activeMenuTag === "keys"
                                     height: 28
                                     implicitWidth: spRow.implicitWidth + 14
                                     radius: 7
-                                    color: spM.containsMouse ? Theme.cardHover : Theme.cardBg
+                                    clip: true
+                                    color: menuOpen
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                        : (spM.containsMouse ? Theme.cardHover : Theme.cardBg)
                                     border.width: 1
-                                    border.color: Theme.borderSubtle
+                                    border.color: menuOpen
+                                        ? Theme.accent
+                                        : (spM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle)
                                     scale: spM.pressed ? 0.94 : 1.0
                                     Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                     Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutBack } }
 
                                     RowLayout {
@@ -1264,7 +1291,7 @@ FocusScope {
                                         spacing: 4
                                         Text {
                                             text: "Keys"
-                                            color: Theme.textSub
+                                            color: specialKeyBtn.menuOpen ? Theme.text : Theme.textSub
                                             font.family: Theme.fontSans
                                             font.pixelSize: 11
                                             font.weight: Font.Medium
@@ -1272,8 +1299,10 @@ FocusScope {
                                         SvgIcon {
                                             sourceName: "chevron-right"
                                             iconSize: 11
-                                            color: Theme.textMuted
-                                            rotation: 90
+                                            color: specialKeyBtn.menuOpen ? Theme.accent : Theme.textMuted
+                                            rotation: specialKeyBtn.menuOpen ? 270 : 90
+                                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                         }
                                     }
                                     MouseArea {
@@ -1282,14 +1311,7 @@ FocusScope {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            const commonKeys = [
-                                                "space", "Return", "Escape", "Tab", "Print",
-                                                "left", "right", "up", "down",
-                                                "XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute",
-                                                "XF86MonBrightnessUp", "XF86MonBrightnessDown",
-                                                "XF86AudioPlay", "XF86AudioPause", "XF86AudioNext", "XF86AudioPrev"
-                                            ];
-                                            const opts = commonKeys.map(k => ({
+                                            const makeOpt = (k) => ({
                                                 text: KeybindService.prettyKeyLabel(k),
                                                 shortcut: k.indexOf("XF86") === 0 ? "Media" : "",
                                                 checked: root.recordedKey === k,
@@ -1303,8 +1325,20 @@ FocusScope {
                                                     root.recordedKey = k;
                                                     root.syncControlsToActiveSlot();
                                                 }
-                                            }));
-                                            root.openMenuFor(specialKeyBtn, opts, 190);
+                                            });
+                                            const navKeys = [
+                                                "space", "Return", "Escape", "Tab", "Print",
+                                                "left", "right", "up", "down"
+                                            ];
+                                            const mediaKeys = [
+                                                "XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute",
+                                                "XF86MonBrightnessUp", "XF86MonBrightnessDown",
+                                                "XF86AudioPlay", "XF86AudioPause", "XF86AudioNext", "XF86AudioPrev"
+                                            ];
+                                            const opts = navKeys.map(makeOpt)
+                                                .concat([{ separator: true }])
+                                                .concat(mediaKeys.map(makeOpt));
+                                            root.openMenuFor("keys", specialKeyBtn, opts, 200, true, 216);
                                         }
                                     }
                                 }

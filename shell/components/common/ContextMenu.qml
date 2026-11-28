@@ -12,6 +12,7 @@ Item {
     property bool isOpen: false
     property var items: [] // [{ text, iconName, icon, shortcut, separator, enabled, danger, checked, action }]
     property real menuWidth: 210
+    property real effectiveMaxHeight: 460
     property real targetX: 0
     property real targetY: 0
     property bool openFlipX: false
@@ -31,28 +32,63 @@ Item {
         return false;
     }
 
-    function openAt(px, py, menuItems) {
+    function openAt(px, py, menuItems, opts) {
         if (menuItems !== undefined) items = menuItems;
+        const o = opts || {};
         const arr = items || [];
-        let estH = 12;
+        let natH = 12;
         for (let i = 0; i < arr.length; ++i) {
             const it = arr[i];
-            estH += (it && it.separator) ? 9 : 30;
-            if (i > 0) estH += 2;
+            natH += (it && it.separator) ? 9 : 30;
+            if (i > 0) natH += 2;
         }
-        estH = Math.min(460, Math.max(42, estH));
+        const capH = (o.maxHeight > 0) ? Math.min(460, o.maxHeight) : 460;
+        const desiredH = Math.min(capH, Math.max(42, natH));
+        const anchorH = o.anchorHeight > 0 ? o.anchorHeight : 0;
+        const gap = o.gap !== undefined ? o.gap : 4;
 
         const flipX = (px + menuWidth + 8) > width;
-        const flipY = (py + estH + 8) > height;
-        openFlipX = flipX;
-        openFlipY = flipY;
+        openFlipX = Boolean(o.alignRight) || flipX;
 
         const maxX = Math.max(8, width - menuWidth - 8);
-        const maxY = Math.max(8, height - estH - 8);
         const rawX = flipX ? (px - menuWidth) : px;
-        const rawY = flipY ? (py - estH) : py;
         targetX = Math.max(8, Math.min(rawX, maxX));
-        targetY = Math.max(8, Math.min(rawY, maxY));
+
+        const availBelow = Math.max(0, height - py - 8);
+        let flipY = false;
+        let maxH = capH;
+        let resolvedY = py;
+
+        if (desiredH <= availBelow) {
+            flipY = false;
+            maxH = capH;
+            resolvedY = Math.max(8, Math.min(py, height - desiredH - 8));
+        } else if (anchorH > 0) {
+            const anchorTop = py - gap - anchorH;
+            const availAbove = Math.max(0, anchorTop - gap - 8);
+            if (availBelow >= 180 || availBelow >= availAbove) {
+                flipY = false;
+                maxH = Math.max(80, Math.min(capH, availBelow));
+                resolvedY = Math.max(8, Math.min(py, height - Math.min(desiredH, maxH) - 8));
+            } else {
+                flipY = true;
+                maxH = Math.max(80, Math.min(capH, availAbove));
+                const actualH = Math.min(desiredH, maxH);
+                resolvedY = Math.max(8, anchorTop - gap - actualH);
+            }
+        } else {
+            const availAbove = Math.max(0, py - 8);
+            const fullMaxH = Math.max(80, Math.min(capH, height - 16));
+            const actualH = Math.min(desiredH, fullMaxH);
+            flipY = (py + actualH + 8) > height && availAbove >= availBelow;
+            maxH = fullMaxH;
+            const rawY = flipY ? (py - actualH) : py;
+            resolvedY = Math.max(8, Math.min(rawY, height - actualH - 8));
+        }
+
+        openFlipY = flipY;
+        effectiveMaxHeight = maxH;
+        targetY = resolvedY;
         highlightedIndex = -1;
         menuFlick.contentY = 0;
         isOpen = true;
@@ -118,7 +154,7 @@ Item {
         x: root.targetX
         y: root.targetY
         width: root.menuWidth
-        height: Math.min(460, menuCol.implicitHeight + 12)
+        height: Math.min(root.effectiveMaxHeight, menuCol.implicitHeight + 12)
         radius: 12
         color: Theme.pillBg
         border.width: 1
@@ -180,6 +216,7 @@ Item {
             contentWidth: width
             contentHeight: menuCol.implicitHeight
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
 
             ScrollBar.vertical: ScrollBar {
                 policy: menuFlick.contentHeight > menuFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
@@ -233,6 +270,7 @@ Item {
                             visible: !isSep
                             anchors.fill: parent
                             radius: 8
+                            clip: true
                             color: {
                                 if (!isHovered) return "transparent";
                                 if (isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16);

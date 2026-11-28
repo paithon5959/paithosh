@@ -1282,7 +1282,12 @@ Item {
                     });
                 }
                 settingsSelectMenu.menuWidth = mw;
-                settingsSelectMenu.openAt(pt.x, pt.y, opts);
+                settingsSelectMenu.openAt(pt.x, pt.y, opts, {
+                    anchorHeight: cSel.height,
+                    gap: 4,
+                    maxHeight: 260,
+                    alignRight: true
+                });
             }
         }
     }
