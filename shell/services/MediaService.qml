@@ -100,4 +100,17 @@ Singleton {
     function togglePreviewMedia() {
         previewMediaActive = !previewMediaActive;
     }
+
+    function pauseAll() {
+        if (MixcloudService.isPlaying) {
+            MixcloudService.togglePlay();
+        }
+        const list = Mpris.players ? Mpris.players.values : [];
+        for (let i = 0; i < list.length; ++i) {
+            const p = list[i];
+            if (p && p.isPlaying && p.canPause) {
+                p.pause();
+            }
+        }
+    }
 }

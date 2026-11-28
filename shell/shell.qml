@@ -988,8 +988,11 @@ ShellRoot {
             sessionAction = norm;
             sessionDryRun = Boolean(dryRun);
             sessionPhase = "fading";
+            SoundService.fadeOutSessionAudio(Math.max(220, Math.round(sessionGraceMs * 0.65)));
             sessionCleanupTimer.stop();
             sessionCommitTimer.stop();
+            sessionExitTimer.stop();
+            sessionSafetyTimer.stop();
             sessionExecuteTimer.interval = sessionGraceMs;
             sessionExecuteTimer.restart();
         }
@@ -998,8 +1001,11 @@ ShellRoot {
             if (sessionPhase !== "fading") return;
             sessionExecuteTimer.stop();
             sessionCommitTimer.stop();
-            sessionPhase = "cancelling";
+            sessionExitTimer.stop();
+            sessionSafetyTimer.stop();
             const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            SoundService.restoreSessionAudio(Math.max(180, Math.round(320 / speed)));
+            sessionPhase = "cancelling";
             sessionCleanupTimer.interval = Math.max(160, Math.round(300 / speed));
             sessionCleanupTimer.restart();
             showReloadResult(true, "Action Cancelled");
@@ -2018,7 +2024,13 @@ ShellRoot {
             if (stateObj.sessionPhase !== "fading") return;
             stateObj.sessionPhase = "executing";
             const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
-            sessionCommitTimer.interval = Math.max(120, Math.round((stateObj.sessionDryRun ? 320 : 200) / speed));
+            if (!stateObj.sessionDryRun) {
+                MediaService.pauseAll();
+                PowerService.closeOpenWindows();
+                sessionCommitTimer.interval = Math.max(260, Math.round(360 / speed));
+            } else {
+                sessionCommitTimer.interval = Math.max(120, Math.round(320 / speed));
+            }
             sessionCommitTimer.restart();
         }
     }
@@ -2030,12 +2042,48 @@ ShellRoot {
         onTriggered: {
             if (stateObj.sessionPhase !== "executing") return;
             if (stateObj.sessionDryRun) {
+                SoundService.restoreSessionAudio(320);
                 stateObj.sessionPhase = "cancelling";
                 sessionCleanupTimer.interval = 300;
                 sessionCleanupTimer.restart();
                 return;
             }
+            SoundService.restoreSessionStreamsImmediate();
+            sessionExitTimer.checks = 0;
+            sessionExitTimer.restart();
+        }
+    }
+
+    Timer {
+        id: sessionExitTimer
+        property int checks: 0
+        interval: 30
+        repeat: true
+        onTriggered: {
+            if (stateObj.sessionPhase !== "executing" || stateObj.sessionDryRun) {
+                stop();
+                return;
+            }
+            checks += 1;
+            if (!SoundService.areSessionStreamsRestored() && checks < 9) return;
+            stop();
+            SoundService.clearSessionAudioState();
+            sessionSafetyTimer.restart();
             PowerService.runSessionCommand(stateObj.sessionAction);
+        }
+    }
+
+    Timer {
+        id: sessionSafetyTimer
+        interval: 4500
+        repeat: false
+        onTriggered: {
+            if (stateObj.sessionPhase !== "executing") return;
+            SoundService.restoreSessionAudio(320);
+            stateObj.sessionPhase = "cancelling";
+            sessionCleanupTimer.interval = 300;
+            sessionCleanupTimer.restart();
+            stateObj.showReloadResult(false, "Session Action Failed");
         }
     }
 

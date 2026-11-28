@@ -28,6 +28,10 @@ Singleton {
     readonly property int _duckStateTtlMs: 60000
     property int _recoverRetries: 0
 
+    property bool _sessionFadeActive: false
+    property real _sessionFadeGain: 1.0
+    property var _sessionFadeStreams: ({})
+
     FileView {
         id: duckStateFile
         path: root._duckStatePath
@@ -142,10 +146,126 @@ Singleton {
 
     Component.onDestruction: {
         duckAnim.stop();
+        sessionFadeAnim.stop();
         sfxDelayTimer.stop();
         restoreHoldTimer.stop();
         savedClearTimer.stop();
         reloadRecoverTimer.stop();
+    }
+
+    on_SessionFadeGainChanged: {
+        for (const id in _sessionFadeStreams) {
+            const entry = _sessionFadeStreams[id];
+            if (entry && entry.node && entry.node.audio) {
+                entry.node.audio.volume = entry.orig * _sessionFadeGain;
+            }
+        }
+    }
+
+    NumberAnimation {
+        id: sessionFadeAnim
+        target: root
+        property: "_sessionFadeGain"
+        easing.type: Easing.InOutSine
+        onStopped: {
+            if (root._sessionFadeActive && root._sessionFadeGain >= 0.995) {
+                for (const id in root._sessionFadeStreams) {
+                    const entry = root._sessionFadeStreams[id];
+                    if (entry && entry.node && entry.node.audio) {
+                        entry.node.audio.volume = entry.orig;
+                    }
+                }
+                root._sessionFadeStreams = ({});
+                root._sessionFadeGain = 1.0;
+                root._sessionFadeActive = false;
+            }
+        }
+    }
+
+    function fadeOutSessionAudio(durationMs) {
+        // ponytail: snapshot streams in RAM at session start; streams spawned mid-650ms fade aren't tracked
+        sessionFadeAnim.stop();
+        duckAnim.stop();
+        mediaFadeAnim.stop();
+        restoreHoldTimer.stop();
+        sfxDelayTimer.stop();
+        reloadRecoverTimer.stop();
+
+        const streams = AudioService.appPlaybackStreams;
+        const map = ({});
+        let count = 0;
+
+        for (let i = 0; i < streams.length; i++) {
+            const n = streams[i];
+            if (!n || !n.audio || n.audio.muted) continue;
+            const key = String(n.id);
+            const orig = (_sessionFadeStreams[key] !== undefined)
+                ? _sessionFadeStreams[key].orig
+                : (_mediaFadeStreams[key] !== undefined
+                    ? _mediaFadeStreams[key].orig
+                    : (_savedStreams[key] !== undefined ? _savedStreams[key].orig : n.audio.volume));
+            if (isNaN(orig) || orig <= 0.001) continue;
+            map[key] = { node: n, orig: orig };
+            count++;
+        }
+
+        _sessionFadeStreams = map;
+        _sessionFadeActive = count > 0;
+        if (count === 0) return;
+
+        sessionFadeAnim.from = _sessionFadeGain;
+        sessionFadeAnim.to = 0.0;
+        sessionFadeAnim.duration = Math.max(180, Math.round((durationMs || 420) * Math.max(0.15, _sessionFadeGain)));
+        sessionFadeAnim.start();
+    }
+
+    function restoreSessionAudio(durationMs) {
+        sessionFadeAnim.stop();
+        if (!_sessionFadeActive && Object.keys(_sessionFadeStreams).length === 0) return;
+        _sessionFadeActive = true;
+        if (_sessionFadeGain >= 0.995) {
+            for (const id in _sessionFadeStreams) {
+                const entry = _sessionFadeStreams[id];
+                if (entry && entry.node && entry.node.audio) {
+                    entry.node.audio.volume = entry.orig;
+                }
+            }
+            _sessionFadeStreams = ({});
+            _sessionFadeGain = 1.0;
+            _sessionFadeActive = false;
+            return;
+        }
+        sessionFadeAnim.from = _sessionFadeGain;
+        sessionFadeAnim.to = 1.0;
+        sessionFadeAnim.duration = Math.max(160, Math.round((durationMs || 320) * (1.0 - _sessionFadeGain)));
+        sessionFadeAnim.start();
+    }
+
+    function restoreSessionStreamsImmediate() {
+        sessionFadeAnim.stop();
+        for (const id in _sessionFadeStreams) {
+            const entry = _sessionFadeStreams[id];
+            if (entry && entry.node && entry.node.audio) {
+                entry.node.audio.volume = entry.orig;
+            }
+        }
+        _sessionFadeGain = 1.0;
+    }
+
+    function areSessionStreamsRestored() {
+        for (const id in _sessionFadeStreams) {
+            const entry = _sessionFadeStreams[id];
+            if (!entry || !entry.node || !entry.node.audio) continue;
+            const live = entry.node.audio.volume;
+            if (!isNaN(live) && Math.abs(live - entry.orig) >= 0.02) return false;
+        }
+        return true;
+    }
+
+    function clearSessionAudioState() {
+        _sessionFadeStreams = ({});
+        _sessionFadeGain = 1.0;
+        _sessionFadeActive = false;
     }
 
     readonly property var _keyFiles: [
@@ -641,7 +761,7 @@ Singleton {
         if (v <= 0.001) return;
         const path = _soundPath(file);
 
-        if (!duckingEnabled || duck === false) {
+        if (!duckingEnabled || duck === false || _sessionFadeActive) {
             Quickshell.execDetached(["pw-play", "--volume=" + v.toFixed(2), path]);
             return;
         }

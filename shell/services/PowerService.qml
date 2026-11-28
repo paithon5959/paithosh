@@ -103,6 +103,16 @@ Singleton {
         }
     }
 
+    function closeOpenWindows() {
+        Quickshell.execDetached([
+            "sh", "-c",
+            "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ] && command -v hyprctl >/dev/null; then "
+                + "batch=$(hyprctl clients 2>/dev/null | awk '/^Window / {printf \"dispatch closewindow address:0x%s;\", $2}'); "
+                + "if [ -n \"$batch\" ]; then hyprctl --batch \"$batch\" >/dev/null 2>&1; fi; "
+                + "fi"
+        ]);
+    }
+
     function runSessionCommand(action) {
         const key = String(action || "").toLowerCase();
         if (key === "logout") {
