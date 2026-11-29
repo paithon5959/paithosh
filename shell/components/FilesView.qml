@@ -4289,6 +4289,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.passwordOpen
+            hoverEnabled: true
             onClicked: {
                 root.passwordOpen = false;
                 root.forceActiveFocus();
@@ -4387,6 +4388,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.inputModalOpen
+            hoverEnabled: true
             onClicked: {
                 root.inputModalOpen = false;
                 root.forceActiveFocus();
@@ -4499,6 +4501,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.confirmOpen
+            hoverEnabled: true
             onClicked: {
                 root.confirmOpen = false;
                 root.forceActiveFocus();
@@ -4627,6 +4630,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.propsOpen
+            hoverEnabled: true
             onClicked: {
                 root.propsOpen = false;
                 root.forceActiveFocus();

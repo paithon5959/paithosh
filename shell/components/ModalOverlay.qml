@@ -299,6 +299,7 @@ PanelWindow {
         MouseArea {
             anchors.fill: parent
             enabled: root.isOpen
+            hoverEnabled: true
             onClicked: root.shellState.closeModal()
         }
 

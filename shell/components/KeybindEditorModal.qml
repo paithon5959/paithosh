@@ -582,6 +582,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.open
+            hoverEnabled: true
             onClicked: root.close()
         }
     }

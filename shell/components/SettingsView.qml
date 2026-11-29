@@ -8806,6 +8806,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             enabled: storageConfirmOverlay.open
+            hoverEnabled: true
             onClicked: storageConfirmOverlay.close()
         }
 
@@ -8990,6 +8991,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             enabled: sudoAuthOverlay.activeOpen
+            hoverEnabled: true
             onClicked: sudoAuthOverlay.cancelActive()
         }
 
@@ -9128,6 +9130,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             enabled: BackupService.inspectModalOpen
+            hoverEnabled: true
             onClicked: { if (!BackupService.inspectBusy && !BackupService.busy) BackupService.closeInspectModal(); }
         }
 
@@ -9451,6 +9454,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             enabled: hyprConfirm.open
+            hoverEnabled: true
             onClicked: root.pendingHyprMode = ""
         }
 

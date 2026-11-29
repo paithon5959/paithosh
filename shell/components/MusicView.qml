@@ -2515,6 +2515,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             enabled: root.urlModalOpen
+            hoverEnabled: true
             onClicked: root.closeUrlModal()
         }
 
@@ -2705,6 +2706,7 @@ FocusScope {
             MouseArea {
                 anchors.fill: parent
                 enabled: root.detailModalOpen
+                hoverEnabled: true
                 onClicked: root.closeDetailModal()
             }
 
