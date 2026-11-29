@@ -202,8 +202,18 @@ ShellRoot {
                     if (typeof obj.cursorMotionBlur === "boolean") CursorService.motionBlur = obj.cursorMotionBlur;
                     if (typeof obj.cursorMotionBlurStrength === "number") CursorService.motionBlurStrength = Math.max(0.3, Math.min(1.0, obj.cursorMotionBlurStrength));
                     if (typeof obj.cursorMotionBlurThreshold === "number") CursorService.motionBlurThreshold = Math.max(0, Math.min(2400, Math.round(obj.cursorMotionBlurThreshold)));
+                    KdeConnectService._hydrating = true;
+                    if (typeof obj.kdePreferredDeviceId === "string") KdeConnectService.preferredDeviceId = obj.kdePreferredDeviceId;
+                    if (typeof obj.kdePreset === "string" && ["quick_drop", "manual", "low_power"].indexOf(obj.kdePreset) !== -1) KdeConnectService.preset = obj.kdePreset;
+                    if (typeof obj.kdeDropEnabled === "boolean") KdeConnectService.dropEnabled = obj.kdeDropEnabled;
+                    if (typeof obj.kdeDropOpenOnOffline === "boolean") KdeConnectService.dropOpenOnOffline = obj.kdeDropOpenOnOffline;
+                    if (typeof obj.kdeDropSoundEnabled === "boolean") KdeConnectService.dropSoundEnabled = obj.kdeDropSoundEnabled;
+                    if (typeof obj.kdePollIntervalSec === "number") KdeConnectService.setPollIntervalSec(obj.kdePollIntervalSec);
+                    KdeConnectService._hydrating = false;
                 }
-            } catch (e) {}
+            } catch (e) {
+                KdeConnectService._hydrating = false;
+            }
             stateObj._applyingExternalState = false;
             stateObj.applyIslandMetrics();
             stateObj.settingsLoaded = true;
@@ -804,6 +814,7 @@ ShellRoot {
         }
 
         function notifyStatus(message) {
+            kdeSlotTone = "ok";
             kdeText = message;
             kdeSlotOpen = true;
             statusHideTimer.restart();
@@ -1276,7 +1287,13 @@ ShellRoot {
                 cursorFixedColor: CursorService.fixedColor,
                 cursorMotionBlur: CursorService.motionBlur,
                 cursorMotionBlurStrength: CursorService.motionBlurStrength,
-                cursorMotionBlurThreshold: CursorService.motionBlurThreshold
+                cursorMotionBlurThreshold: CursorService.motionBlurThreshold,
+                kdePreferredDeviceId: KdeConnectService.preferredDeviceId,
+                kdePreset: KdeConnectService.preset,
+                kdeDropEnabled: KdeConnectService.dropEnabled,
+                kdeDropOpenOnOffline: KdeConnectService.dropOpenOnOffline,
+                kdeDropSoundEnabled: KdeConnectService.dropSoundEnabled,
+                kdePollIntervalSec: KdeConnectService.pollIntervalSec
             };
             for (const k in pal) data[k] = pal[k];
             settingsWriter.payload = JSON.stringify(data, null, 2);
@@ -1308,6 +1325,7 @@ ShellRoot {
         property string chargeText: "Charging • 84% (65W PD)"
 
         property bool kdeSlotOpen: false
+        property string kdeSlotTone: "ok"
         property string kdeText: ""
 
         property bool inputSlotOpen: false
@@ -1485,6 +1503,12 @@ ShellRoot {
             _cleanupAppChooserOnLeave(appKind);
             if (detachedApp === appKind) detachedApp = "";
             islandApp = appKind;
+        }
+
+        function openSettingsPage(pageKey) {
+            if (LockService.locked) return;
+            settingsPage = (pageKey && pageKey !== "") ? pageKey : "home";
+            showIslandApp("settings", null);
         }
 
         function openIslandApp(appKind, scr) {
@@ -2128,18 +2152,74 @@ ShellRoot {
         }
     }
 
+    Timer {
+        id: kdeTransferSfxTimer
+        interval: 850
+        running: KdeConnectService.sending && KdeConnectService.dropSoundEnabled
+        repeat: true
+        onTriggered: SoundService.playTransferTick()
+    }
+
     Connections {
         target: KdeConnectService
-        function onDropStatusChanged(active, message, done) {
+        function onTransferStarted() {
+            if (KdeConnectService.dropSoundEnabled) {
+                SoundService.playTransferStart();
+            }
+        }
+        function onDropStatusChanged(active, message, tone) {
             if (active) statusHideTimer.stop();
+            stateObj.kdeSlotTone = tone || "ok";
             stateObj.kdeSlotOpen = active;
             stateObj.kdeText = message;
+            if (active && tone === "ok" && KdeConnectService.dropSoundEnabled) {
+                SoundService.playTransferDone();
+            }
+        }
+        function onOpenKdeTabRequested() {
+            if (LockService.locked) return;
+            stateObj.dashboardTab = "kde";
+            if (stateObj.openPopover !== "dashboard") {
+                stateObj.togglePopover("dashboard", CompositorService.focusedScreen());
+            } else {
+                stateObj.ensureScreen(CompositorService.focusedScreen());
+            }
+        }
+        function onMountPathReady(mountPath, _deviceId) {
+            if (mountPath && mountPath !== "") {
+                FileService.pendingSelectPath = "";
+                FileService.lastPath = mountPath;
+                stateObj.showIslandApp("files", null);
+            }
+        }
+        function onSettingsChanged() {
+            if (!stateObj._applyingExternalState && stateObj.settingsLoaded) {
+                stateObj.saveSettings();
+            }
+        }
+    }
+
+    Connections {
+        target: NotificationService
+        function onKdeIncomingFile(title, detail, finished) {
+            const raw = (detail && detail.trim() !== "") ? detail.trim() : (title || "file");
+            const clean = raw.replace(/^file:\/\//i, "");
+            const shortName = clean.indexOf("/") !== -1 ? (clean.split("/").filter(Boolean).pop() || clean) : clean;
+            stateObj.kdeSlotTone = finished ? "ok" : "info";
+            stateObj.kdeText = (finished ? "Received " : "Receiving ") + shortName;
+            stateObj.kdeSlotOpen = true;
+            statusHideTimer.restart();
+            if (KdeConnectService.dropSoundEnabled) {
+                if (finished) SoundService.playTransferDone();
+                else SoundService.playTransferStart();
+            }
         }
     }
 
     Connections {
         target: ScreenRecordService
         function onFinished(action, path, sizeText) {
+            stateObj.kdeSlotTone = "ok";
             if (action === "SAVED") {
                 stateObj.kdeText = "Saved ~/Videos (" + sizeText + ")";
             } else {
@@ -2149,6 +2229,7 @@ ShellRoot {
             statusHideTimer.restart();
         }
         function onFailed(reason) {
+            stateObj.kdeSlotTone = "error";
             stateObj.kdeText = reason || "Recording failed";
             stateObj.kdeSlotOpen = true;
             statusHideTimer.restart();
@@ -2446,6 +2527,17 @@ ShellRoot {
 
         function triggerKdeDrop(fileName: string): void {
             KdeConnectService.sendFile(fileName);
+        }
+
+        function notifyRemoteInput(state: string, message: string): void {
+            const isStopped = (state === "stopped" || state === "idle");
+            stateObj.kdeSlotTone = isStopped ? "ok" : "info";
+            stateObj.kdeText = (message && message !== "") ? message : (isStopped ? "Remote Input ended" : "Remote Input active");
+            stateObj.kdeSlotOpen = true;
+            statusHideTimer.restart();
+            if (!isStopped && KdeConnectService.dropSoundEnabled) {
+                SoundService.playIconPop();
+            }
         }
 
         function triggerPackageUpdate(count: int): void {

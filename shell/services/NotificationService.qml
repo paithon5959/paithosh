@@ -15,6 +15,8 @@ Singleton {
     readonly property int unreadCount: historyList.length
     readonly property bool hasUnreadBadge: previewNotifActive || (!dnd && unreadCount > 0)
 
+    signal kdeIncomingFile(string title, string detail, bool finished)
+
     NotificationServer {
         id: server
         keepOnReload: true
@@ -33,6 +35,14 @@ Singleton {
                 notifObj: notif
             };
             root.historyList = [entry].concat(root.historyList).slice(0, 30);
+            const appLower = (entry.appName + " " + entry.desktopEntry).toLowerCase();
+            if (!notif.lastGeneration && appLower.indexOf("kde") !== -1 && appLower.indexOf("connect") !== -1) {
+                const combined = (entry.summary + " " + entry.body).toLowerCase();
+                if (/receiv|transfer|incoming|saved|shared|file:\/\//.test(combined)) {
+                    const isFinished = !/receiving|in progress|transferring/.test(combined);
+                    root.kdeIncomingFile(entry.summary, entry.body, isFinished);
+                }
+            }
             if (!root.dnd && !notif.lastGeneration) {
                 root.activeToast = entry;
                 toastExpireTimer.interval = 4500;

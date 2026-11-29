@@ -800,6 +800,9 @@ Singleton {
     function playInstallerStep() { play("installer-step.wav", 0.65, false); }
     function playInstallerStart() { play("installer-start.wav", 0.85, false); }
     function playInstallerDone() { play("installer-done.wav", 0.90, false); }
+    function playTransferStart() { play("installer-start.wav", 0.55, false); }
+    function playTransferTick() { play("installer-step.wav", 0.42, false); }
+    function playTransferDone() { play("installer-done.wav", 0.72, true); }
     function playIconPop() { play("icon-pop.wav", 0.45); }
     function playLock() { play("lock.wav", 0.75); }
     function playLockError() { play("lock-error.wav", 0.75); }

@@ -37,10 +37,10 @@ PanelWindow {
     readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording
     property bool isDodged: false
     property bool dodgeUnlocked: false
-    readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked
+    readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
     readonly property bool pointerOverIsland: topEdgeHover.hovered
     readonly property bool suppressSuperDrag: !root.isHidden && root.pointerOverIsland && root.shellState.superHeld
-    readonly property bool isHidden: root.isDodged || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
+    readonly property bool isHidden: root.isDodged || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
 
     function syncIslandLayoutToState() {
         if (!isPopoverTargetScreen) return;
@@ -113,7 +113,7 @@ PanelWindow {
     }
     readonly property bool hasAlert: alertMode > 0 && !isAppExpandedOnScreen
 
-    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy
+    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy
 
     property bool bootEntered: false
     readonly property bool isReloadExiting: shellState.reloadPhase === "exiting" || shellState.reloadPhase === "committing" || shellState.reloadPhase === "revealing"
@@ -121,11 +121,31 @@ PanelWindow {
     readonly property bool isLifecycleExiting: isReloadExiting || isSessionExiting
     readonly property bool isTucked: !bootEntered || isLifecycleExiting
     property bool hovered: false
-    property bool dropHovered: false
+    property bool _dropHoverIsland: false
+    property bool _dropHoverHeader: false
+    readonly property bool dropHovered: _dropHoverIsland || _dropHoverHeader
     property string clockText: Qt.formatTime(new Date(), "hh:mm")
+
+    function extractDropTargets(drop) {
+        if (!drop) return [];
+        const items = [];
+        if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+            for (let i = 0; i < drop.urls.length; ++i) {
+                const u = String(drop.urls[i] || "").trim();
+                if (u !== "") items.push(u);
+            }
+        } else if (drop.hasText && drop.text && drop.text.trim() !== "") {
+            items.push(String(drop.text));
+        }
+        return items;
+    }
     property real shownOsdVal: shellState.osdValue
+    property real shownKdePct: KdeConnectService.transferProgress
 
     Behavior on shownOsdVal {
+        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+    }
+    Behavior on shownKdePct {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
     }
 
@@ -214,15 +234,19 @@ PanelWindow {
 
     onIsAppExpandedOnScreenChanged: {
         if (isAppExpandedOnScreen) {
+            root._dropHoverIsland = false;
             if (shellState.islandApp !== "") _lastIslandApp = shellState.islandApp;
             _markAppCached(shellState.islandApp);
             _syncExpandedIslandFocus();
+        } else {
+            root._dropHoverHeader = false;
         }
     }
 
     Connections {
         target: root.shellState
         function onIslandAppChanged() {
+            if (root.shellState.islandApp !== "files") root._dropHoverHeader = false;
             if (root.shellState.islandApp !== "") root._lastIslandApp = root.shellState.islandApp;
             if (root.isAppExpandedOnScreen) {
                 root._markAppCached(root.shellState.islandApp);
@@ -294,6 +318,29 @@ PanelWindow {
 
         HoverHandler {
             id: topEdgeHover
+        }
+
+        DropArea {
+            anchors.fill: parent
+            enabled: KdeConnectService.dropEnabled && !root.isAppExpandedOnScreen
+            onEntered: function(drag) {
+                if (!(drag.hasUrls || drag.hasText)) {
+                    drag.accepted = false;
+                    return;
+                }
+                root._dropHoverIsland = true;
+                drag.accepted = true;
+                KdeConnectService.refreshAvailable(null);
+            }
+            onExited: root._dropHoverIsland = false
+            onDropped: function(drop) {
+                root._dropHoverIsland = false;
+                const items = root.extractDropTargets(drop);
+                if (items.length > 0) {
+                    drop.accept(Qt.CopyAction);
+                    KdeConnectService.handleIslandDrop(items);
+                }
+            }
         }
     }
 
@@ -545,7 +592,9 @@ PanelWindow {
                 radius: root.isAppExpandedOnScreen ? 18 : Theme.islandRadius
                 color: "transparent"
                 border.width: root.dropHovered ? 2 : 1
-                border.color: root.dropHovered ? Theme.accent : (root.isAppExpandedOnScreen ? Theme.borderSubtle : Qt.rgba(1, 1, 1, 0.12))
+                border.color: root.dropHovered
+                    ? (KdeConnectService.hasAnyOnline ? Theme.accent : Theme.warn)
+                    : Theme.borderSubtle
                 Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
 
                 Behavior on width {
@@ -585,6 +634,32 @@ PanelWindow {
                     y: root.isBottom ? (parent.height - height) : 0
                     width: parent.width
                     height: Theme.islandHeight
+
+                    // Top-edge KDE Connect File Transfer Progress Bar (clipped concentrically by mainPill)
+                    Rectangle {
+                        id: kdeTopProgressTrack
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 3
+                        z: 20
+                        clip: true
+                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+                        opacity: KdeConnectService.transferActive ? 1.0 : 0.0
+                        visible: opacity > 0.01
+
+                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: Math.max(0, Math.min(parent.width, parent.width * (root.shownKdePct / 100.0)))
+                            color: KdeConnectService.sending ? Theme.accent : Theme.ok
+
+                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                    }
 
                     // Left Edge: Outdoor Weather Temperature
                     Text {
@@ -986,32 +1061,101 @@ PanelWindow {
                         Item { width: 14; height: 1 }
                     }
 
-                    // 5. Inline KDE Connect Drag-Drop Status Slot
+                    // 5. Inline KDE Connect Drag-Drop & Status Slot
                     IslandSlot {
                         id: slotKde
-                        open: shellState.kdeSlotOpen && !root.isSearchOnThisScreen
-                        maxSlotWidth: 340
+                        open: (shellState.kdeSlotOpen || root.dropHovered) && !root.isSearchOnThisScreen
+                        readonly property bool showTransferBar: KdeConnectService.transferActive && !root.dropHovered && (effectiveTone === "info" || effectiveTone === "ok")
+                        maxSlotWidth: showTransferBar ? 380 : 340
+
+                        readonly property string effectiveTone: root.dropHovered
+                            ? (KdeConnectService.hasAnyOnline ? "info" : "warn")
+                            : (shellState.kdeSlotTone || "ok")
+                        readonly property color slotTint: {
+                            if (effectiveTone === "info") return Theme.accent;
+                            if (effectiveTone === "warn") return Theme.warn;
+                            if (effectiveTone === "error") return Theme.dangerText;
+                            return Theme.ok;
+                        }
+                        readonly property string slotMessage: root.dropHovered
+                            ? (KdeConnectService.hasAnyOnline ? ("Drop to send → " + KdeConnectService.dropTargetName) : "No phone connected")
+                            : shellState.kdeText
 
                         Item { width: 14; height: 1 }
 
                         SvgIcon {
+                            id: kdeSlotIcon
                             anchors.verticalCenter: parent.verticalCenter
-                            sourceName: "smartphone"
+                            sourceName: slotKde.effectiveTone === "info"
+                                ? (root.dropHovered ? "smartphone" : "refresh")
+                                : ((slotKde.effectiveTone === "warn" || slotKde.effectiveTone === "error") ? "alert-triangle" : "smartphone")
                             iconSize: 16
-                            color: Theme.ok
+                            color: slotKde.slotTint
+
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                            RotationAnimation on rotation {
+                                from: 0
+                                to: 360
+                                duration: 760
+                                loops: Animation.Infinite
+                                running: slotKde.open && !root.dropHovered && slotKde.effectiveTone === "info" && !Theme.reduceMotion
+                                onRunningChanged: if (!running) kdeSlotIcon.rotation = 0
+                            }
                         }
 
                         Item { width: 8; height: 1 }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: shellState.kdeText
-                            color: Theme.ok
+                            text: slotKde.slotMessage
+                            color: (slotKde.effectiveTone === "info" && !root.dropHovered) ? Theme.text : slotKde.slotTint
                             font.family: Theme.fontSans
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            width: Math.min(implicitWidth, 280)
+                            width: Math.min(implicitWidth, slotKde.showTransferBar ? 195 : 280)
+
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+
+                        Item { visible: slotKde.showTransferBar; width: 8; height: 1 }
+
+                        Rectangle {
+                            visible: slotKde.showTransferBar
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 56
+                            height: 5
+                            radius: 2.5
+                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                            clip: true
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                radius: 2.5
+                                color: KdeConnectService.sending ? Theme.accent : Theme.ok
+                                width: Math.max(0, Math.min(parent.width, parent.width * (root.shownKdePct / 100.0)))
+
+                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+                        }
+
+                        Item { visible: slotKde.showTransferBar; width: 6; height: 1 }
+
+                        Text {
+                            visible: slotKde.showTransferBar
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 38
+                            horizontalAlignment: Text.AlignRight
+                            text: Math.round(root.shownKdePct) + "%"
+                            color: KdeConnectService.sending ? Theme.accent : Theme.ok
+                            font.family: Theme.fontMono
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
 
                         Item { width: 14; height: 1 }
@@ -1356,6 +1500,29 @@ PanelWindow {
                             }
                         }
                     }
+
+                    DropArea {
+                        anchors.fill: parent
+                        enabled: KdeConnectService.dropEnabled && root.isAppExpandedOnScreen && root.shellState.islandApp === "files"
+                        onEntered: function(drag) {
+                            if (!(drag.hasUrls || drag.hasText)) {
+                                drag.accepted = false;
+                                return;
+                            }
+                            root._dropHoverHeader = true;
+                            drag.accepted = true;
+                            KdeConnectService.refreshAvailable(null);
+                        }
+                        onExited: root._dropHoverHeader = false
+                        onDropped: function(drop) {
+                            root._dropHoverHeader = false;
+                            const items = root.extractDropTargets(drop);
+                            if (items.length > 0) {
+                                drop.accept(Qt.CopyAction);
+                                KdeConnectService.handleIslandDrop(items);
+                            }
+                        }
+                    }
                 }
 
                 // Hairline Divider + Attached Strip + Embedded App Body
@@ -1541,24 +1708,6 @@ PanelWindow {
                         }
                         Component.onCompleted: ensureSource()
                         onActiveChanged: ensureSource()
-                    }
-                }
-
-                DropArea {
-                    anchors.fill: parent
-                    enabled: !root.isAppExpandedOnScreen
-                    onEntered: function(drag) {
-                        root.dropHovered = true;
-                        drag.accepted = true;
-                    }
-                    onExited: root.dropHovered = false
-                    onDropped: function(drop) {
-                        root.dropHovered = false;
-                        if (drop.hasUrls && drop.urls.length > 0) {
-                            KdeConnectService.sendFile(drop.urls[0]);
-                        } else if (drop.hasText && drop.text !== "") {
-                            KdeConnectService.sendFile(drop.text);
-                        }
                     }
                 }
             }

@@ -267,6 +267,33 @@ QtObject {
             keywords: "discord rpc rich presence larper satire status custom client id yield pause",
             icon: "message-square"
         },
+        {
+            id: "kde-connect-devices",
+            page: "kde_connect",
+            pageLabel: "KDE Connect",
+            title: "KDE Connect",
+            subtitle: "Pair phones, toggle LAN & Bluetooth transports, and manage devices",
+            keywords: "kde connect phone android pair unpair wireless lan bluetooth device",
+            icon: "smartphone"
+        },
+        {
+            id: "kde-connect-drop",
+            page: "kde_connect",
+            pageLabel: "KDE Connect",
+            title: "Dynamic Island File Drop",
+            subtitle: "Drag files from file manager onto Dynamic Island to share to phone",
+            keywords: "kde connect drag drop file manager send phone island share",
+            icon: "smartphone"
+        },
+        {
+            id: "kde-connect-controls",
+            page: "kde_connect",
+            pageLabel: "KDE Connect",
+            title: "Phone Controls & Sharing",
+            subtitle: "Ping, ring, send clipboard, browse files, lock & remote commands",
+            keywords: "kde connect ping ring find my phone clipboard lock unlock browse files notifications remote commands",
+            icon: "smartphone"
+        },
 
         // Personalization
         {

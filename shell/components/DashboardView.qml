@@ -22,10 +22,14 @@ Item {
         return missionTab.implicitHeight;
     }
 
-    onVisibleChanged: TelemetryService.setMonitorActive(visible && activeTab === "tasks")
+    onVisibleChanged: {
+        TelemetryService.setMonitorActive(visible && activeTab === "tasks");
+        if (visible && activeTab === "kde") KdeConnectService.refresh(false);
+    }
     onActiveTabChanged: {
         TelemetryService.setMonitorActive(visible && activeTab === "tasks");
         if (activeTab === "tasks") tasksTab.animateSparklines();
+        if (visible && activeTab === "kde") KdeConnectService.refresh(false);
     }
 
     // 4-Column Equal Tab Bar
@@ -130,6 +134,7 @@ Item {
 
         KdeConnectTab {
             id: kdeTab
+            shellState: root.shellState
             width: parent.width
             opacity: root.activeTab === "kde" ? 1.0 : 0.0
             y: Theme.reduceMotion ? 0 : (root.activeTab === "kde" ? 0 : 8)

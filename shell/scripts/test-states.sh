@@ -127,6 +127,10 @@ ipc openSettings "layout"
 sleep 0.35
 ipc openSettings "keybind"
 sleep 0.35
+ipc applyState normal
+ipc openSettings "kde_connect"
+sleep 0.55
+ipc applyState normal
 ipc openSettings "lockscreen"
 sleep 0.45
 ipc openFiles

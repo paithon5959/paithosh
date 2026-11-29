@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """XDG Desktop Portal FileChooser backend for Paithosh Quickshell."""
 
+import fcntl
 import json
 import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -28,6 +31,8 @@ BUS_NAME = "org.freedesktop.impl.portal.desktop.paithosh"
 OBJECT_PATH = "/org/freedesktop/portal/desktop"
 FILE_CHOOSER_IFACE = "org.freedesktop.impl.portal.FileChooser"
 APP_CHOOSER_IFACE = "org.freedesktop.impl.portal.AppChooser"
+REMOTE_DESKTOP_IFACE = "org.freedesktop.impl.portal.RemoteDesktop"
+SESSION_IFACE = "org.freedesktop.impl.portal.Session"
 REQUEST_IFACE = "org.freedesktop.impl.portal.Request"
 PROPS_IFACE = "org.freedesktop.DBus.Properties"
 SHELL_QML = str(Path(__file__).resolve().parent.parent / "shell.qml")
@@ -35,6 +40,7 @@ LOG_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"paithosh-
 
 PORTAL_VERSION = dbus.UInt32(4)
 APP_CHOOSER_VERSION = dbus.UInt32(2)
+REMOTE_DESKTOP_VERSION = dbus.UInt32(2)
 
 _WEB_SCHEMES = {"http", "https", "ipfs", "ipns"}
 _GENERIC_TOKENS = {
@@ -559,6 +565,9 @@ class FileChooserPortal(dbus.service.Object):
         self._bus = bus
         self._active = {}
         self._active_app = {}
+        self._rd_sessions = {}
+        self._uinput = None
+        self._last_rd_notify = 0.0
 
     @dbus.service.method(PROPS_IFACE, in_signature="ss", out_signature="v")
     def Get(self, interface_name, property_name):
@@ -566,6 +575,11 @@ class FileChooserPortal(dbus.service.Object):
             return PORTAL_VERSION
         if interface_name == APP_CHOOSER_IFACE and property_name == "version":
             return APP_CHOOSER_VERSION
+        if interface_name == REMOTE_DESKTOP_IFACE:
+            if property_name == "version":
+                return REMOTE_DESKTOP_VERSION
+            if property_name == "AvailableDeviceTypes":
+                return dbus.UInt32(3)
         raise dbus.exceptions.DBusException(
             f"Unknown property {interface_name}.{property_name}",
             name="org.freedesktop.DBus.Error.InvalidArgs",
@@ -577,6 +591,11 @@ class FileChooserPortal(dbus.service.Object):
             return dbus.Dictionary({"version": PORTAL_VERSION}, signature="sv")
         if interface_name == APP_CHOOSER_IFACE:
             return dbus.Dictionary({"version": APP_CHOOSER_VERSION}, signature="sv")
+        if interface_name == REMOTE_DESKTOP_IFACE:
+            return dbus.Dictionary(
+                {"version": REMOTE_DESKTOP_VERSION, "AvailableDeviceTypes": dbus.UInt32(3)},
+                signature="sv",
+            )
         return dbus.Dictionary({}, signature="sv")
 
     @dbus.service.method(
@@ -938,6 +957,237 @@ class FileChooserPortal(dbus.service.Object):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+
+    # ---- RemoteDesktop Portal (KDE Connect Remote Input on Hyprland via /dev/uinput) ----
+
+    def _notify_remote_input(self, state: str, message: str, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and state == "active" and (now - self._last_rd_notify) < 6.0:
+            return
+        self._last_rd_notify = now
+        subprocess.Popen(
+            ["qs", "ipc", "-p", SHELL_QML, "call", "paithosh", "notifyRemoteInput", state, message],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def _ensure_uinput(self):
+        if self._uinput is None:
+            try:
+                self._uinput = UInputDevice()
+            except Exception as exc:
+                log(f"Failed to open /dev/uinput: {exc}")
+                return None
+        return self._uinput
+
+    def _close_rd_session(self, session_handle_str: str) -> None:
+        sess = self._rd_sessions.pop(session_handle_str, None)
+        if sess:
+            try:
+                sess.remove_from_connection()
+            except Exception:
+                pass
+        if not self._rd_sessions and self._uinput is not None:
+            self._uinput.close()
+            self._uinput = None
+            self._notify_remote_input("stopped", "Remote Input ended", force=True)
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oosa{sv}", out_signature="ua{sv}")
+    def CreateSession(self, handle, session_handle, app_id, options):
+        sh = str(session_handle)
+        if sh not in self._rd_sessions:
+            self._rd_sessions[sh] = PortalSession(self.connection, sh, lambda: self._close_rd_session(sh))
+        log(f"RemoteDesktop.CreateSession app={app_id!r} session={sh}")
+        return dbus.UInt32(0), dbus.Dictionary({}, signature="sv")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oosa{sv}", out_signature="ua{sv}")
+    def SelectDevices(self, handle, session_handle, app_id, options):
+        return dbus.UInt32(0), dbus.Dictionary({}, signature="sv")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oossa{sv}", out_signature="ua{sv}")
+    def Start(self, handle, session_handle, app_id, parent_window, options):
+        if self._ensure_uinput() is None:
+            return dbus.UInt32(2), dbus.Dictionary({}, signature="sv")
+        self._notify_remote_input("active", "Remote Input active", force=True)
+        return dbus.UInt32(0), dbus.Dictionary({"devices": dbus.UInt32(3)}, signature="sv")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}dd", out_signature="")
+    def NotifyPointerMotion(self, session_handle, options, dx, dy):
+        dev = self._ensure_uinput()
+        if dev:
+            dev.move_rel(int(round(float(dx))), int(round(float(dy))))
+            self._notify_remote_input("active", "Remote Input active")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}udd", out_signature="")
+    def NotifyPointerMotionAbsolute(self, session_handle, options, stream, x, y):
+        pass
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}iu", out_signature="")
+    def NotifyPointerButton(self, session_handle, options, button, state):
+        dev = self._ensure_uinput()
+        if dev:
+            dev.button(int(button), int(state))
+            self._notify_remote_input("active", "Remote Input active")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}dd", out_signature="")
+    def NotifyPointerAxis(self, session_handle, options, dx, dy):
+        dev = self._ensure_uinput()
+        if dev:
+            sx = int(round(float(dx)))
+            sy = int(round(float(dy)))
+            if sx or sy:
+                dev.scroll(sx, -sy)
+                self._notify_remote_input("active", "Remote Input active")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}ui", out_signature="")
+    def NotifyPointerAxisDiscrete(self, session_handle, options, axis, steps):
+        dev = self._ensure_uinput()
+        if dev and int(steps) != 0:
+            if int(axis) == 0:
+                dev.scroll(0, -int(steps))
+            else:
+                dev.scroll(int(steps), 0)
+            self._notify_remote_input("active", "Remote Input active")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}iu", out_signature="")
+    def NotifyKeyboardKeycode(self, session_handle, options, keycode, state):
+        dev = self._ensure_uinput()
+        if dev:
+            dev.key(int(keycode), int(state))
+            self._notify_remote_input("active", "Remote Input active")
+
+    @dbus.service.method(REMOTE_DESKTOP_IFACE, in_signature="oa{sv}iu", out_signature="")
+    def NotifyKeyboardKeysym(self, session_handle, options, keysym, state):
+        dev = self._ensure_uinput()
+        if dev:
+            dev.keysym(int(keysym), int(state))
+            self._notify_remote_input("active", "Remote Input active")
+
+
+class PortalSession(dbus.service.Object):
+    def __init__(self, bus, object_path: str, on_close):
+        super().__init__(bus, object_path)
+        self._on_close = on_close
+
+    @dbus.service.method(SESSION_IFACE, in_signature="", out_signature="")
+    def Close(self):
+        if self._on_close:
+            self._on_close()
+
+
+class UInputDevice:
+    """Minimal pure-stdlib /dev/uinput virtual mouse + keyboard for Hyprland Remote Input."""
+
+    _UI_DEV_CREATE = 0x5501
+    _UI_DEV_DESTROY = 0x5502
+    _UI_SET_EVBIT = 0x40045564
+    _UI_SET_KEYBIT = 0x40045565
+    _UI_SET_RELBIT = 0x40045566
+    _EV_SYN, _EV_KEY, _EV_REL = 0x00, 0x01, 0x02
+    _REL_X, _REL_Y, _REL_HWHEEL, _REL_WHEEL = 0x00, 0x01, 0x06, 0x08
+    _KEY_LEFTSHIFT = 42
+
+    _KEYSYM_MAP = {
+        0xFF08: (14, False), 0xFF09: (15, False), 0xFF0D: (28, False), 0xFF1B: (1, False),
+        0xFFFF: (111, False), 0xFF50: (102, False), 0xFF51: (105, False), 0xFF52: (103, False),
+        0xFF53: (106, False), 0xFF54: (108, False), 0xFF55: (104, False), 0xFF56: (109, False),
+        0xFF57: (107, False), 0x0020: (57, False),
+        0xFFE1: (42, False), 0xFFE2: (54, False), 0xFFE3: (29, False), 0xFFE4: (97, False),
+        0xFFE9: (56, False), 0xFFEA: (100, False), 0xFFEB: (125, False),
+    }
+    _ASCII_KEYS = {
+        "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9, "9": 10, "0": 11,
+        "-": 12, "=": 13, "q": 16, "w": 17, "e": 18, "r": 19, "t": 20, "y": 21, "u": 22,
+        "i": 23, "o": 24, "p": 25, "[": 26, "]": 27, "a": 30, "s": 31, "d": 32, "f": 33,
+        "g": 34, "h": 35, "j": 36, "k": 37, "l": 38, ";": 39, "'": 40, "`": 41, "\\": 43,
+        "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50, ",": 51, ".": 52, "/": 53,
+    }
+    _SHIFT_ASCII = {
+        "!": 2, "@": 3, "#": 4, "$": 5, "%": 6, "^": 7, "&": 8, "*": 9, "(": 10, ")": 11,
+        "_": 12, "+": 13, "{": 26, "}": 27, ":": 39, "\"": 40, "~": 41, "|": 43, "<": 51, ">": 52, "?": 53,
+    }
+
+    def __init__(self):
+        self._fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(self._fd, self._UI_SET_EVBIT, self._EV_KEY)
+        fcntl.ioctl(self._fd, self._UI_SET_EVBIT, self._EV_REL)
+        for rel in (self._REL_X, self._REL_Y, self._REL_HWHEEL, self._REL_WHEEL):
+            fcntl.ioctl(self._fd, self._UI_SET_RELBIT, rel)
+        for code in range(1, 249):
+            fcntl.ioctl(self._fd, self._UI_SET_KEYBIT, code)
+        for btn in range(272, 280):
+            fcntl.ioctl(self._fd, self._UI_SET_KEYBIT, btn)
+        uud = struct.pack("80sHHHHI", b"Paithosh Remote Input", 0x03, 0x1234, 0x5678, 1, 0) + (b"\x00" * (64 * 4 * 4))
+        os.write(self._fd, uud)
+        fcntl.ioctl(self._fd, self._UI_DEV_CREATE)
+
+    def _emit(self, ev_type: int, code: int, value: int) -> None:
+        if self._fd < 0:
+            return
+        os.write(self._fd, struct.pack("llHHi", 0, 0, ev_type, code, value))
+
+    def _syn(self) -> None:
+        self._emit(self._EV_SYN, 0, 0)
+
+    def move_rel(self, dx: int, dy: int) -> None:
+        if dx:
+            self._emit(self._EV_REL, self._REL_X, dx)
+        if dy:
+            self._emit(self._EV_REL, self._REL_Y, dy)
+        if dx or dy:
+            self._syn()
+
+    def button(self, btn: int, state: int) -> None:
+        self._emit(self._EV_KEY, btn, 1 if state else 0)
+        self._syn()
+
+    def scroll(self, hx: int, vy: int) -> None:
+        if hx:
+            self._emit(self._EV_REL, self._REL_HWHEEL, hx)
+        if vy:
+            self._emit(self._EV_REL, self._REL_WHEEL, vy)
+        if hx or vy:
+            self._syn()
+
+    def key(self, keycode: int, state: int) -> None:
+        self._emit(self._EV_KEY, keycode, 1 if state else 0)
+        self._syn()
+
+    def keysym(self, sym: int, state: int) -> None:
+        pair = self._KEYSYM_MAP.get(sym)
+        if pair is None and 0x20 <= sym <= 0x7E:
+            ch = chr(sym)
+            if ch in self._ASCII_KEYS:
+                pair = (self._ASCII_KEYS[ch], False)
+            elif ch.lower() in self._ASCII_KEYS:
+                pair = (self._ASCII_KEYS[ch.lower()], True)
+            elif ch in self._SHIFT_ASCII:
+                pair = (self._SHIFT_ASCII[ch], True)
+        if not pair:
+            return
+        code, shift = pair
+        if state:
+            if shift:
+                self._emit(self._EV_KEY, self._KEY_LEFTSHIFT, 1)
+            self._emit(self._EV_KEY, code, 1)
+            self._syn()
+        else:
+            self._emit(self._EV_KEY, code, 0)
+            if shift:
+                self._emit(self._EV_KEY, self._KEY_LEFTSHIFT, 0)
+            self._syn()
+
+    def close(self) -> None:
+        if self._fd >= 0:
+            try:
+                fcntl.ioctl(self._fd, self._UI_DEV_DESTROY)
+            except OSError:
+                pass
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = -1
 
 
 def main():
