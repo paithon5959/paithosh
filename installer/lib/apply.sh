@@ -649,6 +649,7 @@ fi
             echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2
         fi
     fi
+    echo "[paithosh] Tip: Select the 'Paithosh (paisho)' session in SDDM for automatic Blackspace recovery."
     echo "[paithosh] Installation complete!"
     exit 0
 }

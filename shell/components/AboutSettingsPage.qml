@@ -25,13 +25,15 @@ ColumnLayout {
     property bool copiedFeedback: false
 
     // Health check state
+    readonly property bool paishoManaged: Quickshell.env("PAISHO_MANAGED") === "1"
     property bool healthRunning: false
     property string lastCheckTime: "--:--:--"
     property int healthOkCount: 0
-    property int healthTotalCount: 7
+    property int healthTotalCount: 8
     property var healthItems: [
         { id: "config", icon: "document", title: "Shell Config", detail: "Waiting to check...", status: "ok" },
         { id: "compositor", icon: "layers", title: "Compositor IPC", detail: "Waiting to check...", status: "ok" },
+        { id: "session", icon: "shield", title: "Session Supervisor", detail: "Waiting to check...", status: "ok" },
         { id: "shader", icon: "sparkles", title: "Gooey Shader", detail: "Waiting to check...", status: "ok" },
         { id: "cli", icon: "terminal", title: "Core CLI Tools", detail: "Waiting to check...", status: "ok" },
         { id: "disk", icon: "hard-drive", title: "Storage", detail: "Waiting to check...", status: "ok" },
@@ -247,6 +249,15 @@ ColumnLayout {
                             ? ("Connected • " + TelemetryService.hyprVersion)
                             : ("KDE Preview Fallback (" + (root.sessionDesktop || "Wayland") + ")"),
                         status: isHypr ? "ok" : "warn"
+                    },
+                    {
+                        id: "session",
+                        icon: "shield",
+                        title: "Session Supervisor",
+                        detail: root.paishoManaged
+                            ? "Supervised by paisho"
+                            : "Direct Hyprland session • Use Paithosh session in SDDM for Blackspace recovery",
+                        status: "ok"
                     },
                     {
                         id: "shader",

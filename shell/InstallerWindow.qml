@@ -2119,6 +2119,17 @@ PanelWindow {
                                     elide: Text.ElideRight
                                 }
 
+                                Text {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.maximumWidth: 520
+                                    visible: root.installDone && root.installExitCode === 0
+                                    text: "Tip: Select the Paithosh (paisho) session in SDDM for automatic Blackspace recovery."
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans; font.pixelSize: 12
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
+                                }
+
                                 RowLayout {
                                     Layout.alignment: Qt.AlignHCenter
                                     spacing: 10

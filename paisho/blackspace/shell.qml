@@ -26,7 +26,7 @@ ShellRoot {
 
     property bool dialogOpen: true
     property string incidentKind: ""
-    property string incidentTitle: mode === "preview" ? "Blackspace Preview" : "Blackspace Recovery"
+    property string incidentTitle: "Hangman"
     property string incidentSummary: ""
     property string failedRef: ""
     property string rollbackRef: ""
@@ -203,6 +203,111 @@ ShellRoot {
                 else Qt.quit();
             }
 
+            // Faint Black Space whispers in the void
+            Repeater {
+                model: [
+                    { tx: 0.10, ty: 0.22, msg: "you are not supposed to be here" },
+                    { tx: 0.72, ty: 0.18, msg: "something is behind you" },
+                    { tx: 0.12, ty: 0.78, msg: "do not look back" },
+                    { tx: 0.68, ty: 0.82, msg: "waiting for something to happen?" }
+                ]
+                delegate: Text {
+                    required property var modelData
+                    required property int index
+                    x: Math.max(24, Math.min(parent.width - width - 24, parent.width * modelData.tx))
+                    y: Math.max(84, Math.min(parent.height - height - 24, parent.height * modelData.ty))
+                    text: modelData.msg
+                    font.family: BlackspaceTheme.fontMono
+                    font.pixelSize: 11
+                    color: BlackspaceTheme.text
+                    opacity: 0.10
+
+                    SequentialAnimation on opacity {
+                        loops: Animation.Infinite
+                        PauseAnimation { duration: 1400 + index * 900 }
+                        NumberAnimation { to: 0.24; duration: 2400; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 0.06; duration: 2800; easing.type: Easing.InOutSine }
+                    }
+                }
+            }
+
+            // Hangman sketch revealed behind the dialog
+            Item {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: 24
+                width: 260
+                height: 300
+                opacity: root.dialogOpen ? 0.18 : 0.72
+
+                Behavior on opacity {
+                    NumberAnimation { duration: BlackspaceTheme.smoothMs; easing.type: Easing.OutCubic }
+                }
+
+                Canvas {
+                    id: hangmanCanvas
+                    anchors {
+                        top: parent.top
+                        horizontalCenter: parent.horizontalCenter
+                    }
+                    width: 220
+                    height: 240
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        ctx.strokeStyle = "#ffffff";
+                        ctx.lineCap = "round";
+                        ctx.lineJoin = "round";
+
+                        function scratchLine(x1, y1, x2, y2, w) {
+                            const j = [
+                                [0, 0, 0, 0, 0.85, w],
+                                [-1.1, 0.8, 1.2, -0.7, 0.42, w * 0.72],
+                                [1.0, -0.9, -0.8, 1.1, 0.30, w * 0.55]
+                            ];
+                            for (let i = 0; i < j.length; ++i) {
+                                ctx.globalAlpha = j[i][4];
+                                ctx.lineWidth = j[i][5];
+                                ctx.beginPath();
+                                ctx.moveTo(x1 + j[i][0], y1 + j[i][1]);
+                                ctx.lineTo(x2 + j[i][2], y2 + j[i][3]);
+                                ctx.stroke();
+                            }
+                        }
+
+                        // Gallows (slightly uneven, scratched)
+                        scratchLine(28, 226, 146, 223, 2.3);
+                        scratchLine(68, 225, 66, 22, 2.4);
+                        scratchLine(65, 23, 158, 25, 2.2);
+                        scratchLine(67, 58, 102, 23, 1.8);
+
+                        // Rope & noose knot
+                        scratchLine(156, 25, 156, 56, 1.7);
+                        ctx.globalAlpha = 0.75;
+                        ctx.lineWidth = 1.6;
+                        ctx.beginPath();
+                        ctx.ellipse(156, 58, 5, 3, 0, 0, Math.PI * 2);
+                        ctx.stroke();
+
+                        // Faceless tilted head (no eyes)
+                        for (let i = 0; i < 2; ++i) {
+                            ctx.globalAlpha = i === 0 ? 0.85 : 0.38;
+                            ctx.lineWidth = i === 0 ? 2.0 : 1.3;
+                            ctx.beginPath();
+                            ctx.arc(154 + i * 1.2, 78 - i * 0.8, 19 + i * 0.6, 0, Math.PI * 2);
+                            ctx.stroke();
+                        }
+
+                        // Limp body & hanging limbs
+                        scratchLine(155, 97, 157, 156, 2.0);
+                        scratchLine(156, 109, 139, 146, 1.8);
+                        scratchLine(156, 109, 171, 148, 1.8);
+                        scratchLine(157, 156, 144, 202, 1.9);
+                        scratchLine(157, 156, 169, 204, 1.9);
+                    }
+                    Component.onCompleted: requestPaint()
+                }
+            }
+
             BlackspaceIsland {
                 id: previewIsland
                 anchors {
@@ -223,7 +328,7 @@ ShellRoot {
                 width: Math.min(640, parent.width - 48)
                 height: Math.min(440, parent.height - 140)
                 mode: "preview"
-                titleText: "Blackspace Preview"
+                titleText: "Hangman"
                 opacity: root.dialogOpen ? 1.0 : 0.0
                 scale: root.dialogOpen ? 1.0 : 0.94
                 visible: opacity > 0.01

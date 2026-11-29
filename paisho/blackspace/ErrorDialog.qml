@@ -247,8 +247,8 @@ Rectangle {
                     margins: 12
                 }
                 text: root.isPreview
-                    ? "Blackspace recovery preview. Press your close-window binding (Super + Q) at any time to return to Paithosh."
-                    : (root.summaryText !== "" ? root.summaryText : "Session recovery active. Inspect the log below or launch a terminal and browser to fix the configuration.")
+                    ? "Waiting for something to happen?"
+                    : (root.summaryText !== "" ? root.summaryText : "Something went wrong.")
                 font.family: BlackspaceTheme.fontSans
                 font.pixelSize: 12
                 color: root.isPreview ? BlackspaceTheme.textSub : BlackspaceTheme.dangerText
@@ -286,7 +286,7 @@ Rectangle {
                     color: BlackspaceTheme.textSub
                     selectionColor: Qt.rgba(BlackspaceTheme.text.r, BlackspaceTheme.text.g, BlackspaceTheme.text.b, 0.22)
                     selectedTextColor: BlackspaceTheme.text
-                    text: root.logText !== "" ? root.logText : (root.isPreview ? "No active incident — running interactive Blackspace preview." : "No diagnostic log output captured.")
+                    text: root.logText !== "" ? root.logText : (root.isPreview ? "Welcome to Black Space.\nYou have been living here for as long as you can remember." : "No log output.")
                 }
             }
 

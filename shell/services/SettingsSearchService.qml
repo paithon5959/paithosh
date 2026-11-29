@@ -165,7 +165,7 @@ QtObject {
             page: "system",
             pageLabel: "System",
             title: "Can i see inside?",
-            subtitle: "Preview Blackspace fallback shell (press your close-window binding to leave)",
+            subtitle: "Do you want to see?",
             keywords: "can i see inside blackspace fallback recovery paisho preview omori",
             icon: "eye"
         },
