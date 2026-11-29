@@ -59,6 +59,35 @@ fn has_shell_qml(dir: &Path) -> bool {
     dir.join("shell/shell.qml").is_file()
 }
 
+fn repo_root_from_hypr_lua() -> Option<PathBuf> {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".config"));
+    let lua_path = config_home.join("hypr/config/paithosh.lua");
+    let content = fs::read_to_string(lua_path).ok()?;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("root") {
+            let rest = rest.trim_start();
+            if let Some(after_eq) = rest.strip_prefix('=') {
+                let val = after_eq.trim().trim_end_matches(',').trim();
+                let unquoted = val
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| val.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
+                if let Some(p) = unquoted {
+                    let pb = PathBuf::from(p);
+                    if has_shell_qml(&pb) {
+                        return Some(pb);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn resolve_paths(explicit_repo: Option<&Path>) -> Paths {
     let repo_root = if let Some(explicit) = explicit_repo {
         explicit.to_path_buf()
@@ -73,6 +102,9 @@ pub fn resolve_paths(explicit_repo: Option<&Path>) -> Paths {
                     break;
                 }
             }
+        }
+        if found.is_none() {
+            found = repo_root_from_hypr_lua();
         }
         if found.is_none()
             && let Ok(cwd) = env::current_dir()
