@@ -620,10 +620,12 @@ if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
         echo "[paithosh] Building paisho supervisor..."
         if cargo build --release --manifest-path "${REPO_ROOT}/paisho/Cargo.toml"; then
             mkdir -p "$LOCAL_BIN"
+            chmod +x "$PAISHO_BIN"
             ln -sf "$PAISHO_BIN" "${LOCAL_BIN}/paisho"
             echo "[paithosh] Installed ${LOCAL_BIN}/paisho"
+            run_privileged rm -f /usr/local/bin/paisho >/dev/null 2>&1 || true
+            run_privileged install -Dm755 "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
             if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
-                run_privileged ln -sf "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
                 run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
             fi
         else
