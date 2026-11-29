@@ -1140,7 +1140,8 @@ PanelWindow {
                         id: slotKde
                         open: (shellState.kdeSlotOpen || root.dropHovered) && !root.isSearchOnThisScreen
                         readonly property bool showTransferBar: KdeConnectService.transferActive && !root.dropHovered && (effectiveTone === "info" || effectiveTone === "ok")
-                        maxSlotWidth: showTransferBar ? 380 : 340
+                        readonly property bool showOpenChip: shellState.kdeCanOpen && !root.dropHovered && !showTransferBar
+                        maxSlotWidth: (showTransferBar || showOpenChip) ? 380 : 340
 
                         readonly property string effectiveTone: root.dropHovered
                             ? (KdeConnectService.hasAnyOnline ? "info" : "warn")
@@ -1162,7 +1163,9 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             sourceName: slotKde.effectiveTone === "info"
                                 ? (root.dropHovered ? "smartphone" : "refresh")
-                                : ((slotKde.effectiveTone === "warn" || slotKde.effectiveTone === "error") ? "alert-triangle" : "smartphone")
+                                : ((slotKde.effectiveTone === "warn" || slotKde.effectiveTone === "error")
+                                    ? "alert-triangle"
+                                    : (slotKde.showOpenChip ? "download" : "smartphone"))
                             iconSize: 16
                             color: slotKde.slotTint
 
@@ -1188,9 +1191,19 @@ PanelWindow {
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            width: Math.min(implicitWidth, slotKde.showTransferBar ? 210 : 280)
+                            width: Math.min(implicitWidth, (slotKde.showTransferBar || slotKde.showOpenChip) ? 210 : 280)
 
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                            MouseArea {
+                                id: kdeTextMouse
+                                anchors.fill: parent
+                                enabled: slotKde.showOpenChip
+                                hoverEnabled: true
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onContainsMouseChanged: shellState.kdeSlotHovered = containsMouse || kdeOpenChipMouse.containsMouse
+                                onClicked: shellState.openKdeIncomingFile()
+                            }
                         }
 
                         Item { visible: slotKde.showTransferBar; width: 8; height: 1 }
@@ -1207,6 +1220,58 @@ PanelWindow {
                             font.weight: Font.DemiBold
 
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+
+                        Item { visible: slotKde.showOpenChip; width: 8; height: 1 }
+
+                        Rectangle {
+                            id: kdeOpenChip
+                            visible: slotKde.showOpenChip
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: kdeOpenChipRow.implicitWidth + 16
+                            height: 24
+                            radius: 10
+                            clip: true
+                            color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, kdeOpenChipMouse.containsMouse ? 0.24 : 0.14)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, kdeOpenChipMouse.containsMouse ? 0.55 : 0.38)
+                            scale: kdeOpenChipMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                            Row {
+                                id: kdeOpenChipRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "View"
+                                    color: Theme.ok
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+
+                                SvgIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    sourceName: "external-link"
+                                    iconSize: 11
+                                    color: Theme.ok
+                                }
+                            }
+
+                            MouseArea {
+                                id: kdeOpenChipMouse
+                                anchors.fill: parent
+                                enabled: slotKde.showOpenChip
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onContainsMouseChanged: shellState.kdeSlotHovered = containsMouse || kdeTextMouse.containsMouse
+                                onClicked: shellState.openKdeIncomingFile()
+                            }
                         }
 
                         Item { width: 14; height: 1 }

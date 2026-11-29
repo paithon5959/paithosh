@@ -15,7 +15,7 @@ Singleton {
     readonly property int unreadCount: historyList.length
     readonly property bool hasUnreadBadge: previewNotifActive || (!dnd && unreadCount > 0)
 
-    signal kdeIncomingFile(string title, string detail, bool finished)
+    signal kdeIncomingFile(string title, string detail, bool finished, string filePath, var notifObj)
 
     NotificationServer {
         id: server
@@ -40,7 +40,18 @@ Singleton {
                 const combined = (entry.summary + " " + entry.body).toLowerCase();
                 if (/receiv|transfer|incoming|saved|shared|file:\/\//.test(combined)) {
                     const isFinished = !/receiving|in progress|transferring/.test(combined);
-                    root.kdeIncomingFile(entry.summary, entry.body, isFinished);
+                    let parsedPath = "";
+                    const rawText = (entry.body || "") + " " + (entry.summary || "");
+                    const uriMatch = rawText.match(/file:\/\/[^\s"'<>]+/i);
+                    if (uriMatch) {
+                        let p = uriMatch[0].replace(/^file:\/\//i, "");
+                        try { p = decodeURIComponent(p); } catch (e) {}
+                        parsedPath = p;
+                    } else {
+                        const absMatch = rawText.match(/\/(?:home|tmp|run|media|mnt)\/[^\s"'<>]+/);
+                        if (absMatch) parsedPath = absMatch[0];
+                    }
+                    root.kdeIncomingFile(entry.summary, entry.body, isFinished, parsedPath, notif);
                 }
             }
             if (!root.dnd && !notif.lastGeneration) {

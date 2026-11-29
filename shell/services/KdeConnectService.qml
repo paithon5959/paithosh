@@ -112,6 +112,7 @@ Singleton {
 
     signal dropStatusChanged(bool active, string message, string tone)
     signal transferStarted()
+    signal incomingFileReceived(string filePath, string deviceId)
     signal openKdeTabRequested()
     signal mountPathReady(string mountPath, string deviceId)
     signal settingsChanged()
@@ -1020,5 +1021,52 @@ Singleton {
         running: true
         repeat: false
         onTriggered: root.refresh(false)
+    }
+
+    // Listen to KDE Connect's D-Bus shareReceived(url) signal directly (kdeconnectd does not emit org.freedesktop.Notifications for incoming files)
+    Process {
+        id: shareMonitorProc
+        property bool expectShareUrl: false
+        property string pendingDeviceId: ""
+        command: ["stdbuf", "-oL", "dbus-monitor", "--session", "type='signal',interface='org.kde.kdeconnect.device.share',member='shareReceived'"]
+        running: true
+        stdout: SplitParser {
+            onRead: function(line) {
+                const s = String(line || "");
+                if (s.indexOf("interface=org.kde.kdeconnect.device.share") !== -1 && s.indexOf("member=shareReceived") !== -1) {
+                    shareMonitorProc.expectShareUrl = true;
+                    const mDev = s.match(/path=\/modules\/kdeconnect\/devices\/([^/\s;]+)\/share/);
+                    shareMonitorProc.pendingDeviceId = mDev ? mDev[1] : "";
+                    return;
+                }
+                if (s.startsWith("signal ") || s.startsWith("method ")) {
+                    shareMonitorProc.expectShareUrl = false;
+                    return;
+                }
+                if (!shareMonitorProc.expectShareUrl) return;
+                const mStr = s.match(/^\s*string\s+"(.*)"\s*$/);
+                if (!mStr) return;
+                shareMonitorProc.expectShareUrl = false;
+                let raw = mStr[1].replace(/\\"/g, "\"").replace(/\\\\/g, "\\").trim();
+                if (!raw) return;
+                if (raw.toLowerCase().startsWith("file://")) {
+                    raw = raw.slice(7);
+                    try { raw = decodeURIComponent(raw); } catch (e) {}
+                }
+                root.incomingFileReceived(raw, shareMonitorProc.pendingDeviceId);
+            }
+        }
+        onExited: function() {
+            shareMonitorRestartTimer.restart();
+        }
+    }
+
+    Timer {
+        id: shareMonitorRestartTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!shareMonitorProc.running) shareMonitorProc.running = true;
+        }
     }
 }

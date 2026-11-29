@@ -814,9 +814,14 @@ ShellRoot {
         }
 
         function notifyStatus(message) {
+            kdeCanOpen = false;
+            kdeIncomingPath = "";
+            kdeIncomingName = "";
+            kdeIncomingNotif = null;
             kdeSlotTone = "ok";
             kdeText = message;
             kdeSlotOpen = true;
+            statusHideTimer.interval = 2500;
             statusHideTimer.restart();
             const lower = (message || "").toLowerCase();
             if (lower.indexOf("screenshot") !== -1 || lower.indexOf("region") !== -1 || lower.indexOf("window") !== -1) {
@@ -1327,6 +1332,69 @@ ShellRoot {
         property bool kdeSlotOpen: false
         property string kdeSlotTone: "ok"
         property string kdeText: ""
+        property bool kdeCanOpen: false
+        property bool kdeSlotHovered: false
+        property string kdeIncomingPath: ""
+        property string kdeIncomingName: ""
+        property var kdeIncomingNotif: null
+        property string _lastKdeIncomingKey: ""
+        property double _lastKdeIncomingTs: 0
+
+        function showKdeIncomingFile(filePath, fallbackTitle, finished, notifObj) {
+            const cleanPath = String(filePath || "").replace(/^file:\/\//i, "").trim();
+            const rawLabel = cleanPath !== "" ? cleanPath : String(fallbackTitle || "file").replace(/^file:\/\//i, "").trim();
+            const shortName = rawLabel.indexOf("/") !== -1 ? (rawLabel.split("/").filter(Boolean).pop() || rawLabel) : rawLabel;
+            const nowMs = Date.now();
+            const key = (finished ? "1:" : "0:") + (cleanPath || shortName);
+            if (key === _lastKdeIncomingKey && (nowMs - _lastKdeIncomingTs) < 1500) return;
+            _lastKdeIncomingKey = key;
+            _lastKdeIncomingTs = nowMs;
+
+            kdeSlotTone = finished ? "ok" : "info";
+            kdeText = (finished ? "Received " : "Receiving ") + shortName;
+            kdeIncomingPath = cleanPath;
+            kdeIncomingName = shortName;
+            kdeIncomingNotif = notifObj || null;
+            kdeCanOpen = finished;
+            kdeSlotOpen = true;
+            statusHideTimer.interval = finished ? 6500 : 4000;
+            statusHideTimer.restart();
+            if (KdeConnectService.dropSoundEnabled) {
+                if (finished) SoundService.playTransferDone();
+                else SoundService.playTransferStart();
+            }
+        }
+
+        function openKdeIncomingFile() {
+            if (!kdeCanOpen) return;
+            const path = (kdeIncomingPath || "").trim();
+            const name = (kdeIncomingName || "").trim();
+            const notif = kdeIncomingNotif;
+            kdeCanOpen = false;
+            kdeSlotHovered = false;
+            kdeIncomingPath = "";
+            kdeIncomingName = "";
+            kdeIncomingNotif = null;
+            kdeSlotOpen = false;
+            statusHideTimer.stop();
+            SoundService.playIconPop();
+
+            if (path !== "") {
+                Quickshell.execDetached(["sh", "-c", "p=\"$1\"; if [ -e \"$p\" ]; then xdg-open \"$p\"; else xdg-open \"$HOME/Downloads\"; fi", "--", path]);
+                return;
+            }
+            if (notif && notif.actions && notif.actions.length > 0) {
+                try {
+                    notif.actions[0].invoke();
+                    return;
+                } catch (e) {}
+            }
+            if (name !== "") {
+                Quickshell.execDetached(["sh", "-c", "n=\"$1\"; if [ -e \"$HOME/Downloads/$n\" ]; then xdg-open \"$HOME/Downloads/$n\"; else xdg-open \"$HOME/Downloads\"; fi", "--", name]);
+                return;
+            }
+            Quickshell.execDetached(["xdg-open", (Quickshell.env("HOME") || "") + "/Downloads"]);
+        }
 
         property bool inputSlotOpen: false
         property string inputSlotKind: "capslock" // "capslock" | "fcitx"
@@ -1959,7 +2027,18 @@ ShellRoot {
     Timer {
         id: statusHideTimer
         interval: 2500
-        onTriggered: stateObj.kdeSlotOpen = false
+        onTriggered: {
+            if (stateObj.kdeSlotHovered && stateObj.kdeCanOpen) {
+                statusHideTimer.interval = 1800;
+                statusHideTimer.restart();
+                return;
+            }
+            stateObj.kdeSlotOpen = false;
+            stateObj.kdeCanOpen = false;
+            stateObj.kdeIncomingPath = "";
+            stateObj.kdeIncomingName = "";
+            stateObj.kdeIncomingNotif = null;
+        }
     }
 
     Timer {
@@ -2167,8 +2246,17 @@ ShellRoot {
                 SoundService.playTransferStart();
             }
         }
+        function onIncomingFileReceived(filePath, deviceId) {
+            stateObj.showKdeIncomingFile(filePath, filePath, true, null);
+        }
         function onDropStatusChanged(active, message, tone) {
-            if (active) statusHideTimer.stop();
+            if (active) {
+                statusHideTimer.stop();
+                stateObj.kdeCanOpen = false;
+                stateObj.kdeIncomingPath = "";
+                stateObj.kdeIncomingName = "";
+                stateObj.kdeIncomingNotif = null;
+            }
             stateObj.kdeSlotTone = tone || "ok";
             stateObj.kdeSlotOpen = active;
             stateObj.kdeText = message;
@@ -2201,18 +2289,9 @@ ShellRoot {
 
     Connections {
         target: NotificationService
-        function onKdeIncomingFile(title, detail, finished) {
-            const raw = (detail && detail.trim() !== "") ? detail.trim() : (title || "file");
-            const clean = raw.replace(/^file:\/\//i, "");
-            const shortName = clean.indexOf("/") !== -1 ? (clean.split("/").filter(Boolean).pop() || clean) : clean;
-            stateObj.kdeSlotTone = finished ? "ok" : "info";
-            stateObj.kdeText = (finished ? "Received " : "Receiving ") + shortName;
-            stateObj.kdeSlotOpen = true;
-            statusHideTimer.restart();
-            if (KdeConnectService.dropSoundEnabled) {
-                if (finished) SoundService.playTransferDone();
-                else SoundService.playTransferStart();
-            }
+        function onKdeIncomingFile(title, detail, finished, filePath, notifObj) {
+            const fallback = (detail && detail.trim() !== "") ? detail.trim() : (title || "file");
+            stateObj.showKdeIncomingFile(filePath, fallback, finished, notifObj);
         }
     }
 
@@ -2527,6 +2606,11 @@ ShellRoot {
 
         function triggerKdeDrop(fileName: string): void {
             KdeConnectService.sendFile(fileName);
+        }
+
+        function triggerKdeIncoming(filePath: string): void {
+            const p = (filePath && filePath.trim() !== "") ? filePath.trim() : ((Quickshell.env("HOME") || "") + "/Downloads");
+            NotificationService.kdeIncomingFile("File received", p, true, p, null);
         }
 
         function notifyRemoteInput(state: string, message: string): void {
