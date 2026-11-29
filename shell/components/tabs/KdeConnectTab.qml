@@ -43,10 +43,7 @@ Item {
                 flash: "Opening...",
                 icon: "folder",
                 requiresOnline: true,
-                act: function() {
-                    if (root.shellState) root.shellState.closePopovers();
-                    KdeConnectService.browseFiles("");
-                }
+                act: function() { KdeConnectService.browseFiles(""); }
             },
             {
                 label: "Lock Phone",

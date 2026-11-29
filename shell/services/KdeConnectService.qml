@@ -840,9 +840,12 @@ Singleton {
     function browseFiles(targetId) {
         const id = _resolveTargetId(targetId);
         if (!id) { root.lastError = "No connected device selected"; return; }
-        _enqueueAction(["-d", id, "--mount"], "", function(mounted) {
+        _enqueueAction(["-d", id, "--mount"], "", function(mounted, _out, err) {
             if (!mounted) {
-                Quickshell.execDetached(["xdg-open", "kdeconnect://" + id]);
+                const e = String(err || "").toLowerCase();
+                if (e.indexOf("/sftp") !== -1 || e.indexOf("no such object path") !== -1) {
+                    root.lastError = "SFTP not available on " + root.deviceName + " (enable Filesystem expose on phone; unsupported on iOS)";
+                }
                 return;
             }
             _enqueueAction(["-d", id, "--get-mount-point"], "", function(ok, out) {
@@ -861,7 +864,7 @@ Singleton {
                     root.lastActionText = "Mounted " + root.deviceName;
                     root.mountPathReady(mountPath, id);
                 } else {
-                    Quickshell.execDetached(["xdg-open", "kdeconnect://" + id]);
+                    root.lastError = "Could not resolve mount point for " + root.deviceName;
                 }
             });
         });
