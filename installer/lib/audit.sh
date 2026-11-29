@@ -182,7 +182,7 @@ audit_json() {
         "optional|notify-send|bin:notify-send|Libnotify"
     )
 
-    python3 - "$distro_id" "$family" "$pkg_mgr" "$pretty_name" "$hypr_exists" "$hypr_files" "$hypr_kind" "$hypr_managed" "$hypr_lua_supported" "$paithosh_exists" "$polkit_active" "$sudo_not_required" "$copr_enabled_flag" "${specs[@]}" <<'PY'
+    python3 -P - "$distro_id" "$family" "$pkg_mgr" "$pretty_name" "$hypr_exists" "$hypr_files" "$hypr_kind" "$hypr_managed" "$hypr_lua_supported" "$paithosh_exists" "$polkit_active" "$sudo_not_required" "$copr_enabled_flag" "${specs[@]}" <<'PY'
 import glob, json, os, shutil, subprocess, sys
 
 distro_id, family, pkg_mgr, pretty, hypr_exists, hypr_files, hypr_kind, hypr_managed, hypr_lua_supported, paithosh_exists, polkit_active, sudo_not_required, copr_enabled_flag = sys.argv[1:14]

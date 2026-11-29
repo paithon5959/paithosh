@@ -289,7 +289,7 @@ Singleton {
         property var _callback: null
         command: [
             "sh", "-c",
-            "command -v hyprcursor-util >/dev/null 2>&1 && python3 -c 'import cairo, gi; gi.require_version(\"Rsvg\", \"2.0\"); from gi.repository import Rsvg' >/dev/null 2>&1"
+            "command -v hyprcursor-util >/dev/null 2>&1 && python3 -P -c 'import cairo, gi; gi.require_version(\"Rsvg\", \"2.0\"); from gi.repository import Rsvg' >/dev/null 2>&1"
         ]
         onExited: (code) => {
             root.depsReady = (code === 0);

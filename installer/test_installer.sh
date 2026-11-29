@@ -138,6 +138,18 @@ PY
     local vrc=0
     bash "$REPO_ROOT/installer/lib/audit.sh" --verify-pkgs "paithosh-nonexistent-pkg-xyz" >/dev/null 2>&1 || vrc=$?
     [[ "$vrc" -ne 0 ]]
+    # Deleted CWD must not break gi/Rsvg Python probes (pkgutil.extend_path on '')
+    python3 - "$REPO_ROOT/installer/lib/audit.sh" <<'PY'
+import json, os, subprocess, sys, tempfile
+audit_sh = sys.argv[1]
+normal = {p["id"]: p["installed"] for p in json.loads(subprocess.check_output(["bash", audit_sh, "--json"], text=True))["packages"]}
+d = tempfile.mkdtemp(prefix="paithosh-deleted-cwd-")
+os.chdir(d)
+os.rmdir(d)
+deleted = {p["id"]: p["installed"] for p in json.loads(subprocess.check_output(["bash", audit_sh, "--json"], text=True, stderr=subprocess.DEVNULL))["packages"]}
+assert deleted["cursor-render"] == normal["cursor-render"], (deleted["cursor-render"], normal["cursor-render"])
+assert deleted["portal-py"] == normal["portal-py"], (deleted["portal-py"], normal["portal-py"])
+PY
     echo "  PASS: 4-distro audit mappings, unknown fallback, polkit probe & verify-pkgs verified"
 
     echo "[3/7] Checking install_cli.sh --dry-run piped flow..."
