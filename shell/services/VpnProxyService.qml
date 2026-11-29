@@ -96,7 +96,14 @@ Singleton {
             title,
             desc,
             target.active ? "Disconnect" : "Connect",
-            ["wg-quick", action, target.path],
+            [
+                "bash", "-c",
+                "wg-quick \"$1\" \"$2\" || exit $?; " +
+                "ss -4 -tK state established 'not dst 127.0.0.0/8 and not dst 192.168.0.0/16 and not dst 10.0.0.0/8 and not dst 172.16.0.0/12' >/dev/null 2>&1 || true; " +
+                "ss -4 -uK state established 'not dst 127.0.0.0/8 and not dst 192.168.0.0/16 and not dst 10.0.0.0/8 and not dst 172.16.0.0/12 and dport = :443' >/dev/null 2>&1 || true; " +
+                "resolvectl flush-caches >/dev/null 2>&1 || true",
+                "sh", action, target.path
+            ],
             (ok, parsed, out, err, code) => {
                 root.busy = false;
                 root.busyTunnel = "";
