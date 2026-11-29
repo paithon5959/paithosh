@@ -1066,7 +1066,7 @@ PanelWindow {
                         id: slotKde
                         open: (shellState.kdeSlotOpen || root.dropHovered) && !root.isSearchOnThisScreen
                         readonly property bool showTransferBar: KdeConnectService.transferActive && !root.dropHovered && (effectiveTone === "info" || effectiveTone === "ok")
-                        maxSlotWidth: showTransferBar ? 380 : 340
+                        maxSlotWidth: showTransferBar ? 430 : 340
 
                         readonly property string effectiveTone: root.dropHovered
                             ? (KdeConnectService.hasAnyOnline ? "info" : "warn")
@@ -1147,12 +1147,12 @@ PanelWindow {
                         Text {
                             visible: slotKde.showTransferBar
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 38
-                            horizontalAlignment: Text.AlignRight
-                            text: Math.round(root.shownKdePct) + "%"
+                            text: KdeConnectService.transferSpeedText !== ""
+                                ? (KdeConnectService.transferSpeedText + " • " + Math.round(root.shownKdePct) + "%")
+                                : (Math.round(root.shownKdePct) + "%")
                             color: KdeConnectService.sending ? Theme.accent : Theme.ok
                             font.family: Theme.fontMono
-                            font.pixelSize: 13
+                            font.pixelSize: 12
                             font.weight: Font.DemiBold
 
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }

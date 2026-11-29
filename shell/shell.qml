@@ -2540,6 +2540,10 @@ ShellRoot {
             }
         }
 
+        function setKdeTransferProgress(state: string, percent: string, message: string): void {
+            KdeConnectService.applyExternalTransferProgress(state, parseInt(percent, 10) || 0, message);
+        }
+
         function triggerPackageUpdate(count: int): void {
             PackageService.triggerPreviewUpdates(count);
         }

@@ -35,6 +35,11 @@ REMOTE_DESKTOP_IFACE = "org.freedesktop.impl.portal.RemoteDesktop"
 SESSION_IFACE = "org.freedesktop.impl.portal.Session"
 REQUEST_IFACE = "org.freedesktop.impl.portal.Request"
 PROPS_IFACE = "org.freedesktop.DBus.Properties"
+JOBVIEW_SERVER_IFACE = "org.kde.JobViewServer"
+JOBVIEW_SERVER_V2_IFACE = "org.kde.JobViewServerV2"
+KUISERVER_IFACE = "org.kde.kuiserver"
+JOBVIEW_V2_IFACE = "org.kde.JobViewV2"
+JOBVIEW_V3_IFACE = "org.kde.JobViewV3"
 SHELL_QML = str(Path(__file__).resolve().parent.parent / "shell.qml")
 LOG_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"paithosh-file-portal-{os.getuid()}.log")
 
@@ -1190,12 +1195,143 @@ class UInputDevice:
             self._fd = -1
 
 
+class JobViewObject(dbus.service.Object):
+    """Receives real byte-level KJob progress from kdeconnectd (KF6 org.kde.JobViewV3)."""
+
+    def __init__(self, bus, object_path: str, app_name: str, on_done):
+        super().__init__(bus, object_path)
+        self._app_name = app_name
+        low = app_name.lower()
+        self._is_kdeconnect = ("kdeconnect" in low) or ("kde connect" in low)
+        self._on_done = on_done
+        self._percent = 0
+        self._speed_bps = 0
+        self._total_bytes = 0
+        self._processed_bytes = 0
+        self._info = ""
+        self._last_ipc = 0.0
+        self._logged_keys = False
+        log(f"JobView.requestView app={app_name!r} matched={self._is_kdeconnect} path={object_path}")
+        if self._is_kdeconnect:
+            self._emit_ipc("progress", 0, "", force=True)
+
+    @staticmethod
+    def _fmt_speed(bps: int) -> str:
+        if bps <= 0:
+            return ""
+        if bps >= 1024 * 1024:
+            return f"{bps / (1024 * 1024):.1f} MB/s"
+        if bps >= 1024:
+            return f"{bps / 1024:.0f} KB/s"
+        return f"{bps} B/s"
+
+    def _emit_ipc(self, state: str, percent: int, message: str, force: bool = False) -> None:
+        if not self._is_kdeconnect:
+            return
+        now = time.monotonic()
+        if not force and state == "progress" and (now - self._last_ipc) < 0.15:
+            return
+        self._last_ipc = now
+        speed_txt = self._fmt_speed(self._speed_bps) if state == "progress" else ""
+        payload = f"{message}|{speed_txt}" if speed_txt else message
+        subprocess.Popen(
+            ["qs", "ipc", "-p", SHELL_QML, "call", "paithosh", "setKdeTransferProgress", state, str(int(percent)), payload],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    @dbus.service.method(JOBVIEW_V3_IFACE, in_signature="a{sv}", out_signature="")
+    def update(self, properties):
+        props = dict(properties or {})
+        if self._is_kdeconnect and not self._logged_keys:
+            self._logged_keys = True
+            log(f"JobViewV3.update keys={sorted(props.keys())}")
+        if "infoMessage" in props and props["infoMessage"]:
+            self._info = str(props["infoMessage"])
+        for k in ("descriptionValue1", "descriptionValue2"):
+            if k in props and props[k]:
+                val = str(props[k])
+                if "/" in val or "file://" in val or not self._info:
+                    self._info = os.path.basename(val.replace("file://", "")) or val
+        if "totalBytes" in props:
+            self._total_bytes = max(0, int(props["totalBytes"]))
+        if "processedBytes" in props:
+            self._processed_bytes = max(0, int(props["processedBytes"]))
+        if "speed" in props:
+            self._speed_bps = max(0, int(props["speed"]))
+        if "percent" in props:
+            self._percent = max(0, min(100, int(props["percent"])))
+        elif self._total_bytes > 0:
+            self._percent = max(0, min(100, int((self._processed_bytes * 100) // self._total_bytes)))
+        self._emit_ipc("progress", self._percent, self._info)
+
+    @dbus.service.method(JOBVIEW_V3_IFACE, in_signature="usa{sv}", out_signature="")
+    def terminate(self, error_code, error_message, hints):
+        err = str(error_message or "").strip()
+        log(f"JobViewV3.terminate code={int(error_code)} err={err!r} pct={self._percent}")
+        if int(error_code) != 0 or err:
+            self._emit_ipc("error", self._percent, err or f"Transfer failed ({int(error_code)})", force=True)
+        else:
+            self._emit_ipc("done", 100, self._info, force=True)
+        if self._on_done:
+            self._on_done()
+
+
+class JobViewServer(dbus.service.Object):
+    """Lightweight org.kde.kuiserver + org.kde.JobViewServerV2 bridge for KDE Connect progress."""
+
+    def __init__(self, bus):
+        super().__init__(bus, "/JobViewServer")
+        self._bus = bus
+        self._seq = 0
+        self._views = {}
+
+    @dbus.service.method(KUISERVER_IFACE, in_signature="", out_signature="b")
+    def requiresJobTracker(self):
+        return dbus.Boolean(True)
+
+    @dbus.service.method(KUISERVER_IFACE, in_signature="ss", out_signature="")
+    def registerService(self, service, object_path):
+        pass
+
+    @dbus.service.method(KUISERVER_IFACE, in_signature="", out_signature="")
+    def emitJobUrlsChanged(self):
+        pass
+
+    @dbus.service.signal(KUISERVER_IFACE, signature="b")
+    def requiresJobTrackerChanged(self, requires):
+        pass
+
+    @dbus.service.method(JOBVIEW_SERVER_V2_IFACE, in_signature="sia{sv}", out_signature="o")
+    def requestView(self, desktop_file_name, capabilities, hints):
+        self._seq += 1
+        path = f"/JobViewServer/JobView_{self._seq}"
+
+        def cleanup():
+            obj = self._views.pop(path, None)
+            if obj:
+                try:
+                    obj.remove_from_connection()
+                except Exception:
+                    pass
+
+        self._views[path] = JobViewObject(self._bus, path, str(desktop_file_name or ""), cleanup)
+        return dbus.ObjectPath(path)
+
+
 def main():
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
     _name = dbus.service.BusName(BUS_NAME, bus)
     _portal = FileChooserPortal(bus)
-    log(f"Started {BUS_NAME} at {OBJECT_PATH}")
+    _kui_names = []
+    for kname in ("org.kde.kuiserver", "org.kde.JobViewServer"):
+        try:
+            _kui_names.append(dbus.service.BusName(kname, bus))
+        except Exception as exc:
+            log(f"Could not claim {kname}: {exc}")
+    _job_server = JobViewServer(bus)
+    log(f"Started {BUS_NAME} at {OBJECT_PATH} (+ JobViewServer)")
     loop = GLib.MainLoop()
     loop.run()
 

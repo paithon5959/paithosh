@@ -14,9 +14,10 @@ Singleton {
     property bool scanning: false
     property bool sending: false
     property bool busy: false
-    // ponytail: kdeconnect-cli --share emits no byte progress; single-file in-flight % is eased asynchronously (upgrade to KIO JobView D-Bus if byte-exact progress is needed)
     property bool transferActive: false
+    property bool _externalJobActive: false
     property real transferProgress: 0.0
+    property string transferSpeedText: ""
     readonly property int transferPct: Math.max(0, Math.min(100, Math.round(transferProgress)))
     property string localDeviceId: ""
     property string lastActionText: ""
@@ -96,6 +97,18 @@ Singleton {
     property string _shareLastErr: ""
     property var _actionQueue: []
     property bool _actionBusy: false
+    property bool _watchActive: false
+    property bool _ssBusy: false
+    property bool _sockSeen: false
+    property bool _cliDone: false
+    property int _sockGone: 0
+    property double _cliDoneAt: 0
+    property double _lastTs: 0
+    property double _lastBytes: 0
+    property double _lastSum: 0
+    property double _speedEma: 0
+    property double _watchTotal: 0
+    property var _sockMax: ({})
 
     signal dropStatusChanged(bool active, string message, string tone)
     signal transferStarted()
@@ -161,12 +174,131 @@ Singleton {
         }
     }
 
-    function _runCli(cliArgs, cb) {
+    function _runCmd(argv, cb) {
         cliProcComp.createObject(root, {
-            command: ["env", "LC_ALL=C.UTF-8", "kdeconnect-cli"].concat(cliArgs || []),
+            command: argv,
             cb: cb || null,
             running: true
         });
+    }
+
+    function _runCli(cliArgs, cb) {
+        root._runCmd(["env", "LC_ALL=C.UTF-8", "kdeconnect-cli"].concat(cliArgs || []), cb);
+    }
+
+    // ---- Real transfer tracking ----
+    // Measured: `kdeconnect-cli --share` exits in <100ms and kdeconnectd never reports upload progress to
+    // kuiserver/JobView (0 D-Bus calls during a 100 MB send). The only real signal is kdeconnectd's payload
+    // TCP socket (ports 1739-1764): `bytes_acked` grows with the data actually delivered to the phone.
+    // ponytail: send direction only (total = stat size of shared files); receive % needs the packet's payloadSize.
+    function _fmtSpeed(bps) {
+        if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
+        if (bps >= 1024) return Math.round(bps / 1024) + " KB/s";
+        return bps > 0 ? (Math.round(bps) + " B/s") : "";
+    }
+
+    function _parseSockets(out) {
+        const lines = String(out || "").split(/\r?\n/);
+        const res = [];
+        let key = "";
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i];
+            if (line.trim() === "") continue;
+            if (/^\s/.test(line)) {
+                if (key === "") continue;
+                const m = line.match(/bytes_acked:(\d+)/);
+                res.push({ key: key, acked: m ? parseInt(m[1], 10) : 0 });
+                key = "";
+            } else {
+                const t = line.trim().split(/\s+/);
+                key = t.length >= 5 ? t[4] : "";
+            }
+        }
+        return res;
+    }
+
+    function _startWatch(totalBytes) {
+        root._watchTotal = Math.max(0, totalBytes);
+        root._sockMax = ({});
+        root._sockSeen = false;
+        root._sockGone = 0;
+        root._cliDone = false;
+        root._cliDoneAt = 0;
+        root._lastBytes = 0;
+        root._lastTs = 0;
+        root._speedEma = 0;
+        root.transferSpeedText = "";
+        root.transferProgress = 1.0;
+        root._watchActive = true;
+    }
+
+    function _stopWatch() {
+        root._watchActive = false;
+    }
+
+    function _pollSockets() {
+        if (!root._watchActive || root._ssBusy) return;
+        root._ssBusy = true;
+        root._runCmd(["ss", "-tinH", "( sport >= :1739 and sport <= :1764 )"], function(ok, out) {
+            root._ssBusy = false;
+            if (!root._watchActive) return;
+            root._onSockPoll(ok ? root._parseSockets(out) : []);
+        });
+    }
+
+    function _onSockPoll(socks) {
+        const now = Date.now();
+        if (socks.length > 0) {
+            root._sockSeen = true;
+            root._sockGone = 0;
+            let sum = 0;
+            for (let i = 0; i < socks.length; ++i) {
+                if (socks[i].acked > (root._sockMax[socks[i].key] || 0)) root._sockMax[socks[i].key] = socks[i].acked;
+            }
+            for (const k in root._sockMax) sum += root._sockMax[k];
+            root._lastSum = sum;
+
+            if (root._lastTs > 0) {
+                const dt = (now - root._lastTs) / 1000;
+                if (dt > 0.05) {
+                    const inst = Math.max(0, (sum - root._lastBytes) / dt);
+                    root._speedEma = root._speedEma > 0 ? (root._speedEma * 0.6 + inst * 0.4) : inst;
+                    root._lastTs = now;
+                    root._lastBytes = sum;
+                }
+            } else {
+                root._lastTs = now;
+                root._lastBytes = sum;
+            }
+
+            if (root._externalJobActive) return;
+            if (root._watchTotal > 0) {
+                const pct = Math.min(99.0, (sum / root._watchTotal) * 100.0);
+                if (pct > root.transferProgress) root.transferProgress = pct;
+            }
+            root.transferSpeedText = root._fmtSpeed(root._speedEma);
+        } else if (root._sockSeen) {
+            root._sockGone += 1;
+            if (root._sockGone >= 2 && root._cliDone) root._finishWatch();
+        } else if (root._cliDone && (now - root._cliDoneAt) > 3000) {
+            root._finishWatch();   // text/URL or tiny file: finished between polls
+        }
+    }
+
+    function _finishWatch() {
+        const interrupted = root._sockSeen && root._watchTotal > 0 && root._lastSum < root._watchTotal * 0.9;
+        root._stopWatch();
+        if (interrupted) {
+            root.sending = false;
+            root.transferSpeedText = "";
+            root.transferActive = false;
+            root.transferProgress = 0.0;
+            root.lastError = "Transfer interrupted";
+            root.dropStatusChanged(true, "Transfer interrupted", "error");
+            dropHideTimer.restart();
+            return;
+        }
+        root._finishShareFallback();
     }
 
     function _detectServiceFault(ok, outText, errText, exitCode) {
@@ -448,6 +580,7 @@ Singleton {
                 root._shareTarget = target;
                 root._shareQueue = root._shareQueue.concat(targets);
                 root._shareTotal += targets.length;
+                root._fileBytes(targets, function(n) { root._watchTotal += n; });
                 return;
             }
             root._shareTarget = target;
@@ -458,41 +591,120 @@ Singleton {
             root._shareLastBase = targets[0].baseName;
             root._shareLastErr = "";
             root.transferActive = true;
-            root.transferProgress = 14.0;
+            root.transferProgress = 1.0;
             root.sending = true;
-            root.transferStarted();
-            root._runNextShare();
+            root._fileBytes(targets, function(n) {
+                root._startWatch(n);
+                root.transferStarted();
+                root._runNextShare();
+            });
         });
+    }
+
+    function _fileBytes(targets, cb) {
+        const paths = [];
+        for (let i = 0; i < targets.length; ++i) {
+            if (targets[i].kind === "file") paths.push(targets[i].value);
+        }
+        if (paths.length === 0) { cb(0); return; }
+        root._runCmd(["stat", "-L", "-c", "%s", "--"].concat(paths), function(ok, out) {
+            let sum = 0;
+            const lines = String(out || "").split(/\r?\n/);
+            for (let i = 0; i < lines.length; ++i) {
+                const n = parseInt(lines[i], 10);
+                if (n > 0) sum += n;
+            }
+            cb(sum);
+        });
+    }
+
+    function applyExternalTransferProgress(state, percent, message) {
+        const st = String(state || "").toLowerCase();
+        const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+        const rawMsg = String(message || "").trim();
+        const pipeIdx = rawMsg.lastIndexOf("|");
+        const info = pipeIdx !== -1 ? rawMsg.slice(0, pipeIdx).trim() : rawMsg;
+        const speedTxt = pipeIdx !== -1 ? rawMsg.slice(pipeIdx + 1).trim() : "";
+        const tName = root._shareTarget ? root._shareTarget.name : root.deviceName;
+        const base = info !== "" ? info : root._shareLastBase;
+
+        dropHideTimer.stop();
+
+        if (st === "progress") {
+            root._externalJobActive = true;
+            if (!root.sending) {
+                root.sending = true;
+                root.transferStarted();
+            }
+            root.transferActive = true;
+            root.transferProgress = pct;
+            if (speedTxt !== "") root.transferSpeedText = speedTxt;
+            const lbl = base !== "" ? ("Transferring " + base) : ("Transferring → " + tName);
+            root.dropStatusChanged(true, lbl, "info");
+        } else if (st === "done") {
+            root._stopWatch();
+            root._externalJobActive = false;
+            root.sending = false;
+            root.transferActive = true;
+            root.transferProgress = 100.0;
+            root.transferSpeedText = "";
+            const msg = base !== "" ? ("Sent " + base + " → " + tName) : ("Transfer complete → " + tName);
+            root.lastActionText = msg;
+            root.lastError = "";
+            root.dropStatusChanged(true, msg, "ok");
+            dropHideTimer.restart();
+        } else if (st === "error") {
+            root._stopWatch();
+            root._externalJobActive = false;
+            root.sending = false;
+            root.transferActive = false;
+            root.transferProgress = 0.0;
+            root.transferSpeedText = "";
+            const msg = info !== "" ? info : ("Failed to send " + base);
+            root.lastError = msg;
+            root.dropStatusChanged(true, msg, "error");
+            dropHideTimer.restart();
+        }
+    }
+
+    function _finishShareFallback() {
+        if (root._externalJobActive) return;
+        root.sending = false;
+        const tName = root._shareTarget ? root._shareTarget.name : "phone";
+        let msg = "";
+        let tone = "ok";
+        if (root._shareFailed === 0) {
+            msg = root._shareTotal === 1
+                ? ("Sent " + root._shareLastBase + " → " + tName)
+                : ("Sent " + root._shareSent + " files → " + tName);
+            root.lastActionText = msg;
+            root.lastError = "";
+            root.transferProgress = 100.0;
+            tone = "ok";
+        } else if (root._shareSent > 0) {
+            msg = "Sent " + root._shareSent + "/" + root._shareTotal + " (" + root._shareFailed + " failed)";
+            root.lastError = root._shareLastErr || msg;
+            root.transferProgress = Math.round((root._shareSent / Math.max(1, root._shareTotal)) * 100);
+            tone = "warn";
+        } else {
+            msg = "Failed to send " + root._shareLastBase;
+            root.lastError = root._shareLastErr || msg;
+            root.transferActive = false;
+            root.transferProgress = 0.0;
+            tone = "error";
+        }
+        root.dropStatusChanged(true, msg, tone);
+        dropHideTimer.restart();
     }
 
     function _runNextShare() {
         if (root._shareQueue.length === 0) {
-            root.sending = false;
-            const tName = root._shareTarget ? root._shareTarget.name : "phone";
-            let msg = "";
-            let tone = "ok";
-            if (root._shareFailed === 0) {
-                msg = root._shareTotal === 1
-                    ? ("Sent " + root._shareLastBase + " → " + tName)
-                    : ("Sent " + root._shareSent + " files → " + tName);
-                root.lastActionText = msg;
-                root.lastError = "";
-                root.transferProgress = 100.0;
-                tone = "ok";
-            } else if (root._shareSent > 0) {
-                msg = "Sent " + root._shareSent + "/" + root._shareTotal + " (" + root._shareFailed + " failed)";
-                root.lastError = root._shareLastErr || msg;
-                root.transferProgress = Math.round((root._shareSent / Math.max(1, root._shareTotal)) * 100);
-                tone = "warn";
-            } else {
-                msg = "Failed to send " + root._shareLastBase;
-                root.lastError = root._shareLastErr || msg;
-                root.transferActive = false;
-                root.transferProgress = 0.0;
-                tone = "error";
+            root._cliDone = true;
+            root._cliDoneAt = Date.now();
+            if (root._shareFailed === root._shareTotal) {
+                root._stopWatch();
+                root._finishShareFallback();
             }
-            root.dropStatusChanged(true, msg, tone);
-            dropHideTimer.restart();
             return;
         }
 
@@ -500,11 +712,6 @@ Singleton {
         const doneCount = root._shareTotal - root._shareQueue.length;
         const target = root._shareTarget;
         root._shareLastBase = item.baseName;
-
-        const basePct = ((doneCount - 1) / Math.max(1, root._shareTotal)) * 100.0;
-        if (root.transferProgress < basePct + 8.0) {
-            root.transferProgress = Math.min(92.0, basePct + 8.0);
-        }
 
         const progMsg = root._shareTotal > 1
             ? ("Sending " + doneCount + "/" + root._shareTotal + " → " + target.name + "...")
@@ -520,8 +727,6 @@ Singleton {
                 root._shareLastErr = errTrim !== "" ? errTrim.split("\n")[0] : ("Unable to share " + item.baseName);
             } else {
                 root._shareSent += 1;
-                const completedPct = ((root._shareSent + root._shareFailed) / Math.max(1, root._shareTotal)) * 100.0;
-                root.transferProgress = Math.max(root.transferProgress, Math.min(98.0, completedPct));
             }
             root._runNextShare();
         });
@@ -780,18 +985,11 @@ Singleton {
     }
 
     Timer {
-        id: transferProgressTimer
-        interval: 120
-        running: root.sending
+        id: socketPollTimer
+        interval: 400
+        running: root._watchActive
         repeat: true
-        onTriggered: {
-            const total = Math.max(1, root._shareTotal);
-            const idx = Math.min(total, total - root._shareQueue.length);
-            const ceiling = Math.min(94.0, ((idx - 0.08) / total) * 100.0);
-            if (root.transferProgress < ceiling) {
-                root.transferProgress = Math.min(ceiling, root.transferProgress + Math.max(1.2, (ceiling - root.transferProgress) * 0.24));
-            }
-        }
+        onTriggered: root._pollSockets()
     }
 
     Timer {
@@ -799,8 +997,10 @@ Singleton {
         interval: 2600
         repeat: false
         onTriggered: {
+            root._externalJobActive = false;
             root.transferActive = false;
             root.transferProgress = 0.0;
+            root.transferSpeedText = "";
             root.dropStatusChanged(false, "", "ok");
         }
     }

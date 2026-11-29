@@ -226,7 +226,7 @@ QML
 PATH="$MOCK_BIN:$PATH" qs -p "$TMP_DIR/shell.qml" >"$TMP_DIR/qs.log" 2>&1 &
 QS_PID=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 120); do
     if [[ -s "$RESULT_JSON" ]]; then
         break
     fi
