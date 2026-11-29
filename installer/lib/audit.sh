@@ -149,6 +149,7 @@ audit_json() {
         "core|hyprlock|bin:hyprlock|Hyprlock"
         "core|python3|bin:python3|Python 3"
         "core|git|bin:git|Git"
+        "core|cargo|bin:cargo|Rust / Cargo (paisho supervisor)"
         "wayland|grim|bin:grim|Grim (Screenshots)"
         "wayland|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|wl-copy|bin:wl-copy|wl-clipboard"
@@ -231,6 +232,7 @@ def pkg_name(fam, mgr, item_id):
         "hyprlock": {"arch": "hyprlock", "fedora": "hyprlock", "debian": "hyprlock"},
         "python3": {"arch": "python", "fedora": "python3", "debian": "python3"},
         "git": {"arch": "git", "fedora": "git", "debian": "git"},
+        "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},
         "wl-copy": {"arch": "wl-clipboard", "fedora": "wl-clipboard", "debian": "wl-clipboard"},

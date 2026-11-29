@@ -161,6 +161,15 @@ QtObject {
             icon: "refresh"
         },
         {
+            id: "system-blackspace-preview",
+            page: "system",
+            pageLabel: "System",
+            title: "Can i see inside?",
+            subtitle: "Preview Blackspace fallback shell (press your close-window binding to leave)",
+            keywords: "can i see inside blackspace fallback recovery paisho preview omori",
+            icon: "eye"
+        },
+        {
             id: "updates-shell",
             page: "updates",
             pageLabel: "Updates",

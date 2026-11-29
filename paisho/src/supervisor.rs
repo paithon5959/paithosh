@@ -1,0 +1,891 @@
+use std::env;
+use std::fs;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::compositor::{
+    LogBuffer, RunningCompositor, collect_hyprland_crash_log, pipe_and_drain,
+    start_fallback_compositor, start_normal_hyprland,
+};
+use crate::env::{
+    IncidentReport, Paths, incident_path, iso_timestamp, run_preflight, write_incident,
+};
+use crate::rollback::{
+    cleanup_rollback_worktree, current_head_short, pick_rollback_target, prepare_rollback_worktree,
+    save_last_good_commit,
+};
+
+pub const EXIT_RETRY_NORMAL: i32 = 42;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExitKind {
+    Clean,
+    Failed(String),
+}
+
+pub fn classify_exit(status: ExitStatus) -> ExitKind {
+    if status.success() {
+        return ExitKind::Clean;
+    }
+    if let Some(sig) = status.signal() {
+        return ExitKind::Failed(format!("terminated by signal {sig}"));
+    }
+    match status.code() {
+        Some(code) => ExitKind::Failed(format!("exited with exit code {code}")),
+        None => ExitKind::Failed("terminated unexpectedly".to_string()),
+    }
+}
+
+pub fn has_fatal_qs_error(log: &str) -> bool {
+    for needle in [
+        "Could not open config",
+        "Failed to load configuration",
+        "Failed to load",
+        "Failed to create root",
+        "FATAL:",
+    ] {
+        if log.contains(needle) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn check_shell_ipc_ready(
+    qs_bin: &Path,
+    shell_dir: &Path,
+    wayland_display: &str,
+    hypr_sig: Option<&str>,
+) -> bool {
+    let mut cmd = Command::new(qs_bin);
+    cmd.args(["ipc", "-p"])
+        .arg(shell_dir)
+        .arg("show")
+        .env("WAYLAND_DISPLAY", wayland_display);
+    if let Some(sig) = hypr_sig {
+        cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
+    }
+    let Ok(out) = cmd.output() else {
+        return false;
+    };
+    out.status.success() && String::from_utf8_lossy(&out.stdout).contains("target paithosh")
+}
+
+struct RunningShell {
+    child: Child,
+    logs: LogBuffer,
+}
+
+fn launch_and_verify_shell(
+    qs_bin: &Path,
+    shell_dir: &Path,
+    repo_root: &Path,
+    wayland_display: &str,
+    hypr_sig: Option<&str>,
+    log_file: &Path,
+) -> Result<RunningShell, String> {
+    let mut cmd = Command::new(qs_bin);
+    cmd.arg("-p")
+        .arg(shell_dir)
+        .env("QS_NO_RELOAD_POPUP", "1")
+        .env("NO_COLOR", "1")
+        .env("PAISHO_MANAGED", "1")
+        .env("PAISHO_REPO_ROOT", repo_root)
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(sig) = hypr_sig {
+        cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to spawn Quickshell: {e}"))?;
+    let logs = pipe_and_drain(&mut child, Some(log_file));
+
+    let started = Instant::now();
+    let timeout = Duration::from_secs(6);
+    while started.elapsed() < timeout {
+        if let Ok(Some(status)) = child.try_wait() {
+            let reason = match classify_exit(status) {
+                ExitKind::Clean => "exited immediately (code 0) without registering IPC".to_string(),
+                ExitKind::Failed(r) => r,
+            };
+            let snap = logs.snapshot();
+            return Err(format!("Quickshell {reason}\n{}", snap.trim()));
+        }
+
+        if check_shell_ipc_ready(qs_bin, shell_dir, wayland_display, hypr_sig) {
+            return Ok(RunningShell { child, logs });
+        }
+
+        let snap = logs.snapshot();
+        if started.elapsed() >= Duration::from_millis(1500) && has_fatal_qs_error(&snap) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("Quickshell QML load error\n{}", snap.trim()));
+        }
+
+        thread::sleep(Duration::from_millis(200));
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let snap = logs.snapshot();
+    Err(format!(
+        "Quickshell timed out waiting for 'target paithosh' IPC\n{}",
+        snap.trim()
+    ))
+}
+
+fn retry_marker_path(paths: &Paths) -> PathBuf {
+    paths.cache_dir.join("retry-requested")
+}
+
+fn clear_retry_marker(paths: &Paths) {
+    let _ = fs::remove_file(retry_marker_path(paths));
+}
+
+fn take_retry_marker(paths: &Paths) -> bool {
+    let marker = retry_marker_path(paths);
+    if marker.exists() {
+        let _ = fs::remove_file(&marker);
+        return true;
+    }
+    false
+}
+
+fn spawn_blackspace(
+    qs_bin: &Path,
+    paths: &Paths,
+    mode: &str,
+    incident_file: &Path,
+    wayland_display: &str,
+    hypr_sig: Option<&str>,
+) -> std::io::Result<Child> {
+    let mut cmd = Command::new(qs_bin);
+    cmd.arg("-p")
+        .arg(&paths.blackspace_dir)
+        .env("PAISHO_MODE", mode)
+        .env("PAISHO_INCIDENT_FILE", incident_file)
+        .env("PAISHO_CACHE_DIR", &paths.cache_dir)
+        .env("PAISHO_REPO_ROOT", &paths.repo_root)
+        .env("QS_NO_RELOAD_POPUP", "1")
+        .env("QS_DISABLE_FILE_WATCHER", "1")
+        .env("WAYLAND_DISPLAY", wayland_display);
+    if let Some(sig) = hypr_sig {
+        cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
+    }
+    cmd.spawn()
+}
+
+fn tty_emergency_shell(incident_file: Option<&Path>, title: &str, detail: &str) -> i32 {
+    eprintln!("\n============================================================");
+    eprintln!("  PAISHO — BLACKSPACE TTY EMERGENCY RECOVERY");
+    eprintln!("============================================================");
+    eprintln!("  {title}");
+    if !detail.trim().is_empty() {
+        eprintln!("\n{detail}");
+    }
+    if let Some(p) = incident_file {
+        eprintln!("\n  Incident report: {}", p.display());
+    }
+    eprintln!("  Opening emergency shell. Type 'exit' to leave.");
+    eprintln!("============================================================\n");
+
+    let shell = env::var("SHELL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/bin/bash".to_string());
+    match Command::new(shell).status() {
+        Ok(s) => s.code().unwrap_or(1),
+        Err(_) => 1,
+    }
+}
+
+fn enter_blackspace_with_temp_display(
+    paths: &Paths,
+    qs_bin: &Path,
+    mut report: IncidentReport,
+    skip_hyprland_safe: bool,
+) -> bool {
+    let inc_path = write_incident(paths, &report).ok();
+
+    let mut comp = match start_fallback_compositor(paths, skip_hyprland_safe) {
+        Ok(c) => c,
+        Err(comp_err) => {
+            report.log = format!("{}\n\nFallback compositor errors:\n{comp_err}", report.log);
+            let final_inc = write_incident(paths, &report).ok().or(inc_path);
+            tty_emergency_shell(final_inc.as_deref(), &report.title, &report.log);
+            return false;
+        }
+    };
+
+    report.compositor = comp.name.clone();
+    let final_inc = write_incident(paths, &report)
+        .unwrap_or_else(|_| incident_path(paths));
+    clear_retry_marker(paths);
+
+    let mut bs_child = match spawn_blackspace(
+        qs_bin,
+        paths,
+        "fallback",
+        &final_inc,
+        &comp.wayland_display,
+        comp.hypr_sig.as_deref(),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            comp.stop();
+            tty_emergency_shell(
+                Some(&final_inc),
+                "Failed to spawn Blackspace Quickshell",
+                &format!("{e}\n{}", report.log),
+            );
+            return false;
+        }
+    };
+
+    loop {
+        if let Ok(Some(_)) = bs_child.try_wait() {
+            comp.stop();
+            break;
+        }
+        if let Ok(Some(_)) = comp.child.try_wait() {
+            let _ = bs_child.kill();
+            let _ = bs_child.wait();
+            break;
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+
+    take_retry_marker(paths)
+}
+
+enum ShellRecoveryOutcome {
+    Running {
+        shell: Option<RunningShell>,
+        notice: Option<Child>,
+    },
+    RetryNormal,
+    CompositorExited(ExitKind),
+}
+
+fn recover_shell_on_compositor(
+    paths: &Paths,
+    qs_bin: &Path,
+    wayland_display: &str,
+    hypr_sig: Option<&str>,
+    compositor_name: &str,
+    hypr_child: Option<&mut Child>,
+    head_err: String,
+) -> ShellRecoveryOutcome {
+    let failed_ref = current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string());
+    let mut combined_log = format!("=== Failed shell ({failed_ref}) ===\n{head_err}");
+
+    if let Some(target) = pick_rollback_target(paths) {
+        match prepare_rollback_worktree(paths, &target) {
+            Ok(wt_shell_dir) => {
+                let wt_log = paths.cache_dir.join("shell-rollback.log");
+                match launch_and_verify_shell(
+                    qs_bin,
+                    &wt_shell_dir,
+                    &paths.repo_root,
+                    wayland_display,
+                    hypr_sig,
+                    &wt_log,
+                ) {
+                    Ok(shell) => {
+                        let report = IncidentReport {
+                            kind: "shell_rollback".to_string(),
+                            title: format!("Paithosh rolled back to {}", target.label),
+                            summary: format!(
+                                "Current shell ({failed_ref}) failed to start. Running fallback commit {} in an isolated worktree.",
+                                target.short_hash
+                            ),
+                            failed_ref,
+                            rollback_ref: target.label.clone(),
+                            compositor: compositor_name.to_string(),
+                            timestamp: iso_timestamp(),
+                            log: combined_log,
+                        };
+                        let notice = write_incident(paths, &report).ok().and_then(|inc| {
+                            spawn_blackspace(
+                                qs_bin,
+                                paths,
+                                "notice",
+                                &inc,
+                                wayland_display,
+                                hypr_sig,
+                            )
+                            .ok()
+                        });
+                        return ShellRecoveryOutcome::Running {
+                            shell: Some(shell),
+                            notice,
+                        };
+                    }
+                    Err(wt_err) => {
+                        combined_log.push_str(&format!(
+                            "\n\n=== Rollback target ({}) also failed ===\n{}",
+                            target.label, wt_err
+                        ));
+                    }
+                }
+            }
+            Err(e) => {
+                combined_log.push_str(&format!(
+                    "\n\n=== Rollback worktree setup failed ({}) ===\n{e}",
+                    target.label
+                ));
+            }
+        }
+    } else {
+        combined_log.push_str("\n\n=== No earlier commit or release tag available for rollback ===");
+    }
+
+    let report = IncidentReport {
+        kind: "shell_failed_blackspace".to_string(),
+        title: "Paithosh shell failed — entered Blackspace".to_string(),
+        summary: "Main shell and rollback fallback could not start. Running minimal Blackspace recovery shell.".to_string(),
+        failed_ref,
+        rollback_ref: "Blackspace".to_string(),
+        compositor: compositor_name.to_string(),
+        timestamp: iso_timestamp(),
+        log: combined_log,
+    };
+    let inc = write_incident(paths, &report).unwrap_or_else(|_| incident_path(paths));
+    clear_retry_marker(paths);
+
+    let Ok(mut bs_child) = spawn_blackspace(
+        qs_bin,
+        paths,
+        "fallback",
+        &inc,
+        wayland_display,
+        hypr_sig,
+    ) else {
+        return ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(
+            "Failed to spawn Blackspace on compositor".to_string(),
+        ));
+    };
+
+    let mut hypr_opt = hypr_child;
+    loop {
+        if let Some(ref mut h) = hypr_opt
+            && let Ok(Some(status)) = h.try_wait()
+        {
+            let _ = bs_child.kill();
+            let _ = bs_child.wait();
+            return ShellRecoveryOutcome::CompositorExited(classify_exit(status));
+        }
+        if let Ok(Some(_)) = bs_child.try_wait() {
+            if take_retry_marker(paths) {
+                return ShellRecoveryOutcome::RetryNormal;
+            }
+            // User closed Blackspace without requesting retry; if no compositor is owned, exit cleanly.
+            if hypr_opt.is_none() {
+                return ShellRecoveryOutcome::CompositorExited(ExitKind::Clean);
+            }
+            // Keep compositor alive until Hyprland exits, or respawn if needed; sleep here.
+            loop {
+                if let Some(ref mut h) = hypr_opt
+                    && let Ok(Some(status)) = h.try_wait()
+                {
+                    return ShellRecoveryOutcome::CompositorExited(classify_exit(status));
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn check_shell_replaced(
+    qs_bin: &Path,
+    shell_dir: &Path,
+    wayland_display: &str,
+    hypr_sig: Option<&str>,
+) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if check_shell_ipc_ready(qs_bin, shell_dir, wayland_display, hypr_sig) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
+enum HyprShellLoopOutcome {
+    Active {
+        shell: Option<RunningShell>,
+        notice: Option<Child>,
+    },
+    RetrySession,
+    Exit(i32),
+}
+
+fn handle_hypr_crash(
+    paths: &Paths,
+    qs_bin: &Path,
+    hypr: &RunningCompositor,
+    reason: &str,
+    summary: &str,
+) -> bool {
+    let crash_extra = collect_hyprland_crash_log(paths, hypr.hypr_sig.as_deref());
+    let report = IncidentReport {
+        kind: "hyprland_crash".to_string(),
+        title: format!("Hyprland crashed ({reason})"),
+        summary: summary.to_string(),
+        failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
+        rollback_ref: "Blackspace".to_string(),
+        compositor: "Temp Wayland".to_string(),
+        timestamp: iso_timestamp(),
+        log: format!("{}\n\n{crash_extra}", hypr.logs.snapshot()),
+    };
+    enter_blackspace_with_temp_display(paths, qs_bin, report, false)
+}
+
+fn ensure_shell_on_hypr(
+    paths: &Paths,
+    qs_bin: &Path,
+    hypr: &mut RunningCompositor,
+    shell_log_path: &Path,
+    mut initial_failure: Option<String>,
+) -> HyprShellLoopOutcome {
+    loop {
+        let err = match initial_failure.take() {
+            Some(e) => e,
+            None => match launch_and_verify_shell(
+                qs_bin,
+                &paths.shell_dir,
+                &paths.repo_root,
+                &hypr.wayland_display,
+                hypr.hypr_sig.as_deref(),
+                shell_log_path,
+            ) {
+                Ok(shell) => {
+                    let _ = save_last_good_commit(paths);
+                    cleanup_rollback_worktree(paths);
+                    return HyprShellLoopOutcome::Active {
+                        shell: Some(shell),
+                        notice: None,
+                    };
+                }
+                Err(e) => e,
+            },
+        };
+
+        match recover_shell_on_compositor(
+            paths,
+            qs_bin,
+            &hypr.wayland_display,
+            hypr.hypr_sig.as_deref(),
+            &hypr.name,
+            Some(&mut hypr.child),
+            err,
+        ) {
+            ShellRecoveryOutcome::Running { shell, notice } => {
+                return HyprShellLoopOutcome::Active { shell, notice };
+            }
+            ShellRecoveryOutcome::RetryNormal => continue,
+            ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => {
+                cleanup_rollback_worktree(paths);
+                return HyprShellLoopOutcome::Exit(0);
+            }
+            ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(reason)) => {
+                if handle_hypr_crash(
+                    paths,
+                    qs_bin,
+                    hypr,
+                    &reason,
+                    "Hyprland exited unexpectedly while running.",
+                ) {
+                    return HyprShellLoopOutcome::RetrySession;
+                }
+                return HyprShellLoopOutcome::Exit(1);
+            }
+        }
+    }
+}
+
+pub fn run_session(paths: &Paths) -> i32 {
+    loop {
+        let preflight = run_preflight(paths, true);
+        if !preflight.runtime_ok {
+            return tty_emergency_shell(
+                None,
+                "Runtime directory is missing or not writable",
+                &format!("XDG_RUNTIME_DIR: {}", paths.runtime_dir.display()),
+            );
+        }
+        let Some(qs_bin) = preflight.qs_bin.clone() else {
+            return tty_emergency_shell(
+                None,
+                "Quickshell (qs) not found in PATH",
+                "Install Quickshell and re-run paisho.",
+            );
+        };
+
+        if preflight.hyprland_bin.is_none() || !preflight.hypr_config_ok {
+            let skip_safe = preflight.hyprland_bin.is_none();
+            let report = IncidentReport {
+                kind: "hyprland_preflight_failed".to_string(),
+                title: if skip_safe {
+                    "Hyprland binary not found"
+                } else {
+                    "Hyprland configuration error detected"
+                }
+                .to_string(),
+                summary: "Pre-flight check failed before session startup. Entered Blackspace on a temporary Wayland display.".to_string(),
+                failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
+                rollback_ref: "Blackspace".to_string(),
+                compositor: "Temp Wayland".to_string(),
+                timestamp: iso_timestamp(),
+                log: preflight.hypr_config_err,
+            };
+            if enter_blackspace_with_temp_display(paths, &qs_bin, report, skip_safe) {
+                continue;
+            }
+            return 1;
+        }
+
+        let mut hypr = match start_normal_hyprland(paths) {
+            Ok(h) => h,
+            Err(err) => {
+                let report = IncidentReport {
+                    kind: "hyprland_boot_failed".to_string(),
+                    title: "Hyprland failed to start".to_string(),
+                    summary: "Hyprland exited or timed out before opening a Wayland display.".to_string(),
+                    failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
+                    rollback_ref: "Blackspace".to_string(),
+                    compositor: "Temp Wayland".to_string(),
+                    timestamp: iso_timestamp(),
+                    log: err,
+                };
+                if enter_blackspace_with_temp_display(paths, &qs_bin, report, false) {
+                    continue;
+                }
+                return 1;
+            }
+        };
+
+        let shell_log_path = paths.cache_dir.join("shell.log");
+        let (mut active_shell, mut notice_child) =
+            match ensure_shell_on_hypr(paths, &qs_bin, &mut hypr, &shell_log_path, None) {
+                HyprShellLoopOutcome::Active { shell, notice } => (shell, notice),
+                HyprShellLoopOutcome::RetrySession => continue,
+                HyprShellLoopOutcome::Exit(code) => return code,
+            };
+        let mut shell_replaced = false;
+
+        // Runtime supervision loop
+        let mut last_ipc_check = Instant::now();
+        loop {
+            if let Ok(Some(status)) = hypr.child.try_wait() {
+                if let Some(mut s) = active_shell.take() {
+                    let _ = s.child.kill();
+                    let _ = s.child.wait();
+                }
+                if let Some(mut n) = notice_child.take() {
+                    let _ = n.kill();
+                    let _ = n.wait();
+                }
+                match classify_exit(status) {
+                    ExitKind::Clean => {
+                        cleanup_rollback_worktree(paths);
+                        return 0;
+                    }
+                    ExitKind::Failed(reason) => {
+                        if handle_hypr_crash(
+                            paths,
+                            &qs_bin,
+                            &hypr,
+                            &reason,
+                            "Hyprland crashed during your session. Entered Blackspace on a temporary Wayland display.",
+                        ) {
+                            break; // outer loop restarts full session
+                        }
+                        return 1;
+                    }
+                }
+            }
+
+            if let Some(ref mut s) = active_shell {
+                if let Ok(Some(status)) = s.child.try_wait() {
+                    if check_shell_replaced(
+                        &qs_bin,
+                        &paths.shell_dir,
+                        &hypr.wayland_display,
+                        hypr.hypr_sig.as_deref(),
+                    ) {
+                        active_shell = None;
+                        shell_replaced = true;
+                        last_ipc_check = Instant::now();
+                        continue;
+                    }
+                    let err_msg = match classify_exit(status) {
+                        ExitKind::Clean => format!(
+                            "Quickshell exited unexpectedly (code 0)\n{}",
+                            s.logs.snapshot()
+                        ),
+                        ExitKind::Failed(reason) => {
+                            format!("Quickshell crashed ({reason})\n{}", s.logs.snapshot())
+                        }
+                    };
+                    if let Some(mut n) = notice_child.take() {
+                        let _ = n.kill();
+                        let _ = n.wait();
+                    }
+                    match ensure_shell_on_hypr(
+                        paths,
+                        &qs_bin,
+                        &mut hypr,
+                        &shell_log_path,
+                        Some(err_msg),
+                    ) {
+                        HyprShellLoopOutcome::Active { shell, notice } => {
+                            active_shell = shell;
+                            notice_child = notice;
+                            shell_replaced = false;
+                        }
+                        HyprShellLoopOutcome::RetrySession => break,
+                        HyprShellLoopOutcome::Exit(code) => return code,
+                    }
+                }
+            } else if shell_replaced && last_ipc_check.elapsed() >= Duration::from_secs(2) {
+                last_ipc_check = Instant::now();
+                if !check_shell_ipc_ready(
+                    &qs_bin,
+                    &paths.shell_dir,
+                    &hypr.wayland_display,
+                    hypr.hypr_sig.as_deref(),
+                ) {
+                    shell_replaced = false;
+                    if let Some(mut n) = notice_child.take() {
+                        let _ = n.kill();
+                        let _ = n.wait();
+                    }
+                    match ensure_shell_on_hypr(
+                        paths,
+                        &qs_bin,
+                        &mut hypr,
+                        &shell_log_path,
+                        Some("Replaced Quickshell instance disappeared".to_string()),
+                    ) {
+                        HyprShellLoopOutcome::Active { shell, notice } => {
+                            active_shell = shell;
+                            notice_child = notice;
+                        }
+                        HyprShellLoopOutcome::RetrySession => break,
+                        HyprShellLoopOutcome::Exit(code) => return code,
+                    }
+                }
+            }
+
+            if let Some(ref mut n) = notice_child
+                && let Ok(Some(_)) = n.try_wait()
+            {
+                notice_child = None;
+            }
+
+            thread::sleep(Duration::from_millis(150));
+        }
+    }
+}
+
+pub fn run_shell_only(paths: &Paths) -> i32 {
+    let preflight = run_preflight(paths, false);
+    let Some(qs_bin) = preflight.qs_bin else {
+        eprintln!("[paisho] Quickshell (qs) not found in PATH.");
+        return 1;
+    };
+    let wayland_display = match env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty()) {
+        Some(d) => d,
+        None => {
+            eprintln!("[paisho] WAYLAND_DISPLAY is not set; cannot run shell-only mode.");
+            return 1;
+        }
+    };
+    let hypr_sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let comp_name = env::var("XDG_CURRENT_DESKTOP")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Wayland".to_string());
+    let shell_log_path = paths.cache_dir.join("shell.log");
+
+    loop {
+        let mut active_shell = match launch_and_verify_shell(
+            &qs_bin,
+            &paths.shell_dir,
+            &paths.repo_root,
+            &wayland_display,
+            hypr_sig.as_deref(),
+            &shell_log_path,
+        ) {
+            Ok(s) => {
+                let _ = save_last_good_commit(paths);
+                cleanup_rollback_worktree(paths);
+                s
+            }
+            Err(err) => {
+                match recover_shell_on_compositor(
+                    paths,
+                    &qs_bin,
+                    &wayland_display,
+                    hypr_sig.as_deref(),
+                    &comp_name,
+                    None,
+                    err,
+                ) {
+                    ShellRecoveryOutcome::Running {
+                        shell: Some(s),
+                        notice: _,
+                    } => s,
+                    ShellRecoveryOutcome::Running {
+                        shell: None,
+                        notice: _,
+                    } => return 0,
+                    ShellRecoveryOutcome::RetryNormal => continue,
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => return 0,
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(_)) => return 1,
+                }
+            }
+        };
+
+        let status = match active_shell.child.wait() {
+            Ok(s) => s,
+            Err(_) => return 1,
+        };
+
+        match classify_exit(status) {
+            ExitKind::Clean => return 0,
+            ExitKind::Failed(reason) => {
+                let err_msg = format!(
+                    "Quickshell crashed ({reason})\n{}",
+                    active_shell.logs.snapshot()
+                );
+                match recover_shell_on_compositor(
+                    paths,
+                    &qs_bin,
+                    &wayland_display,
+                    hypr_sig.as_deref(),
+                    &comp_name,
+                    None,
+                    err_msg,
+                ) {
+                    ShellRecoveryOutcome::Running {
+                        shell: Some(mut rolled),
+                        notice: _,
+                    } => {
+                        let _ = rolled.child.wait();
+                        return 0;
+                    }
+                    ShellRecoveryOutcome::Running {
+                        shell: None,
+                        notice: _,
+                    } => return 0,
+                    ShellRecoveryOutcome::RetryNormal => continue,
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => return 0,
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(_)) => return 1,
+                }
+            }
+        }
+    }
+}
+
+pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&Path>) -> i32 {
+    let preflight = run_preflight(paths, false);
+    let Some(qs_bin) = preflight.qs_bin else {
+        eprintln!("[paisho] Quickshell (qs) not found in PATH.");
+        return 1;
+    };
+    if !preflight.blackspace_qml_ok {
+        eprintln!(
+            "[paisho] Missing Blackspace entrypoint at {}",
+            paths.blackspace_dir.join("shell.qml").display()
+        );
+        return 1;
+    }
+    let wayland_display = env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    if wayland_display.is_empty() {
+        eprintln!("[paisho] WAYLAND_DISPLAY is not set.");
+        return 1;
+    }
+    let hypr_sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let inc = incident_override
+        .map(PathBuf::from)
+        .unwrap_or_else(|| incident_path(paths));
+
+    clear_retry_marker(paths);
+    match spawn_blackspace(
+        &qs_bin,
+        paths,
+        mode,
+        &inc,
+        &wayland_display,
+        hypr_sig.as_deref(),
+    ) {
+        Ok(mut child) => match child.wait() {
+            Ok(status) => {
+                if take_retry_marker(paths) {
+                    EXIT_RETRY_NORMAL
+                } else {
+                    status.code().unwrap_or(0)
+                }
+            }
+            Err(_) => 1,
+        },
+        Err(e) => {
+            eprintln!("[paisho] Failed to start Blackspace: {e}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::ExitStatus;
+
+    #[test]
+    fn test_classify_exit_zero_is_clean() {
+        let status = ExitStatus::from_raw(0);
+        assert_eq!(classify_exit(status), ExitKind::Clean);
+    }
+
+    #[test]
+    fn test_classify_exit_nonzero_is_failed() {
+        let status = ExitStatus::from_raw(1 << 8);
+        assert_eq!(
+            classify_exit(status),
+            ExitKind::Failed("exited with exit code 1".to_string())
+        );
+    }
+
+    #[test]
+    fn test_classify_exit_signal_is_failed() {
+        let status = ExitStatus::from_raw(11);
+        assert_eq!(
+            classify_exit(status),
+            ExitKind::Failed("terminated by signal 11".to_string())
+        );
+    }
+
+    #[test]
+    fn test_detect_fatal_qs_log_patterns() {
+        assert!(has_fatal_qs_error("Could not open config file at \"/bad\""));
+        assert!(has_fatal_qs_error("WARN scene: Failed to load configuration"));
+        assert!(has_fatal_qs_error("FATAL: QML root missing"));
+        assert!(!has_fatal_qs_error("INFO: Quickshell initialized normally"));
+        assert!(!has_fatal_qs_error("qt.qpa.wayland: harmless notice"));
+    }
+}

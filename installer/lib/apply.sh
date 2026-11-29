@@ -608,6 +608,32 @@ PY
     fi
 fi
 
+# 7. Build & install paisho supervisor + Blackspace session entry
+if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
+    LOCAL_BIN="${HOME}/.local/bin"
+    PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "[dry-run] Build paisho (cargo build --release --manifest-path ${REPO_ROOT}/paisho/Cargo.toml)"
+        echo "[dry-run] Symlink ${LOCAL_BIN}/paisho -> ${PAISHO_BIN}"
+        echo "[dry-run] Install /usr/local/bin/paisho and /usr/share/wayland-sessions/paisho.desktop (if privileged)"
+    elif command -v cargo >/dev/null 2>&1; then
+        echo "[paithosh] Building paisho supervisor..."
+        if cargo build --release --manifest-path "${REPO_ROOT}/paisho/Cargo.toml"; then
+            mkdir -p "$LOCAL_BIN"
+            ln -sf "$PAISHO_BIN" "${LOCAL_BIN}/paisho"
+            echo "[paithosh] Installed ${LOCAL_BIN}/paisho"
+            if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
+                run_privileged ln -sf "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
+                run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
+            fi
+        else
+            echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
+        fi
+    else
+        echo "[paithosh] Note: cargo not found; skipping paisho build."
+    fi
+fi
+
 {
     if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_CHECKOUT" != "true" && -n "${LATEST_RELEASE_TAG:-}" ]]; then
         prev_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"

@@ -2379,6 +2379,16 @@ Item {
                                         })
                                     }
                                 }
+                                SettingRow {
+                                    iconName: "eye"; title: "Can i see inside?"; subtitle: "Preview Blackspace fallback shell (press your close-window binding to leave)"
+                                    searchKeywords: "can i see inside blackspace fallback recovery paisho preview omori"
+                                    CtrlBtn {
+                                        text: root.shellState.blackspacePreviewOpen ? "Open…" : "Open"
+                                        ghost: true
+                                        enabled: !root.shellState.blackspacePreviewOpen
+                                        onClicked: root.shellState.openBlackspacePreview()
+                                    }
+                                }
                             }
                         }
                         }

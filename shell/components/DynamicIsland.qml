@@ -40,7 +40,7 @@ PanelWindow {
     readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
     readonly property bool pointerOverIsland: topEdgeHover.hovered
     readonly property bool suppressSuperDrag: !root.isHidden && root.pointerOverIsland && root.shellState.superHeld
-    readonly property bool isHidden: root.isDodged || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
+    readonly property bool isHidden: root.isDodged || shellState.blackspacePreviewOpen || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
 
     function syncIslandLayoutToState() {
         if (!isPopoverTargetScreen) return;

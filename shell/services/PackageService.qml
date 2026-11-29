@@ -1243,7 +1243,17 @@ Singleton {
             "fi; " +
             "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\n' \"$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD)\" \"$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo '')\" \"$(git -C \"$dir\" describe --tags --exact-match HEAD 2>/dev/null || echo '')\"; " +
             "if [ -f \"$dir/installer/lib/sync-hypr.sh\" ]; then " +
-            "bash \"$dir/installer/lib/sync-hypr.sh\" --repo-root \"$dir\" --mode update || echo 'HYPR_SYNC_WARN=1'; fi",
+            "bash \"$dir/installer/lib/sync-hypr.sh\" --repo-root \"$dir\" --mode update || echo 'HYPR_SYNC_WARN=1'; fi; " +
+            "if [ -f \"$dir/paisho/Cargo.toml\" ] && command -v cargo >/dev/null 2>&1; then " +
+            "  pbin=\"$dir/paisho/target/release/paisho\"; " +
+            "  need_build=0; " +
+            "  if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then need_build=1; fi; " +
+            "  if [ \"$need_build\" = \"1\" ]; then " +
+            "    if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
+            "      mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
+            "    else echo 'PAISHO_BUILD_WARN=1'; fi; " +
+            "  fi; " +
+            "fi",
             "sh", root.shellProjectRoot, root.shellUpdateStream
         ]
         stdout: StdioCollector {

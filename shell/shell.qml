@@ -544,6 +544,27 @@ ShellRoot {
         }
     }
 
+    Process {
+        id: blackspacePreviewProc
+        readonly property string repoRoot: Quickshell.shellDir.replace(/\/shell\/?$/, "")
+        command: [
+            "sh", "-c",
+            "repo=\"$1\"; " +
+            "if [ -x \"$repo/paisho/target/release/paisho\" ]; then " +
+            "  exec \"$repo/paisho/target/release/paisho\" blackspace --preview --repo \"$repo\"; " +
+            "elif command -v paisho >/dev/null 2>&1; then " +
+            "  exec paisho blackspace --preview --repo \"$repo\"; " +
+            "elif command -v qs >/dev/null 2>&1; then " +
+            "  exec env PAISHO_MODE=preview QS_NO_RELOAD_POPUP=1 QS_DISABLE_FILE_WATCHER=1 qs -p \"$repo/paisho/blackspace\"; " +
+            "else " +
+            "  exec env PAISHO_MODE=preview QS_NO_RELOAD_POPUP=1 QS_DISABLE_FILE_WATCHER=1 quickshell -p \"$repo/paisho/blackspace\"; " +
+            "fi",
+            "sh", repoRoot
+        ]
+        onStarted: stateObj.blackspacePreviewOpen = true
+        onExited: stateObj.blackspacePreviewOpen = false
+    }
+
     Timer {
         id: autoForkSaveTimer
         interval: 120
@@ -888,6 +909,7 @@ ShellRoot {
         property var appChooserApps: []
         property int appChooserRequestId: 0
         property bool manualHideBar: false
+        property bool blackspacePreviewOpen: false
         property bool hideBarFullscreen: true
         property bool autoHideOnOverlap: true
         property bool dodgeCursor: false
@@ -1034,6 +1056,15 @@ ShellRoot {
             reloadHideTimer.interval = ok ? 1900 : 3200;
             reloadHideTimer.restart();
             SoundService.playNotify();
+        }
+
+        function openBlackspacePreview() {
+            if (blackspacePreviewProc.running) return;
+            closePopovers();
+            closeModal();
+            if (islandApp !== "") collapseIslandApp();
+            if (detachedApp !== "") detachedApp = "";
+            blackspacePreviewProc.running = true;
         }
 
         function requestShellReload(opts) {
@@ -2570,6 +2601,10 @@ ShellRoot {
         function toggleHideBar(): void {
             stateObj.manualHideBar = !stateObj.manualHideBar;
             if (stateObj.manualHideBar) stateObj.closePopovers();
+        }
+
+        function openBlackspacePreview(): void {
+            stateObj.openBlackspacePreview();
         }
 
         function setBarPosition(pos: string): void {

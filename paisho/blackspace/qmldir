@@ -1,0 +1,4 @@
+singleton BlackspaceTheme 1.0 BlackspaceTheme.qml
+BlackspaceIcon 1.0 BlackspaceIcon.qml
+BlackspaceIsland 1.0 BlackspaceIsland.qml
+ErrorDialog 1.0 ErrorDialog.qml
