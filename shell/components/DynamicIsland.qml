@@ -568,6 +568,106 @@ PanelWindow {
             }
         }
 
+        // Perimeter KDE Connect File Transfer Progress Ring (runs clockwise around mainPill)
+        Canvas {
+            id: kdePerimeterProgress
+            readonly property real pad: 4
+            readonly property real strokeWidth: 2.5
+            readonly property real cornerRadius: mainPill.radius
+            readonly property real pct: root.shownKdePct
+            property color activeColor: KdeConnectService.sending ? Theme.accent : Theme.ok
+            readonly property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+
+            x: Theme.shaderPad + mainPill.x - pad
+            y: Theme.shaderPad + mainPill.y - pad
+            width: mainPill.width + pad * 2
+            height: mainPill.height + pad * 2
+            z: 50
+            opacity: KdeConnectService.transferActive ? 1.0 : 0.0
+            visible: opacity > 0.01
+
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on activeColor { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+            onWidthChanged: if (visible) requestPaint()
+            onHeightChanged: if (visible) requestPaint()
+            onCornerRadiusChanged: if (visible) requestPaint()
+            onPctChanged: if (visible) requestPaint()
+            onActiveColorChanged: if (visible) requestPaint()
+            onTrackColorChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                const rx = pad - 0.5;
+                const ry = pad - 0.5;
+                const rw = Math.max(2, width - pad * 2 + 1);
+                const rh = Math.max(2, height - pad * 2 + 1);
+                const rr = Math.max(0, Math.min(cornerRadius + 0.5, rw / 2, rh / 2));
+
+                ctx.lineWidth = strokeWidth;
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+
+                // Full perimeter track
+                ctx.beginPath();
+                ctx.roundedRect(rx, ry, rw, rh, rr, rr);
+                ctx.strokeStyle = trackColor.toString();
+                ctx.stroke();
+
+                const frac = Math.max(0, Math.min(1, pct / 100.0));
+                if (frac <= 0.001) return;
+
+                ctx.strokeStyle = activeColor.toString();
+                if (frac >= 0.999) {
+                    ctx.beginPath();
+                    ctx.roundedRect(rx, ry, rw, rh, rr, rr);
+                    ctx.stroke();
+                    return;
+                }
+
+                const topHalf = Math.max(0, rw / 2 - rr);
+                const rightLen = Math.max(0, rh - 2 * rr);
+                const bottomLen = Math.max(0, rw - 2 * rr);
+                const leftLen = rightLen;
+                const arcLen = Math.PI * rr / 2;
+                const total = topHalf * 2 + rightLen + bottomLen + leftLen + arcLen * 4;
+                let rem = total * frac;
+
+                const cx = rx + rw / 2;
+                ctx.beginPath();
+                ctx.moveTo(cx, ry);
+
+                function lineSeg(x0, y0, x1, y1, len) {
+                    if (rem <= 0 || len <= 0) return;
+                    const t = Math.min(1, rem / len);
+                    ctx.lineTo(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                    rem -= len;
+                }
+                function arcSeg(acx, acy, a0, a1) {
+                    if (rem <= 0 || rr <= 0) return;
+                    const len = (a1 - a0) * rr;
+                    const t = Math.min(1, rem / len);
+                    ctx.arc(acx, acy, rr, a0, a0 + (a1 - a0) * t, false);
+                    rem -= len;
+                }
+
+                // Clockwise from top-center
+                lineSeg(cx, ry, rx + rw - rr, ry, topHalf);
+                arcSeg(rx + rw - rr, ry + rr, -Math.PI / 2, 0);
+                lineSeg(rx + rw, ry + rr, rx + rw, ry + rh - rr, rightLen);
+                arcSeg(rx + rw - rr, ry + rh - rr, 0, Math.PI / 2);
+                lineSeg(rx + rw - rr, ry + rh, rx + rr, ry + rh, bottomLen);
+                arcSeg(rx + rr, ry + rh - rr, Math.PI / 2, Math.PI);
+                lineSeg(rx, ry + rh - rr, rx, ry + rr, leftLen);
+                arcSeg(rx + rr, ry + rr, Math.PI, 1.5 * Math.PI);
+                lineSeg(rx + rr, ry, cx, ry, topHalf);
+
+                ctx.stroke();
+            }
+        }
+
         // Crisp Foreground Content Layer
         Row {
             id: contentRow
@@ -634,32 +734,6 @@ PanelWindow {
                     y: root.isBottom ? (parent.height - height) : 0
                     width: parent.width
                     height: Theme.islandHeight
-
-                    // Top-edge KDE Connect File Transfer Progress Bar (clipped concentrically by mainPill)
-                    Rectangle {
-                        id: kdeTopProgressTrack
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        height: 3
-                        z: 20
-                        clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
-                        opacity: KdeConnectService.transferActive ? 1.0 : 0.0
-                        visible: opacity > 0.01
-
-                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            width: Math.max(0, Math.min(parent.width, parent.width * (root.shownKdePct / 100.0)))
-                            color: KdeConnectService.sending ? Theme.accent : Theme.ok
-
-                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        }
-                    }
 
                     // Left Edge: Outdoor Weather Temperature
                     Text {
@@ -1066,7 +1140,7 @@ PanelWindow {
                         id: slotKde
                         open: (shellState.kdeSlotOpen || root.dropHovered) && !root.isSearchOnThisScreen
                         readonly property bool showTransferBar: KdeConnectService.transferActive && !root.dropHovered && (effectiveTone === "info" || effectiveTone === "ok")
-                        maxSlotWidth: showTransferBar ? 430 : 340
+                        maxSlotWidth: showTransferBar ? 380 : 340
 
                         readonly property string effectiveTone: root.dropHovered
                             ? (KdeConnectService.hasAnyOnline ? "info" : "warn")
@@ -1114,35 +1188,12 @@ PanelWindow {
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            width: Math.min(implicitWidth, slotKde.showTransferBar ? 195 : 280)
+                            width: Math.min(implicitWidth, slotKde.showTransferBar ? 210 : 280)
 
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
 
                         Item { visible: slotKde.showTransferBar; width: 8; height: 1 }
-
-                        Rectangle {
-                            visible: slotKde.showTransferBar
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 56
-                            height: 5
-                            radius: 2.5
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
-                            clip: true
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                radius: 2.5
-                                color: KdeConnectService.sending ? Theme.accent : Theme.ok
-                                width: Math.max(0, Math.min(parent.width, parent.width * (root.shownKdePct / 100.0)))
-
-                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                            }
-                        }
-
-                        Item { visible: slotKde.showTransferBar; width: 6; height: 1 }
 
                         Text {
                             visible: slotKde.showTransferBar
