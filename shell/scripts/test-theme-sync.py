@@ -17,7 +17,6 @@ from PIL import Image
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
-WP_SCRIPT = SCRIPT_DIR / "paithosh-wallpaper-color.py"
 
 
 def _find_paithosh_bin() -> str:
@@ -170,7 +169,7 @@ def main() -> int:
                 img.putpixel((x, y), (225, 110, 65))
         img.save(wp_png)
         wp_res = subprocess.run(
-            [sys.executable, str(WP_SCRIPT), str(wp_png), "--mode", "gradient"],
+            [_find_paithosh_bin(), "wallpaper-color", str(wp_png), "--mode", "gradient"],
             capture_output=True,
             text=True,
             check=True,

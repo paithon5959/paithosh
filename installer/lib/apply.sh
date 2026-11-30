@@ -481,24 +481,7 @@ PY
     fi
 fi
 
-# 4. Sync default Hyprland Lua configuration if requested
-emit_step "4/6" "Syncing default Hyprland configuration..."
-if [[ "$SYNC_HYPR" == "true" ]]; then
-    SYNC_ARGS=(--repo-root "$REPO_ROOT" --mode replace --no-reload)
-    [[ "$DRY_RUN" == "true" ]] && SYNC_ARGS+=(--dry-run)
-    if [[ "$DID_BACKUP" == "true" || "$BACKUP_HYPR" != "true" ]]; then
-        SYNC_ARGS+=(--no-backup)
-    fi
-    bash "$SCRIPT_DIR/sync-hypr.sh" "${SYNC_ARGS[@]}"
-else
-    echo "[paithosh] Skipping default Hyprland config sync (keeping existing config)."
-fi
-
-if [[ "$DRY_RUN" != "true" ]] && command -v hyprcursor-util >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" ]]; then
-    python3 "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" apply --style sharp --size 24 --color-mode auto --no-live >/dev/null 2>&1 || true
-fi
-
-# Build mandatory paithosh core Rust backend before theme-sync / SDDM sync
+# Build mandatory paithosh core Rust backend before sync-hypr / theme-sync / SDDM sync
 if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
@@ -520,6 +503,23 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
         echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
         exit 1
     fi
+fi
+
+# 4. Sync default Hyprland Lua configuration if requested
+emit_step "4/6" "Syncing default Hyprland configuration..."
+if [[ "$SYNC_HYPR" == "true" ]]; then
+    SYNC_ARGS=(--repo-root "$REPO_ROOT" --mode replace --no-reload)
+    [[ "$DRY_RUN" == "true" ]] && SYNC_ARGS+=(--dry-run)
+    if [[ "$DID_BACKUP" == "true" || "$BACKUP_HYPR" != "true" ]]; then
+        SYNC_ARGS+=(--no-backup)
+    fi
+    bash "$SCRIPT_DIR/sync-hypr.sh" "${SYNC_ARGS[@]}"
+else
+    echo "[paithosh] Skipping default Hyprland config sync (keeping existing config)."
+fi
+
+if [[ "$DRY_RUN" != "true" ]] && command -v hyprcursor-util >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" ]]; then
+    python3 "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" apply --style sharp --size 24 --color-mode auto --no-live >/dev/null 2>&1 || true
 fi
 
 if [[ "$DRY_RUN" != "true" ]] && [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then

@@ -4,6 +4,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -15,9 +16,24 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DIFF_PATH = REPO_ROOT / "installer" / "lib" / "hypr-config-diff.py"
 INPUT_PY_PATH = REPO_ROOT / "shell" / "scripts" / "paithosh-input.py"
 DEFAULT_INPUT_LUA = (REPO_ROOT / "defaults" / "hypr" / "config" / "input.lua").read_text(encoding="utf-8")
+
+
+def _find_paithosh_bin() -> str:
+    env_bin = os.environ.get("PAITHOSH_BIN", "").strip()
+    if env_bin and os.access(env_bin, os.X_OK):
+        return env_bin
+    for cand in (
+        REPO_ROOT / "backend" / "target" / "release" / "paithosh",
+        Path.home() / ".local" / "bin" / "paithosh",
+        Path("/usr/local/bin/paithosh"),
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    found = shutil.which("paithosh")
+    assert found, "paithosh binary not found"
+    return found
 
 
 def _load_module(name, path):
@@ -29,7 +45,31 @@ def _load_module(name, path):
 
 class TestHyprInputDiff(unittest.TestCase):
     def setUp(self):
-        self.diff_mod = _load_module("hypr_config_diff", DIFF_PATH)
+        self.bin = _find_paithosh_bin()
+
+    def _compute_diff(self, rel, src_text, cur_text):
+        with tempfile.TemporaryDirectory() as td:
+            sp = Path(td) / "src.lua"
+            cp = Path(td) / "cur.lua"
+            sp.write_text(src_text, encoding="utf-8")
+            cp.write_text(cur_text, encoding="utf-8")
+            out = subprocess.check_output(
+                [self.bin, "hypr-diff", "diff", str(sp), str(cp), rel], text=True
+            )
+            return json.loads(out)
+
+    def _reapply(self, rel, old_cur, new_src):
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "cur.lua"
+            sp = Path(td) / "src.lua"
+            op = Path(td) / "out.lua"
+            cp.write_text(old_cur, encoding="utf-8")
+            sp.write_text(new_src, encoding="utf-8")
+            subprocess.run(
+                [self.bin, "hypr-diff", "reapply", str(cp), str(sp), rel, str(op)],
+                check=True,
+            )
+            return op.read_text(encoding="utf-8")
 
     def test_managed_keys_and_device_block_produce_empty_diff(self):
         modified = (
@@ -47,12 +87,12 @@ class TestHyprInputDiff(unittest.TestCase):
             .replace("scroll_factor        = 1.0", "scroll_factor        = 1.5")
             + '\n-- paithosh:input-devices:start\nhl.device({\n    name        = "alpsps/2-alps-dualpoint-touchpad",\n    sensitivity = 0.25,\n})\n-- paithosh:input-devices:end\n'
         )
-        res = self.diff_mod.compute_user_diff("config/input.lua", DEFAULT_INPUT_LUA, modified)
+        res = self._compute_diff("config/input.lua", DEFAULT_INPUT_LUA, modified)
         self.assertEqual(res["lines"], [], f"Expected zero user diff, got: {res}")
 
     def test_custom_gesture_is_detected_in_diff(self):
         modified = DEFAULT_INPUT_LUA + '\nhl.gesture({\n    fingers = 4,\n    direction = "vertical",\n    action = "close",\n})\n'
-        res = self.diff_mod.compute_user_diff("config/input.lua", DEFAULT_INPUT_LUA, modified)
+        res = self._compute_diff("config/input.lua", DEFAULT_INPUT_LUA, modified)
         self.assertGreater(len(res["lines"]), 0)
 
     def test_reapply_settings_preserves_managed_values_and_devices(self):
@@ -65,7 +105,7 @@ class TestHyprInputDiff(unittest.TestCase):
             + '\n-- paithosh:input-devices:start\nhl.device({\n    name        = "synaptics-touchpad",\n    sensitivity = 0.40,\n})\n-- paithosh:input-devices:end\n'
         )
         new_src = DEFAULT_INPUT_LUA + "\n-- upstream default note\n"
-        merged = self.diff_mod.reapply_settings("config/input.lua", old_cur, new_src)
+        merged = self._reapply("config/input.lua", old_cur, new_src)
         self.assertIn('kb_layout     = "de"', merged)
         self.assertIn("repeat_delay  = 300", merged)
         self.assertIn('accel_profile = "flat"', merged)

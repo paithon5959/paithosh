@@ -20,15 +20,18 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RUST_BIN = REPO_ROOT / "backend" / "target" / "release" / "paithosh"
 SCRIPTS_DIR = REPO_ROOT / "shell" / "scripts"
 DELETED_PY = (
-    "sync-sddm.py",
-    "paithosh-drives.py",
-    "paithosh-macro-clip.py",
-    "paithosh-paish.py",
-    "paithosh-storage.py",
-    "paithosh-pak.py",
-    "paithosh-theme-sync.py",
-    "discord-rpc.py",
-    "paithosh-input-indicator.py",
+    "shell/scripts/sync-sddm.py",
+    "shell/scripts/paithosh-drives.py",
+    "shell/scripts/paithosh-macro-clip.py",
+    "shell/scripts/paithosh-paish.py",
+    "shell/scripts/paithosh-storage.py",
+    "shell/scripts/paithosh-pak.py",
+    "shell/scripts/paithosh-theme-sync.py",
+    "shell/scripts/discord-rpc.py",
+    "shell/scripts/paithosh-input-indicator.py",
+    "shell/scripts/mouse-ctl.py",
+    "shell/scripts/paithosh-wallpaper-color.py",
+    "installer/lib/hypr-config-diff.py",
 )
 
 
@@ -57,11 +60,11 @@ def _extract_qml_sh(qml_path: Path, proc_id: str) -> str:
 class Test01CleanupAndBinary(unittest.TestCase):
     def test_deleted_scripts_removed_and_binary_ready(self) -> None:
         self.assertTrue(RUST_BIN.is_file() and os.access(RUST_BIN, os.X_OK), f"Missing {RUST_BIN}")
-        for name in DELETED_PY:
-            self.assertFalse((SCRIPTS_DIR / name).exists(), f"Obsolete script still exists: {name}")
+        for rel in DELETED_PY:
+            self.assertFalse((REPO_ROOT / rel).exists(), f"Obsolete script still exists: {rel}")
 
         # Verify no active QML or installer scripts reference deleted .py files
-        pattern = re.compile("|".join(re.escape(n) for n in DELETED_PY))
+        pattern = re.compile("|".join(re.escape(Path(rel).name) for rel in DELETED_PY))
         for root in (REPO_ROOT / "shell", REPO_ROOT / "installer"):
             for p in root.rglob("*"):
                 if not p.is_file() or p.suffix not in (".qml", ".sh", ".py"):
@@ -175,8 +178,41 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertIn("--sudoloop", txt)
         self.assertLess(txt.index("sync-hypr.sh"), txt.index("paithosh-cursor-gen.py"))
         self.assertLess(txt.index("sync-hypr.sh"), txt.index('paithosh" theme-sync'))
+        self.assertLess(txt.index("backend/Cargo.toml"), txt.index("sync-hypr.sh"))
         self.assertLess(txt.index("backend/Cargo.toml"), txt.index('paithosh" theme-sync'))
         self.assertIn("cargo is required to build the paithosh core backend", txt)
+
+    def test_hypr_diff_mouse_ctl_and_wallpaper_color(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            manifest = td_p / "norm.manifest"
+            m_res = run_rust("hypr-diff", ["norm-manifest", str(REPO_ROOT / "defaults" / "hypr"), str(manifest)])
+            self.assertEqual(m_res.returncode, 0, m_res.stderr)
+            self.assertIn("config/input.lua", manifest.read_text(encoding="utf-8"))
+
+            src_f = REPO_ROOT / "defaults" / "hypr" / "config" / "appearance.lua"
+            cur_f = td_p / "cur_appearance.lua"
+            managed_only = src_f.read_text(encoding="utf-8").replace("gaps_in = 6", "gaps_in = 14", 1)
+            cur_f.write_text(managed_only, encoding="utf-8")
+            m_diff = json.loads(run_rust("hypr-diff", ["diff", str(src_f), str(cur_f), "config/appearance.lua"]).stdout)
+            self.assertEqual(m_diff["lines"], [])
+
+            cur_f.write_text(managed_only + "-- custom\n", encoding="utf-8")
+            d_res = run_rust("hypr-diff", ["diff", str(src_f), str(cur_f), "config/appearance.lua"])
+            self.assertEqual(d_res.returncode, 0, d_res.stderr)
+            d_json = json.loads(d_res.stdout)
+            self.assertEqual(d_json["added"], 1)
+
+            mc_res = run_rust("mouse-ctl", ["move"])
+            self.assertEqual(mc_res.returncode, 1)
+            self.assertIn("Usage:", mc_res.stdout)
+
+            wp_res = run_rust("wallpaper-color", [str(REPO_ROOT / "shell" / "assets" / "wallpapers" / "default.png"), "--mode", "gradient"])
+            self.assertEqual(wp_res.returncode, 0, wp_res.stderr)
+            wp_json = json.loads(wp_res.stdout)
+            self.assertTrue(wp_json["ok"])
+            self.assertEqual(wp_json["mode"], "Gradient")
+            self.assertGreaterEqual(len(wp_json["refinedPalette"]), 10)
 
 
 if __name__ == "__main__":

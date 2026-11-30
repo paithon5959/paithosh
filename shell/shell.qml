@@ -92,7 +92,6 @@ ShellRoot {
 
     property string profileDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
     property string settingsPath: profileDir + "/settings.json"
-    readonly property string wallpaperColorScript: Quickshell.shellDir + "/scripts/paithosh-wallpaper-color.py"
 
     FileView {
         id: settingsFile
@@ -464,7 +463,7 @@ ShellRoot {
         property int requestSeq: 0
         property bool animateOnApply: true
         property string errBuf: ""
-        command: ["python3", root.wallpaperColorScript, requestedPath, "--mode", requestedMode.toLowerCase()]
+        command: BackendService.cmd("wallpaper-color", [requestedPath, "--mode", requestedMode.toLowerCase()])
         stdout: StdioCollector {
             onStreamFinished: {
                 const seq = wallpaperColorProc.requestSeq;

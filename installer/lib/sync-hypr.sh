@@ -13,6 +13,21 @@ NO_RELOAD="false"
 DRY_RUN="false"
 STATUS_ONLY="false"
 
+resolve_paithosh_bin() {
+    local cand
+    for cand in \
+        "${PAITHOSH_BIN:-}" \
+        "${REPO_ROOT}/backend/target/release/paithosh" \
+        "${HOME}/.local/bin/paithosh" \
+        "/usr/local/bin/paithosh"; do
+        if [[ -n "$cand" && -x "$cand" ]]; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    command -v paithosh 2>/dev/null || true
+}
+
 require_arg() {
     if [[ "$1" -lt 2 || -z "${2:-}" ]]; then
         echo "[paithosh] Missing value for option '$3'" >&2
@@ -141,8 +156,10 @@ write_manifest() {
         h="$(sha256_file "$f")"
         printf '%s  %s\n' "$h" "$rel" >> "$tmp_manifest"
     done < <(find "$SRC_DIR" -type f -print0 | LC_ALL=C sort -z)
-    if [[ -f "${SCRIPT_DIR}/hypr-config-diff.py" ]]; then
-        python3 "${SCRIPT_DIR}/hypr-config-diff.py" norm-manifest "$SRC_DIR" "${target_dir}/.paithosh-norm-manifest"
+    local pbin
+    pbin="$(resolve_paithosh_bin)"
+    if [[ -n "$pbin" && -x "$pbin" ]]; then
+        "$pbin" hypr-diff norm-manifest "$SRC_DIR" "${target_dir}/.paithosh-norm-manifest"
     fi
     printf '%s\n' "$defaults_hash" > "${target_dir}/.paithosh-sync-version"
 }
@@ -178,21 +195,13 @@ make_unique_backup_path() {
 
 inspect_sync_plan_json() {
     local defaults_hash="$1"
-    python3 - "$SRC_DIR" "$HYPR_DIR" "$REPO_ROOT" "$defaults_hash" "$SCRIPT_DIR" <<'PY'
-import hashlib, importlib.util, json, os, sys
+    local pbin
+    pbin="$(resolve_paithosh_bin)"
+    python3 - "$SRC_DIR" "$HYPR_DIR" "$REPO_ROOT" "$defaults_hash" "$pbin" <<'PY'
+import hashlib, json, os, subprocess, sys
 
-src_dir, hypr_dir, repo_root, defaults_hash, script_dir = sys.argv[1:6]
-
-diff_helper = None
-helper_path = os.path.join(script_dir, "hypr-config-diff.py")
-if os.path.isfile(helper_path):
-    try:
-        spec = importlib.util.spec_from_file_location("hypr_config_diff", helper_path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        diff_helper = mod
-    except Exception:
-        diff_helper = None
+src_dir, hypr_dir, repo_root, defaults_hash, pbin = sys.argv[1:6]
+has_diff_bin = bool(pbin and os.path.isfile(pbin) and os.access(pbin, os.X_OK))
 
 def sha256(path):
     h = hashlib.sha256()
@@ -312,15 +321,17 @@ for rel in sorted(src_files.keys()):
         if cur_sha != src_sha:
             updated.append(rel)
     elif cur_sha != src_sha:
-        if diff_helper is None:
+        if not has_diff_bin:
             modified.append(rel)
             continue
         try:
-            src_txt = open(src_path, "r", encoding="utf-8").read()
-            cur_txt = open(cur_path, "r", encoding="utf-8").read()
-            cur_norm = diff_helper.norm_sha256(rel, cur_txt)
-            src_norm = diff_helper.norm_sha256(rel, src_txt)
-        except OSError:
+            cur_norm = subprocess.check_output(
+                [pbin, "hypr-diff", "norm-sha256", rel, cur_path], text=True
+            ).strip()
+            src_norm = subprocess.check_output(
+                [pbin, "hypr-diff", "norm-sha256", rel, src_path], text=True
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
             modified.append(rel)
             continue
 
@@ -483,8 +494,9 @@ done
 
 for rel in ${PLAN_SETTINGS_UPDATED[@]+"${PLAN_SETTINGS_UPDATED[@]}"}; do
     mkdir -p "$(dirname -- "${STAGING_DIR}/${rel}")"
-    if [[ -f "${SCRIPT_DIR}/hypr-config-diff.py" ]]; then
-        python3 "${SCRIPT_DIR}/hypr-config-diff.py" reapply "${HYPR_DIR}/${rel}" "${SRC_DIR}/${rel}" "$rel" "${STAGING_DIR}/${rel}"
+    PBIN_REAPPLY="$(resolve_paithosh_bin)"
+    if [[ -n "$PBIN_REAPPLY" && -x "$PBIN_REAPPLY" ]]; then
+        "$PBIN_REAPPLY" hypr-diff reapply "${HYPR_DIR}/${rel}" "${SRC_DIR}/${rel}" "$rel" "${STAGING_DIR}/${rel}"
     else
         cp -a "${SRC_DIR}/${rel}" "${STAGING_DIR}/${rel}"
     fi

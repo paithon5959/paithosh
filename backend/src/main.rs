@@ -2,14 +2,17 @@ mod cursor_daemon;
 mod dbus_min;
 mod discord_rpc;
 mod drives;
+mod hypr_diff;
 mod input_indicator;
 mod macro_clip;
+mod mouse_ctl;
 mod paish;
 mod pak;
 mod storage;
 mod sync_sddm;
 mod theme_sync;
 mod util;
+mod wallpaper_color;
 
 use std::env;
 use std::process;
@@ -29,7 +32,10 @@ fn print_help() {
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
-           cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\n\
+           cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
+           hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
+           mouse-ctl         Virtual pointer injector via /dev/uinput\n\
+           wallpaper-color   OKLab/OKLCH adaptive wallpaper palette extractor\n\n\
          OPTIONS:\n\
            -h, --help        Show this help\n\
            -V, --version     Show version",
@@ -65,6 +71,9 @@ fn main() {
         "discord-rpc" => discord_rpc::run(rest),
         "input-indicator" => input_indicator::run(rest),
         "cursor-daemon" => cursor_daemon::run(rest),
+        "hypr-diff" => hypr_diff::run(rest),
+        "mouse-ctl" => mouse_ctl::run(rest),
+        "wallpaper-color" => wallpaper_color::run(rest),
         other => {
             eprintln!("paithosh: unknown subcommand '{other}' (try --help)");
             2

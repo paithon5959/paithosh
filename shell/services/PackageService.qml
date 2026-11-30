@@ -995,11 +995,13 @@ Singleton {
         hyprDiffProc._stdoutDone = false;
         hyprDiffProc._stderrDone = false;
         hyprDiffProc._exited = false;
-        hyprDiffProc.command = [
-            "bash", "-c",
-            "python3 \"$2/installer/lib/hypr-config-diff.py\" diff \"$2/defaults/hypr/$1\" \"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/$1\" \"$1\"",
-            "_", relPath, root.shellProjectRoot
-        ];
+        const xdgCfg = (Quickshell.env("XDG_CONFIG_HOME") || "").trim() || ((Quickshell.env("HOME") || "/tmp") + "/.config");
+        hyprDiffProc.command = BackendService.cmd("hypr-diff", [
+            "diff",
+            root.shellProjectRoot + "/defaults/hypr/" + relPath,
+            xdgCfg + "/hypr/" + relPath,
+            relPath
+        ]);
         hyprDiffProc.running = false;
         hyprDiffProc.running = true;
     }

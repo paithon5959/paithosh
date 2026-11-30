@@ -247,6 +247,7 @@ assert "trap cleanup EXIT INT TERM" in txt, "apply.sh must trap INT and TERM to 
 assert "--sudoloop" in txt, "apply.sh must pass --sudoloop to AUR helpers"
 assert txt.index("sync-hypr.sh") < txt.index("paithosh-cursor-gen.py"), "cursor-gen must run after sync-hypr.sh"
 assert txt.index("sync-hypr.sh") < txt.index('paithosh" theme-sync'), "theme-sync must run after sync-hypr.sh"
+assert txt.index("backend/Cargo.toml") < txt.index("sync-hypr.sh"), "paithosh backend must build before sync-hypr.sh"
 assert txt.index("backend/Cargo.toml") < txt.index('paithosh" theme-sync'), "paithosh backend must build before theme-sync"
 PY
     local glob_out
