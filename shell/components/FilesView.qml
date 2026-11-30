@@ -118,6 +118,7 @@ FocusScope {
 
     // Collapsible sidebar groups
     property bool placesOpen: true
+    property bool devicesOpen: true
     property bool libraryOpen: true
 
     // Real transfer progress state
@@ -284,6 +285,8 @@ FocusScope {
         for (let i = 0; i < places.length; ++i) {
             if (places[i].path === p) return { label: places[i].label, icon: places[i].icon || "folder" };
         }
+        const drv = FileService.driveForPath(p);
+        if (drv && drv.mountpoint === p) return { label: drv.label, icon: drv.icon || "usb" };
         const parts = p.split("/").filter(Boolean);
         return { label: parts.length > 0 ? parts[parts.length - 1] : "/", icon: "folder" };
     }
@@ -1566,17 +1569,91 @@ FocusScope {
         }
     }
 
+    function handleDriveUnmounted(mp) {
+        if (!mp) return;
+        const prefix = mp + "/";
+        if (!isPicker) {
+            const list = FileService.tabs || [];
+            const meta = tabMetaFor(FileService.homeDir, "");
+            for (let i = 0; i < list.length; ++i) {
+                const tp = String(list[i].path || "");
+                if (tp === mp || tp.startsWith(prefix)) {
+                    list[i].path = FileService.homeDir;
+                    list[i].virtualMode = "";
+                    list[i].history = [FileService.homeDir];
+                    list[i].historyIdx = 0;
+                    if (i < tabsModel.count) {
+                        tabsModel.setProperty(i, "path", FileService.homeDir);
+                        tabsModel.setProperty(i, "virtualMode", "");
+                        tabsModel.setProperty(i, "label", meta.label);
+                        tabsModel.setProperty(i, "icon", meta.icon);
+                    }
+                }
+            }
+        }
+        if (virtualMode === "" && (currentPath === mp || currentPath.startsWith(prefix))) {
+            navigateTo(FileService.homeDir);
+        }
+    }
+
+    function openDrive(drive, inNewTab) {
+        if (!drive) return;
+        if (drive.mounted && drive.mountpoint) {
+            if (!isPicker && inNewTab) openTab(drive.mountpoint, "", true);
+            else navigateTo(drive.mountpoint);
+            return;
+        }
+        statusMessage = "Mounting " + drive.label + "…";
+        FileService.mountDrive(drive, (ok, mp, err) => {
+            if (!ok || !mp) {
+                statusMessage = err || ("Failed to mount " + drive.label);
+                NotificationService.pushSystemNotification("Files", "Cannot Mount " + drive.label, statusMessage, "alert-triangle", "");
+                return;
+            }
+            statusMessage = "Mounted " + drive.label;
+            if (!isPicker && inNewTab) openTab(mp, "", true);
+            else navigateTo(mp);
+        });
+    }
+
+    function ejectDrive(drive) {
+        if (!drive) return;
+        if (drive.mountpoint) handleDriveUnmounted(drive.mountpoint);
+        statusMessage = "Safely removing " + drive.label + "…";
+        FileService.ejectDrive(drive, (ok, poweredOff, err) => {
+            if (!ok) {
+                statusMessage = err || ("Cannot eject " + drive.label);
+                NotificationService.pushSystemNotification("Files", "Cannot Eject " + drive.label, statusMessage, "alert-triangle", "");
+                return;
+            }
+            statusMessage = poweredOff
+                ? ("Safely removed " + drive.label + " — safe to unplug")
+                : ("Unmounted " + drive.label);
+            NotificationService.pushSystemNotification(
+                "Files",
+                poweredOff ? "Safe to Remove" : "Drive Unmounted",
+                drive.label + (poweredOff ? " can now be safely unplugged" : " was safely unmounted"),
+                drive.icon || "usb",
+                "usb-unplug"
+            );
+        });
+    }
+
     Connections {
         target: FileService
         function onStateLoaded() {
             root.applyServicePrefs(!root.isPicker || root.virtualMode === "");
             if (root.virtualMode === "starred") root.loadStarred();
         }
+        function onDriveUnmounted(mp) {
+            root.handleDriveUnmounted(mp);
+        }
     }
 
     Component.onCompleted: {
         libraryOpen = !isPicker;
         applyServicePrefs(false);
+        FileService.refreshDrives();
         if (!isPicker) {
             initTabs();
         }
@@ -2032,6 +2109,180 @@ FocusScope {
                                             onClicked: (mouse) => {
                                                 if (!root.isPicker && mouse.button === Qt.MiddleButton) root.openTab(modelData.path, "", true);
                                                 else root.navigateTo(modelData.path);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Devices (USB / External & Extra Disks) Tree Group
+                        Item {
+                            id: devicesSection
+                            readonly property bool hasDrives: FileService.drives && FileService.drives.length > 0
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: hasDrives ? devicesInnerCol.implicitHeight : 0
+                            opacity: hasDrives ? 1.0 : 0.0
+                            visible: Layout.preferredHeight > 1 || opacity > 0.01
+                            clip: true
+                            Behavior on Layout.preferredHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                            ColumnLayout {
+                                id: devicesInnerCol
+                                anchors.left: parent.left; anchors.right: parent.right
+                                spacing: 2
+
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 28; radius: 8; clip: true
+                                    color: devHeadMouse.containsMouse ? Theme.cardBg : "transparent"
+                                    scale: devHeadMouse.pressed ? 0.98 : 1.0
+                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 8
+                                        SvgIcon { sourceName: "usb"; iconSize: 14; color: Theme.textSub }
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Devices"; color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: String(FileService.drives ? FileService.drives.length : 0)
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono; font.pixelSize: 10
+                                        }
+                                        SvgIcon {
+                                            sourceName: "chevron-right"
+                                            iconSize: 13
+                                            color: Theme.textMuted
+                                            rotation: root.devicesOpen ? 90 : 0
+                                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: devHeadMouse
+                                        anchors.fill: parent; enabled: devicesSection.hasDrives; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.devicesOpen = !root.devicesOpen
+                                    }
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: root.devicesOpen ? devicesSubCol.implicitHeight : 0
+                                    opacity: root.devicesOpen ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 1 || opacity > 0.01
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                    Rectangle {
+                                        width: 1; x: 16; y: 2; height: Math.max(0, parent.height - 4)
+                                        color: Theme.borderSubtle
+                                    }
+
+                                    ColumnLayout {
+                                        id: devicesSubCol
+                                        anchors.left: parent.left; anchors.right: parent.right
+                                        anchors.leftMargin: 22; spacing: 2
+
+                                        Repeater {
+                                            model: FileService.drives
+                                            delegate: Rectangle {
+                                                id: driveRow
+                                                required property var modelData
+                                                readonly property bool isActive: root.virtualMode === "" && modelData.mountpoint !== "" && (root.currentPath === modelData.mountpoint || root.currentPath.startsWith(modelData.mountpoint + "/"))
+                                                readonly property bool isBusy: Boolean(FileService.busyDrives && FileService.busyDrives[modelData.device])
+                                                readonly property string busyLabel: isBusy ? FileService.driveBusyText(modelData.device) : ""
+                                                readonly property bool canEject: Boolean(modelData.mounted || modelData.removable)
+
+                                                Layout.fillWidth: true; height: 36; radius: 7; clip: true
+                                                color: isActive ? Theme.cardHover : (dMouse.containsMouse ? Theme.cardBg : "transparent")
+                                                scale: dMouse.pressed ? 0.98 : 1.0
+                                                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+
+                                                MouseArea {
+                                                    id: dMouse
+                                                    anchors.fill: parent
+                                                    enabled: root.devicesOpen && !driveRow.isBusy
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                                    onClicked: (mouse) => root.openDrive(modelData, mouse.button === Qt.MiddleButton)
+                                                }
+
+                                                Rectangle {
+                                                    width: 3; height: driveRow.isActive ? 16 : 6; radius: 2
+                                                    anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
+                                                    color: Theme.accent
+                                                    opacity: driveRow.isActive ? 1.0 : 0.0
+                                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                    Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
+                                                }
+
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: 11; anchors.rightMargin: 6; spacing: 7
+                                                    SvgIcon {
+                                                        sourceName: modelData.icon || "usb"
+                                                        iconSize: 13
+                                                        color: driveRow.isActive ? Theme.accent : Theme.textMuted
+                                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                                                        Text {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                            text: modelData.label || modelData.name
+                                                            color: driveRow.isActive ? Theme.text : Theme.textSub
+                                                            font.family: Theme.fontSans; font.pixelSize: 12
+                                                            font.weight: driveRow.isActive ? Font.DemiBold : Font.Normal
+                                                            elide: Text.ElideRight
+                                                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                        }
+                                                        Text {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                            text: driveRow.busyLabel !== ""
+                                                                ? driveRow.busyLabel
+                                                                : (FileService.formatSize(modelData.size) + (modelData.mounted ? "" : " • Unmounted"))
+                                                            color: Theme.textMuted
+                                                            font.family: Theme.fontMono; font.pixelSize: 10
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        id: ejectBtn
+                                                        visible: driveRow.canEject
+                                                        Layout.preferredWidth: 22; Layout.preferredHeight: 22
+                                                        radius: 6; clip: true
+                                                        color: ejectMouse.containsMouse
+                                                            ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.18)
+                                                            : "transparent"
+                                                        opacity: driveRow.isBusy ? 0.35 : 1.0
+                                                        scale: ejectMouse.pressed ? 0.88 : 1.0
+                                                        Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                                        Behavior on opacity { NumberAnimation { duration: 140 } }
+                                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+
+                                                        SvgIcon {
+                                                            anchors.centerIn: parent
+                                                            sourceName: "eject"
+                                                            iconSize: 12
+                                                            color: ejectMouse.containsMouse ? Theme.dangerText : Theme.textMuted
+                                                            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                                        }
+                                                        MouseArea {
+                                                            id: ejectMouse
+                                                            anchors.fill: parent
+                                                            enabled: root.devicesOpen && driveRow.canEject && !driveRow.isBusy
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: root.ejectDrive(modelData)
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }

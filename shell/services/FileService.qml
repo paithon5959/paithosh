@@ -9,6 +9,7 @@ Singleton {
     readonly property string homeDir: Quickshell.env("HOME") || "/tmp"
     readonly property string trashDir: homeDir + "/.local/share/Trash/files"
     readonly property string statePath: homeDir + "/.config/paithosh/files-state.json"
+    readonly property string drivesScript: Quickshell.shellDir + "/scripts/paithosh-drives.py"
 
     // Shared & Persistent UI/Manager State (synced between Island Files, Detached Files & Picker)
     property var starredPaths: []
@@ -25,7 +26,10 @@ Singleton {
     property int activeTabIndex: 0
     property int _nextTabId: 1
     property bool _stateLoaded: false
+    property var drives: []
+    property var busyDrives: ({})
     signal stateLoaded()
+    signal driveUnmounted(string mountpoint)
 
     property var resolvedPlaces: [
         { key: "Home", label: "Home", icon: "home", path: homeDir },
@@ -65,9 +69,124 @@ Singleton {
         onTriggered: root.writeStateNow()
     }
 
+    Timer {
+        id: driveRefreshTimer
+        interval: 350
+        repeat: false
+        onTriggered: root.refreshDrives()
+    }
+
+    Timer {
+        id: driveMonitorRestartTimer
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (!driveMonitorProc.running) driveMonitorProc.running = true;
+        }
+    }
+
+    Process {
+        id: driveMonitorProc
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=block"]
+        running: true
+        stdout: SplitParser {
+            onRead: (line) => {
+                if (line && (line.indexOf("add") !== -1 || line.indexOf("remove") !== -1 || line.indexOf("change") !== -1)) {
+                    driveRefreshTimer.restart();
+                }
+            }
+        }
+        onExited: driveMonitorRestartTimer.restart()
+    }
+
     Component.onCompleted: {
         loadState();
         probePlaces();
+        refreshDrives();
+    }
+
+    function _setDriveBusy(dev, state) {
+        const next = Object.assign({}, busyDrives || {});
+        if (state) next[dev] = state;
+        else delete next[dev];
+        busyDrives = next;
+    }
+
+    function isDriveBusy(dev) {
+        return Boolean(dev && busyDrives && busyDrives[dev]);
+    }
+
+    function driveBusyText(dev) {
+        const s = (dev && busyDrives) ? busyDrives[dev] : "";
+        if (s === "mounting") return "Mounting…";
+        if (s === "ejecting") return "Ejecting…";
+        return "";
+    }
+
+    function driveForPath(path) {
+        if (!path || !drives || drives.length === 0) return null;
+        for (let i = 0; i < drives.length; ++i) {
+            const d = drives[i];
+            if (d.mountpoint && (path === d.mountpoint || path.startsWith(d.mountpoint + "/"))) {
+                return d;
+            }
+        }
+        return null;
+    }
+
+    function refreshDrives() {
+        runCmd(["python3", drivesScript, "list"], (ok, out) => {
+            if (!ok || !out) return;
+            try {
+                const parsed = JSON.parse(out.trim());
+                if (Array.isArray(parsed)) {
+                    const prev = drives || [];
+                    drives = parsed;
+                    // Notify open views if a previously mounted drive vanished
+                    for (let i = 0; i < prev.length; ++i) {
+                        const mp = prev[i].mountpoint;
+                        if (!mp) continue;
+                        let stillMounted = false;
+                        for (let j = 0; j < parsed.length; ++j) {
+                            if (parsed[j].mountpoint === mp) { stillMounted = true; break; }
+                        }
+                        if (!stillMounted) driveUnmounted(mp);
+                    }
+                }
+            } catch (e) {}
+        });
+    }
+
+    function mountDrive(drive, cb) {
+        if (!drive || !drive.device || isDriveBusy(drive.device)) return;
+        const dev = drive.device;
+        _setDriveBusy(dev, "mounting");
+        runCmd(["python3", drivesScript, "mount", dev], (ok, out, err) => {
+            _setDriveBusy(dev, "");
+            let res = null;
+            try { res = JSON.parse((out || "").trim()); } catch (e) {}
+            refreshDrives();
+            if (cb) cb(Boolean(ok && res && res.ok), (res && res.mountpoint) || "", (res && res.error) || (err || "").trim() || "Failed to mount drive");
+        });
+    }
+
+    function ejectDrive(drive, cb) {
+        if (!drive || !drive.device || isDriveBusy(drive.device)) return;
+        const dev = drive.device;
+        const mp = drive.mountpoint || "";
+        _setDriveBusy(dev, "ejecting");
+        const args = ["python3", drivesScript, "eject", dev];
+        if (drive.parentDevice) args.push("--parent", drive.parentDevice);
+        if (drive.removable) args.push("--removable");
+        runCmd(args, (ok, out, err) => {
+            _setDriveBusy(dev, "");
+            let res = null;
+            try { res = JSON.parse((out || "").trim()); } catch (e) {}
+            const success = Boolean(ok && res && res.ok);
+            if (success && mp) driveUnmounted(mp);
+            refreshDrives();
+            if (cb) cb(success, Boolean(res && res.poweredOff), (res && res.error) || (err || "").trim() || "Failed to safely remove drive");
+        });
     }
 
     function runCmd(cmdArray, cb) {
