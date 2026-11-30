@@ -306,6 +306,17 @@ ShellRoot {
         id: settingsWriter
         property string payload: ""
         command: ["sh", "-c", "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"", "sh", root.settingsPath, payload]
+        onExited: (code) => {
+            if (code === 0) {
+                sddmSyncProc.running = false;
+                sddmSyncProc.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: sddmSyncProc
+        command: ["python3", Qt.resolvedUrl("scripts/sync-sddm.py").toString().replace(/^file:\/\//, "")]
     }
 
     Process {

@@ -1,0 +1,16 @@
+[SddmGreeterTheme]
+Name=Whitespace
+Description=Whitespace — SDDM gateway to Headspace (Paithosh)
+Author=Paithosh
+Copyright=(c) 2026 Paithosh
+License=MIT
+Type=sddm-theme
+Version=1.0
+Website=https://github.com/paithosh/paithosh
+Screenshot=
+MainScript=Main.qml
+ConfigFile=theme.conf
+TranslationsDirectory=translations
+Theme-Id=paithosh
+Theme-API=2.0
+QtVersion=6
