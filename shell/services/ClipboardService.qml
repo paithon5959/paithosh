@@ -13,8 +13,90 @@ Singleton {
     property var thumbCache: ({})
     property var _thumbCallbacks: ({})
 
+    // Macro Clipboard (multi copy-paste) state
+    property bool macroEnabled: true
+    property string macroPhase: "idle" // "idle" | "recording" | "ready" | "pasting"
+    property int macroCount: 0
+    readonly property bool macroActive: macroPhase !== "idle"
+
+    signal macroStatus(string message, string tone)
+
     readonly property int count: entries.length
     readonly property string thumbDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-clip-thumbs"
+    readonly property string macroDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-macro-clip"
+    readonly property string _macroScript: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-macro-clip.py").toString().replace(/^file:\/\//, ""))
+
+    onMacroEnabledChanged: {
+        if (!macroEnabled && macroActive) {
+            cancelMacro(true);
+        }
+    }
+
+    function toggleMacro() {
+        if (!macroEnabled) {
+            macroStatus("Macro Clipboard disabled in Accessibility", "warn");
+            return;
+        }
+        if (macroPhase === "pasting") return;
+        if (macroPhase === "recording") {
+            macroWatchProc.running = false;
+            if (macroCount <= 0) {
+                cancelMacro(true);
+                macroStatus("Macro Clipboard empty", "info");
+                return;
+            }
+            macroPhase = "ready";
+            Quickshell.execDetached(["python3", _macroScript, "arm-bind", Quickshell.shellDir]);
+            SoundService.playRecordStop();
+            macroStatus("Macro ready • " + macroCount + " " + (macroCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
+            return;
+        }
+        // Start fresh recording from idle or ready
+        if (macroPhase === "ready") {
+            Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+        }
+        macroWatchProc.running = false;
+        macroCount = 0;
+        macroPhase = "recording";
+        macroInitProc.command = ["python3", _macroScript, "init", macroDir];
+        macroInitProc.running = true;
+        SoundService.playRecordStart();
+        macroStatus("Macro Clipboard active", "info");
+    }
+
+    function armMacroFromIds(ids) {
+        if (!macroEnabled || !ids || ids.length === 0) return;
+        if (macroPhase === "pasting") return;
+        macroWatchProc.running = false;
+        const cmd = ["python3", _macroScript, "arm-ids", macroDir];
+        for (let i = 0; i < ids.length; ++i) {
+            cmd.push(String(ids[i]));
+        }
+        macroArmIdsProc.armedCount = 0;
+        macroArmIdsProc.command = cmd;
+        macroArmIdsProc.running = true;
+    }
+
+    function pasteMacro() {
+        if (macroPhase !== "ready" || macroPasteProc.running) {
+            Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+            return;
+        }
+        macroPhase = "pasting";
+        macroPasteProc.pastedCount = 0;
+        macroPasteProc.command = ["python3", _macroScript, "paste", macroDir];
+        macroPasteProc.running = true;
+    }
+
+    function cancelMacro(silent) {
+        macroWatchProc.running = false;
+        macroPhase = "idle";
+        macroCount = 0;
+        Quickshell.execDetached(["python3", _macroScript, "clear", macroDir]);
+        if (!silent) {
+            macroStatus("Macro Clipboard cancelled", "info");
+        }
+    }
 
     function extractLocalPath(preview) {
         const p = (preview || "").trim();
@@ -272,5 +354,85 @@ Singleton {
         }
     }
 
-    Component.onCompleted: refresh()
+    Process {
+        id: macroInitProc
+        onExited: (code, status) => {
+            if (code === 0 && root.macroPhase === "recording") {
+                macroWatchProc.command = ["wl-paste", "--watch", "python3", root._macroScript, "capture", root.macroDir];
+                macroWatchProc.running = true;
+            } else if (root.macroPhase === "recording") {
+                root.cancelMacro(true);
+                root.macroStatus("Macro Clipboard failed to start", "warn");
+            }
+        }
+    }
+
+    Process {
+        id: macroWatchProc
+        stdout: SplitParser {
+            onRead: data => {
+                const line = data.trim();
+                if (line.indexOf("COUNT|") === 0) {
+                    const n = parseInt(line.slice(6), 10);
+                    if (!isNaN(n) && root.macroPhase === "recording") {
+                        root.macroCount = n;
+                    }
+                }
+            }
+        }
+    }
+
+    Process {
+        id: macroArmIdsProc
+        property int armedCount: 0
+        stdout: SplitParser {
+            onRead: data => {
+                const line = data.trim();
+                if (line.indexOf("COUNT|") === 0) {
+                    const n = parseInt(line.slice(6), 10);
+                    if (!isNaN(n)) macroArmIdsProc.armedCount = n;
+                }
+            }
+        }
+        onExited: (code, status) => {
+            if (code === 0 && armedCount > 0 && root.macroEnabled) {
+                root.macroCount = armedCount;
+                root.macroPhase = "ready";
+                Quickshell.execDetached(["python3", root._macroScript, "arm-bind", Quickshell.shellDir]);
+                SoundService.playRecordStop();
+                root.macroStatus("Macro ready • " + armedCount + " " + (armedCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
+            } else {
+                root.cancelMacro(true);
+            }
+        }
+    }
+
+    Process {
+        id: macroPasteProc
+        property int pastedCount: 0
+        stdout: SplitParser {
+            onRead: data => {
+                const line = data.trim();
+                if (line.indexOf("PASTED|") === 0) {
+                    const n = parseInt(line.slice(7), 10);
+                    if (!isNaN(n)) macroPasteProc.pastedCount = n;
+                }
+            }
+        }
+        onExited: (code, status) => {
+            const n = pastedCount;
+            root.macroPhase = "idle";
+            root.macroCount = 0;
+            Quickshell.execDetached(["python3", root._macroScript, "unarm-bind"]);
+            if (n > 0) {
+                root.macroStatus("Pasted " + n + " " + (n === 1 ? "item" : "items"), "ok");
+            }
+            refreshTimer.restart();
+        }
+    }
+
+    Component.onCompleted: {
+        refresh();
+        Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+    }
 }

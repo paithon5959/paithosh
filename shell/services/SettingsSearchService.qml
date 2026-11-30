@@ -578,6 +578,15 @@ QtObject {
             keywords: "record recording codec encoder h264 h265 hevc vaapi nvenc libx264 libx265 software hardware gpu cpu wf-recorder",
             icon: "video"
         },
+        {
+            id: "accessibility-macro-clipboard",
+            page: "accessibility",
+            pageLabel: "Accessibility",
+            title: "Macro Clipboard",
+            subtitle: "Collect multiple screenshots, text, or files and paste them together with Ctrl+V",
+            keywords: "macro clipboard multi copy paste batch ctrl click accessibility",
+            icon: "layers"
+        },
 
         // About
         {

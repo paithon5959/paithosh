@@ -14,6 +14,8 @@ Item {
     property string query: ""
     property var filteredEntries: []
     property int sel: 0
+    property var macroSelectedIds: []
+    readonly property bool hasMacroSelection: ClipboardService.macroEnabled && macroSelectedIds.length > 0
 
     readonly property var filterTabs: ["All", "Pinned", "Text", "Links", "Media"]
 
@@ -22,7 +24,8 @@ Item {
         const listH = filteredEntries.length === 0
             ? 96
             : Math.min(340, filteredEntries.length * 56 + Math.max(0, filteredEntries.length - 1) * 6);
-        return 42 + 10 + 30 + 10 + listH;
+        const macroBarH = hasMacroSelection ? 50 : 0;
+        return 42 + 10 + 30 + 10 + listH + macroBarH;
     }
 
     Behavior on implicitHeight {
@@ -39,9 +42,32 @@ Item {
         searchBox.text = "";
         selectedFilter = "All";
         sel = 0;
+        macroSelectedIds = [];
         ClipboardService.refresh();
         refreshList();
         focusTimer.restart();
+    }
+
+    function macroOrderOf(id) {
+        const idx = macroSelectedIds.indexOf(id);
+        return idx === -1 ? 0 : (idx + 1);
+    }
+
+    function toggleMacroSelection(id) {
+        if (!ClipboardService.macroEnabled || !id) return;
+        const next = macroSelectedIds.slice();
+        const idx = next.indexOf(id);
+        if (idx !== -1) next.splice(idx, 1);
+        else next.push(id);
+        macroSelectedIds = next;
+    }
+
+    function armMacroSelection() {
+        if (!hasMacroSelection) return;
+        const ids = macroSelectedIds.slice();
+        macroSelectedIds = [];
+        ClipboardService.armMacroFromIds(ids);
+        shellState.closePopovers();
     }
 
     function moveSel(delta) {
@@ -52,16 +78,23 @@ Item {
     }
 
     function activateSelected() {
+        if (hasMacroSelection) {
+            armMacroSelection();
+            return;
+        }
         if (sel < 0 || sel >= filteredEntries.length) return;
         const item = filteredEntries[sel];
         ClipboardService.copyEntry(item.id);
-        shellState.closePopover();
+        shellState.closePopovers();
     }
 
     Connections {
         target: ClipboardService
         function onEntriesChanged() {
             root.refreshList();
+        }
+        function onMacroEnabledChanged() {
+            if (!ClipboardService.macroEnabled) root.macroSelectedIds = [];
         }
     }
 
@@ -132,7 +165,10 @@ Item {
                         Keys.onDownPressed: root.moveSel(1)
                         Keys.onReturnPressed: root.activateSelected()
                         Keys.onEnterPressed: root.activateSelected()
-                        Keys.onEscapePressed: root.shellState.closePopover()
+                        Keys.onEscapePressed: {
+                            if (root.hasMacroSelection) root.macroSelectedIds = [];
+                            else root.shellState.closePopovers();
+                        }
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
                                 if (root.sel >= 0 && root.sel < root.filteredEntries.length) {
@@ -242,7 +278,7 @@ Item {
             Item { Layout.fillWidth: true }
 
             Text {
-                text: "Enter copy • Ctrl+P pin"
+                text: ClipboardService.macroEnabled ? "Enter copy • Ctrl+Click multi • Ctrl+P pin" : "Enter copy • Ctrl+P pin"
                 color: Theme.textMuted
                 font.family: Theme.fontMono
                 font.pixelSize: 10
@@ -273,6 +309,8 @@ Item {
                     readonly property bool selected: index === root.sel
                     readonly property bool pinned: ClipboardService.isPinned(modelData.id)
                     readonly property bool isMedia: modelData.kind === "image" || modelData.kind === "video"
+                    readonly property int macroOrder: ClipboardService.macroEnabled ? (root.macroSelectedIds.indexOf(modelData.id) + 1) : 0
+                    readonly property bool macroPicked: macroOrder > 0
 
                     function loadThumb() {
                         thumbUrl = "";
@@ -308,13 +346,17 @@ Item {
                         anchors.fill: parent
                         radius: 14
                         clip: true
-                        color: rowWrapper.selected
-                            ? Qt.rgba(1, 1, 1, 0.14)
-                            : (rowMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                        border.color: rowWrapper.selected
-                            ? Qt.rgba(1, 1, 1, 0.30)
-                            : (rowWrapper.pinned ? Qt.rgba(1, 1, 1, 0.22) : Theme.borderSubtle)
-                        border.width: 1
+                        color: rowWrapper.macroPicked
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                            : (rowWrapper.selected
+                                ? Theme.cardHover
+                                : (rowMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
+                        border.color: rowWrapper.macroPicked
+                            ? Theme.accent
+                            : (rowWrapper.selected
+                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.30)
+                                : (rowWrapper.pinned ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle))
+                        border.width: rowWrapper.macroPicked ? 1.5 : 1
 
                         Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
                         Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
@@ -325,9 +367,13 @@ Item {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: root.sel = rowWrapper.index
-                            onClicked: {
+                            onClicked: mouse => {
+                                if (ClipboardService.macroEnabled && (mouse.modifiers & Qt.ControlModifier)) {
+                                    root.toggleMacroSelection(rowWrapper.modelData.id);
+                                    return;
+                                }
                                 ClipboardService.copyEntry(rowWrapper.modelData.id);
-                                root.shellState.closePopover();
+                                root.shellState.closePopovers();
                             }
                         }
 
@@ -336,6 +382,31 @@ Item {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 10
                             spacing: 10
+
+                            // Ordered multi-select badge (visible only when picked via Ctrl+Click)
+                            Rectangle {
+                                visible: width > 0.5
+                                Layout.preferredWidth: rowWrapper.macroPicked ? 22 : 0
+                                Layout.preferredHeight: 22
+                                radius: 7
+                                clip: true
+                                color: Theme.accent
+                                opacity: rowWrapper.macroPicked ? 1.0 : 0.0
+                                scale: rowWrapper.macroPicked ? 1.0 : 0.7
+
+                                Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: rowWrapper.macroOrder > 0 ? String(rowWrapper.macroOrder) : ""
+                                    color: Theme.accentFg
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                }
+                            }
 
                             // Media thumbnail (image / video first frame) or kind badge / color swatch
                             Rectangle {
@@ -513,6 +584,66 @@ Item {
                 color: Theme.textMuted
                 font.family: Theme.fontSans
                 font.pixelSize: 13
+            }
+        }
+
+        // Animated Macro Multi-Paste action bar (appears when 1+ entries are Ctrl+Clicked)
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.hasMacroSelection ? 40 : 0
+            visible: Layout.preferredHeight > 0.5
+            opacity: root.hasMacroSelection ? 1.0 : 0.0
+            clip: true
+
+            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 14
+                clip: true
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.38)
+                border.width: 1
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 6
+                    spacing: 8
+
+                    SvgIcon {
+                        sourceName: "layers"
+                        iconSize: 15
+                        color: Theme.accent
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: root.macroSelectedIds.length + (root.macroSelectedIds.length === 1 ? " item selected" : " items selected") + " • Ctrl+V to paste all"
+                        color: Theme.text
+                        font.family: Theme.fontMono
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+
+                    PillButton {
+                        text: "Clear"
+                        subtle: true
+                        fixedHeight: 28
+                        radius: 10
+                        onClicked: root.macroSelectedIds = []
+                    }
+
+                    PillButton {
+                        text: "Multi-Paste (" + root.macroSelectedIds.length + ")"
+                        active: true
+                        fixedHeight: 28
+                        radius: 10
+                        onClicked: root.armMacroSelection()
+                    }
+                }
             }
         }
     }

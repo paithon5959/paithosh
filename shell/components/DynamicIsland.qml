@@ -34,7 +34,7 @@ PanelWindow {
     readonly property bool isPopoverOpenOnThisScreen: isActiveScreen && shellState.openPopover !== ""
     readonly property bool isSearchOnThisScreen: isActiveScreen && shellState.openPopover === "search"
     readonly property bool isAppExpandedOnScreen: isActiveScreen && shellState.islandApp !== ""
-    readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording
+    readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording || ClipboardService.macroActive
     property bool isDodged: false
     property bool dodgeUnlocked: false
     readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
@@ -1550,6 +1550,116 @@ PanelWindow {
                                 width: 9
                                 height: 9
                                 radius: 4.5
+                    // 7.6. Inline Macro Clipboard Status Slot (recording / ready / pasting)
+                    IslandSlot {
+                        id: slotMacroClip
+                        open: ClipboardService.macroActive && !root.isSearchOnThisScreen
+                        maxSlotWidth: 184
+
+                        Item {
+                            id: macroBadgeWrap
+                            width: Math.min(184, macroRow.implicitWidth + 20)
+                            height: Theme.islandHeight
+                            clip: true
+                            scale: macroMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on scale {
+                                NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                            }
+
+                            Row {
+                                id: macroRow
+                                anchors.centerIn: parent
+                                spacing: 7
+
+                                Item {
+                                    width: 22
+                                    height: 22
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    // Subtle pulsing ring only while actively capturing
+                                    Rectangle {
+                                        id: macroPulseRing
+                                        anchors.centerIn: parent
+                                        width: 20
+                                        height: 20
+                                        radius: 10
+                                        visible: ClipboardService.macroPhase === "recording"
+                                        color: "transparent"
+                                        border.width: 1.5
+                                        border.color: Theme.info
+                                        scale: 0.8
+                                        opacity: 0.85
+
+                                        ParallelAnimation {
+                                            running: ClipboardService.macroPhase === "recording" && !Theme.reduceMotion
+                                            loops: Animation.Infinite
+
+                                            NumberAnimation {
+                                                target: macroPulseRing
+                                                property: "scale"
+                                                from: 0.78
+                                                to: 1.28
+                                                duration: 1100
+                                                easing.type: Easing.OutCubic
+                                            }
+                                            NumberAnimation {
+                                                target: macroPulseRing
+                                                property: "opacity"
+                                                from: 0.85
+                                                to: 0.0
+                                                duration: 1100
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+                                    }
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        sourceName: "layers"
+                                        iconSize: 15
+                                        color: ClipboardService.macroPhase === "recording" ? Theme.info : Theme.accent
+                                    }
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, 134)
+                                    text: ClipboardService.macroPhase === "recording"
+                                        ? ("Macro • " + ClipboardService.macroCount)
+                                        : (ClipboardService.macroPhase === "ready"
+                                            ? ("Paste " + ClipboardService.macroCount)
+                                            : "Pasting...")
+                                    color: ClipboardService.macroPhase === "recording" ? Theme.text : Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: macroMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.hovered = true
+                                onExited: root.hovered = false
+                                onClicked: {
+                                    if (ClipboardService.macroPhase === "recording") {
+                                        ClipboardService.toggleMacro();
+                                    } else if (ClipboardService.macroPhase === "ready") {
+                                        ClipboardService.cancelMacro(false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                                 color: Theme.danger
                                 border.width: 2
                                 border.color: Theme.pillBg

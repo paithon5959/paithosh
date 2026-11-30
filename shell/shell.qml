@@ -148,6 +148,10 @@ ShellRoot {
                         InputIndicatorService.fcitxEnabled = obj.fcitxIndicatorEnabled;
                     }
                     if (typeof obj.recordSaveDir === "string") {
+                    if (typeof obj.macroClipboardEnabled === "boolean") {
+                        stateObj.macroClipboardEnabled = obj.macroClipboardEnabled;
+                        ClipboardService.macroEnabled = obj.macroClipboardEnabled;
+                    }
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
                     }
@@ -936,6 +940,11 @@ ShellRoot {
         property bool fcitxIndicatorEnabled: true
         onInputIndicatorEnabledChanged: {
             InputIndicatorService.enabled = inputIndicatorEnabled;
+        property bool macroClipboardEnabled: true
+        onMacroClipboardEnabledChanged: {
+            ClipboardService.macroEnabled = macroClipboardEnabled;
+            if (!stateObj._applyingExternalState) saveSettings();
+        }
             if (!inputIndicatorEnabled) inputSlotOpen = false;
             if (!stateObj._applyingExternalState) saveSettings();
         }
@@ -1303,6 +1312,7 @@ ShellRoot {
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
                 activeBorderHighlight: activeBorderHighlight,
+                macroClipboardEnabled: macroClipboardEnabled,
                 globalSurfaceTheme: globalSurfaceTheme,
                 themePreset: Theme.activePreset,
                 activeProfile: activeProfile,
@@ -2361,6 +2371,17 @@ ShellRoot {
     Loader {
         active: CompositorService.isHyprland
         sourceComponent: Component {
+    Connections {
+        target: ClipboardService
+        function onMacroStatus(message, tone) {
+            if (!message) return;
+            stateObj.kdeSlotTone = tone === "ok" ? "ok" : (tone === "warn" ? "error" : "info");
+            stateObj.kdeText = message;
+            stateObj.kdeSlotOpen = true;
+            statusHideTimer.restart();
+        }
+    }
+
             Scope {
                 GlobalShortcut {
                     name: "paithosh-search"
@@ -2705,6 +2726,18 @@ ShellRoot {
 
         function setPreviewFocus(title: string): void {
             CompositorService.previewTitle = title;
+        }
+
+        function toggleMacroClipboard(): void {
+            ClipboardService.toggleMacro();
+        }
+
+        function pasteMacroClipboard(): void {
+            ClipboardService.pasteMacro();
+        }
+
+        function cancelMacroClipboard(): void {
+            ClipboardService.cancelMacro(false);
         }
 
         function togglePreviewMedia(): void {

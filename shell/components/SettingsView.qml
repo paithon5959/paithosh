@@ -2383,7 +2383,7 @@ Item {
                                 onTriggered: root.openPage("storage")
                             }
                             HubCard {
-                                iconName: "hard-drive"; title: "Accessibility"; subtitle: "Input indicators, screen recording presets & audio"
+                                iconName: "hard-drive"; title: "Accessibility"; subtitle: "Input indicators, macro clipboard & screen recording"
                                 pillText: ScreenRecordService.preset === "low" ? "Low Storage" : (ScreenRecordService.preset === "high" ? "High Quality" : (ScreenRecordService.preset === "custom" ? "Custom" : "Standard"))
                                 onTriggered: root.openPage("accessibility")
                             }
@@ -2906,6 +2906,24 @@ Item {
                                         onToggled: (v) => {
                                             InputIndicatorService.fcitxEnabled = v;
                                             if (root.shellState) root.shellState.fcitxIndicatorEnabled = v;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 6. Macro Clipboard (Multi Copy-Paste)
+                            SectionLabel { text: "Macro Clipboard" }
+                            SettingGroup {
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "layers"
+                                    title: "Macro Clipboard (Multi Copy-Paste)"
+                                    subtitle: "Collect multiple screenshots, text, or files and paste them together with Ctrl+V"
+                                    CtrlSwitch {
+                                        checked: root.shellState ? root.shellState.macroClipboardEnabled : ClipboardService.macroEnabled
+                                        onToggled: (v) => {
+                                            ClipboardService.macroEnabled = v;
+                                            if (root.shellState) root.shellState.macroClipboardEnabled = v;
                                         }
                                     }
                                 }

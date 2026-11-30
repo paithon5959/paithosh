@@ -27,6 +27,7 @@ hl.bind("SUPER + Super_L", hl.dsp.exec_cmd(qsIpc .. "superReleased"), { release 
 hl.bind("ALT + space",     hl.dsp.exec_cmd(qsIpc .. "toggleSearch"))
 hl.bind("SUPER + W",       hl.dsp.exec_cmd(qsIpc .. "toggleOverview"))
 hl.bind("SUPER + V",       hl.dsp.exec_cmd(qsIpc .. "toggleClipboard"))
+hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd(qsIpc .. "toggleMacroClipboard"))
 
 -- Focus movement
 hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
