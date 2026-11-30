@@ -636,6 +636,32 @@ if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     fi
 fi
 
+# 8. Install Whitespace SDDM theme (if SDDM is present)
+if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "[dry-run] Install Whitespace SDDM theme -> /usr/share/sddm/themes/paithosh (if SDDM is installed)"
+    elif command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]; then
+        echo "[paithosh] Installing Whitespace SDDM theme..."
+        if run_privileged rm -rf /usr/share/sddm/themes/paithosh && \
+           run_privileged cp -r "${REPO_ROOT}/sddm/paithosh" /usr/share/sddm/themes/paithosh; then
+            run_privileged rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml || true
+            run_privileged chmod -R a+rX /usr/share/sddm/themes/paithosh || true
+            run_privileged chown "${USER}:" /usr/share/sddm/themes/paithosh/theme.conf /usr/share/sddm/themes/paithosh/assets || true
+            if command -v restorecon >/dev/null 2>&1; then
+                run_privileged restorecon -RF /usr/share/sddm/themes/paithosh || true
+            fi
+            run_privileged mkdir -p /etc/sddm.conf.d || true
+            printf '[Theme]\nCurrent=paithosh\n' | run_privileged tee /etc/sddm.conf.d/paithosh.conf >/dev/null || true
+            if [[ -f "${REPO_ROOT}/shell/scripts/sync-sddm.py" ]]; then
+                python3 "${REPO_ROOT}/shell/scripts/sync-sddm.py" || true
+            fi
+            echo "[paithosh] Installed Whitespace SDDM theme (/usr/share/sddm/themes/paithosh)."
+        else
+            echo "[paithosh] Warning: could not install SDDM theme (continuing)." >&2
+        fi
+    fi
+fi
+
 {
     if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_CHECKOUT" != "true" && -n "${LATEST_RELEASE_TAG:-}" ]]; then
         prev_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"

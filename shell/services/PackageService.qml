@@ -1253,6 +1253,14 @@ Singleton {
             "      mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
             "    else echo 'PAISHO_BUILD_WARN=1'; fi; " +
             "  fi; " +
+            "fi; " +
+            "if [ -d \"$dir/sddm/paithosh\" ] && [ -d /usr/share/sddm/themes/paithosh ]; then " +
+            "  if [ -w /usr/share/sddm/themes/paithosh ]; then " +
+            "    cp -r \"$dir/sddm/paithosh/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml; " +
+            "  elif command -v pkexec >/dev/null 2>&1; then " +
+            "    pkexec sh -c 'cp -r \"$1/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml && chmod -R a+rX /usr/share/sddm/themes/paithosh && (command -v restorecon >/dev/null 2>&1 && restorecon -RF /usr/share/sddm/themes/paithosh || true)' sh \"$dir/sddm/paithosh\" || echo 'SDDM_SYNC_WARN=1'; " +
+            "  fi; " +
+            "  [ -f \"$dir/shell/scripts/sync-sddm.py\" ] && python3 \"$dir/shell/scripts/sync-sddm.py\" || true; " +
             "fi",
             "sh", root.shellProjectRoot, root.shellUpdateStream
         ]
