@@ -1225,6 +1225,7 @@ Singleton {
             hideBarFullscreen: stateObj ? Boolean(stateObj.hideBarFullscreen) : true,
             autoHideOnOverlap: stateObj ? Boolean(stateObj.autoHideOnOverlap) : false,
             dodgeCursor: stateObj ? Boolean(stateObj.dodgeCursor) : false,
+            reserveIslandSpace: stateObj ? Boolean(stateObj.reserveIslandSpace) : false,
             // 4. Cursor
             cursorStyle: cursorSvc ? cursorSvc.style : "sharp",
             cursorSize: cursorSvc ? Math.round(cursorSvc.size) : 24,

@@ -28,6 +28,25 @@ PanelWindow {
     WlrLayershell.namespace: "paithosh-island"
     WlrLayershell.keyboardFocus: isSearchOnThisScreen ? WlrKeyboardFocus.Exclusive : (isAppExpandedOnScreen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
+    // Reserves Wayland layer-shell exclusive zone on the island edge so tiled windows never overlap
+    PanelWindow {
+        visible: root.shellState.reserveIslandSpace && !root.shellState.dodgeCursor && !root.shellState.autoHideOnOverlap
+        screen: root.modelData
+        anchors {
+            top: !root.isBottom
+            bottom: root.isBottom
+            left: true
+            right: true
+        }
+        implicitHeight: Theme.topOffsetRest + Theme.islandHeight
+        color: "transparent"
+        mask: Region {}
+        WlrLayershell.layer: WlrLayer.Bottom
+        exclusionMode: ExclusionMode.Auto
+        WlrLayershell.namespace: "paithosh-island-reserve"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    }
+
     readonly property bool isBottom: shellState.barPosition === "bottom"
     readonly property bool isActiveScreen: shellState.activeScreen === modelData
     readonly property bool isPopoverTargetScreen: isActiveScreen || (!shellState.activeScreen && Quickshell.screens.length > 0 && modelData === Quickshell.screens[0])
@@ -1531,25 +1550,6 @@ PanelWindow {
                         }
                     }
 
-                    // 8. Inline Notification Bell Slot
-                    IslandSlot {
-                        id: slotNotif
-                        open: root.hasNotifBadge && !root.anyTransientSlot
-                        maxSlotWidth: 64
-
-                        Item {
-                            width: 44
-                            height: Theme.islandHeight
-                            SvgIcon {
-                                anchors.centerIn: parent
-                                sourceName: "bell"
-                                iconSize: 20
-                                color: Theme.text
-                            }
-                            Rectangle {
-                                width: 9
-                                height: 9
-                                radius: 4.5
                     // 7.6. Inline Macro Clipboard Status Slot (recording / ready / pasting)
                     IslandSlot {
                         id: slotMacroClip
@@ -1660,6 +1660,25 @@ PanelWindow {
                         }
                     }
 
+                    // 8. Inline Notification Bell Slot
+                    IslandSlot {
+                        id: slotNotif
+                        open: root.hasNotifBadge && !root.anyTransientSlot
+                        maxSlotWidth: 64
+
+                        Item {
+                            width: 44
+                            height: Theme.islandHeight
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: "bell"
+                                iconSize: 20
+                                color: Theme.text
+                            }
+                            Rectangle {
+                                width: 9
+                                height: 9
+                                radius: 4.5
                                 color: Theme.danger
                                 border.width: 2
                                 border.color: Theme.pillBg
