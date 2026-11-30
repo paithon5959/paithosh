@@ -8,12 +8,15 @@ Singleton {
 
     // Internal backend detection ("dnf5" | "dnf" | "pacman" | "apt" | ""); never exposed in UI
     property string backendTool: ""
+    readonly property string dnfUpgradeScript: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-dnf-upgrade.py").toString().replace(/^file:\/\//, ""))
     readonly property bool isFedora: backendTool === "dnf5" || backendTool === "dnf"
     readonly property bool isArch: backendTool === "pacman"
     readonly property bool isDebian: backendTool === "apt"
     property bool previewMode: false
     property bool checking: false
     property bool updating: false
+    property int updateProgress: 0
+    property int _updateStage: 0
     property bool cleaningCache: false
     property int cleanCacheProgress: 0
     property string cacheSizeText: ""
@@ -88,7 +91,7 @@ Singleton {
     property string statusEventKind: "info" // "info" | "ok" | "danger"
     readonly property string activeOpText: {
         if (backingUpBeforeUpdate) return "Pre-update snapshot...";
-        if (updating) return "Updating " + selectedCount + (selectedCount === 1 ? " pkg..." : " pkgs...");
+        if (updating) return "Updating " + selectedCount + (selectedCount === 1 ? " pkg" : " pkgs") + (updateProgress > 0 ? (" " + updateProgress + "%") : "...");
         if (cleaningCache) return "Cleaning cache... " + cleanCacheProgress + "%";
         if (shellUpdating) return "Updating shell...";
         if (hyprSyncing) return "Syncing Hyprland...";
@@ -296,17 +299,42 @@ Singleton {
         syncBackupRecommendation();
     }
 
+    function parseUpdateProgressLine(line) {
+        const s = String(line || "");
+        if (!s) return;
+        if (s.startsWith("STEP|pkg_upgrade|")) {
+            updateProgress = Math.max(updateProgress, 20);
+            return;
+        }
+        if (/Running transaction|Preparing|Upgrading\s*:|Installing\s*:|Unpacking/i.test(s)) {
+            _updateStage = 1;
+            updateProgress = Math.max(updateProgress, 55);
+        }
+        const m = s.match(/\[\s*(\d+)\s*\/\s*(\d+)\s*\]/);
+        if (m) {
+            const cur = Number(m[1]), tot = Math.max(1, Number(m[2]));
+            const frac = Math.min(1, cur / tot);
+            const pct = _updateStage >= 1 ? Math.round(55 + frac * 40) : Math.round(20 + frac * 35);
+            updateProgress = Math.max(updateProgress, pct);
+        } else if (/Complete!|Packages upgraded cleanly/i.test(s)) {
+            updateProgress = Math.max(updateProgress, 96);
+        }
+    }
+
     function _finishInstall(ok, parsed, errMsg) {
         root.backingUpBeforeUpdate = false;
         root.updating = false;
+        root._updateStage = 0;
         BackupService.refreshAll();
         if (ok && (!parsed || parsed.ok !== false)) {
+            root.updateProgress = 100;
             root.userOverrodeBackupToggle = false;
             root.lastError = "";
             root._verifyCheckPending = true;
             root.triggerStatusEvent("Verifying updated packages...", "info", false);
             root.checkUpdates(false);
         } else {
+            root.updateProgress = 0;
             root._verifyCheckPending = false;
             root._pendingVerifyPkgs = [];
             const msg = BackupService.cleanErrorMessage(parsed, errMsg, "Authentication cancelled or update failed");
@@ -369,6 +397,8 @@ Singleton {
         const ignoreCsv = isArch ? unselectedNames.join(",") : "";
         _pendingVerifyPkgs = selectedObjs;
         _verifyCheckPending = false;
+        updateProgress = backupBeforeUpdate ? 5 : 10;
+        _updateStage = 0;
         lastError = "";
 
         if (backupBeforeUpdate) {
@@ -412,17 +442,34 @@ Singleton {
                         root.backingUpBeforeUpdate = false;
                         root.updating = true;
                     }
+                    root.parseUpdateProgressLine(line);
                 }
+            );
+            return;
+        }
+
+        if (isFedora) {
+            const dnfArgv = [
+                "python3", dnfUpgradeScript,
+                "--tool", backendTool,
+                "--all", allSelected ? "1" : "0",
+                "--beta", useBeta
+            ].concat(allSelected ? [] : ["--"].concat(selectedIds));
+            updating = true;
+            BackupService.runPrivileged(
+                "System Package Upgrade",
+                "Authorize upgrading " + selectedCount + " selected package(s) using " + backendTool + ".",
+                "Install Updates",
+                dnfArgv,
+                (ok, parsed, out, err) => root._finishInstall(ok, parsed, err),
+                (line) => root.parseUpdateProgressLine(line)
             );
             return;
         }
 
         const script = [
             'TOOL="$1"; ALL="$2"; USE_BETA="$3"; IGNORE_CSV="$4"; shift 4',
-            'if [ "$TOOL" = "dnf5" ] || [ "$TOOL" = "dnf" ]; then',
-            '    BETA_FLAG=""; [ "$USE_BETA" = "1" ] && BETA_FLAG="--enablerepo=updates-testing"',
-            '    if [ "$ALL" = "1" ]; then exec "$TOOL" upgrade -y --refresh $BETA_FLAG; else exec "$TOOL" upgrade -y --refresh $BETA_FLAG -- "$@"; fi',
-            'elif [ "$TOOL" = "pacman" ]; then',
+            'if [ "$TOOL" = "pacman" ]; then',
             '    if [ -n "$IGNORE_CSV" ]; then exec pacman -Syu --noconfirm --ignore "$IGNORE_CSV"; else exec pacman -Syu --noconfirm; fi',
             'elif [ "$TOOL" = "apt" ]; then',
             '    export DEBIAN_FRONTEND=noninteractive',
@@ -437,7 +484,8 @@ Singleton {
             "Authorize upgrading " + selectedCount + " selected package(s) using " + backendTool + ".",
             "Install Updates",
             ["sh", "-c", script, "_", backendTool, allSelected ? "1" : "0", useBeta, ignoreCsv].concat(selectedIds),
-            (ok, parsed, out, err) => root._finishInstall(ok, parsed, err)
+            (ok, parsed, out, err) => root._finishInstall(ok, parsed, err),
+            (line) => root.parseUpdateProgressLine(line)
         );
     }
 
@@ -683,6 +731,7 @@ Singleton {
             const verifyReq = root._pendingVerifyPkgs.slice();
             root._verifyCheckPending = false;
             root._pendingVerifyPkgs = [];
+            if (wasVerify) root.updateProgress = 0;
 
             if (errMsg !== "") {
                 root.lastError = wasVerify ? ("Post-update verification failed: " + errMsg) : errMsg;

@@ -139,8 +139,11 @@ PanelWindow {
         }
         return items;
     }
+    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending
     property real shownOsdVal: shellState.osdValue
-    property real shownKdePct: KdeConnectService.transferProgress
+    property real shownKdePct: KdeConnectService.transferActive
+        ? KdeConnectService.transferProgress
+        : (updateRingActive ? PackageService.updateProgress : 0)
 
     Behavior on shownOsdVal {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -568,14 +571,16 @@ PanelWindow {
             }
         }
 
-        // Perimeter KDE Connect File Transfer Progress Ring (runs clockwise around mainPill)
+        // Perimeter Progress Ring (runs clockwise around mainPill for KDE Connect transfers & Package updates)
         Canvas {
             id: kdePerimeterProgress
             readonly property real pad: 4
             readonly property real strokeWidth: 2.5
             readonly property real cornerRadius: mainPill.radius
             readonly property real pct: root.shownKdePct
-            property color activeColor: KdeConnectService.sending ? Theme.accent : Theme.ok
+            property color activeColor: KdeConnectService.transferActive
+                ? (KdeConnectService.sending ? Theme.accent : Theme.ok)
+                : Theme.info
             readonly property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
 
             x: Theme.shaderPad + mainPill.x - pad
@@ -583,7 +588,7 @@ PanelWindow {
             width: mainPill.width + pad * 2
             height: mainPill.height + pad * 2
             z: 50
-            opacity: KdeConnectService.transferActive ? 1.0 : 0.0
+            opacity: (KdeConnectService.transferActive || root.updateRingActive) ? 1.0 : 0.0
             visible: opacity > 0.01
 
             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }

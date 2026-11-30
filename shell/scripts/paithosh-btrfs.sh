@@ -647,12 +647,23 @@ cmd_pre_update() {
     step "pkg_upgrade" "info" "Running $tool package upgrade..."
     local rc=0
     if [ "$tool" = "dnf5" ] || [ "$tool" = "dnf" ]; then
-        local -a flags=("--refresh")
-        [ "$beta" = "1" ] && flags+=("--enablerepo=updates-testing")
-        if [ "$all" = "1" ]; then
-            "$tool" upgrade -y "${flags[@]}" || rc=$?
+        local script_dir helper
+        script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+        helper="$script_dir/paithosh-dnf-upgrade.py"
+        if [ -f "$helper" ] && command -v python3 >/dev/null 2>&1; then
+            if [ "$all" = "1" ]; then
+                python3 "$helper" --tool "$tool" --all 1 --beta "$beta" || rc=$?
+            else
+                python3 "$helper" --tool "$tool" --all 0 --beta "$beta" -- "${pkgs[@]}" || rc=$?
+            fi
         else
-            "$tool" upgrade -y "${flags[@]}" -- "${pkgs[@]}" || rc=$?
+            local -a flags=("--refresh")
+            [ "$beta" = "1" ] && flags+=("--enablerepo=updates-testing")
+            if [ "$all" = "1" ]; then
+                "$tool" upgrade -y "${flags[@]}" || rc=$?
+            else
+                "$tool" upgrade -y "${flags[@]}" -- "${pkgs[@]}" || rc=$?
+            fi
         fi
     elif [ "$tool" = "pacman" ]; then
         if [ -n "$ignore_pkgs" ]; then
