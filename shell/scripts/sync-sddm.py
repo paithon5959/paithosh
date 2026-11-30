@@ -2,7 +2,6 @@
 """Sync Paithosh Lock Screen & appearance settings to SDDM Whitespace theme.conf."""
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -13,23 +12,9 @@ SYS_THEME = Path("/usr/share/sddm/themes/paithosh")
 
 def sync_target(theme_dir: Path, data: dict) -> bool:
     conf = theme_dir / "theme.conf"
-    assets = theme_dir / "assets"
     if not theme_dir.is_dir() or not os.access(theme_dir, os.W_OK):
         if not (conf.exists() and os.access(conf, os.W_OK)):
             return False
-
-    bg_value = ""
-    wp_disabled = bool(data.get("wallpapersDisabled", False))
-    wp_raw = str(data.get("wallpaperPath", "") or "").replace("file://", "").strip()
-    if not wp_disabled and wp_raw and Path(wp_raw).is_file() and assets.is_dir() and os.access(assets, os.W_OK):
-        ext = Path(wp_raw).suffix.lower() or ".png"
-        dst = assets / f"wallpaper{ext}"
-        for old in assets.glob("wallpaper.*"):
-            if old != dst:
-                old.unlink(missing_ok=True)
-        shutil.copy2(wp_raw, dst)
-        os.chmod(dst, 0o644)
-        bg_value = f"assets/wallpaper{ext}"
 
     preset = str(data.get("activePreset") or data.get("surfaceTheme") or "OLED Pure")
     bar_pos = "bottom" if data.get("barPosition") == "bottom" else "top"
@@ -41,7 +26,7 @@ def sync_target(theme_dir: Path, data: dict) -> bool:
         "[General]\n"
         f"Preset={preset}\n"
         f"BarPosition={bar_pos}\n"
-        f"Background={bg_value}\n"
+        "Background=\n"
         f"DimOpacity={dim}\n"
         f"ReduceMotion={reduce_motion}\n"
         f"SpeedMultiplier={speed:.2f}\n"
