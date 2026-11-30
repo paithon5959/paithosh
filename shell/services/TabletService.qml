@@ -30,8 +30,10 @@ Singleton {
     property string confirmSummary: ""
     property bool startingDaemon: false
 
-    // Live 60Hz pen pointer state (only runs while Tablet pane is visible)
+    // Live 60Hz pen pointer & hot-plug state (only runs while Tablet pane is visible)
     property int _penWatchCount: 0
+    property int _hotplugWatchCount: 0
+    property bool _pendingHotplugAdd: false
     property bool watchingPen: false
     property bool penActive: false
     property real penNormX: 0.5
@@ -276,6 +278,30 @@ Singleton {
         applyProc.running = true;
     }
 
+    function acquireHotplugWatch() {
+        _hotplugWatchCount += 1;
+        _syncHotplugProc();
+    }
+
+    function releaseHotplugWatch() {
+        _hotplugWatchCount = Math.max(0, _hotplugWatchCount - 1);
+        _syncHotplugProc();
+    }
+
+    function _syncHotplugProc() {
+        const shouldRun = _hotplugWatchCount > 0 && otdInstalled && daemonRunning;
+        if (shouldRun) {
+            if (!hotplugProc.running) {
+                hotplugProc.running = true;
+            }
+        } else {
+            if (hotplugProc.running) hotplugProc.running = false;
+            hotplugDebounce.stop();
+            hotplugRetryTimer.stop();
+            _pendingHotplugAdd = false;
+        }
+    }
+
     function acquirePenWatch() {
         _penWatchCount += 1;
         setWatchingPen(_penWatchCount > 0);
@@ -308,8 +334,12 @@ Singleton {
 
     Component.onDestruction: {
         _penWatchCount = 0;
+        _hotplugWatchCount = 0;
         watchingPen = false;
         if (watchProc.running) watchProc.running = false;
+        if (hotplugProc.running) hotplugProc.running = false;
+        hotplugDebounce.stop();
+        hotplugRetryTimer.stop();
         if (confirmTimer.running) {
             confirmTimer.stop();
         }
@@ -549,7 +579,19 @@ Singleton {
                         root.undoStack = [];
                         root.hasDraftChanges = false;
                     }
+                    if (root.tablets.length === 0 && root.awaitingConfirm) {
+                        confirmTimer.stop();
+                        root.awaitingConfirm = false;
+                    }
+                    if (root.tablets.length === 0 && root._pendingHotplugAdd) {
+                        root._pendingHotplugAdd = false;
+                        hotplugRetryTimer.restart();
+                    } else if (root.tablets.length > 0) {
+                        root._pendingHotplugAdd = false;
+                        hotplugRetryTimer.stop();
+                    }
                     root._syncWatchProc();
+                    root._syncHotplugProc();
                 } catch (e) {
                     root.lastError = "Failed to inspect tablet driver state";
                 }
@@ -619,6 +661,43 @@ Singleton {
 
     Process { id: saveProc }
     Process { id: mirrorSaveProc }
+
+    Timer {
+        id: hotplugDebounce
+        interval: 450
+        repeat: false
+        onTriggered: root.refreshStatus()
+    }
+
+    Timer {
+        id: hotplugRetryTimer
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (root._hotplugWatchCount > 0 && root.daemonRunning && root.tablets.length === 0) {
+                root.refreshStatus();
+            }
+        }
+    }
+
+    Process {
+        id: hotplugProc
+        running: false
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=hidraw"]
+        stdout: SplitParser {
+            onRead: (line) => {
+                const s = (line || "");
+                if (s.indexOf(" add ") !== -1) {
+                    root._pendingHotplugAdd = true;
+                    hotplugDebounce.restart();
+                } else if (s.indexOf(" remove ") !== -1) {
+                    root._pendingHotplugAdd = false;
+                    hotplugRetryTimer.stop();
+                    hotplugDebounce.restart();
+                }
+            }
+        }
+    }
 
     Process {
         id: watchProc

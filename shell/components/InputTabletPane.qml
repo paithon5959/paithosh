@@ -15,6 +15,7 @@ ColumnLayout {
     property var menuRoot: null
     property bool paneVisible: false
     property bool _holdingPenWatch: false
+    property bool _holdingHotplugWatch: false
 
     // Plugins & Filters collapsible dropdown state
     property bool pluginsDropdownOpen: false
@@ -40,6 +41,14 @@ ColumnLayout {
 
     readonly property real tabletPhysW: (draftTabletInfo && draftTabletInfo.widthMm > 0) ? draftTabletInfo.widthMm : Math.max(120, Number(tabArea.Width || 80) * 1.5)
     readonly property real tabletPhysH: (draftTabletInfo && draftTabletInfo.heightMm > 0) ? draftTabletInfo.heightMm : Math.max(75, Number(tabArea.Height || 45) * 1.5)
+    readonly property real activeMonW: (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0 && Number(CompositorService.monitorDetails[0].width) > 0)
+        ? Number(CompositorService.monitorDetails[0].width)
+        : Number(dispArea.Width || 1920)
+    readonly property real activeMonH: (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0 && Number(CompositorService.monitorDetails[0].height) > 0)
+        ? Number(CompositorService.monitorDetails[0].height)
+        : Number(dispArea.Height || 1080)
+    readonly property real displayAspect: activeMonW / Math.max(1, activeMonH)
+    readonly property bool tabletConnected: TabletService.otdInstalled && TabletService.daemonRunning && TabletService.tablets.length > 0
     readonly property bool lockUsableTablet: TabletService.draftSettings ? Boolean(TabletService.draftSettings.LockUsableAreaTablet) : true
     readonly property bool lockAspectRatio: absCfg.LockAspectRatio !== false
     readonly property bool clampOutside: absCfg.EnableClipping !== false
@@ -93,21 +102,39 @@ ColumnLayout {
         else TabletService.releasePenWatch();
     }
 
+    function _syncHotplugWatch() {
+        const want = Boolean(root.paneVisible && TabletService.otdInstalled && TabletService.daemonRunning);
+        if (want === root._holdingHotplugWatch) return;
+        root._holdingHotplugWatch = want;
+        if (want) TabletService.acquireHotplugWatch();
+        else TabletService.releaseHotplugWatch();
+    }
+
     Component.onCompleted: {
         TabletService.refreshStatus();
         _syncPenWatch();
+        _syncHotplugWatch();
     }
     Component.onDestruction: {
         if (root._holdingPenWatch) {
             root._holdingPenWatch = false;
             TabletService.releasePenWatch();
         }
+        if (root._holdingHotplugWatch) {
+            root._holdingHotplugWatch = false;
+            TabletService.releaseHotplugWatch();
+        }
     }
-    onPaneVisibleChanged: _syncPenWatch()
+    onPaneVisibleChanged: {
+        if (paneVisible) TabletService.refreshStatus();
+        _syncPenWatch();
+        _syncHotplugWatch();
+    }
 
     Connections {
         target: TabletService
-        function onDaemonRunningChanged() { root._syncPenWatch(); }
+        function onDaemonRunningChanged() { root._syncPenWatch(); root._syncHotplugWatch(); }
+        function onOtdInstalledChanged() { root._syncHotplugWatch(); }
         function onTabletsChanged() { root._syncPenWatch(); }
     }
 
@@ -130,6 +157,13 @@ ColumnLayout {
         });
     }
 
+    function _fmtExact(val, maxDec) {
+        const n = Number(val);
+        if (isNaN(n)) return "0";
+        const lim = maxDec !== undefined ? maxDec : 6;
+        return String(Number(n.toFixed(lim)));
+    }
+
     function _setTabletArea(w, h, x, y, rot, recordUndo) {
         TabletService.mutateActiveProfile((prof, rootSettings) => {
             if (!prof.AbsoluteModeSettings) prof.AbsoluteModeSettings = {};
@@ -147,27 +181,31 @@ ColumnLayout {
                 nx = Math.max(nw / 2, Math.min(root.tabletPhysW - nw / 2, nx));
                 ny = Math.max(nh / 2, Math.min(root.tabletPhysH - nh / 2, ny));
             }
+            a.Display = {
+                Width: Math.round(root.activeMonW),
+                Height: Math.round(root.activeMonH),
+                X: Math.round(root.activeMonW / 2),
+                Y: Math.round(root.activeMonH / 2),
+                Rotation: 0
+            };
             a.Tablet = {
-                Width: Math.round(nw * 10000) / 10000,
-                Height: Math.round(nh * 10000) / 10000,
+                Width: Math.round(nw * 1000000) / 1000000,
+                Height: Math.round(nh * 1000000) / 1000000,
                 X: Math.round(nx * 1000000) / 1000000,
                 Y: Math.round(ny * 1000000) / 1000000,
-                Rotation: Number(rot) || 0
+                Rotation: Math.round((Number(rot) || 0) * 10000) / 10000
             };
         }, recordUndo);
     }
 
-    function _setDisplayArea(w, h, x, y) {
-        TabletService.mutateActiveProfile((prof) => {
-            if (!prof.AbsoluteModeSettings) prof.AbsoluteModeSettings = {};
-            prof.AbsoluteModeSettings.Display = {
-                Width: Math.max(100, Number(w) || 1920),
-                Height: Math.max(100, Number(h) || 1080),
-                X: Number(x) || 960,
-                Y: Number(y) || 540,
-                Rotation: Number((prof.AbsoluteModeSettings.Display || {}).Rotation || 0)
-            };
-        }, true);
+    function _matchDisplayRatio() {
+        let nw = Math.max(5.0, Number(root.tabArea.Width || 45));
+        let nh = nw / root.displayAspect;
+        if (root.lockUsableTablet) {
+            if (nw > root.tabletPhysW) { nw = root.tabletPhysW; nh = nw / root.displayAspect; }
+            if (nh > root.tabletPhysH) { nh = root.tabletPhysH; nw = nh * root.displayAspect; }
+        }
+        root._setTabletArea(nw, nh, root.tabArea.X, root.tabArea.Y, root.tabArea.Rotation, true);
     }
 
     function _outputModeLabel(path) {
@@ -378,17 +416,23 @@ ColumnLayout {
         property string label: ""
         property string suffix: ""
         property string valueText: ""
+        property int inputWidth: 74
         signal committed(string raw)
-        implicitWidth: mnbRow.implicitWidth + 14
+        implicitWidth: mnbRow.implicitWidth + 16
+        implicitHeight: 30
         height: 30; radius: 8; clip: true
         color: Theme.surfaceRaised
         border.width: 1
-        border.color: mnbIn.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50) : Theme.borderSubtle
+        border.color: mnbIn.activeFocus
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+            : (mnbHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        HoverHandler { id: mnbHover }
 
         RowLayout {
             id: mnbRow
-            anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 7; spacing: 4
+            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 5
             Text {
                 visible: mnb.label !== ""
                 text: mnb.label; color: Theme.textMuted
@@ -396,7 +440,7 @@ ColumnLayout {
             }
             AnimatedTextInput {
                 id: mnbIn
-                Layout.preferredWidth: 54; Layout.fillHeight: true
+                Layout.preferredWidth: mnb.inputWidth; Layout.fillHeight: true
                 verticalAlignment: TextInput.AlignVCenter
                 textColor: Theme.text
                 font.family: Theme.fontMono; font.pixelSize: 11; clip: true
@@ -423,13 +467,23 @@ ColumnLayout {
         id: tsc
         property string currentText: ""
         signal clicked()
+        implicitHeight: 30
         height: 30; radius: 8; clip: true
         implicitWidth: Math.max(120, tscRow.implicitWidth + 18)
-        color: tscM.containsMouse ? Theme.cardHover : Theme.surfaceRaised
+        color: Theme.surfaceRaised
         border.width: 1; border.color: tscM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
         scale: tscM.pressed ? 0.96 : 1.0
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: Theme.cardHover
+            opacity: tscM.containsMouse ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        }
+
         RowLayout {
             id: tscRow; anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
             Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: tsc.currentText; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; elide: Text.ElideRight }
@@ -442,11 +496,13 @@ ColumnLayout {
         id: tsw
         property bool checked: false
         signal toggled(bool v)
+        implicitWidth: 38; implicitHeight: 22
         width: 38; height: 22; radius: 11; clip: true
-        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
-        border.width: 1; border.color: checked ? Theme.accent : Theme.borderSubtle
+        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, tswM.containsMouse ? 0.24 : 0.16)
+        border.width: 1; border.color: checked ? Theme.accent : (tswM.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle)
         scale: tswM.pressed ? 0.93 : 1.0
         Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
         Rectangle {
             width: 16; height: 16; radius: 8; y: 2
@@ -480,9 +536,9 @@ ColumnLayout {
         }
     }
 
-    // ---------- Unavailable / Daemon Stopped Empty State ----------
+    // ---------- Unavailable / Daemon Stopped / Unplugged Empty State ----------
     TabCard {
-        visible: !TabletService.checked || !TabletService.otdInstalled || !TabletService.daemonRunning
+        visible: !TabletService.checked || !TabletService.otdInstalled || !TabletService.daemonRunning || TabletService.tablets.length === 0
         ColumnLayout {
             Layout.fillWidth: true; Layout.margins: 16; spacing: 10
             RowLayout {
@@ -497,7 +553,9 @@ ColumnLayout {
                         Layout.fillWidth: true
                         text: !TabletService.checked
                             ? "Checking tablet driver..."
-                            : (!TabletService.otdInstalled ? "OpenTabletDriver Not Installed" : "Tablet Service Stopped")
+                            : (!TabletService.otdInstalled
+                                ? "OpenTabletDriver Not Installed"
+                                : (!TabletService.daemonRunning ? "Tablet Service Stopped" : "No Tablet Connected"))
                         color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
@@ -507,7 +565,9 @@ ColumnLayout {
                             ? "Looking for OpenTabletDriver configuration and connected tablets"
                             : (!TabletService.otdInstalled
                                 ? "Optional low-latency tablet driver (only for osu! players). Install it here or via System Updates."
-                                : "Start the tablet background service to configure area, filters, and pen bindings.")
+                                : (!TabletService.daemonRunning
+                                    ? "Start the tablet background service to configure area, filters, and pen bindings."
+                                    : "Plug in your graphics tablet to show area, filters, and pen settings automatically."))
                         color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }
@@ -528,6 +588,13 @@ ColumnLayout {
                     enabled: !TabletService.startingDaemon
                     onClicked: TabletService.startDaemon()
                 }
+                PillButton {
+                    visible: TabletService.checked && TabletService.otdInstalled && TabletService.daemonRunning && TabletService.tablets.length === 0
+                    text: "Redetect"
+                    iconName: "refresh"
+                    subtle: true
+                    onClicked: TabletService.detectTablets()
+                }
             }
             Text {
                 visible: TabletService.lastError !== "" || PackageService.otdError !== ""
@@ -542,7 +609,9 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
-        visible: TabletService.otdInstalled && TabletService.daemonRunning
+        visible: root.tabletConnected
+        opacity: visible ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Draft / Undo / Apply Strip
         Item {
@@ -660,75 +729,13 @@ ColumnLayout {
             }
         }
 
-        // ==================== DISPLAY & INTERACTIVE TABLET AREA PREVIEW ====================
+        // ==================== INTERACTIVE TABLET AREA PREVIEW (AUTO-ADAPTS TO DISPLAY RATIO) ====================
         TabCard {
             visible: !root.isRelativeMode
             ColumnLayout {
                 Layout.fillWidth: true; Layout.margins: 14; spacing: 10
 
-                // Display Section
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Text { text: "Display"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: Math.round(Number(root.dispArea.Width || 1920)) + " × " + Math.round(Number(root.dispArea.Height || 1080)) + " px • "
-                            + (Number(root.dispArea.Width || 1920) / Math.max(1, Number(root.dispArea.Height || 1080))).toFixed(4)
-                        color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true; height: 96; radius: 9; clip: true
-                    color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
-
-                    Rectangle {
-                        readonly property real aspect: Number(root.dispArea.Width || 1920) / Math.max(1, Number(root.dispArea.Height || 1080))
-                        height: parent.height - 18
-                        width: Math.min(parent.width - 24, height * aspect)
-                        anchors.centerIn: parent
-                        radius: 4
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                        border.width: 1.5; border.color: Theme.accent
-                        Column {
-                            anchors.centerIn: parent; spacing: 2
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: Math.round(Number(root.dispArea.Width || 1920)) + " × " + Math.round(Number(root.dispArea.Height || 1080)) + " px"
-                                color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: (Number(root.dispArea.Width || 1920) / Math.max(1, Number(root.dispArea.Height || 1080))).toFixed(4)
-                                color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 9
-                            }
-                        }
-                    }
-                }
-
-                Flow {
-                    Layout.fillWidth: true; spacing: 6
-                    MiniNumBox {
-                        label: "W"; suffix: "px"; valueText: String(Math.round(Number(root.dispArea.Width || 1920)))
-                        onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setDisplayArea(v, root.dispArea.Height, root.dispArea.X, root.dispArea.Y); }
-                    }
-                    MiniNumBox {
-                        label: "H"; suffix: "px"; valueText: String(Math.round(Number(root.dispArea.Height || 1080)))
-                        onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setDisplayArea(root.dispArea.Width, v, root.dispArea.X, root.dispArea.Y); }
-                    }
-                    MiniNumBox {
-                        label: "X"; suffix: "px"; valueText: String(Math.round(Number(root.dispArea.X || 960)))
-                        onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setDisplayArea(root.dispArea.Width, root.dispArea.Height, v, root.dispArea.Y); }
-                    }
-                    MiniNumBox {
-                        label: "Y"; suffix: "px"; valueText: String(Math.round(Number(root.dispArea.Y || 540)))
-                        onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setDisplayArea(root.dispArea.Width, root.dispArea.Height, root.dispArea.X, v); }
-                    }
-                }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
-
-                // Tablet Area Section
+                // Tablet Area Header (shows physical tablet size + auto-adapted display aspect)
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Text { text: "Tablet Area"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold }
@@ -740,32 +747,82 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         horizontalAlignment: Text.AlignRight
-                        text: root.tabletPhysW.toFixed(1) + " × " + root.tabletPhysH.toFixed(1) + " mm • Right-click for options"
+                        text: root.tabletPhysW.toFixed(1) + " × " + root.tabletPhysH.toFixed(1) + " mm • Display "
+                            + Math.round(root.activeMonW) + "×" + Math.round(root.activeMonH) + " • Right-click"
                         color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
                         elide: Text.ElideRight
                     }
                 }
 
-                // Interactive Tablet Surface Canvas
+                // Interactive Tablet Surface Canvas (Rounded Hardware Bezel + Concentric Active Surface)
                 Rectangle {
                     id: tabletCanvasOuter
                     Layout.fillWidth: true
-                    height: 196
-                    radius: 10; clip: true
+                    implicitHeight: 236
+                    height: 236
+                    radius: 14; clip: true
                     color: Theme.pillBg
                     border.width: 1; border.color: Theme.borderSubtle
 
-                    // Aspect-fitted physical tablet board
+                    // Rounded Physical Tablet Hardware Bezel
                     Rectangle {
-                        id: tabletSurface
-                        readonly property real scaleFactor: Math.min((parent.width - 28) / Math.max(1, root.tabletPhysW), (parent.height - 24) / Math.max(1, root.tabletPhysH))
-                        width: Math.max(80, root.tabletPhysW * scaleFactor)
-                        height: Math.max(50, root.tabletPhysH * scaleFactor)
+                        id: tabletBezel
+                        readonly property real scaleFactor: Math.min((parent.width - 56) / Math.max(1, root.tabletPhysW), (parent.height - 44) / Math.max(1, root.tabletPhysH))
+                        readonly property real surfW: Math.max(96, root.tabletPhysW * scaleFactor)
+                        readonly property real surfH: Math.max(60, root.tabletPhysH * scaleFactor)
+                        width: surfW + 28
+                        height: surfH + 22
                         anchors.centerIn: parent
-                        radius: 6
-                        color: Theme.surfaceRaised
-                        border.width: 1; border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                        clip: true
+                        radius: 18
+                        color: Theme.cardBg
+                        border.width: 1.5
+                        border.color: TabletService.penActive
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                            : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                        Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                        // Subtle Tablet Side Status LED
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 5
+                            width: 4; height: 18; radius: 2
+                            color: TabletService.penActive ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+
+                        // Aspect-fitted physical tablet active digitizer surface (concentric radius: 11)
+                        Item {
+                            id: tabletSurface
+                            readonly property real scaleFactor: tabletBezel.scaleFactor
+                            width: tabletBezel.surfW
+                            height: tabletBezel.surfH
+                            anchors.centerIn: parent
+                            clip: false
+
+                            // Clipped rounded surface fill + subtle reference micro-grid
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 11
+                                color: Theme.surfaceRaised
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.20)
+                                clip: true
+
+                                Repeater {
+                                    model: 3
+                                    delegate: Rectangle {
+                                        required property int index
+                                        x: Math.round(tabletSurface.width * (index + 1) / 4)
+                                        y: 0; width: 1; height: tabletSurface.height
+                                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.045)
+                                    }
+                                }
+                                Rectangle {
+                                    x: 0; y: Math.round(tabletSurface.height / 2)
+                                    width: tabletSurface.width; height: 1
+                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.045)
+                                }
+                            }
 
                         // Right-click menu on entire tablet surface
                         MouseArea {
@@ -776,6 +833,10 @@ ColumnLayout {
                                 const pt = mapToItem(root.menuRoot, ev.x, ev.y);
                                 root.selectMenu.menuWidth = 228;
                                 root.selectMenu.openAt(pt.x, pt.y, [
+                                    {
+                                        text: "Match Display Ratio",
+                                        action: () => root._matchDisplayRatio()
+                                    },
                                     {
                                         text: "Center Area",
                                         action: () => root._setTabletArea(root.tabArea.Width, root.tabArea.Height, root.tabletPhysW / 2, root.tabletPhysH / 2, root.tabArea.Rotation, true)
@@ -838,8 +899,8 @@ ColumnLayout {
                             x: ax - width / 2
                             y: ay - height / 2
                             rotation: Number(root.tabArea.Rotation || 0)
-                            radius: 3
-                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, dragAreaMouse.containsMouse || dragAreaMouse.pressed ? 0.25 : 0.17)
+                            radius: Math.max(4, Math.min(8, width * 0.16, height * 0.16))
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, dragAreaMouse.containsMouse || dragAreaMouse.pressed ? 0.26 : 0.17)
                             border.width: 1.5
                             border.color: Theme.accent
                             Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -851,7 +912,7 @@ ColumnLayout {
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     visible: areaBox.width > 54 && areaBox.height > 26
-                                    text: Number(root.tabArea.Width || 0).toFixed(1) + " × " + Number(root.tabArea.Height || 0).toFixed(1) + " mm"
+                                    text: root._fmtExact(root.tabArea.Width, 4) + " × " + root._fmtExact(root.tabArea.Height, 4) + " mm"
                                     color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
                                 }
                                 Text {
@@ -922,7 +983,7 @@ ColumnLayout {
                                             startPxX = p.x; startPxY = p.y;
                                             origW = Math.max(4, Number(root.tabArea.Width || 45));
                                             origH = Math.max(4, Number(root.tabArea.Height || 25));
-                                            ratio = origW / origH;
+                                            ratio = root.lockAspectRatio ? root.displayAspect : (origW / origH);
                                         }
                                         onPositionChanged: (ev) => {
                                             if (!pressed) return;
@@ -966,44 +1027,48 @@ ColumnLayout {
                                 border.width: 1; border.color: Theme.text
                             }
                         }
+                        }
                     }
                 }
 
-                // Numeric Tablet Area Fields (W, H, X, Y, Rotation)
+                // Numeric Tablet Area Fields (Exact Decimals: W, H, X, Y, Rotation)
                 Flow {
-                    Layout.fillWidth: true; spacing: 6
+                    Layout.fillWidth: true; spacing: 8
                     MiniNumBox {
-                        label: "Width"; suffix: "mm"; valueText: Number(root.tabArea.Width || 0).toFixed(2)
+                        label: "Width"; suffix: "mm"; inputWidth: 76
+                        valueText: root._fmtExact(root.tabArea.Width, 6)
                         onCommitted: (r) => {
                             const nw = parseFloat(r);
                             if (isNaN(nw) || nw <= 0) return;
-                            const oldW = Math.max(1, Number(root.tabArea.Width || 45));
                             const oldH = Math.max(1, Number(root.tabArea.Height || 25.3125));
-                            const nh = root.lockAspectRatio ? (nw / (oldW / oldH)) : oldH;
+                            const nh = root.lockAspectRatio ? (nw / root.displayAspect) : oldH;
                             root._setTabletArea(nw, nh, root.tabArea.X, root.tabArea.Y, root.tabArea.Rotation, true);
                         }
                     }
                     MiniNumBox {
-                        label: "Height"; suffix: "mm"; valueText: Number(root.tabArea.Height || 0).toFixed(2)
+                        label: "Height"; suffix: "mm"; inputWidth: 76
+                        valueText: root._fmtExact(root.tabArea.Height, 6)
                         onCommitted: (r) => {
                             const nh = parseFloat(r);
                             if (isNaN(nh) || nh <= 0) return;
                             const oldW = Math.max(1, Number(root.tabArea.Width || 45));
-                            const oldH = Math.max(1, Number(root.tabArea.Height || 25.3125));
-                            const nw = root.lockAspectRatio ? (nh * (oldW / oldH)) : oldW;
+                            const nw = root.lockAspectRatio ? (nh * root.displayAspect) : oldW;
                             root._setTabletArea(nw, nh, root.tabArea.X, root.tabArea.Y, root.tabArea.Rotation, true);
                         }
                     }
                     MiniNumBox {
-                        label: "X"; suffix: "mm"; valueText: Number(root.tabArea.X || 0).toFixed(2)
+                        label: "X"; suffix: "mm"; inputWidth: 78
+                        valueText: root._fmtExact(root.tabArea.X, 6)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setTabletArea(root.tabArea.Width, root.tabArea.Height, v, root.tabArea.Y, root.tabArea.Rotation, true); }
                     }
                     MiniNumBox {
-                        label: "Y"; suffix: "mm"; valueText: Number(root.tabArea.Y || 0).toFixed(2)
+                        label: "Y"; suffix: "mm"; inputWidth: 78
+                        valueText: root._fmtExact(root.tabArea.Y, 6)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setTabletArea(root.tabArea.Width, root.tabArea.Height, root.tabArea.X, v, root.tabArea.Rotation, true); }
                     }
                     MiniNumBox {
-                        label: "Rot"; suffix: "°"; valueText: Number(root.tabArea.Rotation || 0).toFixed(1)
+                        label: "Rot"; suffix: "°"; inputWidth: 52
+                        valueText: root._fmtExact(root.tabArea.Rotation, 4)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) root._setTabletArea(root.tabArea.Width, root.tabArea.Height, root.tabArea.X, root.tabArea.Y, v, true); }
                     }
                 }
@@ -1019,15 +1084,18 @@ ColumnLayout {
                 Flow {
                     Layout.fillWidth: true; spacing: 8
                     MiniNumBox {
-                        label: "X Sens"; suffix: "px/mm"; valueText: Number(root.relCfg.XSensitivity || 10).toFixed(2)
+                        label: "X Sens"; suffix: "px/mm"; inputWidth: 68
+                        valueText: root._fmtExact(root.relCfg.XSensitivity !== undefined ? root.relCfg.XSensitivity : 10, 4)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) TabletService.mutateActiveProfile((p) => { p.RelativeModeSettings.XSensitivity = v; }, true); }
                     }
                     MiniNumBox {
-                        label: "Y Sens"; suffix: "px/mm"; valueText: Number(root.relCfg.YSensitivity || 10).toFixed(2)
+                        label: "Y Sens"; suffix: "px/mm"; inputWidth: 68
+                        valueText: root._fmtExact(root.relCfg.YSensitivity !== undefined ? root.relCfg.YSensitivity : 10, 4)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) TabletService.mutateActiveProfile((p) => { p.RelativeModeSettings.YSensitivity = v; }, true); }
                     }
                     MiniNumBox {
-                        label: "Rot"; suffix: "°"; valueText: Number(root.relCfg.RelativeRotation || 0).toFixed(1)
+                        label: "Rot"; suffix: "°"; inputWidth: 52
+                        valueText: root._fmtExact(root.relCfg.RelativeRotation || 0, 4)
                         onCommitted: (r) => { const v = parseFloat(r); if (!isNaN(v)) TabletService.mutateActiveProfile((p) => { p.RelativeModeSettings.RelativeRotation = v; }, true); }
                     }
                 }
@@ -1044,11 +1112,15 @@ ColumnLayout {
             clip: true
             Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
-            Rectangle {
+            Item {
                 id: pluginsHdr
                 width: parent.width; height: 48
-                color: pHdrMouse.containsMouse ? Theme.cardHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.cardHover
+                    opacity: pHdrMouse.containsMouse ? 1.0 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                }
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
                     SvgIcon {
@@ -1232,7 +1304,7 @@ ColumnLayout {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 6
                             Rectangle {
-                                Layout.fillWidth: true; height: 32; radius: 8; clip: true
+                                Layout.fillWidth: true; implicitHeight: 32; height: 32; radius: 8; clip: true
                                 color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
@@ -1363,8 +1435,8 @@ ColumnLayout {
                         onClicked: { root.capturingBindingSlot = "TipButton"; keyCaptureScope.forceActiveFocus(); }
                     }
                     MiniNumBox {
-                        label: "Thresh"; suffix: "%"
-                        valueText: String(Math.round(Number(root.bindingsCfg.TipActivationThreshold || 1)))
+                        label: "Thresh"; suffix: "%"; inputWidth: 44
+                        valueText: root._fmtExact(root.bindingsCfg.TipActivationThreshold !== undefined ? root.bindingsCfg.TipActivationThreshold : 1, 2)
                         onCommitted: (r) => {
                             const v = Math.max(0, Math.min(100, parseFloat(r) || 1));
                             TabletService.mutateActiveProfile((p) => { if (!p.Bindings) p.Bindings = {}; p.Bindings.TipActivationThreshold = v; }, true);
@@ -1390,8 +1462,8 @@ ColumnLayout {
                         onClicked: { root.capturingBindingSlot = "EraserButton"; keyCaptureScope.forceActiveFocus(); }
                     }
                     MiniNumBox {
-                        label: "Thresh"; suffix: "%"
-                        valueText: String(Math.round(Number(root.bindingsCfg.EraserActivationThreshold || 1)))
+                        label: "Thresh"; suffix: "%"; inputWidth: 44
+                        valueText: root._fmtExact(root.bindingsCfg.EraserActivationThreshold !== undefined ? root.bindingsCfg.EraserActivationThreshold : 1, 2)
                         onCommitted: (r) => {
                             const v = Math.max(0, Math.min(100, parseFloat(r) || 1));
                             TabletService.mutateActiveProfile((p) => { if (!p.Bindings) p.Bindings = {}; p.Bindings.EraserActivationThreshold = v; }, true);
@@ -1499,7 +1571,7 @@ ColumnLayout {
                         }
                     }
                     Rectangle {
-                        Layout.fillWidth: true; height: 30; radius: 8; clip: true
+                        Layout.fillWidth: true; implicitHeight: 30; height: 30; radius: 8; clip: true
                         color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
                         AnimatedTextInput {
                             id: profNameBox

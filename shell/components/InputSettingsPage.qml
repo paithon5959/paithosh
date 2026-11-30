@@ -227,11 +227,13 @@ ColumnLayout {
         id: ts
         property bool checked: false
         signal toggled(bool val)
+        implicitWidth: 38; implicitHeight: 22
         width: 38; height: 22; radius: 11; clip: true
-        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
-        border.width: 1; border.color: checked ? Theme.accent : Theme.borderSubtle
+        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, tsMouse.containsMouse ? 0.24 : 0.16)
+        border.width: 1; border.color: checked ? Theme.accent : (tsMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle)
         scale: tsMouse.pressed ? 0.93 : 1.0
         Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
 
         Rectangle {
@@ -319,15 +321,23 @@ ColumnLayout {
         id: sc
         property string currentText: ""
         signal clicked()
+        implicitHeight: 30
         height: 30; radius: 8; clip: true
         implicitWidth: Math.max(120, scRow.implicitWidth + 18)
-        color: scMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised
+        color: Theme.surfaceRaised
         border.width: 1
         border.color: scMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
         scale: scMouse.pressed ? 0.96 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: Theme.cardHover
+            opacity: scMouse.containsMouse ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        }
 
         RowLayout {
             id: scRow
@@ -361,10 +371,15 @@ ColumnLayout {
         clip: true
         Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
-        Rectangle {
+        Item {
             id: acHdr
-            width: parent.width; height: 46; color: acMouse.containsMouse ? Theme.cardHover : "transparent"
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            width: parent.width; height: 46
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.cardHover
+                opacity: acMouse.containsMouse ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            }
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
                 SvgIcon {
@@ -409,6 +424,7 @@ ColumnLayout {
     Rectangle {
         id: tabTrack
         Layout.fillWidth: true
+        implicitHeight: 36
         height: 36
         radius: 9
         color: Theme.cardBg
@@ -454,12 +470,12 @@ ColumnLayout {
                         spacing: 6
                         SvgIcon {
                             sourceName: modelData.icon; iconSize: 14
-                            color: isSel ? Theme.text : Theme.textMuted
+                            color: isSel ? Theme.text : (tabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                         }
                         Text {
                             text: modelData.label
-                            color: isSel ? Theme.text : Theme.textSub
+                            color: isSel || tabMouse.containsMouse ? Theme.text : Theme.textSub
                             font.family: Theme.fontSans; font.pixelSize: 12; font.weight: isSel ? Font.DemiBold : Font.Normal
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                         }
@@ -624,6 +640,7 @@ ColumnLayout {
                 // Live Press Delay & Key Repeat Test Box
                 Rectangle {
                     Layout.fillWidth: true
+                    implicitHeight: 38
                     height: 38
                     radius: 9
                     clip: true
@@ -735,6 +752,7 @@ ColumnLayout {
                 RowLayout {
                     spacing: 6
                     Rectangle {
+                        implicitWidth: 112; implicitHeight: 30
                         width: 112; height: 30; radius: 8; clip: true
                         color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
                         AnimatedTextInput {
@@ -970,6 +988,7 @@ ColumnLayout {
                 Rectangle {
                     id: mousePreviewBox
                     Layout.fillWidth: true
+                    implicitHeight: 160
                     height: 160
                     radius: 10
                     clip: true
