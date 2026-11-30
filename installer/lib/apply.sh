@@ -498,8 +498,32 @@ if [[ "$DRY_RUN" != "true" ]] && command -v hyprcursor-util >/dev/null 2>&1 && [
     python3 "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" apply --style sharp --size 24 --color-mode auto --no-live >/dev/null 2>&1 || true
 fi
 
-if [[ "$DRY_RUN" != "true" ]] && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-theme-sync.py" ]]; then
-    python3 "${REPO_ROOT}/shell/scripts/paithosh-theme-sync.py" --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
+# Build mandatory paithosh core Rust backend before theme-sync / SDDM sync
+if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
+    LOCAL_BIN="${HOME}/.local/bin"
+    PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "[dry-run] Build paithosh backend (cargo build --release --manifest-path ${REPO_ROOT}/backend/Cargo.toml)"
+        echo "[dry-run] Symlink ${LOCAL_BIN}/paithosh -> ${PAITHOSH_BIN}"
+    elif command -v cargo >/dev/null 2>&1; then
+        echo "[paithosh] Building paithosh core backend..."
+        if cargo build --release --manifest-path "${REPO_ROOT}/backend/Cargo.toml"; then
+            mkdir -p "$LOCAL_BIN"
+            chmod +x "$PAITHOSH_BIN"
+            ln -sf "$PAITHOSH_BIN" "${LOCAL_BIN}/paithosh"
+            echo "[paithosh] Installed ${LOCAL_BIN}/paithosh"
+        else
+            echo "[paithosh] ERROR: Failed to build required paithosh core backend." >&2
+            exit 1
+        fi
+    else
+        echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
+        exit 1
+    fi
+fi
+
+if [[ "$DRY_RUN" != "true" ]] && [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then
+    "${REPO_ROOT}/backend/target/release/paithosh" theme-sync --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
 fi
 
 # 5. Hyprland autostart integration (supports both Hyprland Lua & classic .conf)
@@ -752,6 +776,17 @@ if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     fi
 fi
 
+# 7b. Install system-wide paithosh binary (if privileged)
+if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
+    PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "[dry-run] Install /usr/local/bin/paithosh (if privileged)"
+    elif [[ -x "$PAITHOSH_BIN" ]]; then
+        run_privileged rm -f /usr/local/bin/paithosh >/dev/null 2>&1 || true
+        run_privileged install -Dm755 "$PAITHOSH_BIN" /usr/local/bin/paithosh >/dev/null 2>&1 || true
+    fi
+fi
+
 # 8. Install Whitespace SDDM theme (if SDDM is present)
 if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -768,8 +803,8 @@ if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
             fi
             run_privileged mkdir -p /etc/sddm.conf.d || true
             printf '[Theme]\nCurrent=paithosh\n' | run_privileged tee /etc/sddm.conf.d/paithosh.conf >/dev/null || true
-            if [[ -f "${REPO_ROOT}/shell/scripts/sync-sddm.py" ]]; then
-                python3 "${REPO_ROOT}/shell/scripts/sync-sddm.py" || true
+            if [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then
+                "${REPO_ROOT}/backend/target/release/paithosh" sync-sddm || true
             fi
             echo "[paithosh] Installed Whitespace SDDM theme (/usr/share/sddm/themes/paithosh)."
         else

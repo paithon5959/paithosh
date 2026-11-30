@@ -92,9 +92,7 @@ ShellRoot {
 
     property string profileDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
     property string settingsPath: profileDir + "/settings.json"
-    readonly property string paishScript: Quickshell.shellDir + "/scripts/paithosh-paish.py"
     readonly property string wallpaperColorScript: Quickshell.shellDir + "/scripts/paithosh-wallpaper-color.py"
-    readonly property string themeSyncScript: Quickshell.shellDir + "/scripts/paithosh-theme-sync.py"
 
     FileView {
         id: settingsFile
@@ -111,6 +109,7 @@ ShellRoot {
                     if (typeof obj.hideBarFullscreen === "boolean") stateObj.hideBarFullscreen = obj.hideBarFullscreen;
                     if (typeof obj.autoHideOnOverlap === "boolean") stateObj.autoHideOnOverlap = obj.autoHideOnOverlap;
                     if (typeof obj.dodgeCursor === "boolean") stateObj.dodgeCursor = obj.dodgeCursor;
+                    if (typeof obj.reserveIslandSpace === "boolean") stateObj.reserveIslandSpace = obj.reserveIslandSpace;
                     if (typeof obj.recordAudio === "boolean") {
                         stateObj.recordAudio = obj.recordAudio;
                         ScreenRecordService.recordAudio = obj.recordAudio;
@@ -147,11 +146,11 @@ ShellRoot {
                         stateObj.fcitxIndicatorEnabled = obj.fcitxIndicatorEnabled;
                         InputIndicatorService.fcitxEnabled = obj.fcitxIndicatorEnabled;
                     }
-                    if (typeof obj.recordSaveDir === "string") {
                     if (typeof obj.macroClipboardEnabled === "boolean") {
                         stateObj.macroClipboardEnabled = obj.macroClipboardEnabled;
                         ClipboardService.macroEnabled = obj.macroClipboardEnabled;
                     }
+                    if (typeof obj.recordSaveDir === "string") {
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
                     }
@@ -320,14 +319,14 @@ ShellRoot {
 
     Process {
         id: sddmSyncProc
-        command: ["python3", Qt.resolvedUrl("scripts/sync-sddm.py").toString().replace(/^file:\/\//, "")]
+        command: BackendService.cmd("sync-sddm", [])
     }
 
     Process {
         id: paishEncoder
         property string jsonPayload: "{}"
         property bool copyOnFinish: false
-        command: ["python3", root.paishScript, "encode", "--json", jsonPayload]
+        command: BackendService.cmd("paish", ["encode", "--json", jsonPayload])
         stdout: StdioCollector {
             onStreamFinished: {
                 const code = (this.text || "").trim();
@@ -350,7 +349,7 @@ ShellRoot {
         property string targetPath: ""
         property string profileName: "default"
         property string jsonPayload: "{}"
-        command: ["python3", root.paishScript, "encode", "--json", jsonPayload, "--out", targetPath]
+        command: BackendService.cmd("paish", ["encode", "--json", jsonPayload, "--out", targetPath])
         stdout: StdioCollector {
             onStreamFinished: {
                 const code = (this.text || "").trim();
@@ -372,7 +371,7 @@ ShellRoot {
         property string targetPath: ""
         property bool silentOnMissing: false
         property string profileName: "default"
-        command: ["python3", root.paishScript, "decode-file", targetPath]
+        command: BackendService.cmd("paish", ["decode-file", targetPath])
         stdout: StdioCollector {
             onStreamFinished: {
                 const raw = (this.text || "").trim();
@@ -408,7 +407,7 @@ ShellRoot {
     Process {
         id: paishImporter
         property string codeInput: ""
-        command: ["python3", root.paishScript, "decode", codeInput]
+        command: BackendService.cmd("paish", ["decode", codeInput])
         stdout: StdioCollector {
             onStreamFinished: {
                 const raw = (this.text || "").trim();
@@ -529,7 +528,7 @@ ShellRoot {
             }
             toolkitThemeSyncProc._inFlightJson = payload;
             toolkitThemeSyncProc.errBuf = "";
-            toolkitThemeSyncProc.command = ["python3", root.themeSyncScript, "--json", payload];
+            toolkitThemeSyncProc.command = BackendService.cmd("theme-sync", ["--json", payload]);
             toolkitThemeSyncProc.running = true;
         }
     }
@@ -928,6 +927,7 @@ ShellRoot {
         property bool hideBarFullscreen: true
         property bool autoHideOnOverlap: true
         property bool dodgeCursor: false
+        property bool reserveIslandSpace: false
         property bool recordAudio: true
         property bool recordMic: false
         property string recordPreset: "standard"
@@ -938,13 +938,13 @@ ShellRoot {
         property bool inputIndicatorEnabled: true
         property bool capsLockIndicatorEnabled: true
         property bool fcitxIndicatorEnabled: true
-        onInputIndicatorEnabledChanged: {
-            InputIndicatorService.enabled = inputIndicatorEnabled;
         property bool macroClipboardEnabled: true
         onMacroClipboardEnabledChanged: {
             ClipboardService.macroEnabled = macroClipboardEnabled;
             if (!stateObj._applyingExternalState) saveSettings();
         }
+        onInputIndicatorEnabledChanged: {
+            InputIndicatorService.enabled = inputIndicatorEnabled;
             if (!inputIndicatorEnabled) inputSlotOpen = false;
             if (!stateObj._applyingExternalState) saveSettings();
         }
@@ -1198,6 +1198,7 @@ ShellRoot {
             hideBarFullscreen = d.hideBarFullscreen;
             autoHideOnOverlap = d.autoHideOnOverlap;
             if (typeof d.dodgeCursor === "boolean") dodgeCursor = d.dodgeCursor;
+            if (typeof d.reserveIslandSpace === "boolean") reserveIslandSpace = d.reserveIslandSpace;
             activeBorderHighlight = d.activeBorderHighlight;
 
             CompositorService.setActiveThemePresetName(compositorKeyForPreset(d.presetName));
@@ -1298,6 +1299,7 @@ ShellRoot {
                 hideBarFullscreen: hideBarFullscreen,
                 autoHideOnOverlap: autoHideOnOverlap,
                 dodgeCursor: dodgeCursor,
+                reserveIslandSpace: reserveIslandSpace,
                 recordAudio: recordAudio,
                 recordMic: recordMic,
                 recordPreset: recordPreset,
@@ -1308,11 +1310,11 @@ ShellRoot {
                 inputIndicatorEnabled: inputIndicatorEnabled,
                 capsLockIndicatorEnabled: capsLockIndicatorEnabled,
                 fcitxIndicatorEnabled: fcitxIndicatorEnabled,
+                macroClipboardEnabled: macroClipboardEnabled,
                 islandCornerRadius: islandCornerRadius,
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
                 activeBorderHighlight: activeBorderHighlight,
-                macroClipboardEnabled: macroClipboardEnabled,
                 globalSurfaceTheme: globalSurfaceTheme,
                 themePreset: Theme.activePreset,
                 activeProfile: activeProfile,
@@ -2367,10 +2369,6 @@ ShellRoot {
         }
     }
 
-    // Hyprland GlobalShortcuts (loaded only when running under Hyprland)
-    Loader {
-        active: CompositorService.isHyprland
-        sourceComponent: Component {
     Connections {
         target: ClipboardService
         function onMacroStatus(message, tone) {
@@ -2382,6 +2380,10 @@ ShellRoot {
         }
     }
 
+    // Hyprland GlobalShortcuts (loaded only when running under Hyprland)
+    Loader {
+        active: CompositorService.isHyprland
+        sourceComponent: Component {
             Scope {
                 GlobalShortcut {
                     name: "paithosh-search"
@@ -2724,10 +2726,6 @@ ShellRoot {
             ScreenRecordService.toggle();
         }
 
-        function setPreviewFocus(title: string): void {
-            CompositorService.previewTitle = title;
-        }
-
         function toggleMacroClipboard(): void {
             ClipboardService.toggleMacro();
         }
@@ -2738,6 +2736,10 @@ ShellRoot {
 
         function cancelMacroClipboard(): void {
             ClipboardService.cancelMacro(false);
+        }
+
+        function setPreviewFocus(title: string): void {
+            CompositorService.previewTitle = title;
         }
 
         function togglePreviewMedia(): void {

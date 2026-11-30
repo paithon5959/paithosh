@@ -24,7 +24,6 @@ Singleton {
     readonly property int count: entries.length
     readonly property string thumbDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-clip-thumbs"
     readonly property string macroDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-macro-clip"
-    readonly property string _macroScript: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-macro-clip.py").toString().replace(/^file:\/\//, ""))
 
     onMacroEnabledChanged: {
         if (!macroEnabled && macroActive) {
@@ -46,19 +45,19 @@ Singleton {
                 return;
             }
             macroPhase = "ready";
-            Quickshell.execDetached(["python3", _macroScript, "arm-bind", Quickshell.shellDir]);
+            Quickshell.execDetached(BackendService.cmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
             SoundService.playRecordStop();
             macroStatus("Macro ready • " + macroCount + " " + (macroCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
             return;
         }
         // Start fresh recording from idle or ready
         if (macroPhase === "ready") {
-            Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
         }
         macroWatchProc.running = false;
         macroCount = 0;
         macroPhase = "recording";
-        macroInitProc.command = ["python3", _macroScript, "init", macroDir];
+        macroInitProc.command = BackendService.cmd("macro-clip", ["init", macroDir]);
         macroInitProc.running = true;
         SoundService.playRecordStart();
         macroStatus("Macro Clipboard active", "info");
@@ -68,23 +67,23 @@ Singleton {
         if (!macroEnabled || !ids || ids.length === 0) return;
         if (macroPhase === "pasting") return;
         macroWatchProc.running = false;
-        const cmd = ["python3", _macroScript, "arm-ids", macroDir];
+        const extra = [macroDir];
         for (let i = 0; i < ids.length; ++i) {
-            cmd.push(String(ids[i]));
+            extra.push(String(ids[i]));
         }
         macroArmIdsProc.armedCount = 0;
-        macroArmIdsProc.command = cmd;
+        macroArmIdsProc.command = BackendService.cmd("macro-clip", ["arm-ids"].concat(extra));
         macroArmIdsProc.running = true;
     }
 
     function pasteMacro() {
         if (macroPhase !== "ready" || macroPasteProc.running) {
-            Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
             return;
         }
         macroPhase = "pasting";
         macroPasteProc.pastedCount = 0;
-        macroPasteProc.command = ["python3", _macroScript, "paste", macroDir];
+        macroPasteProc.command = BackendService.cmd("macro-clip", ["paste", macroDir]);
         macroPasteProc.running = true;
     }
 
@@ -92,7 +91,7 @@ Singleton {
         macroWatchProc.running = false;
         macroPhase = "idle";
         macroCount = 0;
-        Quickshell.execDetached(["python3", _macroScript, "clear", macroDir]);
+        Quickshell.execDetached(BackendService.cmd("macro-clip", ["clear", macroDir]));
         if (!silent) {
             macroStatus("Macro Clipboard cancelled", "info");
         }
@@ -358,7 +357,7 @@ Singleton {
         id: macroInitProc
         onExited: (code, status) => {
             if (code === 0 && root.macroPhase === "recording") {
-                macroWatchProc.command = ["wl-paste", "--watch", "python3", root._macroScript, "capture", root.macroDir];
+                macroWatchProc.command = ["wl-paste", "--watch"].concat(BackendService.cmd("macro-clip", ["capture", root.macroDir]));
                 macroWatchProc.running = true;
             } else if (root.macroPhase === "recording") {
                 root.cancelMacro(true);
@@ -398,7 +397,7 @@ Singleton {
             if (code === 0 && armedCount > 0 && root.macroEnabled) {
                 root.macroCount = armedCount;
                 root.macroPhase = "ready";
-                Quickshell.execDetached(["python3", root._macroScript, "arm-bind", Quickshell.shellDir]);
+                Quickshell.execDetached(BackendService.cmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
                 SoundService.playRecordStop();
                 root.macroStatus("Macro ready • " + armedCount + " " + (armedCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
             } else {
@@ -423,7 +422,7 @@ Singleton {
             const n = pastedCount;
             root.macroPhase = "idle";
             root.macroCount = 0;
-            Quickshell.execDetached(["python3", root._macroScript, "unarm-bind"]);
+            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
             if (n > 0) {
                 root.macroStatus("Pasted " + n + " " + (n === 1 ? "item" : "items"), "ok");
             }
@@ -431,8 +430,19 @@ Singleton {
         }
     }
 
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready) {
+                Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+            }
+        }
+    }
+
     Component.onCompleted: {
         refresh();
-        Quickshell.execDetached(["python3", _macroScript, "unarm-bind"]);
+        if (BackendService.ready) {
+            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+        }
     }
 }

@@ -9,7 +9,6 @@ Singleton {
     readonly property string homeDir: Quickshell.env("HOME") || "/tmp"
     readonly property string trashDir: homeDir + "/.local/share/Trash/files"
     readonly property string statePath: homeDir + "/.config/paithosh/files-state.json"
-    readonly property string drivesScript: Quickshell.shellDir + "/scripts/paithosh-drives.py"
 
     // Shared & Persistent UI/Manager State (synced between Island Files, Detached Files & Picker)
     property var starredPaths: []
@@ -102,7 +101,14 @@ Singleton {
     Component.onCompleted: {
         loadState();
         probePlaces();
-        refreshDrives();
+        if (BackendService.ready) refreshDrives();
+    }
+
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready) root.refreshDrives();
+        }
     }
 
     function _setDriveBusy(dev, state) {
@@ -135,7 +141,7 @@ Singleton {
     }
 
     function refreshDrives() {
-        runCmd(["python3", drivesScript, "list"], (ok, out) => {
+        runCmd(BackendService.cmd("drives", ["list"]), (ok, out) => {
             if (!ok || !out) return;
             try {
                 const parsed = JSON.parse(out.trim());
@@ -161,7 +167,7 @@ Singleton {
         if (!drive || !drive.device || isDriveBusy(drive.device)) return;
         const dev = drive.device;
         _setDriveBusy(dev, "mounting");
-        runCmd(["python3", drivesScript, "mount", dev], (ok, out, err) => {
+        runCmd(BackendService.cmd("drives", ["mount", dev]), (ok, out, err) => {
             _setDriveBusy(dev, "");
             let res = null;
             try { res = JSON.parse((out || "").trim()); } catch (e) {}
@@ -175,10 +181,10 @@ Singleton {
         const dev = drive.device;
         const mp = drive.mountpoint || "";
         _setDriveBusy(dev, "ejecting");
-        const args = ["python3", drivesScript, "eject", dev];
-        if (drive.parentDevice) args.push("--parent", drive.parentDevice);
-        if (drive.removable) args.push("--removable");
-        runCmd(args, (ok, out, err) => {
+        const driveArgs = ["eject", dev];
+        if (drive.parentDevice) driveArgs.push("--parent", drive.parentDevice);
+        if (drive.removable) driveArgs.push("--removable");
+        runCmd(BackendService.cmd("drives", driveArgs), (ok, out, err) => {
             _setDriveBusy(dev, "");
             let res = null;
             try { res = JSON.parse((out || "").trim()); } catch (e) {}

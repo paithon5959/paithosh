@@ -15,9 +15,6 @@ Singleton {
 
     signal indicatorTriggered(string kind, string label, string badge, bool active)
 
-    readonly property string _scriptPath: decodeURIComponent(
-        Qt.resolvedUrl("../scripts/paithosh-input-indicator.py").toString().replace(/^file:\/\//, "")
-    )
 
     onShouldWatchChanged: syncWatcher()
     onCapsLockEnabledChanged: if (shouldWatch) restartWatcher()
@@ -29,14 +26,24 @@ Singleton {
         fcitxPopupSyncTimer.restart();
     }
 
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready) root.syncWatcher();
+        }
+    }
+
     function syncWatcher() {
-        if (shouldWatch) {
+        if (shouldWatch && BackendService.ready) {
             if (!watchProc.running) {
-                watchProc.command = [
-                    "python3", _scriptPath, "watch",
-                    "--caps", capsLockEnabled ? "1" : "0",
-                    "--fcitx", fcitxEnabled ? "1" : "0"
-                ];
+                watchProc.command = BackendService.cmd(
+                    "input-indicator",
+                    [
+                        "watch",
+                        "--caps", capsLockEnabled ? "1" : "0",
+                        "--fcitx", fcitxEnabled ? "1" : "0"
+                    ]
+                );
                 watchProc.running = true;
             }
         } else {
@@ -61,11 +68,15 @@ Singleton {
         interval: 250
         repeat: false
         onTriggered: {
+            if (!BackendService.ready) {
+                fcitxPopupSyncTimer.restart();
+                return;
+            }
             if (fcitxPopupProc.running) fcitxPopupProc.running = false;
-            fcitxPopupProc.command = [
-                "python3", root._scriptPath, "set-fcitx-popup",
-                root.suppressFcitxPopup ? "false" : "true"
-            ];
+            fcitxPopupProc.command = BackendService.cmd(
+                "input-indicator",
+                ["set-fcitx-popup", root.suppressFcitxPopup ? "false" : "true"]
+            );
             fcitxPopupProc.running = true;
         }
     }

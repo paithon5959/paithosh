@@ -4169,19 +4169,29 @@ Item {
                                     }
                                 }
                                 SettingRow {
-                                    visible: PackageService.missingCoreDeps.length > 0
+                                    visible: PackageService.missingCoreDeps.length > 0 || !BackendService.available
                                     showDivider: true
                                     iconName: "alert-triangle"
-                                    title: "Required Shell Packages Missing"
+                                    title: PackageService.missingCoreDeps.length > 0
+                                        ? "Required Shell Packages Missing"
+                                        : "Core Backend Not Built"
                                     subtitle: PackageService.installingDeps
                                         ? ("Installing: " + PackageService.missingCorePkgs)
-                                        : (PackageService.depsError !== ""
-                                            ? PackageService.depsError
-                                            : ("Mandatory dependencies missing (" + PackageService.missingCorePkgs + ")"))
-                                    searchKeywords: "hyprcursor required dependencies cursor packages install"
+                                        : (PackageService.buildingCoreBackends
+                                            ? "Building paithosh & paisho Rust backends..."
+                                            : (PackageService.depsError !== ""
+                                                ? PackageService.depsError
+                                                : (PackageService.missingCoreDeps.length > 0
+                                                    ? ("Mandatory dependencies missing (" + PackageService.missingCorePkgs + ")")
+                                                    : "Build mandatory paithosh Rust backend with cargo")))
+                                    searchKeywords: "cargo rust paithosh hyprcursor required dependencies cursor packages install"
                                     CtrlBtn {
-                                        text: PackageService.installingDeps ? "Installing..." : "Install Required"
-                                        enabled: !PackageService.installingDeps && !PackageService.shellUpdating
+                                        text: PackageService.installingDeps
+                                            ? "Installing..."
+                                            : (PackageService.buildingCoreBackends
+                                                ? "Building..."
+                                                : (PackageService.missingCoreDeps.length > 0 ? "Install Required" : "Build Backend"))
+                                        enabled: !PackageService.installingDeps && !PackageService.buildingCoreBackends && !PackageService.shellUpdating
                                         onClicked: PackageService.installMissingCoreDeps()
                                     }
                                 }
@@ -8929,6 +8939,32 @@ Item {
                                                 }
                                             }
                                             root.markAppearanceChanged();
+                                        }
+                                    }
+                                }
+                                Item {
+                                    id: reserveSpaceWrap
+                                    readonly property bool shown: root.shellState ? (!root.shellState.dodgeCursor && !root.shellState.autoHideOnOverlap) : true
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: shown ? reserveSpaceRow.implicitHeight : 0
+                                    clip: true
+                                    opacity: shown ? 1.0 : 0.0
+                                    visible: shown || height > 0.5
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                    SettingRow {
+                                        id: reserveSpaceRow
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        iconName: "layout"
+                                        title: "I don't want to hide my window"
+                                        subtitle: "Push tiled windows away from the screen edge so they never overlap Dynamic Island"
+                                        CtrlSwitch {
+                                            checked: root.shellState ? root.shellState.reserveIslandSpace : false
+                                            onToggled: (v) => {
+                                                if (root.shellState) root.shellState.reserveIslandSpace = v;
+                                                root.markAppearanceChanged();
+                                            }
                                         }
                                     }
                                 }

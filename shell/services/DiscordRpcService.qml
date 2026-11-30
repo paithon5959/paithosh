@@ -30,12 +30,11 @@ QtObject {
     property bool _hydrating: false
     property bool _bootReady: false
 
-    readonly property string _scriptPath: Quickshell.shellDir + "/scripts/discord-rpc.py"
 
     function pushConfig() {
         if (root._hydrating) return;
         if (!rpcProc.running) {
-            if (root._bootReady) rpcProc.running = true;
+            if (root._bootReady && BackendService.ready) rpcProc.running = true;
             return;
         }
         const payload = {
@@ -98,7 +97,16 @@ QtObject {
         repeat: false
         onTriggered: {
             root._bootReady = true;
-            rpcProc.running = true;
+            if (BackendService.ready) rpcProc.running = true;
+        }
+    }
+
+    property Connections _backendConnections: Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready && root._bootReady && !rpcProc.running) {
+                rpcProc.running = true;
+            }
         }
     }
 
@@ -106,13 +114,10 @@ QtObject {
         id: rpcProc
         running: false
         stdinEnabled: true
-        command: {
-            var cmd = ["python3", root._scriptPath];
-            if (root.themeName !== "") {
-                cmd.push("--theme", root.themeName);
-            }
-            return cmd;
-        }
+        command: BackendService.cmd(
+            "discord-rpc",
+            root.themeName !== "" ? ["--theme", root.themeName] : []
+        )
         stdout: SplitParser {
             onRead: function(line) {
                 const trimmed = line.trim();

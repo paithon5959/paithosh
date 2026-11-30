@@ -5,18 +5,67 @@ from __future__ import annotations
 
 import argparse
 import base64
-import importlib.util
+import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-# Load sibling paithosh-paish.py module (filename contains a hyphen)
-_CODEC_PATH = Path(__file__).resolve().parent / "paithosh-paish.py"
-_SPEC = importlib.util.spec_from_file_location("paithosh_paish", _CODEC_PATH)
-assert _SPEC and _SPEC.loader
-paish_v2 = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(paish_v2)
+SCHEMA_VERSION = 5
+PRESET_NAMES = (
+    "OLED Pure",
+    "Mica Dark",
+    "Adaptive",
+    "Nord Frost",
+    "Mica Monochrome",
+    "Catppuccin Mocha",
+)
+SURFACE_THEME_NAMES = ("OLED Pure", "Mica Dark", "Adaptive")
+CURSOR_STYLES = ("sharp", "soft", "wedge")
+CURSOR_COLOR_MODES = ("auto", "theme", "fixed")
+LOCK_EFFECT_PRESETS = ("none", "snow", "rain", "wind")
+LOCK_AMBIENT_SOUNDS = ("none", "wind", "rain", "snow")
+
+
+def _find_paithosh_bin() -> str:
+    env_bin = os.environ.get("PAITHOSH_BIN", "").strip()
+    if env_bin and os.access(env_bin, os.X_OK):
+        return env_bin
+    repo_root = Path(__file__).resolve().parents[2]
+    for cand in (
+        repo_root / "backend" / "target" / "release" / "paithosh",
+        Path.home() / ".local" / "bin" / "paithosh",
+        Path("/usr/local/bin/paithosh"),
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    found = shutil.which("paithosh")
+    if found:
+        return found
+    raise RuntimeError("paithosh binary not found (build with cargo build --release --manifest-path backend/Cargo.toml)")
+
+
+def _paish_encode(state: dict[str, Any]) -> str:
+    res = subprocess.run(
+        [_find_paithosh_bin(), "paish", "encode", "--json", json.dumps(state)],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise ValueError((res.stderr or res.stdout or "paithosh paish encode failed").strip())
+    return res.stdout.strip()
+
+
+def _paish_decode(code: str) -> dict[str, Any]:
+    res = subprocess.run(
+        [_find_paithosh_bin(), "paish", "decode", code],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise ValueError((res.stderr or res.stdout or "paithosh paish decode failed").strip())
+    return json.loads(res.stdout)
 
 
 def _b64url_decode(s: str) -> str:
@@ -90,9 +139,9 @@ def decode_v1(raw_input: str, fallback_name: str = "") -> dict[str, Any]:
     l_dim_n = _opt_num(52)
 
     state: dict[str, Any] = {
-        "presetName": paish_v2.PRESET_NAMES[int(_clamp(round(nums[1]), 0, len(paish_v2.PRESET_NAMES) - 1))],
-        "globalSurfaceTheme": paish_v2.SURFACE_THEME_NAMES[
-            int(_clamp(round(nums[2]), 0, len(paish_v2.SURFACE_THEME_NAMES) - 1))
+        "presetName": PRESET_NAMES[int(_clamp(round(nums[1]), 0, len(PRESET_NAMES) - 1))],
+        "globalSurfaceTheme": SURFACE_THEME_NAMES[
+            int(_clamp(round(nums[2]), 0, len(SURFACE_THEME_NAMES) - 1))
         ],
         "islandCornerRadius": island_rad,
         "topEdgeOffset": nums[4] >= 0.5,
@@ -125,25 +174,25 @@ def decode_v1(raw_input: str, fallback_name: str = "") -> dict[str, Any]:
         "gooeyEnabled": (nums[33] >= 0.5) if len(nums) >= 34 else True,
         "speedMultiplier": _clamp(nums[34], 0.5, 2.5) if len(nums) >= 35 else 1.0,
         "profileName": profile_name,
-        "cursorStyle": paish_v2.CURSOR_STYLES[int(_clamp(round(c_style_n), 0, len(paish_v2.CURSOR_STYLES) - 1))]
+        "cursorStyle": CURSOR_STYLES[int(_clamp(round(c_style_n), 0, len(CURSOR_STYLES) - 1))]
         if c_style_n is not None
         else "sharp",
         "cursorSize": int(_clamp(round(c_size_n), 16, 64)) if c_size_n is not None else 24,
-        "cursorColorMode": paish_v2.CURSOR_COLOR_MODES[
-            int(_clamp(round(c_mode_n), 0, len(paish_v2.CURSOR_COLOR_MODES) - 1))
+        "cursorColorMode": CURSOR_COLOR_MODES[
+            int(_clamp(round(c_mode_n), 0, len(CURSOR_COLOR_MODES) - 1))
         ]
         if c_mode_n is not None
         else "auto",
         "cursorFixedColor": f"#{c_hex_raw}" if re.fullmatch(r"[0-9a-f]{6}", c_hex_raw) else "#ffffff",
         "cursorMotionBlur": (c_blur_n >= 0.5) if c_blur_n is not None else False,
         "barPosition": ("bottom" if bar_pos_n >= 0.5 else "top") if bar_pos_n is not None else "top",
-        "lockEffectPreset": paish_v2.LOCK_EFFECT_PRESETS[
-            int(_clamp(round(l_eff_n), 0, len(paish_v2.LOCK_EFFECT_PRESETS) - 1))
+        "lockEffectPreset": LOCK_EFFECT_PRESETS[
+            int(_clamp(round(l_eff_n), 0, len(LOCK_EFFECT_PRESETS) - 1))
         ]
         if l_eff_n is not None
         else "none",
-        "lockAmbientSound": paish_v2.LOCK_AMBIENT_SOUNDS[
-            int(_clamp(round(l_snd_n), 0, len(paish_v2.LOCK_AMBIENT_SOUNDS) - 1))
+        "lockAmbientSound": LOCK_AMBIENT_SOUNDS[
+            int(_clamp(round(l_snd_n), 0, len(LOCK_AMBIENT_SOUNDS) - 1))
         ]
         if l_snd_n is not None
         else "wind",
@@ -163,16 +212,16 @@ def decode_v1(raw_input: str, fallback_name: str = "") -> dict[str, Any]:
 def migrate_string(raw_input: str, fallback_name: str = "") -> str:
     trimmed = raw_input.strip()
     if trimmed.startswith("paish:"):
-        paish_v2.decode_code(trimmed)  # validate
+        _paish_decode(trimmed)  # validate
         return trimmed
     state = decode_v1(trimmed, fallback_name=fallback_name)
-    return paish_v2.encode_state(state)
+    return _paish_encode(state)
 
 
 def migrate_file(path: Path, dry_run: bool = False) -> str:
     content = path.read_text(encoding="utf-8").strip()
     if content.startswith("paish:"):
-        paish_v2.decode_code(content)
+        _paish_decode(content)
         return "already-v2"
     v2_code = migrate_string(content, fallback_name=path.stem)
     if not dry_run:
@@ -193,8 +242,8 @@ def _self_test() -> None:
     assert v2_from_raw == v2_from_code
     assert v2_from_code.startswith("paish:")
 
-    decoded = paish_v2.decode_code(v2_from_code)
-    assert decoded["version"] == paish_v2.SCHEMA_VERSION
+    decoded = _paish_decode(v2_from_code)
+    assert decoded["version"] == SCHEMA_VERSION
     assert decoded["presetName"] == "Nord Frost"
     assert decoded["globalSurfaceTheme"] == "Adaptive"
     assert decoded["islandCornerRadius"] == "18px"

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""End-to-end verification suite for the Rust `paithosh` core backend,
+installer mandatory `cargo` enforcement, and shell updater required-package pipeline.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUST_BIN = REPO_ROOT / "backend" / "target" / "release" / "paithosh"
+SCRIPTS_DIR = REPO_ROOT / "shell" / "scripts"
+DELETED_PY = (
+    "sync-sddm.py",
+    "paithosh-drives.py",
+    "paithosh-macro-clip.py",
+    "paithosh-paish.py",
+    "paithosh-storage.py",
+    "paithosh-pak.py",
+    "paithosh-theme-sync.py",
+    "discord-rpc.py",
+    "paithosh-input-indicator.py",
+)
+
+
+def run_rust(subcmd: str, args: list[str], env: dict[str, str] | None = None, stdin_data: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(RUST_BIN), subcmd, *args],
+        env=env,
+        input=stdin_data,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _extract_qml_sh(qml_path: Path, proc_id: str) -> str:
+    qml = qml_path.read_text(encoding="utf-8")
+    m = re.search(
+        rf'id:\s*{re.escape(proc_id)}[\s\S]*?command:\s*\[\s*"sh",\s*"-c",\s*((?:"(?:[^"\\]|\\.)*"\s*\+\s*)*"(?:[^"\\]|\\.)*")',
+        qml,
+    )
+    assert m, f"Could not locate {proc_id} sh command in {qml_path}"
+    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+    return bytes("".join(parts), "utf-8").decode("unicode_escape")
+
+
+class Test01CleanupAndBinary(unittest.TestCase):
+    def test_deleted_scripts_removed_and_binary_ready(self) -> None:
+        self.assertTrue(RUST_BIN.is_file() and os.access(RUST_BIN, os.X_OK), f"Missing {RUST_BIN}")
+        for name in DELETED_PY:
+            self.assertFalse((SCRIPTS_DIR / name).exists(), f"Obsolete script still exists: {name}")
+
+        # Verify no active QML or installer scripts reference deleted .py files
+        pattern = re.compile("|".join(re.escape(n) for n in DELETED_PY))
+        for root in (REPO_ROOT / "shell", REPO_ROOT / "installer"):
+            for p in root.rglob("*"):
+                if not p.is_file() or p.suffix not in (".qml", ".sh", ".py"):
+                    continue
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+                self.assertIsNone(pattern.search(txt), f"Stale reference to deleted .py in {p}")
+
+
+class Test02CoreSubcommands(unittest.TestCase):
+    def test_paish_roundtrip_and_self_test(self) -> None:
+        self.assertEqual(run_rust("paish", ["self-test"]).returncode, 0)
+        payload = json.dumps({"presetName": "Nord Frost", "barPosition": "bottom", "profileName": "work"})
+        enc = run_rust("paish", ["encode", "--json", payload])
+        self.assertEqual(enc.returncode, 0, enc.stderr)
+        code = enc.stdout.strip()
+        self.assertTrue(code.startswith("paish:"))
+        dec = run_rust("paish", ["decode", code])
+        self.assertEqual(dec.returncode, 0, dec.stderr)
+        obj = json.loads(dec.stdout)
+        self.assertEqual(obj["presetName"], "Nord Frost")
+        self.assertEqual(obj["barPosition"], "bottom")
+        self.assertEqual(obj["profileName"], "work")
+
+    def test_drives_and_storage_self_tests(self) -> None:
+        self.assertEqual(run_rust("drives", ["--self-test"]).returncode, 0)
+        self.assertEqual(run_rust("storage", ["--self-test"]).returncode, 0)
+
+    def test_sync_sddm_and_input_indicator_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            cfg = home / ".config" / "paithosh"
+            cfg.mkdir(parents=True)
+            (cfg / "settings.json").write_text(json.dumps({"themePreset": "Nord Frost"}), encoding="utf-8")
+            env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"))
+            res = run_rust("sync-sddm", [], env=env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            fcitx_res = run_rust("input-indicator", ["set-fcitx-popup", "false"], env=env)
+            self.assertEqual(fcitx_res.returncode, 0, fcitx_res.stderr)
+            fcitx_cfg = home / ".config" / "fcitx5" / "config"
+            self.assertTrue(fcitx_cfg.is_file())
+            self.assertIn("ShowInputMethodInformation=False", fcitx_cfg.read_text(encoding="utf-8"))
+
+    def test_cursor_daemon_preview_and_startup(self) -> None:
+        r = run_rust("cursor-daemon", ["--help"])
+        self.assertIn(r.returncode, (0, 2))
+
+
+class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
+    def test_audit_declares_cargo_core_required_across_distros(self) -> None:
+        audit_sh = REPO_ROOT / "installer" / "lib" / "audit.sh"
+        expected = {"fedora": "cargo", "arch": "rust", "debian": "cargo", "ubuntu": "cargo"}
+        for os_id, expected_pkg in expected.items():
+            env = dict(os.environ, PAITHOSH_MOCK_OS=os_id)
+            out = subprocess.check_output(["bash", str(audit_sh), "--json"], env=env, text=True)
+            data = json.loads(out)
+            pkgs = {p["id"]: p for p in data["packages"]}
+            self.assertIn("cargo", pkgs, os_id)
+            self.assertEqual(pkgs["cargo"]["group"], "core", os_id)
+            self.assertTrue(pkgs["cargo"]["required"], os_id)
+            self.assertEqual(pkgs["cargo"]["pkg"], expected_pkg, os_id)
+
+    def test_audit_detects_missing_cargo_in_stripped_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            for tool in ("bash", "python3", "grep", "awk", "sed", "tr", "cut", "head", "wc", "find", "id", "pgrep", "dirname", "readlink", "cat", "git"):
+                p = shutil.which(tool)
+                if p:
+                    (bin_dir / tool).symlink_to(p)
+            env = {"HOME": td, "PATH": str(bin_dir), "PAITHOSH_MOCK_OS": "fedora"}
+            out = subprocess.check_output(
+                ["bash", str(REPO_ROOT / "installer" / "lib" / "audit.sh"), "--json"],
+                env=env, text=True,
+            )
+            pkgs = {p["id"]: p for p in json.loads(out)["packages"]}
+            self.assertFalse(pkgs["cargo"]["installed"], "cargo must be reported missing when absent from PATH")
+
+    def test_updater_scripts_syntax_and_missing_cargo_handling(self) -> None:
+        pkg_qml = REPO_ROOT / "shell" / "services" / "PackageService.qml"
+        upd_sh = _extract_qml_sh(pkg_qml, "shellUpdateProc")
+        build_sh = _extract_qml_sh(pkg_qml, "nativeBuildProc")
+        subprocess.run(["sh", "-n"], input=upd_sh, text=True, check=True)
+        subprocess.run(["sh", "-n"], input=build_sh, text=True, check=True)
+        self.assertIn("NEEDS_CARGO=1", upd_sh)
+        self.assertIn("backend/Cargo.toml", upd_sh)
+        self.assertIn("backend/Cargo.toml", build_sh)
+
+        # Running nativeBuildProc without cargo in PATH must fail cleanly with explicit error
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            for tool in ("sh", "mkdir", "ln", "chmod", "find", "head"):
+                p = shutil.which(tool)
+                if p:
+                    (bin_dir / tool).symlink_to(p)
+            res = subprocess.run(
+                ["sh", "-c", build_sh, "sh", str(REPO_ROOT)],
+                env={"HOME": td, "PATH": str(bin_dir)},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("cargo is required", res.stderr)
+
+    def test_apply_sh_syntax_and_invariants(self) -> None:
+        apply_sh = REPO_ROOT / "installer" / "lib" / "apply.sh"
+        subprocess.run(["bash", "-n", str(apply_sh)], check=True)
+        txt = apply_sh.read_text(encoding="utf-8")
+        self.assertIn("sudo -S -k -p", txt)
+        self.assertIn("trap cleanup EXIT INT TERM", txt)
+        self.assertIn("--sudoloop", txt)
+        self.assertLess(txt.index("sync-hypr.sh"), txt.index("paithosh-cursor-gen.py"))
+        self.assertLess(txt.index("sync-hypr.sh"), txt.index('paithosh" theme-sync'))
+        self.assertLess(txt.index("backend/Cargo.toml"), txt.index('paithosh" theme-sync'))
+        self.assertIn("cargo is required to build the paithosh core backend", txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

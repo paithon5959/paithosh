@@ -2,7 +2,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PAK_PY="$SCRIPT_DIR/paithosh-pak.py"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PAITHOSH_BIN="${PAITHOSH_BIN:-$REPO_ROOT/backend/target/release/paithosh}"
+if [ ! -x "$PAITHOSH_BIN" ]; then
+    PAITHOSH_BIN="$(command -v paithosh || true)"
+fi
 BTRFS_SH="$SCRIPT_DIR/paithosh-btrfs.sh"
 
 TMP_ROOT="$(mktemp -d /tmp/paithosh-backup-test.XXXXXX)"
@@ -15,9 +19,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[0/5] Checking script syntax..."
+echo "[0/5] Checking script syntax & paithosh binary..."
 bash -n "$BTRFS_SH"
-python3 -m py_compile "$PAK_PY"
+[ -x "$PAITHOSH_BIN" ] || { echo "ERROR: paithosh binary not found" >&2; exit 1; }
 
 MOCK_HOME="$TMP_ROOT/home"
 MOCK_STORE="$TMP_ROOT/store"
@@ -48,7 +52,7 @@ done
 [ -S "$MOCK_HOME/.config/app/test.sock" ]
 
 echo "[1/5] Testing .pak create, .git/objects preservation, socket skip & CRC-32..."
-CREATE_JSON="$(python3 "$PAK_PY" create --home "$MOCK_HOME" --store-dir "$MOCK_STORE" --exclude-cache 1 --folders Documents Projects .config)"
+CREATE_JSON="$("$PAITHOSH_BIN" pak create --home "$MOCK_HOME" --store-dir "$MOCK_STORE" --exclude-cache 1 --folders Documents Projects .config)"
 PAK_PATH="$(python3 -c '
 import hashlib, json, sys
 lines = [l for l in sys.argv[1].splitlines() if l.startswith("{")]
@@ -77,18 +81,18 @@ echo "[2/5] Testing .pak store listing & plain .zip renamed to .pak compatibilit
 mkdir -p "$MOCK_EXT/src/Documents"
 printf 'plain zip payload\n' > "$MOCK_EXT/src/Documents/plain.txt"
 (cd "$MOCK_EXT/src" && zip -q "$MOCK_EXT/external-plain.pak" -r Documents)
-python3 "$PAK_PY" inspect --file "$MOCK_EXT/external-plain.pak" | python3 -c '
+"$PAITHOSH_BIN" pak inspect --file "$MOCK_EXT/external-plain.pak" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 assert d["ok"] is True and d["isZip"] is True and d["hasManifest"] is False and "Documents" in d["folders"], d
 '
-python3 "$PAK_PY" verify --file "$MOCK_EXT/external-plain.pak" | python3 -c '
+"$PAITHOSH_BIN" pak verify --file "$MOCK_EXT/external-plain.pak" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 assert d["ok"] is True and d["crcOk"] is True and d["sha256"], d
 '
-python3 "$PAK_PY" import --file "$MOCK_EXT/external-plain.pak" --store-dir "$MOCK_STORE" >/dev/null
-python3 "$PAK_PY" list --store-dir "$MOCK_STORE" | python3 -c '
+"$PAITHOSH_BIN" pak import --file "$MOCK_EXT/external-plain.pak" --store-dir "$MOCK_STORE" >/dev/null
+"$PAITHOSH_BIN" pak list --store-dir "$MOCK_STORE" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 assert d["ok"] is True and len(d["items"]) == 2, d
@@ -110,11 +114,11 @@ with zipfile.ZipFile(sym_pak, "w") as zf:
 ' "$MOCK_EXT/slip.pak" "$MOCK_EXT/sym.pak"
 
 for bad_pak in "$MOCK_EXT/slip.pak" "$MOCK_EXT/sym.pak"; do
-    if python3 "$PAK_PY" verify --file "$bad_pak" >/dev/null 2>&1; then
+    if "$PAITHOSH_BIN" pak verify --file "$bad_pak" >/dev/null 2>&1; then
         echo "FAIL: verify accepted unsafe pak $bad_pak" >&2
         exit 1
     fi
-    if python3 "$PAK_PY" restore --file "$bad_pak" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME" >/dev/null 2>&1; then
+    if "$PAITHOSH_BIN" pak restore --file "$bad_pak" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME" >/dev/null 2>&1; then
         echo "FAIL: restore accepted unsafe pak $bad_pak" >&2
         exit 1
     fi
@@ -129,15 +133,15 @@ data = bytearray(open(p, "rb").read())
 data[len(data) // 2] ^= 0xFF
 open(p, "wb").write(data)
 ' "$MOCK_EXT/corrupt.pak"
-if python3 "$PAK_PY" verify --file "$MOCK_EXT/corrupt.pak" >/dev/null 2>&1; then
+if "$PAITHOSH_BIN" pak verify --file "$MOCK_EXT/corrupt.pak" >/dev/null 2>&1; then
     echo "FAIL: verify accepted byte-corrupted pak" >&2
     exit 1
 fi
 echo "  PASS: Zip-Slip, escaping symlink & corrupt CRC rejected cleanly"
 
 echo "[4/5] Testing safe staged restore (no silent overwrite)..."
-R1_JSON="$(python3 "$PAK_PY" restore --file "$PAK_PATH" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME")"
-R2_JSON="$(python3 "$PAK_PY" restore --file "$PAK_PATH" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME")"
+R1_JSON="$("$PAITHOSH_BIN" pak restore --file "$PAK_PATH" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME")"
+R2_JSON="$("$PAITHOSH_BIN" pak restore --file "$PAK_PATH" --dest "$MOCK_RESTORE" --mode staged --home "$MOCK_HOME")"
 python3 -c '
 import json, os, sys
 r1, r2 = json.loads(sys.argv[1]), json.loads(sys.argv[2])

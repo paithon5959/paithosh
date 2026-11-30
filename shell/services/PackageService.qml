@@ -67,11 +67,12 @@ Singleton {
     property string hyprDiffError: ""
     property int hyprPendingCount: 0
 
-    // Mandatory core dependency audit (hyprcursor, Cairo/Rsvg, etc.)
+    // Mandatory core dependency audit (cargo, hyprcursor, Cairo/Rsvg, etc.)
     property var missingCoreDeps: []
     property string missingCorePkgs: ""
     property bool checkingDeps: false
     property bool installingDeps: false
+    property bool buildingCoreBackends: false
     property string depsError: ""
 
     // Optional OpenTabletDriver add-on (never installed automatically)
@@ -1020,13 +1021,44 @@ Singleton {
         depsAuditProc.running = true;
     }
 
+    function ensureNativeBackends(onDone) {
+        const cb = typeof onDone === "function" ? onDone : null;
+        if (nativeBuildProc.running) {
+            if (cb) nativeBuildProc._callbacks.push(cb);
+            return;
+        }
+        buildingCoreBackends = true;
+        nativeBuildProc._callbacks = cb ? [cb] : [];
+        nativeBuildProc.outBuf = "";
+        nativeBuildProc.errBuf = "";
+        nativeBuildProc._stdoutDone = false;
+        nativeBuildProc._stderrDone = false;
+        nativeBuildProc._exited = false;
+        nativeBuildProc._exitCode = -1;
+        nativeBuildProc.running = true;
+    }
+
     function installMissingCoreDeps(onDone) {
         const cb = typeof onDone === "function" ? onDone : null;
-        if (installingDeps) {
+        if (installingDeps || buildingCoreBackends) {
             if (cb) cb(false);
             return;
         }
         if (missingCorePkgs === "") {
+            if (!BackendService.available) {
+                root.triggerStatusEvent("Building paithosh core backend...", "info", false);
+                root.ensureNativeBackends((buildOk, buildErr) => {
+                    if (!buildOk) {
+                        root.depsError = buildErr || "Failed to build paithosh backend";
+                        root.triggerStatusEvent("Core backend build failed", "danger", true);
+                    } else {
+                        root.depsError = "";
+                        root.triggerStatusEvent("Core backend ready", "ok", true);
+                    }
+                    if (cb) cb(buildOk);
+                });
+                return;
+            }
             if (cb) cb(true);
             return;
         }
@@ -1056,9 +1088,18 @@ Singleton {
                             root.triggerStatusEvent("Required packages incomplete", "danger", true);
                             if (cb) cb(false);
                         } else {
-                            root.depsError = "";
-                            root.triggerStatusEvent("Required packages installed", "ok", true);
-                            if (cb) cb(true);
+                            root.triggerStatusEvent("Building paithosh core backend...", "info", false);
+                            root.ensureNativeBackends((buildOk, buildErr) => {
+                                if (!buildOk) {
+                                    root.depsError = buildErr || "Required packages installed, but building paithosh backend failed";
+                                    root.triggerStatusEvent("Core backend build failed", "danger", true);
+                                    if (cb) cb(false);
+                                } else {
+                                    root.depsError = "";
+                                    root.triggerStatusEvent("Required packages & backend ready", "ok", true);
+                                    if (cb) cb(true);
+                                }
+                            });
                         }
                     });
                 } else {
@@ -1353,6 +1394,8 @@ Singleton {
             if (_exitCode === 0) {
                 const lines = (outBuf || "").trim().split("\n");
                 let hyprSyncWarn = false;
+                let needsCargo = false;
+                let backendBuildWarn = false;
                 for (let i = 0; i < lines.length; ++i) {
                     const eq = lines[i].indexOf("=");
                     if (eq === -1) continue;
@@ -1362,6 +1405,8 @@ Singleton {
                     else if (k === "LOCAL") root.shellCommit = v;
                     else if (k === "CUR_TAG") root.shellCurrentTag = v;
                     else if (k === "HYPR_SYNC_WARN") hyprSyncWarn = true;
+                    else if (k === "NEEDS_CARGO") needsCargo = true;
+                    else if (k === "PAITHOSH_BUILD_WARN") backendBuildWarn = true;
                 }
                 root.shellUpdateBehind = 0;
                 root.shellUpdateAhead = 0;
@@ -1375,13 +1420,28 @@ Singleton {
                 root.checkHyprSyncStatus();
                 root.checkRequiredDeps((hasMissing) => {
                     if (hasMissing) {
-                        root.triggerStatusEvent("Installing required shell packages...", "info", false);
+                        root.triggerStatusEvent("Installing required shell packages (" + root.missingCorePkgs + ")...", "info", false);
                         root.installMissingCoreDeps((ok) => {
-                            root.triggerStatusEvent(ok ? "Paithosh Shell updated — reloading..." : "Updated shell (install missing deps in Updates)", ok ? "ok" : "warn", true);
+                            if (!ok && root.depsError !== "") root.shellUpdateError = root.depsError;
+                            root.triggerStatusEvent(ok ? "Paithosh Shell updated — reloading..." : "Updated shell — install missing deps in Updates", ok ? "ok" : "warn", true);
                             shellReloadTimer.interval = ok ? 400 : 2200;
                             shellReloadTimer.restart();
                         });
+                    } else if (needsCargo || backendBuildWarn || !BackendService.available) {
+                        root.triggerStatusEvent("Building paithosh core backend...", "info", false);
+                        root.ensureNativeBackends((buildOk, buildErr) => {
+                            if (!buildOk) {
+                                root.shellUpdateError = buildErr || "Failed to build paithosh core backend";
+                                root.triggerStatusEvent("Updated shell — backend build failed", "warn", true);
+                                shellReloadTimer.interval = 2200;
+                            } else {
+                                root.triggerStatusEvent("Paithosh Shell updated — reloading...", "ok", true);
+                                shellReloadTimer.interval = 400;
+                            }
+                            shellReloadTimer.restart();
+                        });
                     } else {
+                        BackendService.refresh();
                         root.triggerStatusEvent("Paithosh Shell updated — reloading...", "ok", true);
                         shellReloadTimer.interval = 400;
                         shellReloadTimer.restart();
@@ -1427,15 +1487,29 @@ Singleton {
             "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\n' \"$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD)\" \"$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo '')\" \"$(git -C \"$dir\" describe --tags --exact-match HEAD 2>/dev/null || echo '')\"; " +
             "if [ -f \"$dir/installer/lib/sync-hypr.sh\" ]; then " +
             "bash \"$dir/installer/lib/sync-hypr.sh\" --repo-root \"$dir\" --mode update || echo 'HYPR_SYNC_WARN=1'; fi; " +
-            "if [ -f \"$dir/paisho/Cargo.toml\" ] && command -v cargo >/dev/null 2>&1; then " +
-            "  pbin=\"$dir/paisho/target/release/paisho\"; " +
-            "  need_build=0; " +
-            "  if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then need_build=1; fi; " +
-            "  if [ \"$need_build\" = \"1\" ]; then " +
-            "    if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
-            "      mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
-            "    else echo 'PAISHO_BUILD_WARN=1'; fi; " +
+            "if command -v cargo >/dev/null 2>&1; then " +
+            "  if [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
+            "    pbin=\"$dir/paisho/target/release/paisho\"; " +
+            "    need_build=0; " +
+            "    if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then need_build=1; fi; " +
+            "    if [ \"$need_build\" = \"1\" ]; then " +
+            "      if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
+            "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
+            "      else echo 'PAISHO_BUILD_WARN=1'; fi; " +
+            "    fi; " +
             "  fi; " +
+            "  if [ -f \"$dir/backend/Cargo.toml\" ]; then " +
+            "    bbin=\"$dir/backend/target/release/paithosh\"; " +
+            "    need_bbuild=0; " +
+            "    if [ ! -x \"$bbin\" ] || [ -n \"$(find \"$dir/backend/src\" \"$dir/backend/Cargo.toml\" -newer \"$bbin\" 2>/dev/null | head -n1)\" ]; then need_bbuild=1; fi; " +
+            "    if [ \"$need_bbuild\" = \"1\" ]; then " +
+            "      if cargo build --release --manifest-path \"$dir/backend/Cargo.toml\" >/dev/null 2>&1; then " +
+            "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$bbin\" \"$HOME/.local/bin/paithosh\"; " +
+            "      else echo 'PAITHOSH_BUILD_WARN=1'; fi; " +
+            "    fi; " +
+            "  fi; " +
+            "elif [ -f \"$dir/backend/Cargo.toml\" ] || [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
+            "  echo 'NEEDS_CARGO=1'; " +
             "fi; " +
             "if [ -d \"$dir/sddm/paithosh\" ] && [ -d /usr/share/sddm/themes/paithosh ]; then " +
             "  if [ -w /usr/share/sddm/themes/paithosh ]; then " +
@@ -1443,7 +1517,7 @@ Singleton {
             "  elif command -v pkexec >/dev/null 2>&1; then " +
             "    pkexec sh -c 'cp -r \"$1/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml && chmod -R a+rX /usr/share/sddm/themes/paithosh && (command -v restorecon >/dev/null 2>&1 && restorecon -RF /usr/share/sddm/themes/paithosh || true)' sh \"$dir/sddm/paithosh\" || echo 'SDDM_SYNC_WARN=1'; " +
             "  fi; " +
-            "  [ -f \"$dir/shell/scripts/sync-sddm.py\" ] && python3 \"$dir/shell/scripts/sync-sddm.py\" || true; " +
+            "  if [ -x \"$dir/backend/target/release/paithosh\" ]; then \"$dir/backend/target/release/paithosh\" sync-sddm || true; fi; " +
             "fi",
             "sh", root.shellProjectRoot, root.shellUpdateStream
         ]
@@ -1712,6 +1786,74 @@ Singleton {
             depsAuditProc._exitCode = code;
             depsAuditProc._exited = true;
             depsAuditProc.tryFinish();
+        }
+    }
+
+    Process {
+        id: nativeBuildProc
+        property string outBuf: ""
+        property string errBuf: ""
+        property bool _stdoutDone: false
+        property bool _stderrDone: false
+        property bool _exited: false
+        property int _exitCode: -1
+        property var _callbacks: []
+
+        command: [
+            "sh", "-c",
+            "set -eu; dir=\"$1\"; " +
+            "command -v cargo >/dev/null 2>&1 || { echo 'error: cargo is required to build paithosh core backend' >&2; exit 1; }; " +
+            "mkdir -p \"$HOME/.local/bin\"; " +
+            "if [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
+            "  pbin=\"$dir/paisho/target/release/paisho\"; " +
+            "  if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then " +
+            "    if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
+            "      ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
+            "    else echo 'PAISHO_BUILD_WARN=1'; fi; " +
+            "  fi; " +
+            "fi; " +
+            "if [ -f \"$dir/backend/Cargo.toml\" ]; then " +
+            "  bbin=\"$dir/backend/target/release/paithosh\"; " +
+            "  if [ ! -x \"$bbin\" ] || [ -n \"$(find \"$dir/backend/src\" \"$dir/backend/Cargo.toml\" -newer \"$bbin\" 2>/dev/null | head -n1)\" ]; then " +
+            "    cargo build --release --manifest-path \"$dir/backend/Cargo.toml\"; " +
+            "  fi; " +
+            "  chmod +x \"$bbin\"; " +
+            "  ln -sf \"$bbin\" \"$HOME/.local/bin/paithosh\"; " +
+            "  if [ -d /usr/share/sddm/themes/paithosh ]; then \"$bbin\" sync-sddm || true; fi; " +
+            "fi",
+            "sh", root.shellProjectRoot
+        ]
+
+        function tryFinish() {
+            if (!_stdoutDone || !_stderrDone || !_exited) return;
+            _exited = false;
+            root.buildingCoreBackends = false;
+            BackendService.refresh();
+            const ok = _exitCode === 0;
+            const errMsg = ok ? "" : (root.extractShellError(errBuf) || "Failed to build paithosh core backend (exit " + _exitCode + ")");
+            const cbs = nativeBuildProc._callbacks.slice();
+            nativeBuildProc._callbacks = [];
+            for (let i = 0; i < cbs.length; ++i) cbs[i](ok, errMsg);
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                nativeBuildProc.outBuf = text || "";
+                nativeBuildProc._stdoutDone = true;
+                nativeBuildProc.tryFinish();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                nativeBuildProc.errBuf = text || "";
+                nativeBuildProc._stderrDone = true;
+                nativeBuildProc.tryFinish();
+            }
+        }
+        onExited: (code) => {
+            nativeBuildProc._exitCode = code;
+            nativeBuildProc._exited = true;
+            nativeBuildProc.tryFinish();
         }
     }
 

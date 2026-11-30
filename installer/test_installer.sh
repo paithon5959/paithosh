@@ -51,7 +51,7 @@ run_self_checks() {
     for sf in "${sh_files[@]}"; do
         bash -n "$sf"
     done
-    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-pak.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/paithosh-theme-sync.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py"
+    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py"
     python3 "$REPO_ROOT/shell/scripts/test-app-chooser.py" >/dev/null
     python3 "$REPO_ROOT/shell/scripts/test-theme-sync.py" >/dev/null
     echo "  PASS: syntax checks clean"
@@ -84,6 +84,7 @@ assert "qt6ct" in pkgs and pkgs["qt6ct"]["group"] == "core" and pkgs["qt6ct"].ge
 assert "qt5ct" in pkgs and pkgs["qt5ct"]["group"] == "core" and pkgs["qt5ct"].get("required") is True, pkgs.get("qt5ct")
 assert "xdg-portal-gtk" in pkgs and pkgs["xdg-portal-gtk"]["group"] == "core" and pkgs["xdg-portal-gtk"].get("required") is True, pkgs.get("xdg-portal-gtk")
 assert "gsettings-proxy" in pkgs and pkgs["gsettings-proxy"]["group"] == "core" and pkgs["gsettings-proxy"].get("required") is True, pkgs.get("gsettings-proxy")
+assert "cargo" in pkgs and pkgs["cargo"]["group"] == "core" and pkgs["cargo"].get("required") is True, pkgs.get("cargo")
 assert pkgs["wg-quick"]["group"] == "system", pkgs["wg-quick"]
 assert "kdeconnectd" not in all_pkg_strs, all_pkg_strs
 assert "policykit-1" not in all_pkg_strs, all_pkg_strs
@@ -245,7 +246,8 @@ assert "sudo -S -k -p" in txt, "apply.sh must pass -k to sudo -S"
 assert "trap cleanup EXIT INT TERM" in txt, "apply.sh must trap INT and TERM to wipe askpass"
 assert "--sudoloop" in txt, "apply.sh must pass --sudoloop to AUR helpers"
 assert txt.index("sync-hypr.sh") < txt.index("paithosh-cursor-gen.py"), "cursor-gen must run after sync-hypr.sh"
-assert txt.index("sync-hypr.sh") < txt.index("paithosh-theme-sync.py"), "theme-sync must run after sync-hypr.sh"
+assert txt.index("sync-hypr.sh") < txt.index('paithosh" theme-sync'), "theme-sync must run after sync-hypr.sh"
+assert txt.index("backend/Cargo.toml") < txt.index('paithosh" theme-sync'), "paithosh backend must build before theme-sync"
 PY
     local glob_out
     glob_out="$(HOME="$pkg_only_home" bash "$REPO_ROOT/installer/lib/apply.sh" --packages-only --dry-run --packages "*bad*,git" 2>&1)"

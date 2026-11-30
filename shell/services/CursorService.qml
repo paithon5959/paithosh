@@ -70,12 +70,20 @@ Singleton {
         return "Auto";
     }
 
-    readonly property bool daemonShouldRun: depsReady
+    readonly property bool daemonShouldRun: BackendService.ready
+        && depsReady
         && CompositorService.isHyprland
         && !LockService.locked
         && (colorMode === "auto" || motionBlur)
         && activeThemeId !== ""
         && (colorMode !== "auto" || (lightThemeId !== "" && darkThemeId !== ""))
+
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready) root._syncDaemon();
+        }
+    }
 
     readonly property string daemonSignature: style + "|" + size + "|" + colorMode + "|" + lightThemeId + "|" + darkThemeId + "|" + (motionBlur ? "1" : "0")
 
@@ -245,8 +253,7 @@ Singleton {
         if (daemonProc.running && daemonProc._activeSig === daemonSignature) return;
         daemonProc.running = false;
         daemonProc._activeSig = daemonSignature;
-        daemonProc.command = [
-            "python3", root.scriptPath, "daemon",
+        daemonProc.command = BackendService.cursorDaemonCmd([
             "--style", root.style,
             "--auto-contrast", root.colorMode === "auto" ? "1" : "0",
             "--motion-blur", root.motionBlur ? "1" : "0",
@@ -254,7 +261,7 @@ Singleton {
             "--light-theme", root.lightThemeId,
             "--dark-theme", root.darkThemeId,
             "--initial-tone", root.activeContrastTone
-        ];
+        ]);
         daemonProc.running = true;
     }
 

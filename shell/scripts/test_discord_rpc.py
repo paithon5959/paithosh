@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end tests for Discord RPC yielding in discord-rpc.py."""
+"""End-to-end tests for Discord RPC yielding in `paithosh discord-rpc`."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -14,13 +14,30 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
-SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "discord-rpc.py")
+OP_FRAME = 1
+OP_CLOSE = 2
 
-spec = importlib.util.spec_from_file_location("discord_rpc", SCRIPT_PATH)
-assert spec and spec.loader
-discord_rpc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(discord_rpc)
+
+def _find_paithosh_bin() -> str:
+    env_bin = os.environ.get("PAITHOSH_BIN", "").strip()
+    if env_bin and os.access(env_bin, os.X_OK):
+        return env_bin
+    repo_root = Path(__file__).resolve().parents[2]
+    for cand in (
+        repo_root / "backend" / "target" / "release" / "paithosh",
+        Path.home() / ".local" / "bin" / "paithosh",
+        Path("/usr/local/bin/paithosh"),
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    found = shutil.which("paithosh")
+    assert found, "paithosh binary not found"
+    return found
+
+
+PAITHOSH_BIN = _find_paithosh_bin()
 
 
 class MockDiscordServer:
@@ -67,10 +84,10 @@ class MockDiscordServer:
                     if not chunk:
                         break
                     body += chunk
-                if op == discord_rpc.OP_CLOSE:
+                if op == OP_CLOSE:
                     break
                 reply = json.dumps({"cmd": "DISPATCH", "evt": "READY"}).encode("utf-8")
-                conn.sendall(struct.pack("<II", discord_rpc.OP_FRAME, len(reply)) + reply)
+                conn.sendall(struct.pack("<II", OP_FRAME, len(reply)) + reply)
         except OSError:
             pass
         finally:
@@ -112,33 +129,6 @@ def wait_for_event(proc: subprocess.Popen, predicate, timeout: float = 5.0) -> d
     raise AssertionError("Timed out waiting for matching daemon event")
 
 
-def test_count_ipc_connections() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        sock_path = os.path.join(tmp, "discord-ipc-0")
-        srv = MockDiscordServer(sock_path)
-        try:
-            assert discord_rpc.count_ipc_connections([sock_path]) == 0
-            c1 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            c1.connect(sock_path)
-            time.sleep(0.05)
-            assert discord_rpc.count_ipc_connections([sock_path]) == 1
-
-            c2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            c2.connect(sock_path)
-            time.sleep(0.05)
-            assert discord_rpc.count_ipc_connections([sock_path]) == 2
-
-            c2.close()
-            time.sleep(0.05)
-            assert discord_rpc.count_ipc_connections([sock_path]) == 1
-
-            c1.close()
-            time.sleep(0.05)
-            assert discord_rpc.count_ipc_connections([sock_path]) == 0
-        finally:
-            srv.close()
-
-
 def test_daemon_yield_lifecycle() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sock_path = os.path.join(tmp, "discord-ipc-0")
@@ -146,7 +136,7 @@ def test_daemon_yield_lifecycle() -> None:
         srv = MockDiscordServer(sock_path)
         env = dict(os.environ, PAITHOSH_DISCORD_IPC_DIR=tmp)
         proc = subprocess.Popen(
-            [sys.executable, SCRIPT_PATH, "--config-file", cfg_path, "--poll-interval", "0.2"],
+            [PAITHOSH_BIN, "discord-rpc", "--config-file", cfg_path, "--poll-interval", "0.2"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -207,6 +197,5 @@ def test_daemon_yield_lifecycle() -> None:
 
 
 if __name__ == "__main__":
-    test_count_ipc_connections()
     test_daemon_yield_lifecycle()
     print("OK: all Discord RPC yield tests passed")

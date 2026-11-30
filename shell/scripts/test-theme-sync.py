@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Self-check suite for paithosh-theme-sync.py in an isolated temporary HOME."""
+"""Self-check suite for `paithosh theme-sync` in an isolated temporary HOME."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -17,21 +16,41 @@ from PIL import Image
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SYNC_SCRIPT = SCRIPT_DIR / "paithosh-theme-sync.py"
+REPO_ROOT = SCRIPT_DIR.parents[1]
 WP_SCRIPT = SCRIPT_DIR / "paithosh-wallpaper-color.py"
 
 
-def _load_sync_module():
-    spec = importlib.util.spec_from_file_location("paithosh_theme_sync", SYNC_SCRIPT)
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+def _find_paithosh_bin() -> str:
+    env_bin = os.environ.get("PAITHOSH_BIN", "").strip()
+    if env_bin and os.access(env_bin, os.X_OK):
+        return env_bin
+    for cand in (
+        REPO_ROOT / "backend" / "target" / "release" / "paithosh",
+        Path.home() / ".local" / "bin" / "paithosh",
+        Path("/usr/local/bin/paithosh"),
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    found = shutil.which("paithosh")
+    assert found, "paithosh binary not found"
+    return found
+
+
+def _qt6ct_supports_kcolorscheme() -> bool:
+    import glob
+    for pat in ("/usr/lib*/libqt6ct-common.so*", "/usr/lib*/*/libqt6ct-common.so*"):
+        for p in glob.glob(pat):
+            try:
+                if b"isKColorScheme" in Path(p).read_bytes():
+                    return True
+            except OSError:
+                pass
+    return False
 
 
 def _run_sync(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(SYNC_SCRIPT), *args],
+        [_find_paithosh_bin(), "theme-sync", *args],
         env=env,
         capture_output=True,
         text=True,
@@ -40,8 +59,6 @@ def _run_sync(args: list[str], env: dict[str, str]) -> subprocess.CompletedProce
 
 
 def main() -> int:
-    mod = _load_sync_module()
-
     with tempfile.TemporaryDirectory(prefix="paithosh-theme-sync-test-") as td:
         root = Path(td)
         cfg = root / ".config"
@@ -124,7 +141,7 @@ def main() -> int:
         assert "custom_palette=true" in qt6_conf
         expected_qt6_scheme = (
             str(data / "color-schemes" / "Paithosh.colors")
-            if mod.qt6ct_supports_kcolorscheme()
+            if _qt6ct_supports_kcolorscheme()
             else str(cfg / "qt6ct" / "colors" / "paithosh.conf")
         )
         assert f"color_scheme_path={expected_qt6_scheme}" in qt6_conf, qt6_conf
@@ -177,7 +194,6 @@ def main() -> int:
         _run_sync(["--json", light_payload, "--no-live"], env)
         assert "gtk-application-prefer-dark-theme=false" in (cfg / "gtk-4.0" / "settings.ini").read_text(encoding="utf-8")
         assert "gtk-application-prefer-dark-theme=false" in (cfg / "gtk-3.0" / "settings.ini").read_text(encoding="utf-8")
-        assert mod.nearest_gnome_accent("#007aff") == "blue"
 
         # 5. Live Qt6 offscreen verification with generated qt6ct config
         if shutil.which("kcalc"):

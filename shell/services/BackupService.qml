@@ -14,7 +14,6 @@ Singleton {
     readonly property string backupSettingsPath: homeDir + "/.config/paithosh/backup-settings.json"
 
     readonly property string btrfsScript: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-btrfs.sh").toString().replace(/^file:\/\//, ""))
-    readonly property string pakScript: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-pak.py").toString().replace(/^file:\/\//, ""))
 
     property var btrfsInfo: ({
         isBtrfsRoot: false,
@@ -408,7 +407,7 @@ Singleton {
     }
 
     function refreshDataBackups() {
-        runCmd(["python3", pakScript, "list", "--store-dir", dataBackupDir], (ok, out) => {
+        runCmd(BackendService.cmd("pak", ["list", "--store-dir", dataBackupDir]), (ok, out) => {
             const parsed = extractResultJson(out);
             if (!parsed || !parsed.ok) return;
             const list = Array.isArray(parsed.items) ? parsed.items : [];
@@ -530,13 +529,10 @@ Singleton {
         lastError = "";
         statusText = "Packing .pak... 0%";
 
-        const cmd = [
-            "python3", pakScript, "create",
-            "--home", homeDir,
-            "--store-dir", dataBackupDir,
-            "--exclude-cache", excludeHeavyCache ? "1" : "0",
-            "--folders"
-        ].concat(relPaths);
+        const cmd = BackendService.cmd(
+            "pak",
+            ["create", "--home", homeDir, "--store-dir", dataBackupDir, "--exclude-cache", excludeHeavyCache ? "1" : "0", "--folders"].concat(relPaths)
+        );
 
         runCmd(cmd, (ok, out, err) => {
             root.backingUpData = false;
@@ -596,7 +592,7 @@ Singleton {
         };
         inspectModalOpen = true;
 
-        runCmd(["python3", pakScript, "inspect", "--file", pakPath], (ok, out, err) => {
+        runCmd(BackendService.cmd("pak", ["inspect", "--file", pakPath]), (ok, out, err) => {
             root.inspectBusy = false;
             const parsed = extractResultJson(out);
             if (parsed) {
@@ -616,7 +612,7 @@ Singleton {
         inspectError = "";
         inspectModalOpen = true;
 
-        runCmd(["python3", pakScript, "verify", "--file", pakPath], (ok, out, err) => {
+        runCmd(BackendService.cmd("pak", ["verify", "--file", pakPath]), (ok, out, err) => {
             root.inspectBusy = false;
             const parsed = extractResultJson(out);
             if (parsed) {
@@ -638,7 +634,7 @@ Singleton {
         if (busy || !pakPath) return;
         importingPak = true;
         dataError = "";
-        runCmd(["python3", pakScript, "import", "--file", pakPath, "--store-dir", dataBackupDir, "--allow-zip"], (ok, out, err) => {
+        runCmd(BackendService.cmd("pak", ["import", "--file", pakPath, "--store-dir", dataBackupDir, "--allow-zip"]), (ok, out, err) => {
             root.importingPak = false;
             const parsed = extractResultJson(out);
             if (ok && parsed && parsed.ok) {
@@ -679,13 +675,12 @@ Singleton {
         lastError = "";
         statusText = "Verifying & restoring " + String(pakPath).split("/").pop() + "...";
 
-        runCmd([
-            "python3", pakScript, "restore",
-            "--file", pakPath,
-            "--dest", destTarget,
-            "--mode", restoreMode,
-            "--home", homeDir
-        ], (ok, out, err) => {
+        runCmd(
+            BackendService.cmd(
+                "pak",
+                ["restore", "--file", pakPath, "--dest", destTarget, "--mode", restoreMode, "--home", homeDir]
+            ),
+            (ok, out, err) => {
             root.restoringData = false;
             root.activeRestorePath = "";
             const parsed = extractResultJson(out);

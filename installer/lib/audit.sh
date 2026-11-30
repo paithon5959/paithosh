@@ -149,7 +149,7 @@ audit_json() {
         "core|hyprlock|bin:hyprlock|Hyprlock"
         "core|python3|bin:python3|Python 3"
         "core|git|bin:git|Git"
-        "core|cargo|bin:cargo|Rust / Cargo (paisho supervisor)"
+        "core|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
         "wayland|grim|bin:grim|Grim (Screenshots)"
         "wayland|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|wl-copy|bin:wl-copy|wl-clipboard"

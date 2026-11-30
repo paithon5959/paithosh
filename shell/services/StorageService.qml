@@ -6,7 +6,6 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string storageScript: Quickshell.shellDir + "/scripts/paithosh-storage.py"
     readonly property string shellProjectRoot: Quickshell.shellDir.replace(/\/shell\/?$/, "")
     readonly property string settingsPath: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh/storage-settings.json"
 
@@ -194,12 +193,12 @@ Singleton {
         scanning = true;
         if (!cleaning) activeOpText = "Scanning storage...";
         lastError = "";
-        runCmd([
-            "python3", storageScript, "scan",
-            "--stale-days", String(staleDays),
-            "--min-mb", String(minSizeMb),
-            "--shell-dir", shellProjectRoot
-        ], (ok, out, err) => {
+        runCmd(
+            BackendService.cmd(
+                "storage",
+                ["scan", "--stale-days", String(staleDays), "--min-mb", String(minSizeMb), "--shell-dir", shellProjectRoot]
+            ),
+            (ok, out, err) => {
             scanning = false;
             if (!cleaning) activeOpText = "";
             const res = extractResultJson(out);
@@ -234,7 +233,7 @@ Singleton {
     function cleanCache(scope) {
         if (cleaning) return;
         if (scope === "system") {
-            _pendingPrivCmd = ["python3", storageScript, "clean-cache", "--scope", "system"];
+            _pendingPrivCmd = BackendService.cmd("storage", ["clean-cache", "--scope", "system"]);
             _pendingPrivCallback = (ok, res, err) => {
                 cleaning = false;
                 activeOpText = "";
@@ -260,7 +259,7 @@ Singleton {
         cleaning = true;
         activeOpText = "Cleaning user cache...";
         lastError = "";
-        runCmd(["python3", storageScript, "clean-cache", "--scope", "user"], (ok, out, err) => {
+        runCmd(BackendService.cmd("storage", ["clean-cache", "--scope", "user"]), (ok, out, err) => {
             cleaning = false;
             activeOpText = "";
             const res = extractResultJson(out);
@@ -323,11 +322,12 @@ Singleton {
         lastError = "";
         const mode = permanent ? "permanent" : "trash";
         const payload = JSON.stringify(paths);
-        runCmd([
-            "python3", storageScript, "shred-files",
-            "--mode", mode,
-            "--shell-dir", shellProjectRoot
-        ], (ok, out, err) => {
+        runCmd(
+            BackendService.cmd(
+                "storage",
+                ["shred-files", "--mode", mode, "--shell-dir", shellProjectRoot]
+            ),
+            (ok, out, err) => {
             cleaning = false;
             activeOpText = "";
             const res = extractResultJson(out);
