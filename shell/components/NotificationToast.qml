@@ -108,7 +108,7 @@ Item {
                             implicitSize: 20
                             mipmap: true
                             source: root.toast && root.toast.appIcon ? root.toast.appIcon : ""
-                            visible: source !== ""
+                            visible: Boolean(root.toast && root.toast.appIcon)
                             layer.enabled: visible
                             layer.effect: MultiEffect {
                                 colorization: 1.0
@@ -118,10 +118,10 @@ Item {
 
                         SvgIcon {
                             anchors.centerIn: parent
-                            sourceName: "bell"
+                            sourceName: root.toast && root.toast.svgIcon ? root.toast.svgIcon : "bell"
                             iconSize: 16
                             color: Theme.accent
-                            visible: !appIconImg.visible
+                            visible: !(root.toast && root.toast.appIcon)
                         }
                     }
 
@@ -189,6 +189,7 @@ Item {
             spacing: 8
 
             PillButton {
+                visible: !(root.toast && root.toast.hideOpen)
                 fillWidth: true
                 fixedHeight: 34
                 radius: 10
