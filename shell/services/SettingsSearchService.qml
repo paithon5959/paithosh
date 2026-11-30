@@ -139,6 +139,35 @@ QtObject {
             icon: "music"
         },
 
+        // Input (Keyboard, Mouse, Touchpad & Optional Tablet)
+        {
+            id: "input-keyboard",
+            page: "input",
+            pageLabel: "Input",
+            title: "Keyboard Layout & Press Delay",
+            subtitle: "System XKB layout preview, repeat delay and repeat rate",
+            keywords: "keyboard layout variant xkb preview repeat delay press delay rate fcitx",
+            icon: "keyboard"
+        },
+        {
+            id: "input-mouse",
+            page: "input",
+            pageLabel: "Input",
+            title: "Mouse & Touchpad Sensitivity",
+            subtitle: "Pointer speed, flat/adaptive acceleration, natural scroll & speed preview",
+            keywords: "mouse touchpad sensitivity acceleration flat adaptive natural scroll tap to click preview",
+            icon: "pointer"
+        },
+        {
+            id: "input-tablet",
+            page: "input",
+            pageLabel: "Input",
+            title: "Tablet (osu! • OpenTabletDriver)",
+            subtitle: "Interactive tablet area, live pen preview, plugins, filters & pen bindings",
+            keywords: "tablet osu opentabletdriver otd area filters hawku plugins pen binding profile import export",
+            icon: "tablet"
+        },
+
         // Performance
         {
             id: "perf-reduce-motion",

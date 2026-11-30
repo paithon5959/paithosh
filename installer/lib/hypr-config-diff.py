@@ -48,6 +48,10 @@ CURSOR_ENV_KEYS = (
 
 MONITOR_MANAGED_KEYS = {"output", "mode", "position", "scale", "transform"}
 
+INPUT_STR_KEYS = ("kb_layout", "kb_variant", "kb_options", "accel_profile")
+INPUT_NUM_KEYS = ("repeat_delay", "repeat_rate", "sensitivity")
+INPUT_TOUCHPAD_KEYS = ("natural_scroll", "tap_to_click", "disable_while_typing", "scroll_factor")
+
 MANAGED_COLOR_KEYS = (
     "pill_bg",
     "surface_bg",
@@ -260,6 +264,70 @@ def _extract_monitors_non_managed(lines):
     return kept
 
 
+def _extract_input_non_managed(lines):
+    """Return list of (orig_idx, norm_line, raw_line) normalizing Settings-managed input keys and stripping managed device blocks."""
+    kept = []
+    in_devices_block = False
+    in_input = False
+    in_touchpad = False
+    input_depth = 0
+    touchpad_depth = 0
+    for i, raw in enumerate(lines):
+        s = raw.strip()
+        if s == "-- paithosh:input-devices:start":
+            while kept and kept[-1][1].strip() == "":
+                kept.pop()
+            in_devices_block = True
+            continue
+        if in_devices_block:
+            if s == "-- paithosh:input-devices:end":
+                in_devices_block = False
+            continue
+
+        clean = _strip_lua_strings_and_comments(raw)
+        if not in_input and re.search(r"\binput\s*=\s*\{", clean):
+            in_input = True
+            input_depth = 0
+        if in_input and not in_touchpad and re.search(r"\btouchpad\s*=\s*\{", clean):
+            in_touchpad = True
+            touchpad_depth = 0
+
+        norm = raw
+        if in_touchpad:
+            for key in INPUT_TOUCHPAD_KEYS:
+                pat = rf"(\b{key}\s*=\s*)(true|false|-?[0-9]+(?:\.[0-9]+)?)"
+                if re.search(pat, norm):
+                    norm = re.sub(pat, rf"\g<1><SETTINGS:input.touchpad.{key}>", norm, count=1)
+                    break
+        elif in_input:
+            matched = False
+            for key in INPUT_STR_KEYS:
+                pat = rf'(\b{key}\s*=\s*)"[^"]*"'
+                if re.search(pat, norm):
+                    norm = re.sub(pat, rf'\g<1>"<SETTINGS:input.{key}>"', norm, count=1)
+                    matched = True
+                    break
+            if not matched:
+                for key in INPUT_NUM_KEYS:
+                    pat = rf"(\b{key}\s*=\s*)-?[0-9]+(?:\.[0-9]+)?"
+                    if re.search(pat, norm):
+                        norm = re.sub(pat, rf"\g<1><SETTINGS:input.{key}>", norm, count=1)
+                        break
+
+        delta_braces = clean.count("{") - clean.count("}")
+        if in_touchpad:
+            touchpad_depth += delta_braces
+            if touchpad_depth <= 0:
+                in_touchpad = False
+        if in_input:
+            input_depth += delta_braces
+            if input_depth <= 0:
+                in_input = False
+
+        kept.append((i, norm, raw))
+    return kept
+
+
 def _extract_binds_non_managed(lines):
     """Return list of (orig_idx, norm_line, raw_line) for non-KeybindService-managed Lua lines."""
     kept = []
@@ -335,6 +403,8 @@ def normalize_entries(rel, text):
 
     if rel == "config/monitors.lua":
         return [(idx + 1, norm, raw) for idx, norm, raw in _extract_monitors_non_managed(lines)]
+    if rel == "config/input.lua":
+        return [(idx + 1, norm, raw) for idx, norm, raw in _extract_input_non_managed(lines)]
     if rel == "config/binds.lua":
         return [(idx + 1, norm, raw) for idx, norm, raw in _extract_binds_non_managed(lines)]
 
@@ -514,6 +584,52 @@ def reapply_settings(rel, old_cur_text, new_src_text):
                 else:
                     sep = "" if (not out or out.endswith("\n")) else "\n"
                     out += f"{sep}{repl}\n"
+        return out
+
+    if rel == "config/input.lua":
+        out = new_src_text
+        old_no_dev = re.sub(
+            r"-- paithosh:input-devices:start.*?-- paithosh:input-devices:end\n?",
+            "",
+            old_cur_text,
+            flags=re.DOTALL,
+        )
+        for key in INPUT_STR_KEYS:
+            pat = rf'(\b{key}\s*=\s*)"([^"]*)"'
+            m = re.search(pat, old_no_dev)
+            if m:
+                out = re.sub(pat, lambda mm, v=m.group(2): mm.group(1) + f'"{v}"', out, count=1)
+        for key in INPUT_NUM_KEYS:
+            pat = rf"(\b{key}\s*=\s*)(-?[0-9]+(?:\.[0-9]+)?)"
+            m = re.search(pat, old_no_dev)
+            if m:
+                out = re.sub(pat, lambda mm, v=m.group(2): mm.group(1) + v, out, count=1)
+        m_tp = re.search(r"touchpad\s*=\s*\{([^}]*)\}", old_no_dev, flags=re.DOTALL)
+        if m_tp:
+            tp_blk = m_tp.group(1)
+            for key in INPUT_TOUCHPAD_KEYS:
+                km = re.search(rf"\b{key}\s*=\s*(true|false|-?[0-9]+(?:\.[0-9]+)?)", tp_blk)
+                if km:
+                    out = re.sub(
+                        rf"(touchpad\s*=\s*\{{[^}}]*?\b{key}\s*=\s*)(true|false|-?[0-9]+(?:\.[0-9]+)?)",
+                        lambda mm, v=km.group(1): mm.group(1) + v,
+                        out,
+                        count=1,
+                        flags=re.DOTALL,
+                    )
+        dev_blk_m = re.search(
+            r"-- paithosh:input-devices:start.*?-- paithosh:input-devices:end\n?",
+            old_cur_text,
+            flags=re.DOTALL,
+        )
+        out = re.sub(
+            r"\n?-- paithosh:input-devices:start.*?-- paithosh:input-devices:end\n?",
+            "\n",
+            out,
+            flags=re.DOTALL,
+        ).rstrip() + "\n"
+        if dev_blk_m:
+            out += "\n" + dev_blk_m.group(0).rstrip() + "\n"
         return out
 
     if rel == "config/monitors.lua":

@@ -69,6 +69,7 @@ ttf-jetbrains-mono
 btrfs-progs
 pacman-contrib        # Cung cap `checkupdates`
 libnotify
+# opentabletdriver    # (AUR, tuy chon — Only for osu! players; blacklist driver kernel wacom/hid_uclogic)
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo pacman -S --needed --noconfirm \
@@ -144,6 +145,7 @@ open-sans-fonts
 jetbrains-mono-fonts-all
 btrfs-progs
 libnotify
+# opentabletdriver    # (GitHub Releases .rpm, tuy chon — Only for osu! players; blacklist driver kernel wacom/hid_uclogic)
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo dnf5 install -y \
@@ -219,6 +221,7 @@ playerctl
 fonts-jetbrains-mono
 btrfs-progs
 libnotify-bin
+# opentabletdriver    # (GitHub Releases .deb, tuy chon — Only for osu! players; blacklist driver kernel wacom/hid_uclogic)
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo apt-get update && sudo apt-get install -y \

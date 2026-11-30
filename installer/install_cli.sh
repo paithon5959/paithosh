@@ -59,10 +59,12 @@ print(f"HYPR_MANAGED={'true' if cfg.get('hyprManagedByPaithosh') else 'false'}")
 lua_sup = cfg.get('hyprLuaSupported')
 print(f"HYPR_LUA_SUPPORTED={'true' if lua_sup is True else ('false' if lua_sup is False else 'unknown')}")
 
-def split_unique(groups):
+def split_unique(groups, include_opt_in=False):
     seen = []
     for p in d["packages"]:
         if not p["installed"] and p["group"] in groups:
+            if p.get("optInOnly") and not include_opt_in:
+                continue
             for tok in p["pkg"].split():
                 if tok not in seen:
                     seen.append(tok)
@@ -70,8 +72,11 @@ def split_unique(groups):
 
 print(f"MISSING_CORE={shlex.quote(split_unique({'core'}))}")
 print(f"MISSING_REC={shlex.quote(split_unique({'core', 'wayland', 'system'}))}")
-print(f"MISSING_ALL={shlex.quote(split_unique({'core', 'wayland', 'system', 'optional'}))}")
-print(f"MISSING_EXTRA={shlex.quote(split_unique({'wayland', 'system', 'optional'}))}")
+print(f"MISSING_ALL={shlex.quote(split_unique({'core', 'wayland', 'system', 'optional'}, include_opt_in=False))}")
+print(f"MISSING_ALL_OTD={shlex.quote(split_unique({'core', 'wayland', 'system', 'optional'}, include_opt_in=True))}")
+print(f"MISSING_REC_OTD={shlex.quote(','.join([x for x in [split_unique({'core', 'wayland', 'system'}), 'opentabletdriver' if any((not p['installed']) and p.get('optInOnly') for p in d['packages']) else ''] if x]))}")
+print(f"MISSING_OTD={shlex.quote('opentabletdriver' if any((not p['installed']) and p.get('optInOnly') for p in d['packages']) else '')}")
+print(f"MISSING_EXTRA={shlex.quote(split_unique({'wayland', 'system', 'optional'}, include_opt_in=True))}")
 PY
 )"
 
@@ -134,12 +139,20 @@ SELECTED_PKGS="$MISSING_CORE"
 if [[ -n "$MISSING_EXTRA" ]]; then
     echo "Select additional packages to install (missing core packages are always included):"
     echo "  [1] Recommended (Wayland & System controls)"
-    echo "  [2] All missing (including Optional)"
+    echo "  [2] All missing (Optional utilities; excludes OpenTabletDriver)"
     echo "  [3] Skip additional packages"
-    prompt_read p_ans "Choice [1-3, default 1]: "
+    if [[ -n "$MISSING_OTD" ]]; then
+        echo "  [4] Recommended + OpenTabletDriver (Only for osu! players)"
+        echo "  [5] All missing + OpenTabletDriver (Only for osu! players)"
+        prompt_read p_ans "Choice [1-5, default 1]: "
+    else
+        prompt_read p_ans "Choice [1-3, default 1]: "
+    fi
     case "${p_ans:-1}" in
         1) SELECTED_PKGS="$MISSING_REC" ;;
         2) SELECTED_PKGS="$MISSING_ALL" ;;
+        4) SELECTED_PKGS="$MISSING_REC_OTD" ;;
+        5) SELECTED_PKGS="$MISSING_ALL_OTD" ;;
         *) SELECTED_PKGS="$MISSING_CORE" ;;
     esac
     echo ""

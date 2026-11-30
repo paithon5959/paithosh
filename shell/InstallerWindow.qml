@@ -220,7 +220,7 @@ PanelWindow {
         if (mode !== "skip") {
             for (let i = 0; i < missingExtraPackages.length; ++i) {
                 const p = missingExtraPackages[i];
-                if (mode === "all") next[p.id] = true;
+                if (mode === "all") next[p.id] = !Boolean(p.optInOnly);
                 else if (mode === "rec" && (p.group === "wayland" || p.group === "system")) next[p.id] = true;
             }
         }
@@ -1680,7 +1680,7 @@ PanelWindow {
                                                         }
                                                         Text {
                                                             Layout.fillWidth: true
-                                                            text: modelData.pkg + " • " + modelData.group
+                                                            text: modelData.pkg + " • " + modelData.group + (modelData.optInOnly ? " • Only for osu! players (opt-in)" : "")
                                                             color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
                                                             elide: Text.ElideRight
                                                         }

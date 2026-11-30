@@ -16,6 +16,8 @@ Item {
     property var loadedPages: ({})
     property bool _cursorPagePrimed: false
     property string pendingHyprMode: ""
+    property bool _bypassTabletUnsavedGuard: false
+    property string _requestedInputTab: ""
     property string searchQuery: ""
     readonly property string activeSearchQuery: searchQuery.trim()
     property bool systemOpen: true
@@ -494,6 +496,7 @@ Item {
         { key: "system", label: "System", icon: "settings", group: "system", sub: false, hasChildren: true },
         { key: "display", label: "Display", icon: "", group: "system", sub: true },
         { key: "sound", label: "Sound & Audio", icon: "", group: "system", sub: true },
+        { key: "input", label: "Input", icon: "", group: "system", sub: true },
         { key: "performance", label: "Performance", icon: "", group: "system", sub: true },
         { key: "updates", label: "Updates", icon: "", group: "system", sub: true },
         { key: "backup", label: "Backup & Restore", icon: "", group: "system", sub: true },
@@ -543,14 +546,32 @@ Item {
             "lock_screen": "lockscreen",
             "kde": "kde_connect",
             "kdeconnect": "kde_connect",
-            "phone": "kde_connect"
+            "phone": "kde_connect",
+            "keyboard": "input",
+            "mouse": "input",
+            "touchpad": "input",
+            "tablet": "input",
+            "opentabletdriver": "input"
         };
         return legacyMap[pageKey] || pageKey || "home";
     }
 
     function openPage(pageKey) {
         const resolved = resolvePageKey(pageKey);
-        if (currentPage === resolved) return;
+        if (pageKey === "tablet" || pageKey === "opentabletdriver") root._requestedInputTab = "tablet";
+        else if (pageKey === "mouse" || pageKey === "touchpad") root._requestedInputTab = "mouse";
+        else if (pageKey === "keyboard") root._requestedInputTab = "keyboard";
+        if (currentPage === resolved) {
+            if (resolved === "input" && root._requestedInputTab !== "" && inputPageLoader.item) {
+                inputPageLoader.item.selectTab(root._requestedInputTab);
+                root._requestedInputTab = "";
+            }
+            return;
+        }
+        if (currentPage === "input" && resolved !== "input" && TabletService.hasDraftChanges && !root._bypassTabletUnsavedGuard) {
+            tabletUnsavedOverlay.openWith(resolved, "page");
+            return;
+        }
         if (resolved !== "lockscreen") SoundService.stopPreviewAmbient();
         if (resolved !== "display" && hasPendingDisplayChanges) resetDisplayDraft();
         if (!root.loadedPages[resolved]) {
@@ -562,6 +583,7 @@ Item {
             if (!PackageService.shellCheckedOnce) PackageService.checkShellUpdate();
             PackageService.checkHyprSyncStatus();
             PackageService.checkRequiredDeps();
+            PackageService.checkOtdAddon(false);
             BackupService.refreshSystemBackups();
         }
         if (resolved === "cursor") {
@@ -579,8 +601,12 @@ Item {
         else if (keybindEditorLoader.item && keybindEditorLoader.item.open) keybindEditorLoader.item.close();
         if (resolved === "kde_connect") KdeConnectService.refresh(false);
         currentPage = resolved;
+        if (resolved === "input" && root._requestedInputTab !== "" && inputPageLoader.item) {
+            inputPageLoader.item.forceSetTab(root._requestedInputTab);
+            root._requestedInputTab = "";
+        }
         if (root.shellState && root.shellState.settingsPage !== resolved) root.shellState.settingsPage = resolved;
-        if (["display", "sound", "performance", "updates", "backup", "storage", "accessibility"].indexOf(resolved) !== -1) systemOpen = true;
+        if (["display", "sound", "input", "performance", "updates", "backup", "storage", "accessibility"].indexOf(resolved) !== -1) systemOpen = true;
         if (["wifi", "vpn", "discord_rpc", "kde_connect"].indexOf(resolved) !== -1) networkOpen = true;
         if (["appearance", "cursor", "keybind", "layout", "lockscreen"].indexOf(resolved) !== -1) personalizationOpen = true;
         pageFlick.contentY = 0;
@@ -599,11 +625,17 @@ Item {
     onSearchQueryChanged: {
         const q = searchQuery.trim();
         if (q !== "") {
+            const hits = SettingsSearchService.search(q);
             if (!SettingsSearchService.pageHasMatch(currentPage, q)) {
-                const hits = SettingsSearchService.search(q);
                 if (hits.length > 0) {
+                    if (hits[0].id === "input-tablet") _requestedInputTab = "tablet";
+                    else if (hits[0].id === "input-mouse") _requestedInputTab = "mouse";
+                    else if (hits[0].id === "input-keyboard") _requestedInputTab = "keyboard";
                     openPage(hits[0].page);
                 }
+            } else if (currentPage === "input" && !TabletService.hasDraftChanges && hits.length > 0 && hits[0].page === "input" && inputPageLoader.item) {
+                const sub = hits[0].id === "input-tablet" ? "tablet" : (hits[0].id === "input-mouse" ? "mouse" : "keyboard");
+                inputPageLoader.item.selectTab(sub);
             }
         }
     }
@@ -2305,6 +2337,15 @@ Item {
                             SectionLabel { text: "System options" }
                             HubCard { iconName: "monitor"; title: "Display"; subtitle: "Resolution, scaling & orientation"; pillText: root.displayRes + " • " + root.displayScale.replace(" (Recommended)", ""); onTriggered: root.openPage("display") }
                             HubCard { iconName: "volume"; title: "Sound & Audio"; subtitle: "PipeWire sinks, input & balance"; pillText: AudioService.muted ? "Muted" : (AudioService.volumePct + "%"); onTriggered: root.openPage("sound") }
+                            HubCard {
+                                iconName: "keyboard"
+                                title: "Input"
+                                subtitle: "Keyboard layout, mouse speed & osu! tablet"
+                                pillText: InputService.loaded
+                                    ? (InputService.primaryLayout.toUpperCase() + " • " + (InputService.accelProfile === "flat" ? "Flat" : "Adaptive"))
+                                    : "Devices"
+                                onTriggered: root.openPage("input")
+                            }
                             HubCard { iconName: "gauge"; title: "Performance"; subtitle: "Motion tuning & lightweight rendering"; pillText: Theme.reduceMotion ? "Reduced" : "Default"; onTriggered: root.openPage("performance") }
                             HubCard {
                                 iconName: "package-update"
@@ -3431,6 +3472,38 @@ Item {
                         }
                         }
 
+                        // ==================== 4b. INPUT (KEYBOARD, MOUSE & OPTIONAL TABLET) ====================
+                        Loader {
+                            id: inputPageLoader
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: item ? item.implicitHeight : 0
+                            visible: root.currentPage === "input"
+                            active: Boolean(root.loadedPages["input"])
+                            function ensureSource() {
+                                if (active && source.toString() === "") {
+                                    setSource("InputSettingsPage.qml", {
+                                        shellState: root.shellState,
+                                        selectMenu: settingsSelectMenu,
+                                        menuRoot: root
+                                    });
+                                }
+                            }
+                            Component.onCompleted: ensureSource()
+                            onActiveChanged: ensureSource()
+                            onLoaded: {
+                                if (root._requestedInputTab !== "" && item) {
+                                    item.forceSetTab(root._requestedInputTab);
+                                    root._requestedInputTab = "";
+                                }
+                            }
+                        }
+                        Connections {
+                            target: inputPageLoader.item
+                            function onUnsavedLeaveRequested(target, kind) {
+                                tabletUnsavedOverlay.openWith(target, kind);
+                            }
+                        }
+
                         // ==================== 5. PERFORMANCE ====================
                         Loader {
                             Layout.fillWidth: true
@@ -4242,6 +4315,46 @@ Item {
                                     iconName: "check"
                                     title: "No pending updates"
                                     subtitle: "Your system packages are on the latest available versions."
+                                }
+                            }
+                            SectionLabel {
+                                text: "Optional Add-ons"
+                            }
+                            SettingGroup {
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "tablet"
+                                    title: "OpenTabletDriver (Only for osu! players)"
+                                    subtitle: {
+                                        if (PackageService.otdBusy) return PackageService.otdInstalled ? "Updating tablet driver..." : "Installing optional tablet driver...";
+                                        if (PackageService.otdChecking) return "Checking tablet driver availability...";
+                                        if (PackageService.otdError !== "") return PackageService.otdError;
+                                        if (PackageService.otdUnsupportedNote !== "" && !PackageService.otdInstalled) return PackageService.otdUnsupportedNote;
+                                        if (!PackageService.otdInstalled) return "Optional tablet driver for osu! players • Not installed";
+                                        if (PackageService.otdUpdateAvailable) return "Version " + PackageService.otdCurrentVersion + " → " + PackageService.otdLatestVersion + " available";
+                                        return PackageService.otdCurrentVersion !== ""
+                                            ? ("Installed • Version " + PackageService.otdCurrentVersion + (PackageService.otdLatestVersion !== "" ? " (Up to date)" : ""))
+                                            : "Installed";
+                                    }
+                                    searchKeywords: "opentabletdriver tablet osu optional addon driver"
+                                    RowLayout {
+                                        spacing: 8
+                                        CtrlBtn {
+                                            text: PackageService.otdChecking ? "Checking..." : "Check"
+                                            ghost: true
+                                            enabled: !PackageService.otdChecking && !PackageService.otdBusy
+                                            onClicked: PackageService.checkOtdAddon(true)
+                                        }
+                                        CtrlBtn {
+                                            visible: !PackageService.otdInstalled || PackageService.otdUpdateAvailable
+                                            text: PackageService.otdBusy
+                                                ? (PackageService.otdInstalled ? "Updating..." : "Installing...")
+                                                : (PackageService.otdInstalled ? "Update" : "Install")
+                                            ghost: !PackageService.otdInstalled
+                                            enabled: !PackageService.otdChecking && !PackageService.otdBusy && PackageService.otdUnsupportedNote === ""
+                                            onClicked: PackageService.installOrUpdateOtd()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -10368,6 +10481,231 @@ Item {
             if (item) {
                 if (bindObj) item.openEdit(bindObj, comboIdx);
                 else item.openNew(defaultTab);
+            }
+        }
+    }
+
+    // Hoisted 15-second Tablet Apply Safety Confirmation Modal (z: 218)
+    Rectangle {
+        id: tabletConfirmOverlay
+        readonly property bool isOpen: TabletService.awaitingConfirm
+        anchors.fill: parent
+        z: 218
+        color: Qt.rgba(0, 0, 0, 0.58)
+        visible: isOpen || opacity > 0.01
+        opacity: isOpen ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+        onIsOpenChanged: {
+            if (isOpen) tabletConfirmFocus.forceActiveFocus();
+            else root.forceActiveFocus();
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: tabletConfirmOverlay.isOpen
+            hoverEnabled: true
+        }
+
+        FocusScope {
+            id: tabletConfirmFocus
+            anchors.fill: parent
+            focus: tabletConfirmOverlay.isOpen
+            Keys.onEscapePressed: (ev) => {
+                if (tabletConfirmOverlay.isOpen) {
+                    TabletService.revertPendingApply();
+                    ev.accepted = true;
+                }
+            }
+            Keys.onReturnPressed: (ev) => {
+                if (tabletConfirmOverlay.isOpen) {
+                    TabletService.confirmApplied();
+                    ev.accepted = true;
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 420)
+            implicitHeight: tcCol.implicitHeight + 36
+            radius: 14; clip: true
+            color: Theme.surfaceBg
+            border.width: 1; border.color: Theme.borderSubtle
+            scale: tabletConfirmOverlay.isOpen ? 1.0 : 0.94
+            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: tcCol
+                anchors.fill: parent; anchors.margins: 18; spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Rectangle {
+                        width: 32; height: 32; radius: 8
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                        SvgIcon { anchors.centerIn: parent; sourceName: "tablet"; iconSize: 15; color: Theme.accent }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                        Text {
+                            Layout.fillWidth: true; text: "Keep these tablet changes?"
+                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Reverting automatically in " + TabletService.confirmCountdown + "s"
+                            color: Theme.warn; font.family: Theme.fontMono; font.pixelSize: 11; elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Applied live: " + TabletService.confirmSummary + ". Test your pen now — if you cannot reach this button, changes revert safely."
+                    color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12; wrapMode: Text.WordWrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Item { Layout.fillWidth: true }
+                    CtrlBtn {
+                        text: "Revert Now"
+                        ghost: true; danger: true
+                        onClicked: TabletService.revertPendingApply()
+                    }
+                    CtrlBtn {
+                        text: "Keep Changes"
+                        onClicked: TabletService.confirmApplied()
+                    }
+                }
+            }
+        }
+    }
+
+    // Hoisted Unsaved Tablet Draft Guard Modal (z: 218)
+    Rectangle {
+        id: tabletUnsavedOverlay
+        property bool open: false
+        property string pendingTarget: ""
+        property string pendingKind: "" // "tab" | "page"
+
+        function openWith(target, kind) {
+            pendingTarget = target;
+            pendingKind = kind;
+            open = true;
+            tabletUnsavedFocus.forceActiveFocus();
+        }
+        function close() {
+            open = false;
+            pendingTarget = "";
+            pendingKind = "";
+            root.forceActiveFocus();
+        }
+        function _completeNav() {
+            const tgt = pendingTarget;
+            const knd = pendingKind;
+            open = false;
+            pendingTarget = "";
+            pendingKind = "";
+            if (knd === "tab" && inputPageLoader.item) {
+                inputPageLoader.item.forceSetTab(tgt);
+            } else if (knd === "page" && tgt !== "") {
+                root._bypassTabletUnsavedGuard = true;
+                root.openPage(tgt);
+                root._bypassTabletUnsavedGuard = false;
+            }
+        }
+
+        anchors.fill: parent
+        z: 218
+        color: Qt.rgba(0, 0, 0, 0.58)
+        visible: open || opacity > 0.01
+        opacity: open ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+        MouseArea {
+            anchors.fill: parent; enabled: tabletUnsavedOverlay.open; hoverEnabled: true
+            onClicked: tabletUnsavedOverlay.close()
+        }
+
+        FocusScope {
+            id: tabletUnsavedFocus
+            anchors.fill: parent; focus: tabletUnsavedOverlay.open
+            Keys.onEscapePressed: (ev) => {
+                if (tabletUnsavedOverlay.open) {
+                    tabletUnsavedOverlay.close();
+                    ev.accepted = true;
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 420)
+            implicitHeight: tuCol.implicitHeight + 36
+            radius: 14; clip: true
+            color: Theme.surfaceBg
+            border.width: 1; border.color: Theme.borderSubtle
+            scale: tabletUnsavedOverlay.open ? 1.0 : 0.94
+            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: tuCol
+                anchors.fill: parent; anchors.margins: 18; spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Rectangle {
+                        width: 32; height: 32; radius: 8
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                        SvgIcon { anchors.centerIn: parent; sourceName: "alert-triangle"; iconSize: 15; color: Theme.warn }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                        Text {
+                            Layout.fillWidth: true; text: "Unsaved tablet changes"
+                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true; text: "Apply or discard changes before leaving?"
+                            color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    CtrlBtn {
+                        text: "Discard"
+                        ghost: true; danger: true
+                        onClicked: {
+                            TabletService.discardDraft();
+                            tabletUnsavedOverlay._completeNav();
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    CtrlBtn {
+                        text: "Stay"
+                        ghost: true
+                        onClicked: tabletUnsavedOverlay.close()
+                    }
+                    CtrlBtn {
+                        text: "Apply & Test"
+                        onClicked: {
+                            TabletService.applyDraft((ok) => {
+                                if (ok) tabletUnsavedOverlay._completeNav();
+                            });
+                        }
+                    }
+                }
             }
         }
     }

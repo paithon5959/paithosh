@@ -71,6 +71,17 @@ Singleton {
     property bool installingDeps: false
     property string depsError: ""
 
+    // Optional OpenTabletDriver add-on (never installed automatically)
+    property bool otdInstalled: false
+    property string otdCurrentVersion: ""
+    property string otdLatestVersion: ""
+    property bool otdUpdateAvailable: false
+    property bool otdChecking: false
+    property bool otdCheckedOnce: false
+    property bool otdBusy: false
+    property string otdError: ""
+    property string otdUnsupportedNote: ""
+
     // Concise status bar event state (never uses notification popup)
     property bool statusEventOpen: false
     property string statusEventText: ""
@@ -82,6 +93,7 @@ Singleton {
         if (shellUpdating) return "Updating shell...";
         if (hyprSyncing) return "Syncing Hyprland...";
         if (installingDeps) return "Installing required packages...";
+        if (otdBusy) return otdInstalled ? "Updating tablet driver..." : "Installing tablet driver...";
         if (StorageService.activeOpText !== "") return StorageService.activeOpText;
         return "";
     }
@@ -1013,6 +1025,128 @@ Singleton {
         );
     }
 
+    function checkOtdAddon(forceRemote) {
+        if (otdChecking || otdBusy) return;
+        otdChecking = true;
+        otdCheckedOnce = true;
+        otdError = "";
+        otdCheckProc.outBuf = "";
+        otdCheckProc.errBuf = "";
+        otdCheckProc._stdoutDone = false;
+        otdCheckProc._stderrDone = false;
+        otdCheckProc._exited = false;
+        otdCheckProc._exitCode = -1;
+        otdCheckProc.command = [
+            "python3", "-c",
+            [
+                "import json, os, re, shutil, subprocess, sys, urllib.request",
+                "installed = shutil.which('otd-daemon') is not None",
+                "cur_ver = ''",
+                "if installed:",
+                "    for cmd in (",
+                "        ['rpm', '-q', '--qf', '%{VERSION}', 'opentabletdriver'],",
+                "        ['pacman', '-Q', 'opentabletdriver'],",
+                "        ['dpkg-query', '-W', '-f=${Version}', 'opentabletdriver'],",
+                "    ):",
+                "        if shutil.which(cmd[0]):",
+                "            r = subprocess.run(cmd, capture_output=True, text=True)",
+                "            if r.returncode == 0 and r.stdout.strip():",
+                "                s = r.stdout.strip()",
+                "                cur_ver = (s.split()[1].split('-')[0] if cmd[0] == 'pacman' and len(s.split()) >= 2 else s.split('-')[0])",
+                "                break",
+                "fam = ''",
+                "mgr = ''",
+                "if os.path.isfile('/etc/os-release'):",
+                "    txt = open('/etc/os-release', encoding='utf-8', errors='ignore').read().lower()",
+                "    if 'arch' in txt or 'cachyos' in txt or 'endeavouros' in txt or 'manjaro' in txt:",
+                "        fam = 'arch'",
+                "        mgr = 'paru' if shutil.which('paru') else ('yay' if shutil.which('yay') else 'pacman')",
+                "    elif 'fedora' in txt:",
+                "        fam = 'fedora'",
+                "    elif 'debian' in txt or 'ubuntu' in txt or 'mint' in txt or 'pop' in txt:",
+                "        fam = 'debian'",
+                "note = ''",
+                "if fam == 'arch' and mgr == 'pacman':",
+                "    note = 'An AUR helper is required on Arch Linux to install or update OpenTabletDriver.'",
+                "latest = ''",
+                "err = ''",
+                "check_remote = (sys.argv[1] == '1') or installed",
+                "if check_remote:",
+                "    try:",
+                "        if fam == 'arch':",
+                "            req = urllib.request.Request('https://aur.archlinux.org/rpc/v5/info?arg[]=opentabletdriver', headers={'User-Agent': 'paithosh-updater'})",
+                "            with urllib.request.urlopen(req, timeout=8) as resp:",
+                "                d = json.loads(resp.read().decode('utf-8'))",
+                "                results = d.get('results') or []",
+                "                if results:",
+                "                    latest = str(results[0].get('Version') or '').split('-')[0]",
+                "        else:",
+                "            req = urllib.request.Request('https://api.github.com/repos/OpenTabletDriver/OpenTabletDriver/releases/latest', headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'paithosh-updater'})",
+                "            with urllib.request.urlopen(req, timeout=8) as resp:",
+                "                d = json.loads(resp.read().decode('utf-8'))",
+                "                latest = str(d.get('tag_name') or '').lstrip('vV')",
+                "    except Exception as exc:",
+                "        err = str(exc)",
+                "def vtuple(v):",
+                "    return tuple(int(x) for x in re.findall(r'\\d+', str(v))[:4])",
+                "upd = bool(installed and cur_ver and latest and vtuple(latest) > vtuple(cur_ver))",
+                "print(json.dumps({'installed': installed, 'currentVersion': cur_ver, 'latestVersion': latest, 'updateAvailable': upd, 'note': note, 'error': err}))"
+            ].join("\n"),
+            forceRemote ? "1" : "0"
+        ];
+        otdCheckProc.running = false;
+        otdCheckProc.running = true;
+    }
+
+    function installOrUpdateOtd(onDone) {
+        const cb = typeof onDone === "function" ? onDone : null;
+        if (otdBusy || updating || installingDeps) {
+            if (cb) cb(false);
+            return;
+        }
+        if (otdUnsupportedNote !== "") {
+            otdError = otdUnsupportedNote;
+            if (cb) cb(false);
+            return;
+        }
+        const aurRawStdin = isArch;
+        const argv = [
+            "bash", root.shellProjectRoot + "/installer/lib/apply.sh",
+            "--packages-only",
+            "--packages", "opentabletdriver"
+        ];
+        if (aurRawStdin) argv.push("--sudo-stdin");
+        otdBusy = true;
+        otdError = "";
+        const wasInstalled = otdInstalled;
+        BackupService.runPrivileged(
+            wasInstalled ? "Update OpenTabletDriver" : "Install OpenTabletDriver (Optional)",
+            wasInstalled
+                ? "Install the latest OpenTabletDriver release for osu! tablet support."
+                : "Install optional OpenTabletDriver tablet driver (Only for osu! players; blacklists kernel tablet drivers).",
+            wasInstalled ? "Update" : "Install",
+            argv,
+            (ok, parsed, out, err) => {
+                root.otdBusy = false;
+                if (ok) {
+                    Quickshell.execDetached(["sh", "-c", "systemctl --user daemon-reload >/dev/null 2>&1 || true; systemctl --user enable --now opentabletdriver.service >/dev/null 2>&1 || true"]);
+                    root.otdError = "";
+                    root.triggerStatusEvent(wasInstalled ? "OpenTabletDriver updated" : "OpenTabletDriver installed", "ok", true);
+                    root.checkOtdAddon(false);
+                    if (cb) cb(true);
+                } else {
+                    const msg = BackupService.cleanErrorMessage(parsed, err, "Authentication cancelled or OpenTabletDriver install failed");
+                    root.otdError = msg;
+                    root.triggerStatusEvent("OpenTabletDriver install failed", "danger", true);
+                    if (cb) cb(false);
+                }
+            },
+            null,
+            aurRawStdin,
+            aurRawStdin
+        );
+    }
+
     Timer {
         id: shellReloadTimer
         interval: 400
@@ -1529,6 +1663,56 @@ Singleton {
             depsAuditProc._exitCode = code;
             depsAuditProc._exited = true;
             depsAuditProc.tryFinish();
+        }
+    }
+
+    Process {
+        id: otdCheckProc
+        property string outBuf: ""
+        property string errBuf: ""
+        property bool _stdoutDone: false
+        property bool _stderrDone: false
+        property bool _exited: false
+        property int _exitCode: -1
+
+        function tryFinish() {
+            if (!_stdoutDone || !_stderrDone || !_exited) return;
+            _exited = false;
+            root.otdChecking = false;
+            if (_exitCode === 0) {
+                try {
+                    const d = JSON.parse((outBuf || "").trim());
+                    root.otdInstalled = Boolean(d.installed);
+                    root.otdCurrentVersion = String(d.currentVersion || "");
+                    root.otdLatestVersion = String(d.latestVersion || "");
+                    root.otdUpdateAvailable = Boolean(d.updateAvailable);
+                    root.otdUnsupportedNote = String(d.note || "");
+                    root.otdError = String(d.error || "");
+                    return;
+                } catch (e) {}
+            }
+            const parsedErr = root.extractShellError(errBuf);
+            root.otdError = parsedErr !== "" ? parsedErr : "Failed to check OpenTabletDriver status";
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                otdCheckProc.outBuf = text || "";
+                otdCheckProc._stdoutDone = true;
+                otdCheckProc.tryFinish();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                otdCheckProc.errBuf = text || "";
+                otdCheckProc._stderrDone = true;
+                otdCheckProc.tryFinish();
+            }
+        }
+        onExited: (code) => {
+            otdCheckProc._exitCode = code;
+            otdCheckProc._exited = true;
+            otdCheckProc.tryFinish();
         }
     }
 }

@@ -24,3 +24,5 @@ singleton DiscordRpcService 1.0 DiscordRpcService.qml
 singleton CursorService 1.0 CursorService.qml
 singleton InputIndicatorService 1.0 InputIndicatorService.qml
 singleton MixcloudService 1.0 MixcloudService.qml
+singleton InputService 1.0 InputService.qml
+singleton TabletService 1.0 TabletService.qml

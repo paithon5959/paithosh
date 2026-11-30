@@ -181,6 +181,7 @@ audit_json() {
         "optional|btrfs|bin:btrfs|Btrfs Progs (Snapshots)"
         "optional|checkupdates|bin:checkupdates|Pacman Contrib (Updates)"
         "optional|notify-send|bin:notify-send|Libnotify"
+        "optional|opentabletdriver|bin:otd-daemon|OpenTabletDriver (Only for osu! players)"
     )
 
     python3 -P - "$distro_id" "$family" "$pkg_mgr" "$pretty_name" "$hypr_exists" "$hypr_files" "$hypr_kind" "$hypr_managed" "$hypr_lua_supported" "$paithosh_exists" "$polkit_active" "$sudo_not_required" "$copr_enabled_flag" "${specs[@]}" <<'PY'
@@ -265,6 +266,7 @@ def pkg_name(fam, mgr, item_id):
         "btrfs": {"arch": "btrfs-progs", "fedora": "btrfs-progs", "debian": "btrfs-progs"},
         "checkupdates": {"arch": "pacman-contrib"},
         "notify-send": {"arch": "libnotify", "fedora": "libnotify", "debian": "libnotify-bin"},
+        "opentabletdriver": {"arch": "opentabletdriver", "fedora": "opentabletdriver", "debian": "opentabletdriver"},
     }
     return m.get(item_id, {}).get(fam, "")
 
@@ -372,6 +374,7 @@ for s in specs:
         "id": item_id,
         "group": group,
         "required": (group == "core"),
+        "optInOnly": (item_id == "opentabletdriver"),
         "bin": item_id,
         "pkg": pkg,
         "label": label,

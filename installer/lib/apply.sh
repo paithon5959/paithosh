@@ -191,10 +191,111 @@ fi
 
 # 2. Install selected missing packages using distro-appropriate package manager
 emit_step "2/6" "Installing selected system packages..."
+
+install_opentabletdriver_release() {
+    local fam="$1" mgr="$2"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "[dry-run] Fetch latest OpenTabletDriver release from GitHub Releases and install via $mgr"
+        echo "[dry-run] Enable user service opentabletdriver.service"
+        return 0
+    fi
+    local tmp_dir pkg_file
+    tmp_dir="$(mktemp -d /tmp/paithosh-otd.XXXXXX)"
+    if ! pkg_file="$(python3 - "$fam" "$tmp_dir" <<'PY'
+import json, os, platform, sys, urllib.request
+
+fam, out_dir = sys.argv[1], sys.argv[2]
+arch = platform.machine().lower()
+is_arm = arch in ("aarch64", "arm64")
+
+req = urllib.request.Request(
+    "https://api.github.com/repos/OpenTabletDriver/OpenTabletDriver/releases/latest",
+    headers={"Accept": "application/vnd.github+json", "User-Agent": "paithosh-installer"},
+)
+with urllib.request.urlopen(req, timeout=20) as resp:
+    rel = json.loads(resp.read().decode("utf-8"))
+
+assets = rel.get("assets") or []
+want_ext = ".rpm" if fam == "fedora" else ".deb"
+picked = None
+for a in assets:
+    name = str(a.get("name") or "")
+    low = name.lower()
+    if not low.endswith(want_ext):
+        continue
+    if is_arm and ("arm64" in low or "aarch64" in low):
+        picked = a
+        break
+    if (not is_arm) and ("x86_64" in low or "x64" in low or "amd64" in low):
+        picked = a
+        break
+
+if not picked:
+    print(f"[paithosh] No matching OpenTabletDriver {want_ext} release asset found for {arch}.", file=sys.stderr)
+    sys.exit(1)
+
+dl_url = picked["browser_download_url"]
+dest = os.path.join(out_dir, picked["name"])
+dl_req = urllib.request.Request(dl_url, headers={"User-Agent": "paithosh-installer"})
+with urllib.request.urlopen(dl_req, timeout=60) as dl_resp, open(dest, "wb") as out_f:
+    while True:
+        chunk = dl_resp.read(65536)
+        if not chunk:
+            break
+        out_f.write(chunk)
+print(dest)
+PY
+    )"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    echo "[paithosh] Installing OpenTabletDriver package: $(basename "$pkg_file")"
+    if [[ "$fam" == "fedora" ]]; then
+        run_privileged "$mgr" install -y "$pkg_file"
+    elif [[ "$fam" == "debian" ]]; then
+        run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg_file"
+    fi
+    rm -rf "$tmp_dir"
+}
+
+enable_opentabletdriver_service() {
+    [[ "$DRY_RUN" == "true" ]] && return 0
+    if [[ "$EUID" -ne 0 ]]; then
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+            systemctl --user enable --now opentabletdriver.service >/dev/null 2>&1 || true
+        fi
+    else
+        local target_uid="${PKEXEC_UID:-${SUDO_UID:-}}"
+        if [[ -n "$target_uid" ]] && command -v systemctl >/dev/null 2>&1; then
+            local target_user bus_addr
+            target_user="$(id -nu "$target_uid" 2>/dev/null || true)"
+            bus_addr="/run/user/${target_uid}/bus"
+            if [[ -n "$target_user" && -S "$bus_addr" ]]; then
+                su -s /bin/sh "$target_user" -c "XDG_RUNTIME_DIR='/run/user/${target_uid}' DBUS_SESSION_BUS_ADDRESS='unix:path=${bus_addr}' systemctl --user daemon-reload && XDG_RUNTIME_DIR='/run/user/${target_uid}' DBUS_SESSION_BUS_ADDRESS='unix:path=${bus_addr}' systemctl --user enable --now opentabletdriver.service" >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
+}
+
 if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
     echo "[paithosh] Installing packages (${#PKG_LIST[@]}): ${PKG_LIST[*]}"
+    declare -a ORIG_PKG_LIST=("${PKG_LIST[@]}")
+    INSTALL_OTD="false"
+    declare -a FILTERED_PKGS=()
+    for pkg in "${PKG_LIST[@]}"; do
+        if [[ "$pkg" == "opentabletdriver" && ( "$FAMILY" == "fedora" || "$FAMILY" == "debian" ) ]]; then
+            INSTALL_OTD="true"
+        else
+            [[ "$pkg" == "opentabletdriver" ]] && INSTALL_OTD="true"
+            FILTERED_PKGS+=("$pkg")
+        fi
+    done
+    PKG_LIST=(${FILTERED_PKGS[@]+"${FILTERED_PKGS[@]}"})
+
     NEED_FEDORA_COPR="false"
-    if [[ "$FAMILY" == "fedora" ]] && ! fedora_hypr_copr_enabled; then
+    if [[ "$FAMILY" == "fedora" && ${#PKG_LIST[@]} -gt 0 ]] && ! fedora_hypr_copr_enabled; then
         for pkg in "${PKG_LIST[@]}"; do
             case "$pkg" in
                 quickshell|hyprland|hyprland-guiutils|hyprcursor|hyprlock|hyprpolkitagent|xdg-desktop-portal-hyprland)
@@ -207,7 +308,7 @@ if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
 
     INSTALL_MGR="$PKG_MGR"
     if [[ "$EUID" -eq 0 && ( "$INSTALL_MGR" == "paru" || "$INSTALL_MGR" == "yay" ) ]]; then
-        if [[ "$DRY_RUN" != "true" ]]; then
+        if [[ "$DRY_RUN" != "true" && ${#PKG_LIST[@]} -gt 0 ]]; then
             if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
                 pacman -Syu --noconfirm >/dev/null 2>&1 || true
             fi
@@ -225,56 +326,71 @@ if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
         INSTALL_MGR="pacman"
     fi
 
-    case "$INSTALL_MGR" in
-        pacman)
-            if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
-                run_privileged pacman -Syu --needed --noconfirm "${PKG_LIST[@]}"
-            else
-                if ! run_privileged pacman -S --needed --noconfirm "${PKG_LIST[@]}"; then
-                    echo "[paithosh] Retrying pacman with full system sync (-Syu)..."
+    if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
+        case "$INSTALL_MGR" in
+            pacman)
+                for pkg in "${PKG_LIST[@]}"; do
+                    if [[ "$pkg" == "opentabletdriver" && "$DRY_RUN" != "true" ]] && ! pacman -Si opentabletdriver >/dev/null 2>&1; then
+                        echo "[paithosh] OpenTabletDriver requires an AUR helper (paru or yay) on Arch Linux." >&2
+                        exit 1
+                    fi
+                done
+                if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
                     run_privileged pacman -Syu --needed --noconfirm "${PKG_LIST[@]}"
-                fi
-            fi
-            ;;
-        paru|yay)
-            declare -a AUR_EXTRA_FLAGS=()
-            if [[ ! -t 0 ]]; then
-                if [[ "$INSTALL_MGR" == "paru" ]]; then
-                    AUR_EXTRA_FLAGS+=(--skipreview)
                 else
-                    AUR_EXTRA_FLAGS+=(--answerdiff None --answerclean None)
+                    if ! run_privileged pacman -S --needed --noconfirm "${PKG_LIST[@]}"; then
+                        echo "[paithosh] Retrying pacman with full system sync (-Syu)..."
+                        run_privileged pacman -Syu --needed --noconfirm "${PKG_LIST[@]}"
+                    fi
                 fi
-            fi
-            if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
-                run_aur_helper "$INSTALL_MGR" -Syu --needed --noconfirm ${AUR_EXTRA_FLAGS[@]+"${AUR_EXTRA_FLAGS[@]}"} "${PKG_LIST[@]}"
-            else
-                if ! run_aur_helper "$INSTALL_MGR" -S --needed --noconfirm ${AUR_EXTRA_FLAGS[@]+"${AUR_EXTRA_FLAGS[@]}"} "${PKG_LIST[@]}"; then
-                    echo "[paithosh] Retrying $INSTALL_MGR with full system sync (-Syu)..."
+                ;;
+            paru|yay)
+                declare -a AUR_EXTRA_FLAGS=()
+                if [[ ! -t 0 ]]; then
+                    if [[ "$INSTALL_MGR" == "paru" ]]; then
+                        AUR_EXTRA_FLAGS+=(--skipreview)
+                    else
+                        AUR_EXTRA_FLAGS+=(--answerdiff None --answerclean None)
+                    fi
+                fi
+                if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
                     run_aur_helper "$INSTALL_MGR" -Syu --needed --noconfirm ${AUR_EXTRA_FLAGS[@]+"${AUR_EXTRA_FLAGS[@]}"} "${PKG_LIST[@]}"
+                else
+                    if ! run_aur_helper "$INSTALL_MGR" -S --needed --noconfirm ${AUR_EXTRA_FLAGS[@]+"${AUR_EXTRA_FLAGS[@]}"} "${PKG_LIST[@]}"; then
+                        echo "[paithosh] Retrying $INSTALL_MGR with full system sync (-Syu)..."
+                        run_aur_helper "$INSTALL_MGR" -Syu --needed --noconfirm ${AUR_EXTRA_FLAGS[@]+"${AUR_EXTRA_FLAGS[@]}"} "${PKG_LIST[@]}"
+                    fi
                 fi
-            fi
-            ;;
-        dnf|dnf5)
-            if [[ "$NEED_FEDORA_COPR" == "true" ]]; then
-                echo "[paithosh] Enabling Fedora COPR lionheartp/Hyprland..."
-                run_privileged sh -c 'mgr="$1"; shift; "$mgr" copr enable -y lionheartp/Hyprland && exec "$mgr" install -y -- "$@"' _ "$PKG_MGR" "${PKG_LIST[@]}"
-            else
-                run_privileged "$PKG_MGR" install -y -- "${PKG_LIST[@]}"
-            fi
-            ;;
-        apt)
-            run_privileged env DEBIAN_FRONTEND=noninteractive sh -c 'apt-get update && exec apt-get install -y -- "$@"' _ "${PKG_LIST[@]}"
-            ;;
-        *)
-            echo "[paithosh] Unsupported package manager '$PKG_MGR' — cannot install: ${PKG_LIST[*]}" >&2
-            exit 1
-            ;;
-    esac
+                ;;
+            dnf|dnf5)
+                if [[ "$NEED_FEDORA_COPR" == "true" ]]; then
+                    echo "[paithosh] Enabling Fedora COPR lionheartp/Hyprland..."
+                    run_privileged sh -c 'mgr="$1"; shift; "$mgr" copr enable -y lionheartp/Hyprland && exec "$mgr" install -y -- "$@"' _ "$PKG_MGR" "${PKG_LIST[@]}"
+                else
+                    run_privileged "$PKG_MGR" install -y -- "${PKG_LIST[@]}"
+                fi
+                ;;
+            apt)
+                run_privileged env DEBIAN_FRONTEND=noninteractive sh -c 'apt-get update && exec apt-get install -y -- "$@"' _ "${PKG_LIST[@]}"
+                ;;
+            *)
+                echo "[paithosh] Unsupported package manager '$PKG_MGR' — cannot install: ${PKG_LIST[*]}" >&2
+                exit 1
+                ;;
+        esac
+    fi
+
+    if [[ "$INSTALL_OTD" == "true" ]]; then
+        if [[ "$FAMILY" == "fedora" || "$FAMILY" == "debian" ]]; then
+            install_opentabletdriver_release "$FAMILY" "$PKG_MGR"
+        fi
+        enable_opentabletdriver_service
+    fi
 
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Verify installed packages: ${PKG_LIST[*]}"
+        echo "[dry-run] Verify installed packages: ${ORIG_PKG_LIST[*]}"
     else
-        verify_installed_packages "${PKG_LIST[@]}"
+        verify_installed_packages "${ORIG_PKG_LIST[@]}"
     fi
 else
     echo "[paithosh] No packages selected for installation."
