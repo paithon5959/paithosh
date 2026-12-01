@@ -195,9 +195,43 @@ struct AppStreamApp {
     name: String,
     summary: String,
     version: String,
+    release_ts: i64,
     remote: String,
     category: String,
 }
+
+const POPULAR_FLATPAK_IDS: &[&str] = &[
+    "org.videolan.VLC",
+    "com.obsproject.Studio",
+    "org.mozilla.firefox",
+    "com.brave.Browser",
+    "com.spotify.Client",
+    "com.discordapp.Discord",
+    "com.valvesoftware.Steam",
+    "org.blender.Blender",
+    "org.gimp.GIMP",
+    "md.obsidian.Obsidian",
+    "org.telegram.desktop",
+    "com.visualstudio.code",
+    "com.github.tchx84.Flatseal",
+    "org.libreoffice.LibreOffice",
+    "org.kde.krita",
+    "org.qbittorrent.qBittorrent",
+    "org.audacityteam.Audacity",
+    "com.usebottles.bottles",
+    "org.prismlauncher.PrismLauncher",
+    "io.mpv.Mpv",
+    "org.inkscape.Inkscape",
+    "org.kde.kdenlive",
+    "com.heroicgameslauncher.hgl",
+    "app.zen_browser.zen",
+    "fr.handbrake.ghb",
+    "org.mozilla.Thunderbird",
+    "com.bitwarden.desktop",
+    "io.missioncenter.MissionCenter",
+    "com.mattjakeman.ExtensionManager",
+    "it.mijorus.gearlever",
+];
 
 fn print_help() {
     println!(
@@ -205,13 +239,15 @@ fn print_help() {
          USAGE:\n\
            paithosh software <ACTION> [ARGS...]\n\n\
          ACTIONS:\n\
-           info                                        Show distro, package manager, flatpak & module paths\n\
-           modules [--repo <path>]                     List Paithosh modules with dependency probe status\n\
-           list [--source all|modules|flatpak|system]  List installed software across sources\n\
-           search <query> [--source ...] [--limit N]   Search modules, Flatpak, and system packages\n\
-           install --source <src> <id> [OPTIONS]       Install module, Flatpak app, or system package\n\
-           remove --source <src> <id> [OPTIONS]        Remove module, Flatpak app, or system package\n\
-           --self-test                                 Run built-in validation & parser checks"
+           info                                              Show distro, package manager, flatpak & module paths\n\
+           modules [--repo <path>]                           List Paithosh modules with dependency probe status\n\
+           list [--source all|modules|flatpak|system]        List installed software across sources\n\
+           featured [--source ...] [--sort popular|updated|name] [--limit N]\n\
+                                                             List featured/popular apps for Discover\n\
+           search <query> [--source ...] [--limit N]         Search modules, Flatpak, and system packages\n\
+           install --source <src> <id> [OPTIONS]             Install module, Flatpak app, or system package\n\
+           remove --source <src> <id> [OPTIONS]              Remove module, Flatpak app, or system package\n\
+           --self-test                                       Run built-in validation & parser checks"
     );
 }
 
@@ -762,7 +798,7 @@ pub fn parse_flatpak_list(raw: &str) -> Vec<SoftwareItem> {
             source: "flatpak".to_string(),
             origin: full_origin,
             installed: true,
-            icon: "grid".to_string(),
+            icon: id.to_string(),
             category: "Flatpak".to_string(),
             missing_packages: Vec::new(),
             keywords: String::new(),
@@ -1166,12 +1202,15 @@ fn parse_appstream_xml(xml: &str, remote: &str) -> Vec<AppStreamApp> {
             continue;
         }
         let summary = extract_tag_text_first(block, "summary");
-        let version = if let Some(rel_idx) = block.find("<release ") {
+        let (version, release_ts) = if let Some(rel_idx) = block.find("<release ") {
             let rel_slice = &block[rel_idx..];
             let end_tag = rel_slice.find('>').unwrap_or(rel_slice.len().min(200));
-            extract_attr(&rel_slice[..end_tag], "version")
+            let header = &rel_slice[..end_tag];
+            let ver = extract_attr(header, "version");
+            let ts = extract_attr(header, "timestamp").parse::<i64>().unwrap_or(0);
+            (ver, ts)
         } else {
-            String::new()
+            (String::new(), 0)
         };
         let category = extract_tag_text_first(block, "category");
         apps.push(AppStreamApp {
@@ -1179,6 +1218,7 @@ fn parse_appstream_xml(xml: &str, remote: &str) -> Vec<AppStreamApp> {
             name,
             summary,
             version,
+            release_ts,
             remote: remote.to_string(),
             category: if category.is_empty() {
                 "Flatpak".to_string()
@@ -1311,7 +1351,7 @@ pub fn parse_flatpak_search_cli(raw: &str, installed_ids: &HashSet<String>, limi
             source: "flatpak".to_string(),
             origin: origin.to_string(),
             installed: installed_ids.contains(id),
-            icon: "grid".to_string(),
+            icon: id.to_string(),
             category: "Flatpak".to_string(),
             missing_packages: Vec::new(),
             keywords: String::new(),
@@ -1365,7 +1405,7 @@ fn search_flatpaks(query: &str, installed_ids: &HashSet<String>, limit: usize) -
                             source: "flatpak".to_string(),
                             origin: app.remote,
                             installed: installed_ids.contains(&app.id),
-                            icon: "grid".to_string(),
+                            icon: app.id.clone(),
                             category: app.category,
                             missing_packages: Vec::new(),
                             keywords: String::new(),
@@ -2100,6 +2140,171 @@ fn action_search(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     }
 }
 
+fn popularity_rank(id: &str) -> usize {
+    POPULAR_FLATPAK_IDS
+        .iter()
+        .position(|p| p.eq_ignore_ascii_case(id))
+        .unwrap_or(usize::MAX)
+}
+
+fn rank_featured_flatpaks(
+    apps: Vec<AppStreamApp>,
+    installed_ids: &HashSet<String>,
+    sort: &str,
+    limit: usize,
+) -> Vec<SoftwareItem> {
+    let mut deduped: Vec<AppStreamApp> = Vec::new();
+    let mut seen = HashSet::new();
+    for app in apps {
+        if seen.insert(app.id.to_lowercase()) {
+            deduped.push(app);
+        }
+    }
+
+    match sort {
+        "updated" => {
+            deduped.sort_by(|a, b| {
+                b.release_ts
+                    .cmp(&a.release_ts)
+                    .then_with(|| popularity_rank(&a.id).cmp(&popularity_rank(&b.id)))
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        }
+        "name" => {
+            // Prefer curated popular apps when sorting A-Z so users see recognizable titles first
+            let mut curated: Vec<AppStreamApp> = deduped
+                .iter()
+                .filter(|a| popularity_rank(&a.id) != usize::MAX)
+                .cloned()
+                .collect();
+            if curated.len() >= limit {
+                deduped = curated;
+            } else {
+                let mut curated_ids: HashSet<String> =
+                    curated.iter().map(|a| a.id.clone()).collect();
+                for app in deduped {
+                    if curated.len() >= limit {
+                        break;
+                    }
+                    if !app.summary.is_empty() && curated_ids.insert(app.id.clone()) {
+                        curated.push(app);
+                    }
+                }
+                deduped = curated;
+            }
+            deduped.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        }
+        _ => {
+            // "popular" (default)
+            deduped.sort_by(|a, b| {
+                popularity_rank(&a.id)
+                    .cmp(&popularity_rank(&b.id))
+                    .then_with(|| b.release_ts.cmp(&a.release_ts))
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        }
+    }
+
+    deduped
+        .into_iter()
+        .take(limit)
+        .map(|app| SoftwareItem {
+            id: app.id.clone(),
+            name: app.name,
+            summary: app.summary,
+            version: app.version,
+            source: "flatpak".to_string(),
+            origin: app.remote,
+            installed: installed_ids.contains(&app.id),
+            icon: app.id,
+            category: app.category,
+            missing_packages: Vec::new(),
+            keywords: String::new(),
+        })
+        .collect()
+}
+
+fn featured_flatpaks(installed_ids: &HashSet<String>, sort: &str, limit: usize) -> Vec<SoftwareItem> {
+    let files = find_local_appstream_files();
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let mut all_apps = Vec::new();
+    for (remote, path) in files {
+        let Some(xml) = read_appstream_text(&path) else {
+            continue;
+        };
+        all_apps.extend(parse_appstream_xml(&xml, &remote));
+    }
+    rank_featured_flatpaks(all_apps, installed_ids, sort, limit)
+}
+
+fn action_featured(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
+    let mut source = "all".to_string();
+    let mut sort = "popular".to_string();
+    let mut limit: usize = 18;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--source" if i + 1 < args.len() => {
+                source = args[i + 1].to_lowercase();
+                i += 2;
+            }
+            "--sort" if i + 1 < args.len() => {
+                sort = args[i + 1].to_lowercase();
+                i += 2;
+            }
+            "--limit" if i + 1 < args.len() => {
+                if let Ok(n) = args[i + 1].parse::<usize>() {
+                    limit = n.clamp(1, 60);
+                }
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+
+    let distro = detect_distro();
+    let mut results = Vec::new();
+
+    if source == "all" || source == "modules" {
+        let mods = collect_modules(repo_root, runtime_dir, &distro);
+        results.extend(modules_to_items(&mods, false));
+    }
+
+    if source == "all" || source == "flatpak" {
+        let fp_installed: HashSet<String> = list_installed_flatpaks()
+            .into_iter()
+            .map(|it| it.id)
+            .collect();
+        let remaining = limit.saturating_sub(results.len()).max(1);
+        results.extend(featured_flatpaks(&fp_installed, &sort, remaining));
+    }
+
+    if source == "system" {
+        let mut sys = list_installed_system_apps(&distro);
+        sys.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        sys.truncate(limit);
+        results.extend(sys);
+    }
+
+    if sort == "name" {
+        results.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
+    results.truncate(limit);
+
+    match serde_json::to_string(&results) {
+        Ok(s) => {
+            println!("{s}");
+            0
+        }
+        Err(e) => {
+            eprintln!("paithosh software: serialization failed: {e}");
+            1
+        }
+    }
+}
+
 fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let mut source = String::new();
     let mut id = String::new();
@@ -2353,6 +2558,7 @@ pub fn run(args: &[String]) -> i32 {
         "info" => action_info(&repo_root, &runtime_dir),
         "modules" => action_modules(&repo_root, &runtime_dir),
         "list" => action_list(&forwarded[1..], &repo_root, &runtime_dir),
+        "featured" => action_featured(&forwarded[1..], &repo_root, &runtime_dir),
         "search" => action_search(&forwarded[1..], &repo_root, &runtime_dir),
         "install" => action_install(&forwarded[1..], &repo_root, &runtime_dir),
         "remove" => action_remove(&forwarded[1..], &runtime_dir),
@@ -2513,5 +2719,47 @@ mod tests {
         safe_remove_module_dir(&runtime, "sample", false).unwrap();
         assert!(!dest.exists());
         let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn ranks_featured_flatpaks_by_popular_updated_and_name() {
+        let xml = r#"
+        <components version="0.8">
+          <component type="desktop-application">
+            <id>org.example.Zebra</id>
+            <name>Zebra</name>
+            <summary>Newest release</summary>
+            <releases><release version="2.0" timestamp="1760000000"/></releases>
+          </component>
+          <component type="desktop-application">
+            <id>org.videolan.VLC</id>
+            <name>VLC</name>
+            <summary>Media player</summary>
+            <releases><release version="3.0.21" timestamp="1710000000"/></releases>
+          </component>
+          <component type="desktop-application">
+            <id>org.blender.Blender</id>
+            <name>Blender</name>
+            <summary>3D creation suite</summary>
+            <releases><release version="4.3" timestamp="1740000000"/></releases>
+          </component>
+        </components>"#;
+        let apps = parse_appstream_xml(xml, "flathub");
+        assert_eq!(apps.len(), 3);
+        let inst: HashSet<String> = ["org.videolan.VLC".to_string()].into_iter().collect();
+
+        let by_pop = rank_featured_flatpaks(apps.clone(), &inst, "popular", 10);
+        assert_eq!(by_pop[0].id, "org.videolan.VLC");
+        assert!(by_pop[0].installed);
+        assert_eq!(by_pop[1].id, "org.blender.Blender");
+
+        let by_upd = rank_featured_flatpaks(apps.clone(), &inst, "updated", 10);
+        assert_eq!(by_upd[0].id, "org.example.Zebra");
+        assert_eq!(by_upd[1].id, "org.blender.Blender");
+
+        let by_name = rank_featured_flatpaks(apps, &inst, "name", 10);
+        assert_eq!(by_name[0].name, "Blender");
+        assert_eq!(by_name[1].name, "VLC");
+        assert_eq!(by_name[2].name, "Zebra");
     }
 }

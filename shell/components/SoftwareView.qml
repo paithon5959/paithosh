@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import Quickshell
+import Quickshell.Widgets
 import ".."
 import "common"
 import "../services"
@@ -16,10 +18,11 @@ FocusScope {
     property string activeSection: "modules"
     property string sourceFilter: "all" // "all" | "modules" | "flatpak" | "system"
     property string searchQuery: ""
+    property bool sourcesExpanded: true
 
     // Root-hoisted confirmation modal state (z: 82, r: 14)
     property bool modalOpen: false
-    property string modalKind: "" // "deps" | "remove"
+    property string modalKind: "" // "install" | "deps" | "remove"
     property var modalItem: null
     property bool modalDetailsOpen: false
     property bool modalPurgeData: false
@@ -53,19 +56,21 @@ FocusScope {
     }
 
     readonly property string sectionTitle: {
-        if (activeSection === "discover") return "Discover Software";
-        if (activeSection === "installed") return "Installed Software";
+        if (activeSection === "discover") return "Discover";
+        if (activeSection === "installed") return "Installed";
         return "Paithosh Modules";
     }
 
     readonly property string sectionSubtitle: {
         if (activeSection === "discover") {
-            return SoftwareService.searching
-                ? "Searching across sources..."
-                : (searchQuery.trim() === "" ? "Search Paithosh, Flatpak, and system packages" : (SoftwareService.searchResults.length + " results"));
+            if (SoftwareService.searching) return "Searching across sources...";
+            if (searchQuery.trim() !== "") return SoftwareService.searchResults.length + " results";
+            if (SoftwareService.loadingFeatured) return "Loading featured apps...";
+            return "Popular apps across " + (sourceFilter === "all" ? "all sources" : sourceDisplayName(sourceFilter));
         }
         if (activeSection === "installed") {
-            return filteredInstalled.length + (filteredInstalled.length === 1 ? " item" : " items");
+            if (SoftwareService.loadingInstalled && SoftwareService.installedItems.length === 0) return "Loading installed apps...";
+            return filteredInstalled.length + (filteredInstalled.length === 1 ? " installed item" : " installed items");
         }
         return installedModuleCount + " of " + totalModuleCount + " installed";
     }
@@ -117,6 +122,25 @@ FocusScope {
         SoftwareService.installItem(item.source, item.id, { origin: item.origin || "" }, null);
     }
 
+    function requestInstallCard(item) {
+        if (!item || SoftwareService.isBusy) return;
+        if (item.installed) {
+            if (item.source === "modules") ModuleApi.openModule(item.id, null);
+            else requestRemoveItem(item.source, item);
+            return;
+        }
+        if (item.source === "modules") {
+            const mod = ModuleService.getCatalogModule(item.id) || item;
+            requestInstallModule(mod);
+            return;
+        }
+        modalItem = item;
+        modalKind = "install";
+        modalDetailsOpen = false;
+        modalPurgeData = false;
+        modalOpen = true;
+    }
+
     function requestRemoveItem(source, item) {
         if (!item || SoftwareService.isBusy) return;
         modalItem = Object.assign({ source: source }, item);
@@ -134,6 +158,8 @@ FocusScope {
         modalOpen = false;
         if (kind === "deps") {
             SoftwareService.installItem("modules", item.id, {}, null);
+        } else if (kind === "install") {
+            SoftwareService.installItem(item.source || "flatpak", item.id, { origin: item.origin || "" }, null);
         } else if (kind === "remove") {
             SoftwareService.removeItem(item.source || "modules", item.id, { purgeData: purge }, null);
         }
@@ -146,19 +172,30 @@ FocusScope {
     function refreshCurrent() {
         SoftwareService.refreshInfo();
         ModuleService.refresh(null);
-        SoftwareService.refreshInstalled("all");
-        if (activeSection === "discover" && searchQuery.trim() !== "") {
-            SoftwareService.search(searchQuery, sourceFilter, 32);
+        if (activeSection === "installed") {
+            SoftwareService.refreshInstalled("all");
+        } else if (activeSection === "discover") {
+            if (searchQuery.trim() !== "") {
+                SoftwareService.search(searchQuery, sourceFilter, 32);
+            } else {
+                SoftwareService.refreshFeatured(sourceFilter, SoftwareService.discoverSort, 18);
+            }
         }
     }
 
     Component.onCompleted: {
         SoftwareService.refreshInfo();
         ModuleService.refresh(null);
-        SoftwareService.refreshInstalled("all");
         if (root.shellState && root.shellState.softwareFocusModule !== "") {
             activeSection = "modules";
         }
+    }
+
+    Component.onDestruction: {
+        searchDebounce.stop();
+        modalOpen = false;
+        modalItem = null;
+        SoftwareService.releaseViewCaches();
     }
 
     Connections {
@@ -184,10 +221,13 @@ FocusScope {
     }
 
     onActiveSectionChanged: {
+        contentFlick.contentY = 0;
         if (activeSection === "discover") {
             const q = searchQuery.trim();
             if (q !== "" && SoftwareService.lastQuery !== q) {
                 SoftwareService.search(q, sourceFilter, 32);
+            } else if (q === "" && SoftwareService.featuredItems.length === 0 && !SoftwareService.loadingFeatured) {
+                SoftwareService.refreshFeatured(sourceFilter, SoftwareService.discoverSort, 18);
             }
         } else if (activeSection === "installed" && SoftwareService.installedItems.length === 0 && !SoftwareService.loadingInstalled) {
             SoftwareService.refreshInstalled("all");
@@ -196,8 +236,12 @@ FocusScope {
 
     onSourceFilterChanged: {
         SoftwareService.activeSourceFilter = sourceFilter;
-        if (activeSection === "discover" && searchQuery.trim() !== "") {
-            SoftwareService.search(searchQuery, sourceFilter, 32);
+        if (activeSection === "discover") {
+            if (searchQuery.trim() !== "") {
+                SoftwareService.search(searchQuery, sourceFilter, 32);
+            } else {
+                SoftwareService.refreshFeatured(sourceFilter, SoftwareService.discoverSort, 18);
+            }
         }
     }
 
@@ -220,15 +264,200 @@ FocusScope {
         }
     }
 
+    // Settings-matched compact button
+    component SoftBtn: Rectangle {
+        id: sb
+        property string text: ""
+        property string iconName: ""
+        property bool ghost: false
+        property bool active: false
+        property bool danger: false
+        property bool busy: false
+        signal clicked()
+
+        implicitWidth: sbRow.implicitWidth + 24
+        implicitHeight: 30
+        radius: 8
+        clip: true
+        opacity: enabled ? 1.0 : 0.42
+        color: {
+            if (danger && active) return sbMouse.containsMouse ? Qt.darker(Theme.danger, 1.12) : Theme.danger;
+            if (active) return sbMouse.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent;
+            if (danger) return sbMouse.containsMouse ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.20) : Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10);
+            if (ghost) return sbMouse.containsMouse ? Theme.cardHover : "transparent";
+            return sbMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised;
+        }
+        border.width: (active || ghost) ? 0 : 1
+        border.color: danger ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35) : Theme.borderSubtle
+        scale: (enabled && sbMouse.pressed) ? 0.94 : 1.0
+
+        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+        RowLayout {
+            id: sbRow
+            anchors.centerIn: parent
+            spacing: (sb.iconName !== "" && sb.text !== "") ? 6 : 0
+            SvgIcon {
+                visible: sb.iconName !== ""
+                sourceName: sb.iconName
+                iconSize: 13
+                color: (sb.active && !sb.danger) ? Theme.accentFg : (sb.danger ? (sb.active ? "#ffffff" : Theme.dangerText) : Theme.text)
+            }
+            Text {
+                visible: sb.text !== ""
+                text: sb.text
+                color: (sb.active && !sb.danger) ? Theme.accentFg : (sb.danger ? (sb.active ? "#ffffff" : Theme.dangerText) : Theme.text)
+                font.family: Theme.fontSans
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+        }
+
+        MouseArea {
+            id: sbMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: sb.clicked()
+        }
+    }
+
+    component SoftAppIcon: Item {
+        id: sai
+        property var itemData: null
+        property bool accentTint: false
+        implicitWidth: 22
+        implicitHeight: 22
+        width: 22
+        height: 22
+
+        readonly property bool isModule: Boolean(itemData && itemData.source === "modules")
+        readonly property string rawIcon: (itemData && itemData.icon) ? String(itemData.icon) : ""
+        readonly property string resolvedPath: (!isModule && rawIcon !== "") ? Quickshell.iconPath(rawIcon, true) : ""
+
+        IconImage {
+            anchors.fill: parent
+            implicitSize: 22
+            mipmap: true
+            source: sai.resolvedPath
+            visible: sai.resolvedPath !== ""
+        }
+
+        SvgIcon {
+            anchors.centerIn: parent
+            sourceName: sai.isModule
+                ? (sai.rawIcon !== "" ? sai.rawIcon : "layers")
+                : (sai.itemData && sai.itemData.source === "flatpak" ? "grid" : "settings")
+            iconSize: 16
+            color: sai.accentTint ? Theme.accent : Theme.textSub
+            visible: sai.resolvedPath === ""
+        }
+    }
+
+    // Settings Home PresetCard-matched featured software card (3-column grid)
+    component FeaturedAppCard: Rectangle {
+        id: fac
+        required property var itemData
+        signal triggered()
+
+        readonly property bool isItemBusy: SoftwareService.isBusy
+            && SoftwareService.busySource === itemData.source
+            && SoftwareService.busyId === itemData.id
+
+        Layout.fillWidth: true
+        implicitHeight: 78
+        radius: 11
+        clip: true
+        color: facMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+        border.width: itemData.installed ? 1.5 : 1
+        border.color: facMouse.containsMouse
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50)
+            : (itemData.installed ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle)
+        scale: (enabled && facMouse.pressed) ? 0.98 : 1.0
+
+        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 11
+            spacing: 5
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 7
+
+                SoftAppIcon {
+                    itemData: fac.itemData
+                    accentTint: Boolean(fac.itemData && fac.itemData.installed)
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: (fac.itemData && (fac.itemData.name || fac.itemData.id)) || ""
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    visible: Boolean(fac.itemData && (fac.itemData.installed || fac.itemData.source === "modules" || fac.isItemBusy))
+                    implicitWidth: facBadge.implicitWidth + 10
+                    height: 18
+                    radius: 9
+                    clip: true
+                    color: fac.isItemBusy
+                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.18)
+                        : (fac.itemData && fac.itemData.installed
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                            : Theme.pillBg)
+
+                    Text {
+                        id: facBadge
+                        anchors.centerIn: parent
+                        text: fac.isItemBusy ? "..." : (fac.itemData && fac.itemData.installed ? "Installed" : "Module")
+                        color: fac.isItemBusy ? Theme.info : (fac.itemData && fac.itemData.installed ? Theme.accent : Theme.textMuted)
+                        font.family: Theme.fontSans
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: (fac.itemData && (fac.itemData.summary || fac.itemData.id)) || ""
+                color: Theme.textSub
+                font.family: Theme.fontSans
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+        }
+
+        MouseArea {
+            id: facMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: fac.triggered()
+        }
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
         // ============================================================
-        // Left Sidebar (224px, Theme.pillBg)
+        // Left Sidebar (248px, Theme.pillBg — matching SettingsView)
         // ============================================================
         Rectangle {
-            Layout.preferredWidth: 224
+            Layout.preferredWidth: 248
             Layout.fillHeight: true
             color: Theme.pillBg
             clip: true
@@ -241,1074 +470,1107 @@ FocusScope {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 6
+                anchors.margins: 14
+                spacing: 10
 
-                Text {
-                    Layout.leftMargin: 8
-                    Layout.topMargin: 2
-                    Layout.bottomMargin: 4
-                    text: "SOFTWARE"
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    font.letterSpacing: 0.6
-                }
+                // Header block (matches SettingsView avatar/title header)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
 
-                Repeater {
-                    model: [
-                        { key: "modules", label: "Paithosh Modules", icon: "layers", count: root.installedModuleCount + "/" + root.totalModuleCount },
-                        { key: "discover", label: "Discover", icon: "search", count: "" },
-                        { key: "installed", label: "Installed", icon: "grid", count: SoftwareService.installedItems.length > 0 ? String(SoftwareService.installedItems.length) : "" }
-                    ]
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool isActive: root.activeSection === modelData.key
+                    Rectangle {
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: Theme.accent
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "download"
+                            iconSize: 16
+                            color: Theme.accentFg
+                        }
+                    }
+
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        height: 38
-                        radius: 9
-                        clip: true
-                        color: isActive
-                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                            : (navMouse.containsMouse ? Theme.cardBg : "transparent")
-                        scale: navMouse.pressed ? 0.97 : 1.0
+                        Layout.minimumWidth: 0
+                        spacing: 0
 
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 3
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            height: isActive ? 15 : 0
-                            radius: 2
-                            color: Theme.accent
-                            opacity: isActive ? 1.0 : 0.0
-                            Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: "Software"
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
                         }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            spacing: 9
-
-                            SvgIcon {
-                                sourceName: modelData.icon
-                                iconSize: 15
-                                color: isActive ? Theme.accent : Theme.textSub
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: modelData.label
-                                color: isActive ? Theme.text : Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                font.weight: isActive ? Font.DemiBold : Font.Medium
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                visible: modelData.count !== ""
-                                text: modelData.count
-                                color: isActive ? Theme.accent : Theme.textMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
-                        }
-
-                        MouseArea {
-                            id: navMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.activeSection = modelData.key
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: SoftwareService.infoLoaded
+                                ? (SoftwareService.info.hasFlatpak ? "Modules • Flatpak • System" : "Modules • System")
+                                : "Checking sources..."
+                            color: Theme.textMuted
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
                         }
                     }
                 }
 
-                // Source Filter Section (active on Discover & Installed)
-                Item {
+                // Sidebar Search Box (matches "Find a setting" in SettingsView)
+                Rectangle {
                     Layout.fillWidth: true
-                    Layout.topMargin: 8
-                    implicitHeight: (root.activeSection === "discover" || root.activeSection === "installed") ? filterCol.implicitHeight : 0
-                    opacity: (root.activeSection === "discover" || root.activeSection === "installed") ? 1.0 : 0.0
-                    visible: implicitHeight > 0.5 || opacity > 0.01
+                    height: 34
+                    radius: 9
                     clip: true
+                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, searchInput.activeFocus ? 0.10 : 0.06)
+                    border.width: 1
+                    border.color: searchInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
 
-                    Behavior on implicitHeight { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-                    ColumnLayout {
-                        id: filterCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        spacing: 4
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        spacing: 7
 
-                        Text {
-                            Layout.leftMargin: 8
-                            Layout.bottomMargin: 2
-                            text: "SOURCES"
-                            color: Theme.textMuted
-                            font.family: Theme.fontSans
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.6
+                        SvgIcon {
+                            sourceName: "search"
+                            iconSize: 14
+                            color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
                         }
 
-                        Repeater {
-                            model: [
-                                { key: "all", label: "All Sources" },
-                                { key: "modules", label: "Paithosh" },
-                                { key: "flatpak", label: "Flatpak" },
-                                { key: "system", label: "System Apps" }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool selected: root.sourceFilter === modelData.key
-                                Layout.fillWidth: true
-                                height: 32
-                                radius: 8
-                                clip: true
-                                color: selected
-                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
-                                    : (srcMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04) : "transparent")
-                                border.width: selected ? 1 : 0
-                                border.color: Theme.borderSubtle
-                                scale: srcMouse.pressed ? 0.97 : 1.0
+                        AnimatedTextInput {
+                            id: searchInput
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.fillHeight: true
+                            verticalAlignment: TextInput.AlignVCenter
+                            textColor: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            clip: true
+                            selectByMouse: true
+                            onTextChanged: {
+                                root.searchQuery = text;
+                                if (root.activeSection === "discover") {
+                                    searchDebounce.restart();
+                                }
+                            }
+                            Keys.onReturnPressed: {
+                                if (root.activeSection === "discover") {
+                                    searchDebounce.stop();
+                                    SoftwareService.search(root.searchQuery, root.sourceFilter, 32);
+                                }
+                            }
 
-                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: root.activeSection === "discover" ? "Find software..." : "Filter..."
+                                color: Theme.textMuted
+                                font: searchInput.font
+                                visible: searchInput.text.length === 0 && searchInput.preeditText.length === 0
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Rectangle {
+                            width: searchInput.text !== "" ? 18 : 0
+                            height: 18
+                            radius: 6
+                            clip: true
+                            opacity: searchInput.text !== "" ? 1.0 : 0.0
+                            visible: width > 0.5 || opacity > 0.01
+                            color: clearMouse.containsMouse ? Theme.cardHover : "transparent"
+                            scale: clearMouse.pressed ? 0.90 : 1.0
+                            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                            SvgIcon { anchors.centerIn: parent; sourceName: "close"; iconSize: 10; color: Theme.textSub }
+
+                            MouseArea {
+                                id: clearMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    searchInput.text = "";
+                                    root.searchQuery = "";
+                                    SoftwareService.clearSearch();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Navigation List (unified ListView matching SettingsView)
+                ListView {
+                    id: navList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 0
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: [
+                        { key: "modules", label: "Paithosh Modules", kind: "section", sub: false, hasChildren: false },
+                        { key: "discover", label: "Discover", kind: "section", sub: false, hasChildren: false },
+                        { key: "installed", label: "Installed", kind: "section", sub: false, hasChildren: false },
+                        { key: "sources", label: "Sources", kind: "group", sub: false, hasChildren: true },
+                        { key: "all", label: "All Sources", kind: "source", sub: true, hasChildren: false },
+                        { key: "modules", label: "Paithosh", kind: "source", sub: true, hasChildren: false },
+                        { key: "flatpak", label: "Flatpak", kind: "source", sub: true, hasChildren: false },
+                        { key: "system", label: "System Apps", kind: "source", sub: true, hasChildren: false }
+                    ]
+
+                    delegate: Item {
+                        id: navDelegate
+                        required property var modelData
+                        readonly property bool isSourceSub: modelData.kind === "source"
+                        readonly property bool isGroupRow: modelData.kind === "group"
+                        readonly property bool isVisible: isSourceSub ? root.sourcesExpanded : true
+                        readonly property bool isActive: {
+                            if (modelData.kind === "section") return root.activeSection === modelData.key;
+                            if (isSourceSub) return (root.activeSection === "discover" || root.activeSection === "installed") && root.sourceFilter === modelData.key;
+                            return false;
+                        }
+                        readonly property string badgeText: {
+                            if (modelData.key === "modules" && modelData.kind === "section") {
+                                return root.installedModuleCount + "/" + root.totalModuleCount;
+                            }
+                            if (modelData.key === "installed" && modelData.kind === "section" && SoftwareService.installedItems.length > 0) {
+                                return String(SoftwareService.installedItems.length);
+                            }
+                            return "";
+                        }
+
+                        width: navList.width
+                        height: isVisible ? (modelData.sub ? 32 : 36) : 0
+                        visible: height > 0
+                        clip: true
+
+                        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.topMargin: 1
+                            anchors.bottomMargin: 1
+                            radius: 8
+                            clip: true
+                            color: navDelegate.isActive ? Theme.cardHover : (navMouse.containsMouse ? Theme.cardBg : "transparent")
+                            scale: navMouse.pressed ? 0.96 : 1.0
+                            Behavior on color { ColorAnimation { duration: 140 } }
+                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                            Rectangle {
+                                width: 3
+                                height: navDelegate.modelData.sub ? 16 : 18
+                                radius: 2
+                                anchors.left: parent.left
+                                anchors.leftMargin: navDelegate.modelData.sub ? 14 : 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.accent
+                                opacity: navDelegate.isActive ? 1.0 : 0.0
+                                Behavior on opacity { NumberAnimation { duration: 160 } }
+                            }
+
+                            Rectangle {
+                                visible: navDelegate.modelData.sub
+                                width: 1
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 15
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: navDelegate.modelData.sub ? 26 : 12
+                                anchors.rightMargin: 8
+                                spacing: 6
 
                                 Text {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: modelData.label
-                                    color: selected ? Theme.text : Theme.textSub
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: navDelegate.modelData.label
                                     font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    font.weight: selected ? Font.DemiBold : Font.Normal
+                                    font.pixelSize: navDelegate.modelData.sub ? 12 : 13
+                                    font.weight: navDelegate.isActive ? Font.DemiBold : Font.Normal
+                                    color: navDelegate.isActive ? Theme.text : Theme.textSub
                                     elide: Text.ElideRight
                                 }
 
-                                MouseArea {
-                                    id: srcMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.sourceFilter = modelData.key
+                                Text {
+                                    visible: navDelegate.badgeText !== ""
+                                    text: navDelegate.badgeText
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                }
+
+                                SvgIcon {
+                                    visible: navDelegate.modelData.hasChildren === true
+                                    sourceName: "chevron-right"
+                                    iconSize: 13
+                                    color: Theme.textMuted
+                                    rotation: root.sourcesExpanded ? 90 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                }
+                            }
+
+                            MouseArea {
+                                id: navMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (navDelegate.isGroupRow) {
+                                        root.sourcesExpanded = !root.sourcesExpanded;
+                                    } else if (navDelegate.isSourceSub) {
+                                        root.sourceFilter = navDelegate.modelData.key;
+                                        if (root.activeSection === "modules") {
+                                            root.activeSection = "discover";
+                                        }
+                                    } else {
+                                        root.activeSection = navDelegate.modelData.key;
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                Item { Layout.fillHeight: true }
-
-                // Monochrome Footer Summary + Link to System Updates
+                // Clean single nav-like footer action (matches SettingsView "About")
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: footerCol.implicitHeight + 20
-                    radius: 11
-                    clip: true
-                    color: Theme.cardBg
-                    border.width: 1
-                    border.color: Theme.borderSubtle
+                    height: 36
+                    radius: 9
+                    color: updNavMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04) : "transparent"
+                    scale: updNavMouse.pressed ? 0.98 : 1.0
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
-                    ColumnLayout {
-                        id: footerCol
+                    RowLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
+                        anchors.leftMargin: 13
+                        anchors.rightMargin: 10
+                        spacing: 9
 
-                        RowLayout {
+                        SvgIcon { sourceName: "package-update"; iconSize: 15; color: Theme.textSub }
+                        Text {
                             Layout.fillWidth: true
-                            spacing: 8
-
-                            SvgIcon {
-                                sourceName: "download"
-                                iconSize: 15
-                                color: Theme.textSub
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: SoftwareService.infoLoaded
-                                    ? (SoftwareService.info.hasFlatpak ? "System & Flatpak ready" : "System apps ready")
-                                    : "Checking sources..."
-                                color: Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        PillButton {
+                            Layout.minimumWidth: 0
                             text: "System Updates"
-                            iconName: "package-update"
-                            iconSize: 13
-                            fillWidth: true
-                            fontSize: 11
-                            verticalPadding: 5
-                            radius: 8
-                            onClicked: if (root.shellState) root.shellState.openSettingsPage("updates")
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
                         }
+                        SvgIcon { sourceName: "chevron-right"; iconSize: 13; color: Theme.textMuted }
+                    }
+
+                    MouseArea {
+                        id: updNavMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: if (root.shellState) root.shellState.openSettingsPage("updates")
                     }
                 }
             }
         }
 
         // ============================================================
-        // Right Workspace (Theme.surfaceBg)
+        // Right Workspace (Theme.surfaceBg — matching SettingsView)
         // ============================================================
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
 
-            ColumnLayout {
+            Flickable {
+                id: contentFlick
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
+                anchors.margins: 20
+                contentWidth: width
+                contentHeight: contentCol.implicitHeight + 16
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
 
-                // Top Toolbar
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: 4
+                    contentItem: Rectangle {
+                        implicitWidth: 4
+                        radius: 2
+                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
+                    }
+                }
 
-                    ColumnLayout {
-                        Layout.minimumWidth: 0
-                        spacing: 1
+                ColumnLayout {
+                    id: contentCol
+                    width: contentFlick.width
+                    spacing: 12
 
-                        Text {
+                    // Page Header (clean Title + Subtitle + subtle Refresh link)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: root.sectionTitle
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 20
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: root.sectionTitle
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 20
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: root.sectionSubtitle
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
                         }
 
-                        Text {
-                            Layout.minimumWidth: 0
-                            text: root.sectionSubtitle
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
+                        SoftBtn {
+                            iconName: "refresh"
+                            text: "Refresh"
+                            ghost: true
+                            enabled: !SoftwareService.isBusy && !ModuleService.loading
+                            onClicked: root.refreshCurrent()
                         }
                     }
 
-                    Item { Layout.fillWidth: true }
+                    // Active Operation / Error / Result Banner
+                    Item {
+                        id: opBanner
+                        readonly property bool bannerVisible: SoftwareService.isBusy || SoftwareService.lastError !== "" || SoftwareService.lastMessage !== ""
+                        readonly property string bannerKind: SoftwareService.isBusy ? "info" : (SoftwareService.lastError !== "" ? "danger" : "ok")
+                        readonly property color bannerColor: bannerKind === "danger" ? Theme.danger : (bannerKind === "ok" ? Theme.ok : Theme.info)
+                        readonly property color bannerTextColor: bannerKind === "danger" ? Theme.dangerText : (bannerKind === "ok" ? Theme.ok : Theme.info)
 
-                    Rectangle {
-                        Layout.preferredWidth: 250
-                        height: 34
-                        radius: 10
+                        Layout.fillWidth: true
+                        implicitHeight: bannerVisible ? (bannerInner.implicitHeight + 16) : 0
+                        opacity: bannerVisible ? 1.0 : 0.0
+                        visible: implicitHeight > 0.5 || opacity > 0.01
                         clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, searchInput.activeFocus ? 0.11 : 0.07)
-                        border.width: 1
-                        border.color: searchInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Theme.borderSubtle
 
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                        RowLayout {
+                        Rectangle {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 8
-                            spacing: 7
+                            radius: 12
+                            clip: true
+                            color: Qt.rgba(opBanner.bannerColor.r, opBanner.bannerColor.g, opBanner.bannerColor.b, 0.12)
+                            border.width: 1
+                            border.color: Qt.rgba(opBanner.bannerColor.r, opBanner.bannerColor.g, opBanner.bannerColor.b, 0.38)
 
-                            SvgIcon {
-                                sourceName: "search"
-                                iconSize: 14
-                                color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+                            ColumnLayout {
+                                id: bannerInner
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 12 }
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    SvgIcon {
+                                        sourceName: SoftwareService.isBusy ? "download" : (SoftwareService.lastError !== "" ? "alert-triangle" : "check")
+                                        iconSize: 15
+                                        color: opBanner.bannerTextColor
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: SoftwareService.isBusy
+                                            ? SoftwareService.busyStage
+                                            : (SoftwareService.lastError !== "" ? SoftwareService.lastError : SoftwareService.lastMessage)
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        visible: SoftwareService.isBusy
+                                        text: SoftwareService.busyProgress + "%"
+                                        color: Theme.info
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    PillButton {
+                                        visible: !SoftwareService.isBusy
+                                        iconName: "close"
+                                        iconSize: 10
+                                        subtle: true
+                                        fixedWidth: 22
+                                        fixedHeight: 22
+                                        radius: 6
+                                        onClicked: {
+                                            SoftwareService.lastError = "";
+                                            SoftwareService.lastMessage = "";
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: SoftwareService.isBusy
+                                    Layout.fillWidth: true
+                                    height: 4
+                                    radius: 2
+                                    color: Theme.cardBg
+                                    clip: true
+
+                                    Rectangle {
+                                        height: parent.height
+                                        radius: 2
+                                        color: Theme.info
+                                        width: parent.width * Math.max(0.05, Math.min(1.0, SoftwareService.busyProgress / 100.0))
+                                        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    }
+                                }
                             }
+                        }
+                    }
 
-                            AnimatedTextInput {
-                                id: searchInput
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Layout.fillHeight: true
-                                verticalAlignment: TextInput.AlignVCenter
-                                textColor: Theme.text
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                clip: true
-                                selectByMouse: true
-                                onTextChanged: {
-                                    root.searchQuery = text;
-                                    if (root.activeSection === "discover") {
-                                        searchDebounce.restart();
-                                    }
-                                }
-                                Keys.onReturnPressed: {
-                                    if (root.activeSection === "discover") {
-                                        searchDebounce.stop();
-                                        SoftwareService.search(root.searchQuery, root.sourceFilter, 32);
-                                    }
-                                }
+                    // ====================================================
+                    // Per-Page Lazy Loaders (only active page is instantiated;
+                    // switching away unloads inactive page delegates)
+                    // ====================================================
+                    Loader {
+                        id: modulesPageLoader
+                        Layout.fillWidth: true
+                        active: root.activeSection === "modules"
+                        visible: active
+                        sourceComponent: modulesPageComp
+                    }
 
-                                Text {
-                                    anchors.fill: parent
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: root.activeSection === "discover" ? "Search apps & packages..." : "Filter..."
-                                    color: Theme.textMuted
-                                    font: searchInput.font
-                                    visible: searchInput.text.length === 0 && searchInput.preeditText.length === 0
-                                    elide: Text.ElideRight
-                                }
+                    Loader {
+                        id: discoverPageLoader
+                        Layout.fillWidth: true
+                        active: root.activeSection === "discover"
+                        visible: active
+                        sourceComponent: discoverPageComp
+                    }
+
+                    Loader {
+                        id: installedPageLoader
+                        Layout.fillWidth: true
+                        active: root.activeSection === "installed"
+                        visible: active
+                        sourceComponent: installedPageComp
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // LAZY PAGE 1: Paithosh Modules
+    // ============================================================
+    Component {
+        id: modulesPageComp
+
+        ColumnLayout {
+            width: parent ? parent.width : 0
+            spacing: 12
+
+            Rectangle {
+                visible: root.filteredModules.length > 0
+                Layout.fillWidth: true
+                implicitHeight: modGroupCol.implicitHeight
+                radius: 12
+                clip: true
+                color: Theme.cardBg
+                border.width: 1
+                border.color: Theme.borderSubtle
+
+                ColumnLayout {
+                    id: modGroupCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 0
+
+                    Repeater {
+                        model: root.filteredModules
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isFocusedModule: root.shellState && root.shellState.softwareFocusModule === modelData.id
+                            readonly property bool isModBusy: SoftwareService.isBusy && SoftwareService.busySource === "modules" && SoftwareService.busyId === modelData.id
+                            readonly property string depsNotice: root.formatMissingDepsText(modelData)
+
+                            Layout.fillWidth: true
+                            implicitHeight: Math.max(58, modRowInner.implicitHeight + 20)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: isFocusedModule
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
+                                border.width: 1.5
+                                border.color: Theme.accent
+                                radius: 12
                             }
 
                             Rectangle {
-                                width: searchInput.text !== "" ? 20 : 0
-                                height: 20
+                                visible: index > 0
+                                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 14; rightMargin: 14 }
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                id: modRowInner
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                                spacing: 12
+
+                                Rectangle {
+                                    width: 32
+                                    height: 32
+                                    radius: 8
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: modelData.installed
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                                        : Theme.borderSubtle
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        sourceName: modelData.icon || "layers"
+                                        iconSize: 15
+                                        color: modelData.installed ? Theme.accent : Theme.textSub
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 2
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            Layout.minimumWidth: 0
+                                            text: modelData.name || modelData.id
+                                            color: Theme.text
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            text: "v" + (modelData.version || "1.0.0")
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                        }
+
+                                        Text {
+                                            visible: modelData.installed
+                                            text: modelData.updateAvailable ? "• Update ready" : "• Installed"
+                                            color: Theme.accent
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: modelData.description || "Paithosh desktop module"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        visible: depsNotice !== "" && !modelData.installed
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: depsNotice + " (installed automatically)"
+                                        color: Theme.warn
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                RowLayout {
+                                    spacing: 6
+
+                                    SoftBtn {
+                                        visible: modelData.installed
+                                        text: "Open"
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: ModuleApi.openModule(modelData.id, null)
+                                    }
+
+                                    SoftBtn {
+                                        visible: modelData.installed && modelData.updateAvailable
+                                        text: isModBusy ? "Updating..." : "Update"
+                                        active: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestInstallModule(modelData)
+                                    }
+
+                                    SoftBtn {
+                                        visible: modelData.installed
+                                        text: "Remove"
+                                        danger: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestRemoveItem("modules", modelData)
+                                    }
+
+                                    SoftBtn {
+                                        visible: !modelData.installed
+                                        text: isModBusy ? "Installing..." : "Install"
+                                        active: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestInstallModule(modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                visible: root.filteredModules.length === 0
+                Layout.fillWidth: true
+                implicitHeight: 160
+                Text {
+                    anchors.centerIn: parent
+                    text: ModuleService.loading ? "Scanning modules..." : "No matching Paithosh modules"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // LAZY PAGE 2: Discover (Featured 3-Column Cards + Sort + Search)
+    // ============================================================
+    Component {
+        id: discoverPageComp
+
+        ColumnLayout {
+            width: parent ? parent.width : 0
+            spacing: 10
+
+            // Featured & Popular header + compact sort pills (when search is empty)
+            RowLayout {
+                visible: root.searchQuery.trim() === ""
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Featured & popular"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    implicitWidth: sortRow.implicitWidth + 6
+                    height: 28
+                    radius: 8
+                    color: Theme.cardBg
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    clip: true
+
+                    RowLayout {
+                        id: sortRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { key: "popular", label: "Popular" },
+                                { key: "updated", label: "Updated" },
+                                { key: "name", label: "A–Z" }
+                            ]
+                            delegate: Rectangle {
+                                id: sortPill
+                                required property var modelData
+                                readonly property bool isSel: SoftwareService.discoverSort === modelData.key
+
+                                implicitWidth: sortLbl.implicitWidth + 16
+                                height: 22
                                 radius: 6
                                 clip: true
-                                opacity: searchInput.text !== "" ? 1.0 : 0.0
-                                visible: width > 0.5 || opacity > 0.01
-                                color: clearMouse.containsMouse ? Theme.cardHover : "transparent"
-                                scale: clearMouse.pressed ? 0.90 : 1.0
-                                Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                color: isSel ? Theme.accent : (sortMouse.containsMouse ? Theme.cardHover : "transparent")
+                                scale: sortMouse.pressed ? 0.94 : 1.0
+                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                 Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
-                                SvgIcon { anchors.centerIn: parent; sourceName: "close"; iconSize: 10; color: Theme.textSub }
+                                Text {
+                                    id: sortLbl
+                                    anchors.centerIn: parent
+                                    text: sortPill.modelData.label
+                                    color: sortPill.isSel ? Theme.accentFg : Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: sortPill.isSel ? Font.DemiBold : Font.Medium
+                                }
 
                                 MouseArea {
-                                    id: clearMouse
+                                    id: sortMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        searchInput.text = "";
-                                        root.searchQuery = "";
-                                        SoftwareService.clearSearch();
+                                        if (SoftwareService.discoverSort !== sortPill.modelData.key) {
+                                            SoftwareService.refreshFeatured(root.sourceFilter, sortPill.modelData.key, 18);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    PillButton {
-                        iconName: "refresh"
-                        text: "Refresh"
-                        subtle: true
-                        radius: 9
-                        enabled: !SoftwareService.isBusy && !ModuleService.loading
-                        onClicked: root.refreshCurrent()
+            // 3-Column Featured App Cards (matching Settings Home PresetCard grid)
+            GridLayout {
+                visible: root.searchQuery.trim() === "" && SoftwareService.featuredItems.length > 0
+                Layout.fillWidth: true
+                columns: 3
+                rowSpacing: 8
+                columnSpacing: 8
+
+                Repeater {
+                    model: root.searchQuery.trim() === "" ? SoftwareService.featuredItems : []
+                    delegate: FeaturedAppCard {
+                        required property var modelData
+                        itemData: modelData
+                        onTriggered: root.requestInstallCard(modelData)
                     }
                 }
+            }
 
-                // Active Operation / Error / Result Banner (smooth height expand)
-                Item {
-                    id: opBanner
-                    readonly property bool bannerVisible: SoftwareService.isBusy || SoftwareService.lastError !== "" || SoftwareService.lastMessage !== ""
-                    readonly property string bannerKind: SoftwareService.isBusy ? "info" : (SoftwareService.lastError !== "" ? "danger" : "ok")
-                    readonly property color bannerColor: bannerKind === "danger" ? Theme.danger : (bannerKind === "ok" ? Theme.ok : Theme.info)
-                    readonly property color bannerTextColor: bannerKind === "danger" ? Theme.dangerText : (bannerKind === "ok" ? Theme.ok : Theme.info)
+            Item {
+                visible: root.searchQuery.trim() === "" && SoftwareService.featuredItems.length === 0
+                Layout.fillWidth: true
+                implicitHeight: 160
+                Text {
+                    anchors.centerIn: parent
+                    text: SoftwareService.loadingFeatured ? "Loading featured apps..." : "No featured apps available for this source"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                }
+            }
 
-                    Layout.fillWidth: true
-                    implicitHeight: bannerVisible ? (bannerInner.implicitHeight + 16) : 0
-                    opacity: bannerVisible ? 1.0 : 0.0
-                    visible: implicitHeight > 0.5 || opacity > 0.01
-                    clip: true
+            // Search Results (when search query is non-empty)
+            Rectangle {
+                visible: root.searchQuery.trim() !== "" && SoftwareService.searchResults.length > 0
+                Layout.fillWidth: true
+                implicitHeight: discGroupCol.implicitHeight
+                radius: 12
+                clip: true
+                color: Theme.cardBg
+                border.width: 1
+                border.color: Theme.borderSubtle
 
-                    Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                ColumnLayout {
+                    id: discGroupCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 0
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 10
-                        clip: true
-                        color: Qt.rgba(opBanner.bannerColor.r, opBanner.bannerColor.g, opBanner.bannerColor.b, 0.12)
-                        border.width: 1
-                        border.color: Qt.rgba(opBanner.bannerColor.r, opBanner.bannerColor.g, opBanner.bannerColor.b, 0.38)
+                    Repeater {
+                        model: root.searchQuery.trim() !== "" ? SoftwareService.searchResults : []
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isRowBusy: SoftwareService.isBusy && SoftwareService.busySource === modelData.source && SoftwareService.busyId === modelData.id
 
-                        ColumnLayout {
-                            id: bannerInner
-                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                SvgIcon {
-                                    sourceName: SoftwareService.isBusy ? "download" : (SoftwareService.lastError !== "" ? "alert-triangle" : "check")
-                                    iconSize: 15
-                                    color: opBanner.bannerTextColor
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: SoftwareService.isBusy
-                                        ? SoftwareService.busyStage
-                                        : (SoftwareService.lastError !== "" ? SoftwareService.lastError : SoftwareService.lastMessage)
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    visible: SoftwareService.isBusy
-                                    text: SoftwareService.busyProgress + "%"
-                                    color: Theme.info
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                }
-
-                                PillButton {
-                                    visible: !SoftwareService.isBusy
-                                    iconName: "close"
-                                    iconSize: 10
-                                    subtle: true
-                                    fixedWidth: 22
-                                    fixedHeight: 22
-                                    radius: 6
-                                    onClicked: {
-                                        SoftwareService.lastError = "";
-                                        SoftwareService.lastMessage = "";
-                                    }
-                                }
-                            }
+                            Layout.fillWidth: true
+                            height: 58
 
                             Rectangle {
-                                visible: SoftwareService.isBusy
-                                Layout.fillWidth: true
-                                height: 4
-                                radius: 2
-                                color: Theme.cardBg
-                                clip: true
+                                visible: index > 0
+                                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 14; rightMargin: 14 }
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                                spacing: 12
 
                                 Rectangle {
-                                    height: parent.height
-                                    radius: 2
-                                    color: Theme.info
-                                    width: parent.width * Math.max(0.05, Math.min(1.0, SoftwareService.busyProgress / 100.0))
-                                    Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Scrollable Content Area
-                Flickable {
-                    id: contentFlick
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentWidth: width
-                    contentHeight: contentCol.implicitHeight + 12
-                    boundsBehavior: Flickable.StopAtBounds
-                    clip: true
-
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                        width: 4
-                        contentItem: Rectangle {
-                            implicitWidth: 4
-                            radius: 2
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                        }
-                    }
-
-                    ColumnLayout {
-                        id: contentCol
-                        width: contentFlick.width
-                        spacing: 8
-
-                        // ====================================================
-                        // SECTION 1: Paithosh Modules
-                        // ====================================================
-                        Repeater {
-                            model: root.activeSection === "modules" ? root.filteredModules : []
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool isFocusedModule: root.shellState && root.shellState.softwareFocusModule === modelData.id
-                                readonly property bool isModBusy: SoftwareService.isBusy && SoftwareService.busySource === "modules" && SoftwareService.busyId === modelData.id
-                                readonly property string depsNotice: root.formatMissingDepsText(modelData)
-
-                                Layout.fillWidth: true
-                                implicitHeight: modCardCol.implicitHeight + 24
-                                radius: 12
-                                clip: true
-                                color: modMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                                border.width: isFocusedModule ? 1.5 : 1
-                                border.color: isFocusedModule
-                                    ? Theme.accent
-                                    : (modMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle)
-                                scale: modMouse.pressed ? 0.985 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                MouseArea {
-                                    id: modMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
+                                    width: 32
+                                    height: 32
+                                    radius: 8
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+                                    SoftAppIcon {
+                                        anchors.centerIn: parent
+                                        itemData: modelData
+                                        accentTint: modelData.installed
+                                    }
                                 }
 
                                 ColumnLayout {
-                                    id: modCardCol
-                                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 12 }
-                                    spacing: 8
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 12
-
-                                        Rectangle {
-                                            width: 40
-                                            height: 40
-                                            radius: 10
-                                            color: modelData.installed
-                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                                : Theme.surfaceRaised
-                                            border.width: 1
-                                            border.color: modelData.installed
-                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                                                : Theme.borderSubtle
-
-                                            SvgIcon {
-                                                anchors.centerIn: parent
-                                                sourceName: modelData.icon || "layers"
-                                                iconSize: 18
-                                                color: modelData.installed ? Theme.accent : Theme.textSub
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            spacing: 3
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 7
-
-                                                Text {
-                                                    Layout.minimumWidth: 0
-                                                    text: modelData.name || modelData.id
-                                                    color: Theme.text
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 14
-                                                    font.weight: Font.DemiBold
-                                                    elide: Text.ElideRight
-                                                }
-
-                                                Rectangle {
-                                                    implicitWidth: verLbl.implicitWidth + 10
-                                                    implicitHeight: 18
-                                                    radius: 5
-                                                    color: Theme.surfaceRaised
-                                                    border.width: 1
-                                                    border.color: Theme.borderSubtle
-                                                    Text {
-                                                        id: verLbl
-                                                        anchors.centerIn: parent
-                                                        text: "v" + (modelData.version || "1.0.0")
-                                                        color: Theme.textSub
-                                                        font.family: Theme.fontMono
-                                                        font.pixelSize: 10
-                                                    }
-                                                }
-
-                                                Rectangle {
-                                                    visible: modelData.installed
-                                                    implicitWidth: instBadge.implicitWidth + 10
-                                                    implicitHeight: 18
-                                                    radius: 5
-                                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                                    Text {
-                                                        id: instBadge
-                                                        anchors.centerIn: parent
-                                                        text: modelData.updateAvailable ? "Update Ready" : "Installed"
-                                                        color: Theme.accent
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 10
-                                                        font.weight: Font.DemiBold
-                                                    }
-                                                }
-
-                                                Item { Layout.fillWidth: true }
-                                            }
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: modelData.description || "Paithosh desktop module"
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 12
-                                                maximumLineCount: 2
-                                                wrapMode: Text.WordWrap
-                                                elide: Text.ElideRight
-                                            }
-
-                                            RowLayout {
-                                                visible: depsNotice !== "" && !modelData.installed
-                                                Layout.fillWidth: true
-                                                spacing: 5
-
-                                                SvgIcon {
-                                                    sourceName: "info"
-                                                    iconSize: 12
-                                                    color: Theme.warn
-                                                }
-
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    text: depsNotice + " (installed automatically)"
-                                                    color: Theme.textMuted
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 11
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            spacing: 6
-
-                                            PillButton {
-                                                visible: modelData.installed
-                                                text: "Open"
-                                                active: true
-                                                radius: 8
-                                                enabled: !SoftwareService.isBusy
-                                                onClicked: ModuleApi.openModule(modelData.id, null)
-                                            }
-
-                                            PillButton {
-                                                visible: modelData.installed && modelData.updateAvailable
-                                                text: isModBusy ? "Updating..." : "Update"
-                                                radius: 8
-                                                enabled: !SoftwareService.isBusy
-                                                onClicked: root.requestInstallModule(modelData)
-                                            }
-
-                                            PillButton {
-                                                visible: modelData.installed
-                                                text: "Remove"
-                                                danger: true
-                                                radius: 8
-                                                enabled: !SoftwareService.isBusy
-                                                onClicked: root.requestRemoveItem("modules", modelData)
-                                            }
-
-                                            PillButton {
-                                                visible: !modelData.installed
-                                                text: isModBusy ? "Installing..." : "Install"
-                                                iconName: isModBusy ? "" : "download"
-                                                active: true
-                                                radius: 8
-                                                enabled: !SoftwareService.isBusy
-                                                onClicked: root.requestInstallModule(modelData)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Empty state for Modules
-                        Item {
-                            visible: root.activeSection === "modules" && root.filteredModules.length === 0
-                            Layout.fillWidth: true
-                            implicitHeight: 160
-
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: 8
-                                SvgIcon { Layout.alignment: Qt.AlignHCenter; sourceName: "layers"; iconSize: 28; color: Theme.textMuted }
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: ModuleService.loading ? "Scanning modules..." : "No matching Paithosh modules"
-                                    color: Theme.textSub
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                }
-                            }
-                        }
-
-                        // ====================================================
-                        // SECTION 2: Discover (Unified Search)
-                        // ====================================================
-                        Rectangle {
-                            visible: root.activeSection === "discover" && root.searchQuery.trim() === ""
-                            Layout.fillWidth: true
-                            implicitHeight: discoverHintCol.implicitHeight + 36
-                            radius: 12
-                            clip: true
-                            color: Theme.cardBg
-                            border.width: 1
-                            border.color: Theme.borderSubtle
-
-                            ColumnLayout {
-                                id: discoverHintCol
-                                anchors.centerIn: parent
-                                width: Math.min(480, parent.width - 32)
-                                spacing: 10
-
-                                SvgIcon {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    sourceName: "search"
-                                    iconSize: 26
-                                    color: Theme.textSub
-                                }
-
-                                Text {
                                     Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: "Search Paithosh modules, Flatpak apps, and system packages"
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    wrapMode: Text.WordWrap
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            Layout.minimumWidth: 0
+                                            text: modelData.name || modelData.id
+                                            color: Theme.text
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            text: root.sourceDisplayName(modelData.source) + (modelData.version ? (" • " + modelData.version) : "")
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: (modelData.summary || modelData.id) + (modelData.origin ? (" • " + modelData.origin) : "")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
                                 }
 
-                                Flow {
-                                    Layout.alignment: Qt.AlignHCenter
+                                RowLayout {
                                     spacing: 6
-                                    Repeater {
-                                        model: ["music", "vlc", "obs", "firefox", "kitty"]
-                                        delegate: PillButton {
-                                            required property string modelData
-                                            text: modelData
-                                            subtle: false
-                                            radius: 8
-                                            fontSize: 11
-                                            verticalPadding: 4
-                                            horizontalPadding: 10
-                                            onClicked: {
-                                                searchInput.text = modelData;
-                                                root.searchQuery = modelData;
-                                                searchDebounce.stop();
-                                                SoftwareService.search(modelData, root.sourceFilter, 32);
-                                            }
-                                        }
+
+                                    SoftBtn {
+                                        visible: modelData.installed && modelData.source === "modules"
+                                        text: "Open"
+                                        onClicked: ModuleApi.openModule(modelData.id, null)
+                                    }
+
+                                    SoftBtn {
+                                        visible: modelData.installed
+                                        text: "Remove"
+                                        danger: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestRemoveItem(modelData.source, modelData)
+                                    }
+
+                                    SoftBtn {
+                                        visible: !modelData.installed
+                                        text: isRowBusy ? "Installing..." : "Install"
+                                        active: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestInstallGeneric(modelData)
                                     }
                                 }
-                            }
-                        }
-
-                        Repeater {
-                            model: root.activeSection === "discover" && root.searchQuery.trim() !== "" ? SoftwareService.searchResults : []
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool isRowBusy: SoftwareService.isBusy && SoftwareService.busySource === modelData.source && SoftwareService.busyId === modelData.id
-
-                                Layout.fillWidth: true
-                                height: 64
-                                radius: 12
-                                clip: true
-                                color: discMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                                border.width: 1
-                                border.color: discMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle
-                                scale: discMouse.pressed ? 0.985 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                MouseArea {
-                                    id: discMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
-                                }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 12
-
-                                    Rectangle {
-                                        width: 36
-                                        height: 36
-                                        radius: 10
-                                        color: Theme.surfaceRaised
-                                        border.width: 1
-                                        border.color: Theme.borderSubtle
-                                        SvgIcon {
-                                            anchors.centerIn: parent
-                                            sourceName: root.iconForItem(modelData)
-                                            iconSize: 16
-                                            color: modelData.installed ? Theme.accent : Theme.textSub
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 2
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-
-                                            Text {
-                                                Layout.minimumWidth: 0
-                                                text: modelData.name || modelData.id
-                                                color: Theme.text
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
-                                            }
-
-                                            Rectangle {
-                                                implicitWidth: srcTag.implicitWidth + 10
-                                                implicitHeight: 17
-                                                radius: 5
-                                                color: modelData.source === "modules"
-                                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                                    : Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                Text {
-                                                    id: srcTag
-                                                    anchors.centerIn: parent
-                                                    text: root.sourceDisplayName(modelData.source)
-                                                    color: modelData.source === "modules" ? Theme.accent : Theme.textSub
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
-                                                }
-                                            }
-
-                                            Text {
-                                                visible: (modelData.version || "") !== ""
-                                                text: modelData.version
-                                                color: Theme.textMuted
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 10
-                                            }
-
-                                            Item { Layout.fillWidth: true }
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: (modelData.summary || modelData.id) + (modelData.origin ? (" • " + modelData.origin) : "")
-                                            color: Theme.textSub
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 11
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        spacing: 6
-
-                                        PillButton {
-                                            visible: modelData.installed && modelData.source === "modules"
-                                            text: "Open"
-                                            active: true
-                                            radius: 8
-                                            onClicked: ModuleApi.openModule(modelData.id, null)
-                                        }
-
-                                        PillButton {
-                                            visible: modelData.installed
-                                            text: "Remove"
-                                            danger: true
-                                            radius: 8
-                                            enabled: !SoftwareService.isBusy
-                                            onClicked: root.requestRemoveItem(modelData.source, modelData)
-                                        }
-
-                                        PillButton {
-                                            visible: !modelData.installed
-                                            text: isRowBusy ? "Installing..." : "Install"
-                                            active: true
-                                            radius: 8
-                                            enabled: !SoftwareService.isBusy
-                                            onClicked: root.requestInstallGeneric(modelData)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Item {
-                            visible: root.activeSection === "discover" && root.searchQuery.trim() !== "" && !SoftwareService.searching && SoftwareService.searchResults.length === 0
-                            Layout.fillWidth: true
-                            implicitHeight: 140
-                            Text {
-                                anchors.centerIn: parent
-                                text: "No packages matched \"" + root.searchQuery.trim() + "\""
-                                color: Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 13
-                            }
-                        }
-
-                        // ====================================================
-                        // SECTION 3: Installed
-                        // ====================================================
-                        Repeater {
-                            model: root.activeSection === "installed" ? root.filteredInstalled : []
-                            delegate: Rectangle {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                height: 60
-                                radius: 12
-                                clip: true
-                                color: instMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                                border.width: 1
-                                border.color: instMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle
-                                scale: instMouse.pressed ? 0.985 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                MouseArea {
-                                    id: instMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
-                                }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 12
-
-                                    Rectangle {
-                                        width: 34
-                                        height: 34
-                                        radius: 9
-                                        color: Theme.surfaceRaised
-                                        border.width: 1
-                                        border.color: Theme.borderSubtle
-                                        SvgIcon {
-                                            anchors.centerIn: parent
-                                            sourceName: root.iconForItem(modelData)
-                                            iconSize: 15
-                                            color: modelData.source === "modules" ? Theme.accent : Theme.textSub
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 2
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-
-                                            Text {
-                                                Layout.minimumWidth: 0
-                                                text: modelData.name || modelData.id
-                                                color: Theme.text
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
-                                            }
-
-                                            Rectangle {
-                                                implicitWidth: instSrcLbl.implicitWidth + 10
-                                                implicitHeight: 17
-                                                radius: 5
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                Text {
-                                                    id: instSrcLbl
-                                                    anchors.centerIn: parent
-                                                    text: root.sourceDisplayName(modelData.source)
-                                                    color: Theme.textSub
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
-                                                }
-                                            }
-
-                                            Text {
-                                                visible: (modelData.version || "") !== ""
-                                                text: modelData.version
-                                                color: Theme.textMuted
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 10
-                                            }
-
-                                            Item { Layout.fillWidth: true }
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: (modelData.summary || modelData.id) + (modelData.origin ? (" • " + modelData.origin) : "")
-                                            color: Theme.textSub
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 11
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        spacing: 6
-
-                                        PillButton {
-                                            visible: modelData.source === "modules"
-                                            text: "Open"
-                                            active: true
-                                            radius: 8
-                                            onClicked: ModuleApi.openModule(modelData.id, null)
-                                        }
-
-                                        PillButton {
-                                            text: "Remove"
-                                            danger: true
-                                            radius: 8
-                                            enabled: !SoftwareService.isBusy
-                                            onClicked: root.requestRemoveItem(modelData.source, modelData)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Item {
-                            visible: root.activeSection === "installed" && root.filteredInstalled.length === 0
-                            Layout.fillWidth: true
-                            implicitHeight: 140
-                            Text {
-                                anchors.centerIn: parent
-                                text: SoftwareService.loadingInstalled ? "Loading installed software..." : "No installed items match the current filter"
-                                color: Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 13
                             }
                         }
                     }
+                }
+            }
+
+            Item {
+                visible: root.searchQuery.trim() !== "" && !SoftwareService.searching && SoftwareService.searchResults.length === 0
+                Layout.fillWidth: true
+                implicitHeight: 140
+                Text {
+                    anchors.centerIn: parent
+                    text: "No packages matched \"" + root.searchQuery.trim() + "\""
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // LAZY PAGE 3: Installed
+    // ============================================================
+    Component {
+        id: installedPageComp
+
+        ColumnLayout {
+            width: parent ? parent.width : 0
+            spacing: 12
+
+            Rectangle {
+                visible: root.filteredInstalled.length > 0
+                Layout.fillWidth: true
+                implicitHeight: instGroupCol.implicitHeight
+                radius: 12
+                clip: true
+                color: Theme.cardBg
+                border.width: 1
+                border.color: Theme.borderSubtle
+
+                ColumnLayout {
+                    id: instGroupCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 0
+
+                    Repeater {
+                        model: root.filteredInstalled
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+
+                            Layout.fillWidth: true
+                            height: 56
+
+                            Rectangle {
+                                visible: index > 0
+                                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 14; rightMargin: 14 }
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                                spacing: 12
+
+                                Rectangle {
+                                    width: 32
+                                    height: 32
+                                    radius: 8
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+                                    SoftAppIcon {
+                                        anchors.centerIn: parent
+                                        itemData: modelData
+                                        accentTint: modelData.source === "modules"
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            Layout.minimumWidth: 0
+                                            text: modelData.name || modelData.id
+                                            color: Theme.text
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            text: root.sourceDisplayName(modelData.source) + (modelData.version ? (" • " + modelData.version) : "")
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: (modelData.summary || modelData.id) + (modelData.origin ? (" • " + modelData.origin) : "")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                RowLayout {
+                                    spacing: 6
+
+                                    SoftBtn {
+                                        visible: modelData.source === "modules"
+                                        text: "Open"
+                                        onClicked: ModuleApi.openModule(modelData.id, null)
+                                    }
+
+                                    SoftBtn {
+                                        text: "Remove"
+                                        danger: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestRemoveItem(modelData.source, modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                visible: root.filteredInstalled.length === 0
+                Layout.fillWidth: true
+                implicitHeight: 140
+                Text {
+                    anchors.centerIn: parent
+                    text: SoftwareService.loadingInstalled ? "Loading installed software..." : "No installed items match the current filter"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
                 }
             }
         }
@@ -1389,8 +1651,8 @@ FocusScope {
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: root.modalKind === "deps"
-                                ? ("Install " + (root.modalItem ? root.modalItem.name : "Module"))
+                            text: (root.modalKind === "deps" || root.modalKind === "install")
+                                ? ("Install " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Application"))
                                 : ("Remove " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Item"))
                             color: Theme.text
                             font.family: Theme.fontSans
@@ -1402,9 +1664,12 @@ FocusScope {
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: root.modalKind === "deps"
-                                ? "Additional system components are needed"
-                                : root.sourceDisplayName(root.modalItem ? root.modalItem.source : "modules")
+                            text: {
+                                if (root.modalKind === "deps") return "Additional system components are needed";
+                                const src = root.sourceDisplayName(root.modalItem ? root.modalItem.source : "modules");
+                                const ver = (root.modalItem && root.modalItem.version) ? (" • v" + root.modalItem.version) : "";
+                                return src + ver;
+                            }
                             color: Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 11
@@ -1429,6 +1694,11 @@ FocusScope {
                         if (root.modalKind === "deps") {
                             return "Paithosh will install the required components below before activating this module.";
                         }
+                        if (root.modalKind === "install") {
+                            return (root.modalItem && root.modalItem.summary)
+                                ? root.modalItem.summary
+                                : "Install this application from the selected software source.";
+                        }
                         if (root.modalItem && root.modalItem.source === "modules") {
                             return "This removes the module from Paithosh while keeping your saved preferences and system packages intact.";
                         }
@@ -1440,7 +1710,6 @@ FocusScope {
                     wrapMode: Text.WordWrap
                 }
 
-                // Required dependency summary for deps modal
                 Rectangle {
                     visible: root.modalKind === "deps" && root.modalItem !== null
                     Layout.fillWidth: true
@@ -1507,17 +1776,17 @@ FocusScope {
 
                     Item { Layout.fillWidth: true }
 
-                    PillButton {
+                    SoftBtn {
                         text: "Cancel"
-                        radius: 9
                         onClicked: root.closeModal()
                     }
 
-                    PillButton {
-                        text: root.modalKind === "deps" ? "Install & Continue" : "Remove"
+                    SoftBtn {
+                        text: root.modalKind === "deps"
+                            ? "Install & Continue"
+                            : (root.modalKind === "install" ? "Install" : "Remove")
                         active: true
                         danger: root.modalKind === "remove"
-                        radius: 9
                         onClicked: root.confirmModal()
                     }
                 }

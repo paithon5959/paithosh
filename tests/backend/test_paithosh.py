@@ -510,6 +510,8 @@ class Test05SoftwareAndModules(unittest.TestCase):
                 app_env.pop("PAITHOSH_MOCK_OS")
                 gimp_hits = json.loads(run_rust("software", ["search", "gimp", "--source", "flatpak"], env=app_env).stdout)
                 self.assertTrue(any(it["id"] == "org.gimp.GIMP" for it in gimp_hits))
+                featured = json.loads(run_rust("software", ["featured", "--source", "flatpak", "--sort", "popular", "--limit", "6"], env=app_env).stdout)
+                self.assertTrue(any(it["id"] == "org.gimp.GIMP" for it in featured))
 
                 inst_sys = run_rust("software", ["install", "--source", "system", "vlc"], env=env)
                 self.assertEqual(inst_sys.returncode, 0, inst_sys.stdout + inst_sys.stderr)

@@ -19,11 +19,14 @@ Singleton {
         hasPkexec: false
     })
     property var installedItems: []
+    property var featuredItems: []
     property var searchResults: []
     property string lastQuery: ""
     property string activeSourceFilter: "all" // "all" | "modules" | "flatpak" | "system"
+    property string discoverSort: "popular" // "popular" | "updated" | "name"
     property bool infoLoaded: false
     property bool loadingInstalled: false
+    property bool loadingFeatured: false
     property bool searching: false
     property string busyId: ""
     property string busySource: ""
@@ -33,6 +36,7 @@ Singleton {
     property string lastError: ""
     property string lastMessage: ""
     property int _searchSeq: 0
+    property int _featuredSeq: 0
     property var _opCallbacks: []
 
     readonly property bool isBusy: busyId !== ""
@@ -64,6 +68,45 @@ Singleton {
         listProc.command = BackendService.cmd("software", ["list", "--source", src, "--repo", BackendService.repoRoot]);
         listProc.running = false;
         listProc.running = true;
+    }
+
+    function refreshFeatured(source, sort, limit) {
+        if (!BackendService.ready) return;
+        const src = source || activeSourceFilter || "all";
+        const srt = sort || discoverSort || "popular";
+        const lim = String(typeof limit === "number" ? limit : 18);
+        _featuredSeq += 1;
+        discoverSort = srt;
+        loadingFeatured = true;
+        featuredProc.seq = _featuredSeq;
+        featuredProc.outBuf = "";
+        featuredProc.errBuf = "";
+        featuredProc.command = BackendService.cmd("software", [
+            "featured",
+            "--source", src,
+            "--sort", srt,
+            "--limit", lim,
+            "--repo", BackendService.repoRoot
+        ]);
+        featuredProc.running = false;
+        featuredProc.running = true;
+    }
+
+    function releaseViewCaches() {
+        _searchSeq += 1;
+        _featuredSeq += 1;
+        if (searchProc.running) searchProc.running = false;
+        if (featuredProc.running) featuredProc.running = false;
+        if (listProc.running) listProc.running = false;
+        searching = false;
+        loadingFeatured = false;
+        loadingInstalled = false;
+        lastQuery = "";
+        searchResults = [];
+        featuredItems = [];
+        if (!isBusy) {
+            installedItems = [];
+        }
     }
 
     function clearSearch() {
@@ -234,6 +277,34 @@ Singleton {
     }
 
     Process {
+        id: featuredProc
+        property int seq: 0
+        property string outBuf: ""
+        property string errBuf: ""
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: featuredProc.outBuf = text || ""
+        }
+        stderr: StdioCollector {
+            onStreamFinished: featuredProc.errBuf = text || ""
+        }
+        onExited: function(code) {
+            if (featuredProc.seq !== root._featuredSeq) return;
+            root.loadingFeatured = false;
+            if (code === 0) {
+                try {
+                    const parsed = JSON.parse((featuredProc.outBuf || "").trim() || "[]");
+                    if (Array.isArray(parsed)) root.featuredItems = parsed;
+                } catch (e) {
+                    root.lastError = "Failed parsing featured apps: " + e;
+                }
+            } else if (featuredProc.errBuf.trim() !== "") {
+                root.lastError = featuredProc.errBuf.trim();
+            }
+        }
+    }
+
+    Process {
         id: opProc
         property bool doneReceived: false
         property bool doneOk: false
@@ -322,7 +393,12 @@ Singleton {
             if (source === "modules") {
                 ModuleService.refresh(null);
             }
-            root.refreshInstalled("all");
+            if (root.installedItems.length > 0) {
+                root.refreshInstalled("all");
+            }
+            if (root.featuredItems.length > 0) {
+                root.refreshFeatured(root.activeSourceFilter, root.discoverSort, 18);
+            }
             if (root.lastQuery !== "") {
                 root.search(root.lastQuery, root.activeSourceFilter, 32);
             }
