@@ -925,28 +925,31 @@ PanelWindow {
                                 font.pixelSize: 15
                                 clip: true
                                 selectByMouse: true
-                                onTextChanged: shellState.searchQuery = text
+                                onTextChanged: {
+                                    shellState.searchQuery = text;
+                                    shellState.searchSel = 0;
+                                    AppService.updateIslandSearch(text);
+                                    SettingsSearchService.updateIslandSearch(text);
+                                }
                                 Keys.onEscapePressed: shellState.closePopovers()
                                 Keys.onDownPressed: {
                                     const q = text.trim();
-                                    const n = AppService.searchAllApps(q, 4).length
-                                            + (q !== "" ? SettingsSearchService.search(q).slice(0, 4).length : 0)
-                                            + 2
-                                            + (q !== "" ? 1 : 0);
+                                    const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
+                                    const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
+                                    const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
                                     if (n > 0) shellState.searchSel = (shellState.searchSel + 1) % n;
                                 }
                                 Keys.onUpPressed: {
                                     const q = text.trim();
-                                    const n = AppService.searchAllApps(q, 4).length
-                                            + (q !== "" ? SettingsSearchService.search(q).slice(0, 4).length : 0)
-                                            + 2
-                                            + (q !== "" ? 1 : 0);
+                                    const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
+                                    const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
+                                    const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
                                     if (n > 0) shellState.searchSel = (shellState.searchSel - 1 + n) % n;
                                 }
                                 Keys.onReturnPressed: {
                                     const q = text.trim();
-                                    const apps = AppService.searchAllApps(q, 4);
-                                    const settings = q !== "" ? SettingsSearchService.search(q).slice(0, 4) : [];
+                                    const apps = q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits;
+                                    const settings = q !== "" ? SettingsSearchService.islandSettingsHits : [];
                                     const idx = shellState.searchSel;
                                     if (idx < apps.length) {
                                         AppService.openApp(apps[idx], shellState);

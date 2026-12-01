@@ -104,6 +104,10 @@ FocusScope {
     property bool sortAsc: true
     property string searchQuery: ""
     property bool isDeepSearch: false
+    property var _rankedLocalItems: null
+    property var _rankedArchiveItems: null
+    property bool _searchSortOverridden: false
+    property int _localSearchSeq: 0
     property int lastSelectedIdx: -1
     property string statusMessage: ""
     property string loadError: ""
@@ -144,13 +148,9 @@ FocusScope {
 
     readonly property var filteredArchiveEntries: {
         const list = archiverEntries || [];
-        const q = searchQuery.trim().toLowerCase();
+        const q = searchQuery.trim();
         if (q === "") return list;
-        const out = [];
-        for (let i = 0; i < list.length; ++i) {
-            if (String(list[i].name || "").toLowerCase().indexOf(q) !== -1) out.push(list[i]);
-        }
-        return out;
+        return _rankedArchiveItems || [];
     }
 
     property bool passwordOpen: false
@@ -245,16 +245,111 @@ FocusScope {
         return "All Files (*.*)";
     }
 
-    readonly property var visibleItems: {
+    function _runLocalSearch() {
+        const q = searchQuery.trim();
+        _localSearchSeq += 1;
+        const seq = _localSearchSeq;
+
+        if (q === "") {
+            SearchService.cancel("files-local");
+            SearchService.cancel("files-archive");
+            _rankedLocalItems = null;
+            _rankedArchiveItems = null;
+            return;
+        }
+
+        if (archiverActive) {
+            const list = archiverEntries || [];
+            const byId = {};
+            const reqItems = [];
+            for (let i = 0; i < list.length; ++i) {
+                const id = String(i);
+                byId[id] = list[i];
+                reqItems.push({ id: id, primary: String(list[i].name || ""), secondary: "", keywords: "" });
+            }
+            SearchService.rank("files-archive", q, reqItems, 0, function(hits) {
+                if (seq !== root._localSearchSeq) return;
+                const out = [];
+                for (let i = 0; i < hits.length; ++i) {
+                    const base = byId[hits[i].id];
+                    if (base) out.push(base);
+                }
+                root._rankedArchiveItems = out;
+            });
+            return;
+        }
+
+        if (isDeepSearch) {
+            SearchService.cancel("files-local");
+            _rankedLocalItems = null;
+            return;
+        }
+
         const list = currentItems || [];
-        const q = isDeepSearch ? "" : searchQuery.trim().toLowerCase();
-        const applyTypeFilter = isPicker && filterType !== "all";
-        const out = [];
+        if (list.length === 0) {
+            _rankedLocalItems = [];
+            return;
+        }
+        const byId = {};
+        const reqItems = [];
         for (let i = 0; i < list.length; ++i) {
             const it = list[i];
-            if (q !== "" && it.name.toLowerCase().indexOf(q) === -1) continue;
+            const id = String(i);
+            byId[id] = it;
+            reqItems.push({
+                id: id,
+                primary: String(it.name || ""),
+                secondary: String(it.relPath || ""),
+                keywords: String(it.type || "")
+            });
+        }
+        SearchService.rank("files-local", q, reqItems, 0, function(hits) {
+            if (seq !== root._localSearchSeq) return;
+            const out = [];
+            for (let i = 0; i < hits.length; ++i) {
+                const h = hits[i];
+                const base = byId[h.id];
+                if (!base) continue;
+                const copy = Object.assign({}, base);
+                copy.searchScore = h.score;
+                copy.highlightRanges = h.ranges || [];
+                out.push(copy);
+            }
+            root._rankedLocalItems = out;
+        });
+    }
+
+    onSearchQueryChanged: {
+        _searchSortOverridden = false;
+        _runLocalSearch();
+    }
+    onCurrentItemsChanged: _runLocalSearch()
+    onIsDeepSearchChanged: {
+        _searchSortOverridden = false;
+        _runLocalSearch();
+    }
+    onArchiverActiveChanged: _runLocalSearch()
+    onArchiverEntriesChanged: _runLocalSearch()
+    onSortByChanged: {
+        if (searchQuery.trim() !== "" || isDeepSearch) _searchSortOverridden = true;
+    }
+    onSortAscChanged: {
+        if (searchQuery.trim() !== "" || isDeepSearch) _searchSortOverridden = true;
+    }
+
+    readonly property var visibleItems: {
+        const q = searchQuery.trim();
+        const isSearching = isDeepSearch || q !== "";
+        const source = (!isDeepSearch && q !== "") ? (_rankedLocalItems || []) : (currentItems || []);
+        const applyTypeFilter = isPicker && filterType !== "all";
+        const out = [];
+        for (let i = 0; i < source.length; ++i) {
+            const it = source[i];
             if (applyTypeFilter && it.type !== "folder" && !matchesActiveFilter(it)) continue;
             out.push(it);
+        }
+        if (isSearching && !_searchSortOverridden) {
+            return out;
         }
         return FileService.sortItems(out, sortBy, sortAsc);
     }
@@ -493,8 +588,11 @@ FocusScope {
     }
 
     function _toRowObj(it) {
+        const rawName = String(it.name || "");
+        const ranges = Array.isArray(it.highlightRanges) ? it.highlightRanges : [];
         return {
-            name: String(it.name || ""),
+            name: rawName,
+            displayHtml: ranges.length > 0 ? SearchService.highlightHtml(rawName, ranges, Theme.accent) : "",
             path: String(it.path || ""),
             parentDir: String(it.parentDir || ""),
             relPath: String(it.relPath || ""),
@@ -508,7 +606,8 @@ FocusScope {
 
     function syncViewModel() {
         const nextList = visibleItems || [];
-        const ctx = virtualMode + "::" + currentPath + "::" + (isDeepSearch ? "deep" : "dir") + "::" + (isListView ? "list" : "grid");
+        const sortTag = (isDeepSearch || searchQuery.trim() !== "") && !_searchSortOverridden ? "rel" : (sortBy + ":" + (sortAsc ? "a" : "d"));
+        const ctx = virtualMode + "::" + currentPath + "::" + (isDeepSearch ? "deep" : "dir") + "::" + (isListView ? "list" : "grid") + "::" + sortTag;
         if (_lastModelContext !== ctx || (viewModel.count === 0 && nextList.length > 0)) {
             const contextChanged = _lastModelContext !== ctx;
             _lastModelContext = ctx;
@@ -557,7 +656,11 @@ FocusScope {
                     viewModel.move(foundIdx, i, 1);
                 }
                 const cur = viewModel.get(i);
+                const nextHtml = (Array.isArray(target.highlightRanges) && target.highlightRanges.length > 0)
+                    ? SearchService.highlightHtml(String(target.name || ""), target.highlightRanges, Theme.accent)
+                    : "";
                 if (cur.name !== target.name) viewModel.setProperty(i, "name", String(target.name || ""));
+                if (cur.displayHtml !== nextHtml) viewModel.setProperty(i, "displayHtml", nextHtml);
                 if (cur.size !== Number(target.size || 0)) viewModel.setProperty(i, "size", Number(target.size || 0));
                 if (cur.mtime !== Number(target.mtime || 0)) viewModel.setProperty(i, "mtime", Number(target.mtime || 0));
                 if (cur.modifiedText !== String(target.modifiedText || "")) viewModel.setProperty(i, "modifiedText", String(target.modifiedText || ""));
@@ -3435,6 +3538,7 @@ FocusScope {
                             id: gridDelegate
                             required property int index
                             required property string name
+                            required property string displayHtml
                             required property string path
                             required property string parentDir
                             required property string relPath
@@ -3565,7 +3669,8 @@ FocusScope {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                         horizontalAlignment: Text.AlignHCenter
-                                        text: gridDelegate.name
+                                        textFormat: gridDelegate.displayHtml !== "" ? Text.RichText : Text.PlainText
+                                        text: gridDelegate.displayHtml !== "" ? gridDelegate.displayHtml : gridDelegate.name
                                         color: Theme.text
                                         font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold
                                         elide: Text.ElideRight
@@ -3767,6 +3872,7 @@ FocusScope {
                                 id: listDelegate
                                 required property int index
                                 required property string name
+                                required property string displayHtml
                                 required property string path
                                 required property string parentDir
                                 required property string relPath
@@ -3888,7 +3994,8 @@ FocusScope {
                                             id: listNameText
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
-                                            text: listDelegate.name
+                                            textFormat: listDelegate.displayHtml !== "" ? Text.RichText : Text.PlainText
+                                            text: listDelegate.displayHtml !== "" ? listDelegate.displayHtml : listDelegate.name
                                             color: Theme.text
                                             font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold
                                             elide: Text.ElideRight

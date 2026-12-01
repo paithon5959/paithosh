@@ -600,73 +600,151 @@ QtObject {
         }
     ]
 
+    property var islandSettingsHits: []
+    property var settingsHits: []
+    property var matchedPages: ({})
+    property var matchedTitles: ({})
+    property string lastSettingsQuery: ""
+    property int searchRevision: 0
+
+    property var _reqCache: null
+    property var _byIdCache: null
+
+    function _ensureCache() {
+        if (_reqCache !== null) return;
+        const reqs = [];
+        const byId = {};
+        for (let i = 0; i < entries.length; ++i) {
+            const e = entries[i];
+            byId[e.id] = e;
+            reqs.push({
+                id: e.id,
+                primary: e.title || "",
+                secondary: e.subtitle || "",
+                keywords: (e.keywords || "") + " " + (e.pageLabel || "")
+            });
+        }
+        _reqCache = reqs;
+        _byIdCache = byId;
+    }
+
+    function _foldSimple(str) {
+        return String(str || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[đĐ]/g, "d")
+            .toLowerCase();
+    }
+
     function _tokens(query) {
-        const clean = (query || "").trim().toLowerCase();
+        const clean = _foldSimple(query).replace(/[-_./]+/g, " ").trim();
         if (clean === "") return [];
         return clean.split(/\s+/);
     }
 
-    function scoreEntry(entry, tokens) {
-        if (!tokens || tokens.length === 0) return 0;
-        const title = (entry.title || "").toLowerCase();
-        const sub = (entry.subtitle || "").toLowerCase();
-        const kw = (entry.keywords || "").toLowerCase();
-        const pageLbl = (entry.pageLabel || "").toLowerCase();
-        const hay = title + " " + sub + " " + kw + " " + pageLbl;
-
-        for (let i = 0; i < tokens.length; ++i) {
-            if (hay.indexOf(tokens[i]) === -1) return 0;
+    function rankAsync(channel, query, limit, cb) {
+        const q = String(query || "").trim();
+        if (q === "") {
+            SearchService.cancel(channel);
+            if (cb) cb([]);
+            return;
         }
+        _ensureCache();
+        SearchService.rank(channel, q, _reqCache, limit || 0, function(hits) {
+            const out = [];
+            for (let i = 0; i < hits.length; ++i) {
+                const h = hits[i];
+                const e = _byIdCache[h.id];
+                if (!e) continue;
+                out.push({
+                    id: e.id,
+                    page: e.page,
+                    pageLabel: e.pageLabel,
+                    title: e.title,
+                    subtitle: e.subtitle,
+                    icon: e.icon,
+                    score: h.score,
+                    highlightRanges: h.ranges || []
+                });
+            }
+            if (cb) cb(out);
+        });
+    }
 
-        let score = 10;
-        const joined = tokens.join(" ");
-        if (title === joined) score += 100;
-        else if (title.indexOf(joined) === 0) score += 60;
-        else if (title.indexOf(joined) !== -1) score += 35;
-        else if (kw.indexOf(joined) !== -1) score += 20;
+    function updateIslandSearch(query) {
+        const q = String(query || "").trim();
+        if (q === "") {
+            SearchService.cancel("island-settings");
+            islandSettingsHits = [];
+            return;
+        }
+        rankAsync("island-settings", q, 4, function(hits) {
+            root.islandSettingsHits = hits;
+        });
+    }
 
-        return score;
+    function updateSettingsSearch(query, onReady) {
+        const q = String(query || "").trim();
+        lastSettingsQuery = q;
+        if (q === "") {
+            SearchService.cancel("settings-view");
+            settingsHits = [];
+            matchedPages = {};
+            matchedTitles = {};
+            searchRevision += 1;
+            if (onReady) onReady([]);
+            return;
+        }
+        rankAsync("settings-view", q, 0, function(hits) {
+            const pages = {};
+            const titles = {};
+            for (let i = 0; i < hits.length; ++i) {
+                const h = hits[i];
+                if (pages[h.page] === undefined || h.score > pages[h.page]) {
+                    pages[h.page] = h.score;
+                }
+                titles[String(h.title || "").toLowerCase()] = true;
+            }
+            root.settingsHits = hits;
+            root.matchedPages = pages;
+            root.matchedTitles = titles;
+            root.searchRevision += 1;
+            if (onReady) onReady(hits);
+        });
     }
 
     function search(query) {
-        const tokens = _tokens(query);
-        if (tokens.length === 0) return [];
-        const hits = [];
-        for (let i = 0; i < entries.length; ++i) {
-            const s = scoreEntry(entries[i], tokens);
-            if (s > 0) {
-                hits.push({
-                    id: entries[i].id,
-                    page: entries[i].page,
-                    pageLabel: entries[i].pageLabel,
-                    title: entries[i].title,
-                    subtitle: entries[i].subtitle,
-                    icon: entries[i].icon,
-                    score: s
-                });
-            }
-        }
-        hits.sort(function(a, b) { return b.score - a.score; });
-        return hits;
+        const q = String(query || "").trim();
+        if (q === "") return [];
+        if (q === lastSettingsQuery && settingsHits.length > 0) return settingsHits;
+        return islandSettingsHits;
     }
 
     function pageHasMatch(pageKey, query) {
-        const tokens = _tokens(query);
-        if (tokens.length === 0) return true;
-        for (let i = 0; i < entries.length; ++i) {
-            if (entries[i].page === pageKey && scoreEntry(entries[i], tokens) > 0) {
-                return true;
-            }
+        const q = String(query || "").trim();
+        if (q === "") return true;
+        // Touch searchRevision so QML bindings re-evaluate when Rust hits arrive
+        const _rev = searchRevision;
+        if (_rev >= 0 && q === lastSettingsQuery) {
+            return matchedPages[pageKey] !== undefined;
         }
         return false;
     }
 
     function matchesText(query, title, subtitle, extraKeywords) {
-        const tokens = _tokens(query);
+        const q = String(query || "").trim();
+        if (q === "") return true;
+        const _rev = searchRevision;
+        if (_rev >= 0 && q === lastSettingsQuery && matchedTitles[String(title || "").toLowerCase()]) {
+            return true;
+        }
+        const tokens = _tokens(q);
         if (tokens.length === 0) return true;
-        const hay = ((title || "") + " " + (subtitle || "") + " " + (extraKeywords || "")).toLowerCase();
+        const raw = _foldSimple((title || "") + " " + (subtitle || "") + " " + (extraKeywords || ""));
+        const spaced = raw.replace(/[-_./]+/g, " ");
+        const compact = raw.replace(/[^a-z0-9]+/g, "");
         for (let i = 0; i < tokens.length; ++i) {
-            if (hay.indexOf(tokens[i]) === -1) return false;
+            if (spaced.indexOf(tokens[i]) === -1 && compact.indexOf(tokens[i]) === -1) return false;
         }
         return true;
     }

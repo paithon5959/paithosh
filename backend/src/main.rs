@@ -8,6 +8,7 @@ mod macro_clip;
 mod mouse_ctl;
 mod paish;
 mod pak;
+mod search;
 mod storage;
 mod sync_sddm;
 mod theme_sync;
@@ -35,6 +36,7 @@ fn print_help() {
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
            hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
            mouse-ctl         Virtual pointer injector via /dev/uinput\n\
+           search            Smart fuzzy/diacritic/acronym search engine & file finder\n\
            wallpaper-color   OKLab/OKLCH adaptive wallpaper palette extractor\n\n\
          OPTIONS:\n\
            -h, --help        Show this help\n\
@@ -73,6 +75,7 @@ fn main() {
         "cursor-daemon" => cursor_daemon::run(rest),
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),
+        "search" => search::run(rest),
         "wallpaper-color" => wallpaper_color::run(rest),
         other => {
             eprintln!("paithosh: unknown subcommand '{other}' (try --help)");

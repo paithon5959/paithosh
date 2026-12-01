@@ -617,40 +617,65 @@ Item {
         return root.activeSearchQuery !== "";
     }
 
+    function _currentPageMatchesQuery() {
+        const q = root.activeSearchQuery;
+        if (q === "") return false;
+        const _rev = SettingsSearchService.searchRevision;
+        if (_rev < 0) return false;
+        for (let i = 0; i < navItems.length; ++i) {
+            const it = navItems[i];
+            if (it.key === root.currentPage || (it.key === "appearance" && root.currentPage === "cursor")) {
+                if (_labelMatches(it.label, q)) return true;
+                if (SettingsSearchService.matchedTitles[String(it.label || "").toLowerCase()]) return true;
+                break;
+            }
+        }
+        return false;
+    }
+
     function matchesSpotlight(title, subtitle, extraKeywords) {
         if (!root.isSpotlightActive()) return true;
+        if (root._currentPageMatchesQuery()) return true;
         return SettingsSearchService.matchesText(root.activeSearchQuery, title, subtitle, extraKeywords);
     }
 
     onSearchQueryChanged: {
         const q = searchQuery.trim();
-        if (q !== "") {
-            const hits = SettingsSearchService.search(q);
-            if (!SettingsSearchService.pageHasMatch(currentPage, q)) {
+        SettingsSearchService.updateSettingsSearch(q, function(hits) {
+            if (root.searchQuery.trim() !== q || q === "") return;
+            if (!SettingsSearchService.pageHasMatch(root.currentPage, q)) {
                 if (hits.length > 0) {
-                    if (hits[0].id === "input-tablet") _requestedInputTab = "tablet";
-                    else if (hits[0].id === "input-mouse") _requestedInputTab = "mouse";
-                    else if (hits[0].id === "input-keyboard") _requestedInputTab = "keyboard";
-                    openPage(hits[0].page);
+                    if (hits[0].id === "input-tablet") root._requestedInputTab = "tablet";
+                    else if (hits[0].id === "input-mouse") root._requestedInputTab = "mouse";
+                    else if (hits[0].id === "input-keyboard") root._requestedInputTab = "keyboard";
+                    root.openPage(hits[0].page);
                 }
-            } else if (currentPage === "input" && !TabletService.hasDraftChanges && hits.length > 0 && hits[0].page === "input" && inputPageLoader.item) {
+            } else if (root.currentPage === "input" && !TabletService.hasDraftChanges && hits.length > 0 && hits[0].page === "input" && inputPageLoader.item) {
                 const sub = hits[0].id === "input-tablet" ? "tablet" : (hits[0].id === "input-mouse" ? "mouse" : "keyboard");
                 inputPageLoader.item.selectTab(sub);
             }
-        }
+        });
+    }
+
+    function _labelMatches(label, q) {
+        const ql = SettingsSearchService._foldSimple(q).replace(/[^a-z0-9]+/g, "");
+        if (ql === "") return false;
+        const ll = SettingsSearchService._foldSimple(label).replace(/[^a-z0-9]+/g, "");
+        return ll.indexOf(ql) !== -1;
     }
 
     function matchesSearch(item) {
+        const _rev = SettingsSearchService.searchRevision;
         const q = searchQuery.trim();
-        if (q === "") return true;
-        if (item.label.toLowerCase().indexOf(q.toLowerCase()) !== -1) return true;
+        if (q === "" || _rev < 0) return true;
+        if (_labelMatches(item.label, q)) return true;
         if (SettingsSearchService.pageHasMatch(item.key, q)) return true;
         if (item.key === "appearance" && SettingsSearchService.pageHasMatch("cursor", q)) return true;
         if (item.hasChildren && item.group !== "") {
             for (let i = 0; i < navItems.length; ++i) {
                 const child = navItems[i];
                 if (child.sub && child.group === item.group) {
-                    if (child.label.toLowerCase().indexOf(q.toLowerCase()) !== -1 || SettingsSearchService.pageHasMatch(child.key, q)) {
+                    if (_labelMatches(child.label, q) || SettingsSearchService.pageHasMatch(child.key, q)) {
                         return true;
                     }
                     if (child.key === "appearance" && SettingsSearchService.pageHasMatch("cursor", q)) {
@@ -658,6 +683,16 @@ Item {
                     }
                 }
             }
+        }
+        return false;
+    }
+
+    readonly property bool hasAnySearchNavMatch: {
+        const _rev = SettingsSearchService.searchRevision;
+        const q = searchQuery.trim();
+        if (q === "" || _rev < 0) return true;
+        for (let i = 0; i < navItems.length; ++i) {
+            if (matchesSearch(navItems[i])) return true;
         }
         return false;
     }
@@ -671,7 +706,7 @@ Item {
         font.weight: Font.DemiBold
         color: Theme.textMuted
         elide: Text.ElideRight
-        opacity: root.isSpotlightActive() ? 0.55 : 1.0
+        opacity: (root.isSpotlightActive() && !root._currentPageMatchesQuery()) ? 0.55 : 1.0
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
 
@@ -1786,28 +1821,49 @@ Item {
                     border.width: 1
                     border.color: searchInput.activeFocus ? Theme.accent : Theme.borderSubtle
                     Behavior on border.color { ColorAnimation { duration: 140 } }
+                    clip: true
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-                        SvgIcon { sourceName: "search"; iconSize: 13; color: Theme.textMuted }
+                        SvgIcon {
+                            sourceName: "search"
+                            iconSize: 13
+                            color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        }
                         AnimatedTextInput {
                             id: searchInput
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             font.family: Theme.fontSans; font.pixelSize: 12; textColor: Theme.text; clip: true
                             onTextChanged: root.searchQuery = text
                             Keys.onEscapePressed: (event) => {
-                                focus = false;
+                                if (text !== "") {
+                                    text = "";
+                                    root.searchQuery = "";
+                                    if (root.shellState) root.shellState.settingsSpotlight = "";
+                                } else {
+                                    focus = false;
+                                }
                                 event.accepted = true;
                             }
                             Text {
                                 anchors.fill: parent; verticalAlignment: Text.AlignVCenter
                                 text: "Find a setting"; font.family: Theme.fontSans; font.pixelSize: 12; color: Theme.textMuted
-                                visible: searchInput.text.length === 0
+                                opacity: (searchInput.text.length === 0 && searchInput.preeditText === "") ? 1.0 : 0.0
+                                visible: opacity > 0.01
+                                elide: Text.ElideRight
+                                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                             }
                         }
                         Item {
-                            visible: searchInput.text.length > 0
-                            width: 16; height: 16
+                            opacity: searchInput.text.length > 0 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            width: searchInput.text.length > 0 ? 18 : 0
+                            height: 18
+                            clip: true
                             scale: clearSearchMouse.pressed ? 0.85 : 1.0
+                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                             Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                             SvgIcon {
                                 anchors.centerIn: parent
@@ -1819,7 +1875,7 @@ Item {
                             MouseArea {
                                 id: clearSearchMouse
                                 anchors.fill: parent
-                                anchors.margins: -4
+                                enabled: searchInput.text.length > 0
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
@@ -1907,6 +1963,7 @@ Item {
                                 spacing: 6
                                 Text {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: modelData.label
                                     font.family: Theme.fontSans
                                     font.pixelSize: modelData.sub ? 12 : 13
@@ -1935,6 +1992,24 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    Text {
+                        anchors.top: parent.top
+                        anchors.topMargin: 18
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "No matching settings"
+                        font.family: Theme.fontSans
+                        font.pixelSize: 12
+                        color: Theme.textMuted
+                        elide: Text.ElideRight
+                        opacity: (!root.hasAnySearchNavMatch && root.searchQuery.trim() !== "") ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                     }
                 }
             }

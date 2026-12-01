@@ -13,6 +13,7 @@ singleton FileService 1.0 FileService.qml
 singleton BackupService 1.0 BackupService.qml
 singleton PackageService 1.0 PackageService.qml
 singleton KeybindService 1.0 KeybindService.qml
+singleton SearchService 1.0 SearchService.qml
 singleton SettingsSearchService 1.0 SettingsSearchService.qml
 singleton ClipboardService 1.0 ClipboardService.qml
 singleton VpnProxyService 1.0 VpnProxyService.qml

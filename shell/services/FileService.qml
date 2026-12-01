@@ -590,75 +590,32 @@ print(json.dumps(out))
             listDir(target, showHidden, cb);
             return;
         }
-        const py = `
-import os, stat, sys
-
-root_dir = sys.argv[1]
-q = sys.argv[2].lower()
-show_hidden = sys.argv[3] == "1"
-max_depth = 4
-limit = 150
-count = 0
-
-if not os.path.isdir(root_dir):
-    sys.stderr.write("Directory not found\\n")
-    sys.exit(1)
-
-root_norm = root_dir.rstrip("/") or "/"
-
-def walk(cur, depth):
-    global count
-    if depth > max_depth or count >= limit:
-        return
-    try:
-        entries = list(os.scandir(cur))
-    except OSError:
-        return
-    sub_dirs = []
-    for entry in entries:
-        if count >= limit:
-            break
-        name = entry.name
-        if not show_hidden and name.startswith("."):
-            continue
-        try:
-            st = entry.stat(follow_symlinks=True)
-        except OSError:
-            continue
-        is_dir = stat.S_ISDIR(st.st_mode)
-        if q in name.lower():
-            tchar = "d" if is_dir else "f"
-            print(f"{tchar}\\t{st.st_size}\\t{st.st_mtime:.3f}\\t{entry.path}")
-            count += 1
-        if is_dir and depth < max_depth:
-            sub_dirs.append(entry.path)
-    for sd in sub_dirs:
-        if count >= limit:
-            break
-        walk(sd, depth + 1)
-
-walk(root_dir, 1)
-`;
-        runCmd(["python3", "-c", py, target, q, showHidden ? "1" : "0"], (ok, out, err) => {
+        const args = ["files", target, q, "--max-depth", "4", "--limit", "150"];
+        if (showHidden) args.push("--hidden");
+        runCmd(BackendService.cmd("search", args), (ok, out, err) => {
             if (!ok) {
                 if (cb) cb(false, [], (err || "").trim() || "Search failed");
                 return;
             }
+            let parsed = null;
+            try {
+                parsed = JSON.parse((out || "").trim());
+            } catch (e) {
+                if (cb) cb(false, [], "Invalid search response");
+                return;
+            }
+            const rawItems = (parsed && Array.isArray(parsed.items)) ? parsed.items : [];
             const items = [];
-            const lines = (out || "").split("\n");
-            for (let i = 0; i < lines.length; ++i) {
-                const line = lines[i];
-                if (!line) continue;
-                const parts = line.split("\t");
-                if (parts.length < 4) continue;
-                const rawType = parts[0];
-                const sizeNum = parseInt(parts[1], 10);
-                const mtimeNum = parseFloat(parts[2]) || 0;
-                const fullPath = parts.slice(3).join("\t");
+            for (let i = 0; i < rawItems.length; ++i) {
+                const it = rawItems[i];
+                const fullPath = String(it.path || "");
+                const name = String(it.name || "");
+                if (!name || !fullPath) continue;
                 const slash = fullPath.lastIndexOf("/");
-                const name = slash >= 0 ? fullPath.slice(slash + 1) : fullPath;
                 const parent = slash > 0 ? fullPath.slice(0, slash) : "/";
-                if (!name) continue;
+                const rawType = it.is_dir ? "d" : "f";
+                const sizeNum = Number(it.size || 0);
+                const mtimeNum = Number(it.mtime || 0);
                 const type = classifyType(name, rawType);
                 let relParent = "";
                 if (parent !== target) {
@@ -675,7 +632,9 @@ walk(root_dir, 1)
                     mtime: mtimeNum,
                     modifiedText: formatDate(mtimeNum),
                     isHidden: name.startsWith("."),
-                    meta: relParent !== "" ? (relParent + " • " + baseMeta) : baseMeta
+                    meta: relParent !== "" ? (relParent + " • " + baseMeta) : baseMeta,
+                    searchScore: Number(it.score || 0),
+                    highlightRanges: Array.isArray(it.ranges) ? it.ranges : []
                 });
             }
             if (cb) cb(true, items, "");

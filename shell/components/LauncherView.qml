@@ -14,6 +14,9 @@ Item {
     property string selectedCategory: "All"
     property string query: ""
     property var filteredApps: []
+    property var _appHits: []
+    property var _settingHits: []
+    property int _searchSeq: 0
     property int sel: 0
     function moveSel(d) {
         const n = filteredApps.length;
@@ -28,75 +31,91 @@ Item {
         return 42 + 12 + 28 + 12 + gridH;
     }
 
-    function refreshApps() {
-        const pinned = [];
-        if (selectedCategory === "All" || selectedCategory === "System") {
-            pinned.push({
-                id: "paithosh-files",
-                name: "Files",
-                category: "System",
-                iconName: "",
-                fallbackSvg: "folder",
-                action: function() { root.shellState.openIslandApp("files", null); }
-            });
-            pinned.push({
-                id: "paithosh-settings",
-                name: "Settings",
-                category: "System",
-                iconName: "",
-                fallbackSvg: "settings",
-                action: function() {
-                    root.shellState.settingsSpotlight = "";
-                    root.shellState.settingsPage = "home";
-                    root.shellState.openIslandApp("settings", null);
-                }
-            });
-        }
-        if (selectedCategory === "All" || selectedCategory === "Media") {
-            pinned.push({
-                id: "paithosh-music",
-                name: "Music",
-                category: "Media",
-                keywords: "mixcloud audio radio dj player stream",
-                iconName: "",
-                fallbackSvg: "music",
-                action: function() { root.shellState.openIslandApp("music", null); }
-            });
-        }
-        const q = query.trim().toLowerCase();
+    function _rebuildCombined() {
+        const q = query.trim();
         const combined = [];
-        for (let i = 0; i < pinned.length; ++i) {
-            const hay = (pinned[i].name + " " + pinned[i].category + " " + (pinned[i].keywords || "")).toLowerCase();
-            if (q === "" || hay.indexOf(q) !== -1) {
-                combined.push(pinned[i]);
+        for (let i = 0; i < _appHits.length; ++i) {
+            const a = _appHits[i];
+            if (a.islandApp) {
+                combined.push({
+                    id: a.id,
+                    name: a.name,
+                    category: a.category,
+                    iconName: "",
+                    fallbackSvg: a.fallbackSvg,
+                    score: a.score || 0,
+                    highlightRanges: a.highlightRanges || [],
+                    action: (function(appKey) {
+                        return function() {
+                            if (appKey === "settings") {
+                                root.shellState.settingsSpotlight = "";
+                                root.shellState.settingsPage = "home";
+                            }
+                            root.shellState.openIslandApp(appKey, null);
+                        };
+                    })(a.islandApp)
+                });
+            } else {
+                combined.push(a);
             }
         }
-        const systemApps = AppService.searchApps(query, selectedCategory);
-        for (let j = 0; j < systemApps.length; ++j) {
-            combined.push(systemApps[j]);
-        }
         if (q !== "" && (selectedCategory === "All" || selectedCategory === "System")) {
-            const settingHits = SettingsSearchService.search(query).slice(0, 4);
-            const rawQuery = query.trim();
-            for (let k = 0; k < settingHits.length; ++k) {
-                const hit = settingHits[k];
+            for (let k = 0; k < _settingHits.length; ++k) {
+                const hit = _settingHits[k];
                 combined.push({
                     id: "paithosh-setting-" + hit.id,
                     name: hit.title,
                     category: "Settings • " + hit.pageLabel,
                     iconName: "",
                     fallbackSvg: hit.icon || "settings",
+                    score: (hit.score || 0) - 5,
+                    highlightRanges: hit.highlightRanges || [],
                     action: (function(targetHit, targetQuery) {
                         return function() {
                             root.shellState.settingsSpotlight = targetQuery;
                             root.shellState.settingsPage = targetHit.page;
                             root.shellState.openIslandApp("settings", null);
                         };
-                    })(hit, rawQuery)
+                    })(hit, q)
                 });
             }
+            combined.sort(function(a, b) { return (b.score || 0) - (a.score || 0); });
         }
         filteredApps = combined;
+        if (sel >= filteredApps.length) sel = Math.max(0, filteredApps.length - 1);
+    }
+
+    function refreshApps() {
+        const q = query.trim();
+        _searchSeq += 1;
+        const seq = _searchSeq;
+
+        if (q === "") {
+            SearchService.cancel("launcher-apps");
+            SearchService.cancel("launcher-settings");
+            _appHits = AppService.allApps(selectedCategory, true).slice(0, 24);
+            _settingHits = [];
+            _rebuildCombined();
+            return;
+        }
+
+        AppService.rankApps("launcher-apps", q, selectedCategory, true, 24, function(hits) {
+            if (seq !== root._searchSeq) return;
+            root._appHits = hits;
+            root._rebuildCombined();
+        });
+
+        if (selectedCategory === "All" || selectedCategory === "System") {
+            SettingsSearchService.rankAsync("launcher-settings", q, 4, function(hits) {
+                if (seq !== root._searchSeq) return;
+                root._settingHits = hits;
+                root._rebuildCombined();
+            });
+        } else {
+            SearchService.cancel("launcher-settings");
+            _settingHits = [];
+            _rebuildCombined();
+        }
     }
 
     function resetAndFocus() {
@@ -140,50 +159,94 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 42
-            radius: 12
-            color: Qt.rgba(1, 1, 1, searchBox.activeFocus ? 0.11 : 0.07)
+            radius: 14
+            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, searchBox.activeFocus ? 0.11 : 0.07)
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1, searchBox.activeFocus ? 0.40 : 0.12)
+            border.color: searchBox.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
             clip: true
 
-            Behavior on color { ColorAnimation { duration: 180 } }
-            Behavior on border.color { ColorAnimation { duration: 180 } }
+            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
-            AnimatedTextInput {
-                id: searchBox
+            RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                verticalAlignment: TextInput.AlignVCenter
-                textColor: Theme.text
-                font.family: Theme.fontSans
-                font.pixelSize: 14
-                clip: true
-                selectByMouse: true
-                onTextChanged: root.query = text
-                Keys.onEscapePressed: root.shellState.closePopovers()
-                Keys.onLeftPressed: (e) => { if (cursorPosition === 0 || root.sel > 0) root.moveSel(-1); else e.accepted = false; }
-                Keys.onRightPressed: (e) => { if (cursorPosition === text.length || root.sel > 0) root.moveSel(1); else e.accepted = false; }
-                Keys.onUpPressed: root.moveSel(-4)
-                Keys.onDownPressed: root.moveSel(4)
-                Keys.onReturnPressed: {
-                    if (root.filteredApps.length > 0) {
-                        const first = root.filteredApps[Math.min(root.sel, root.filteredApps.length - 1)];
-                        root.shellState.closePopovers();
-                        if (first.action) first.action();
-                        else AppService.launchApp(first);
+                anchors.leftMargin: 12
+                anchors.rightMargin: 10
+                spacing: 8
+
+                SvgIcon {
+                    sourceName: "search"
+                    iconSize: 15
+                    color: searchBox.activeFocus ? Theme.accent : Theme.textMuted
+                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                }
+
+                AnimatedTextInput {
+                    id: searchBox
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.fillHeight: true
+                    verticalAlignment: TextInput.AlignVCenter
+                    textColor: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 14
+                    clip: true
+                    selectByMouse: true
+                    onTextChanged: root.query = text
+                    Keys.onEscapePressed: root.shellState.closePopovers()
+                    Keys.onLeftPressed: (e) => { if (cursorPosition === 0 || root.sel > 0) root.moveSel(-1); else e.accepted = false; }
+                    Keys.onRightPressed: (e) => { if (cursorPosition === text.length || root.sel > 0) root.moveSel(1); else e.accepted = false; }
+                    Keys.onUpPressed: root.moveSel(-4)
+                    Keys.onDownPressed: root.moveSel(4)
+                    Keys.onReturnPressed: {
+                        if (root.filteredApps.length > 0) {
+                            const first = root.filteredApps[Math.min(root.sel, root.filteredApps.length - 1)];
+                            root.shellState.closePopovers();
+                            if (first.action) first.action();
+                            else AppService.launchApp(first);
+                        }
+                    }
+
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        text: "Search apps, games, settings (vsc, wifi, osu...)"
+                        color: Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: 14
+                        opacity: (searchBox.text === "" && searchBox.preeditText === "") ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        elide: Text.ElideRight
+                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     }
                 }
 
-                Text {
-                    anchors.fill: parent
-                    verticalAlignment: Text.AlignVCenter
-                    text: "Search apps, games (osu!, Minecraft, VS Code...)"
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 14
-                    visible: searchBox.text === ""
-                    elide: Text.ElideRight
+                Rectangle {
+                    opacity: searchBox.text !== "" ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    width: searchBox.text !== "" ? 22 : 0
+                    height: 22
+                    radius: 8
+                    clip: true
+                    color: clearLauncherMouse.containsMouse ? Theme.cardHover : "transparent"
+                    scale: clearLauncherMouse.pressed ? 0.90 : 1.0
+                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                    SvgIcon { anchors.centerIn: parent; sourceName: "close"; iconSize: 11; color: Theme.textSub }
+                    MouseArea {
+                        id: clearLauncherMouse
+                        anchors.fill: parent
+                        enabled: searchBox.text !== ""
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            searchBox.text = "";
+                            root.query = "";
+                            searchBox.forceActiveFocus();
+                        }
+                    }
                 }
             }
         }
@@ -256,15 +319,20 @@ Item {
                         id: tile
                         anchors.fill: parent
                         anchors.margins: 5
-                        radius: 16
+                        radius: 14
                         clip: true
-                        color: (tileMouse.containsMouse || tileWrap.index === root.sel) ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
-                        border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, tileWrap.index === root.sel ? 0.40 : (tileMouse.containsMouse ? 0.16 : 0.08))
+                        color: tileWrap.index === root.sel
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
+                            : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
+                        border.width: tileWrap.index === root.sel ? 1.5 : 1
+                        border.color: tileWrap.index === root.sel
+                            ? Theme.accent
+                            : (tileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
                         y: (!Theme.reduceMotion && tileMouse.containsMouse && !tileMouse.pressed) ? -2 : 0
                         scale: tileMouse.pressed ? 0.94 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 90 : 180 } }
+                        Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 90 : 160; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
                         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 100 : 220; easing.type: Theme.motionEasing; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
 
@@ -304,7 +372,10 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 horizontalAlignment: Text.AlignHCenter
-                                text: modelData.name || ""
+                                textFormat: (modelData.highlightRanges && modelData.highlightRanges.length > 0) ? Text.RichText : Text.PlainText
+                                text: (modelData.highlightRanges && modelData.highlightRanges.length > 0)
+                                    ? SearchService.highlightHtml(modelData.name || "", modelData.highlightRanges, Theme.accent)
+                                    : (modelData.name || "")
                                 color: Theme.text
                                 font.family: Theme.fontSans
                                 font.pixelSize: 12

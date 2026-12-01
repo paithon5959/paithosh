@@ -12,8 +12,8 @@ Item {
     required property var shellState
 
     readonly property string q: shellState.searchQuery.trim()
-    readonly property var appHits: AppService.searchAllApps(q, 4)
-    readonly property var settingsHits: q !== "" ? SettingsSearchService.search(q).slice(0, 4) : []
+    readonly property var appHits: q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits
+    readonly property var settingsHits: q !== "" ? SettingsSearchService.islandSettingsHits : []
     readonly property var quickActions: [
         { title: "Files", subtitle: "Open external file manager", icon: "folder", tag: "External", external: true, act: function() { AppService.openExternalFiles(); } },
         { title: "Settings", subtitle: "Open external system control", icon: "settings", tag: "External", external: true, act: function() { AppService.openExternalSettings(); } }
@@ -28,9 +28,16 @@ Item {
     }
 
     onQChanged: {
+        AppService.updateIslandSearch(q);
+        SettingsSearchService.updateIslandSearch(q);
         scrollAnim.stop();
         scrollAnim.to = 0;
         scrollAnim.start();
+    }
+
+    Component.onCompleted: {
+        AppService.updateIslandSearch(q);
+        SettingsSearchService.updateIslandSearch(q);
     }
 
     function ensureSelectedVisible(item) {
@@ -93,6 +100,7 @@ Item {
         id: rowRoot
         property bool selected: false
         property string title: ""
+        property var highlightRanges: []
         property string subtitle: ""
         property string tag: ""
         property string iconPath: ""
@@ -180,7 +188,10 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: rowRoot.title
+                    textFormat: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0) ? Text.RichText : Text.PlainText
+                    text: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0)
+                        ? SearchService.highlightHtml(rowRoot.title, rowRoot.highlightRanges, Theme.accent)
+                        : rowRoot.title
                     color: Theme.text
                     font.family: Theme.fontSans
                     font.pixelSize: 13
@@ -263,6 +274,7 @@ Item {
                     required property int index
                     selected: index === root.shellState.searchSel
                     title: modelData.name || ""
+                    highlightRanges: modelData.highlightRanges || []
                     subtitle: modelData.category || "Application"
                     tag: modelData.islandApp ? "Paithosh" : ""
                     iconPath: modelData.iconName ? Quickshell.iconPath(modelData.iconName, true) : ""
@@ -286,6 +298,7 @@ Item {
                     required property int index
                     selected: (root.appHits.length + index) === root.shellState.searchSel
                     title: modelData.title || ""
+                    highlightRanges: modelData.highlightRanges || []
                     subtitle: modelData.subtitle || ""
                     tag: modelData.pageLabel || ""
                     fallbackSvg: modelData.icon || "settings"

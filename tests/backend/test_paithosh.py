@@ -248,6 +248,71 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             self.assertEqual(wp_json["mode"], "Gradient")
             self.assertGreaterEqual(len(wp_json["refinedPalette"]), 10)
 
+    def test_search_rank_daemon_and_files(self) -> None:
+        # 1. One-shot rank: separator folding, acronym, Vietnamese diacritics, typo
+        req = {
+            "id": 7,
+            "op": "rank",
+            "query": "wifi",
+            "items": [
+                {"id": "wifi", "primary": "Wi-Fi", "secondary": "Wireless", "keywords": "network"},
+                {"id": "vpn", "primary": "VPN & Proxy", "secondary": "WireGuard", "keywords": "proxy"},
+            ],
+        }
+        r = run_rust("search", ["rank"], stdin_data=json.dumps(req))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        resp = json.loads(r.stdout)
+        self.assertEqual(resp["id"], 7)
+        self.assertEqual([h["id"] for h in resp["hits"]], ["wifi"])
+        self.assertEqual(resp["hits"][0]["ranges"], [[0, 5]])
+
+        # 2. Persistent NDJSON daemon: multiple sequential requests
+        ndjson = "\n".join([
+            json.dumps({
+                "id": 1,
+                "op": "rank",
+                "query": "vsc",
+                "items": [
+                    {"id": "code", "primary": "VS Code", "secondary": "Editor", "keywords": "dev"},
+                    {"id": "vlc", "primary": "VLC Media Player", "secondary": "Video", "keywords": "media"},
+                ],
+            }),
+            json.dumps({
+                "id": 2,
+                "op": "rank",
+                "query": "tien dien",
+                "items": [
+                    {"id": "bill", "primary": "Tiền điện.pdf", "secondary": "", "keywords": ""},
+                    {"id": "pic", "primary": "wallpaper.png", "secondary": "", "keywords": ""},
+                ],
+            }),
+            json.dumps({"id": 3, "op": "quit"}),
+        ]) + "\n"
+        d = run_rust("search", ["daemon"], stdin_data=ndjson)
+        self.assertEqual(d.returncode, 0, d.stderr)
+        lines = [json.loads(ln) for ln in d.stdout.strip().splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual([h["id"] for h in lines[0]["hits"]], ["code"])
+        self.assertEqual([h["id"] for h in lines[1]["hits"]], ["bill"])
+        self.assertEqual(lines[1]["hits"][0]["ranges"], [[0, 4], [5, 9]])
+
+        # 3. Recursive file search with typo + hidden toggle
+        with tempfile.TemporaryDirectory() as td:
+            root_d = Path(td)
+            (root_d / "ming-vanilla").mkdir()
+            (root_d / "ming-vanilla" / ".ming-secret.txt").write_text("x", encoding="utf-8")
+            (root_d / "Wallpapers").mkdir()
+
+            f1 = run_rust("search", ["files", str(root_d), "mint"])
+            self.assertEqual(f1.returncode, 0, f1.stderr)
+            items1 = json.loads(f1.stdout)["items"]
+            self.assertEqual([i["name"] for i in items1], ["ming-vanilla"])
+
+            f2 = run_rust("search", ["files", str(root_d), "ming", "--hidden"])
+            self.assertEqual(f2.returncode, 0, f2.stderr)
+            names2 = {i["name"] for i in json.loads(f2.stdout)["items"]}
+            self.assertEqual(names2, {"ming-vanilla", ".ming-secret.txt"})
+
 
 if __name__ == "__main__":
     unittest.main()

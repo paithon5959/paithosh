@@ -5,6 +5,8 @@ import Quickshell
 Singleton {
     id: root
 
+    property var islandAppHits: []
+
     function mapCategory(cats) {
         if (!cats || cats.length === 0) return "System";
         for (let i = 0; i < cats.length; ++i) {
@@ -26,34 +28,97 @@ Singleton {
         return "settings";
     }
 
-    function searchPaithoshApps(query, category) {
-        const q = String(query || "").trim().toLowerCase();
+    function builtinApps(category) {
         const catFilter = category || "All";
         const builtins = [
             { id: "paithosh-files", name: "Files", category: "System", keywords: "file manager folder explorer paithosh", iconName: "", fallbackSvg: "folder", islandApp: "files" },
             { id: "paithosh-settings", name: "Settings", category: "System", keywords: "preferences control panel config paithosh", iconName: "", fallbackSvg: "settings", islandApp: "settings" },
             { id: "paithosh-music", name: "Music", category: "Media", keywords: "mixcloud audio radio dj player stream paithosh", iconName: "", fallbackSvg: "music", islandApp: "music" }
         ];
-        const out = [];
-        for (let i = 0; i < builtins.length; ++i) {
-            const b = builtins[i];
-            if (catFilter !== "All" && b.category !== catFilter) continue;
-            const hay = (b.name + " " + b.category + " " + b.keywords).toLowerCase();
-            if (q !== "" && hay.indexOf(q) === -1) continue;
-            out.push(b);
+        if (catFilter === "All") return builtins;
+        return builtins.filter(function(b) { return b.category === catFilter; });
+    }
+
+    function allApps(category, includeBuiltins) {
+        const catFilter = category || "All";
+        const out = includeBuiltins ? builtinApps(catFilter).slice() : [];
+        const entries = DesktopEntries.applications ? DesktopEntries.applications.values : [];
+        if (entries) {
+            for (let i = 0; i < entries.length; ++i) {
+                const e = entries[i];
+                if (!e || e.noDisplay || !e.name) continue;
+                const cat = mapCategory(e.categories);
+                if (catFilter !== "All" && cat !== catFilter) continue;
+                out.push({
+                    id: String(e.id || e.name) + "#" + i,
+                    name: e.name,
+                    genericName: e.genericName || "",
+                    comment: e.comment || "",
+                    category: cat,
+                    iconName: e.icon || "",
+                    fallbackSvg: iconForCategory(cat, e.id),
+                    entry: e
+                });
+            }
         }
         return out;
+    }
+
+    function rankApps(channel, query, category, includeBuiltins, limit, cb) {
+        const q = String(query || "").trim();
+        const catalog = allApps(category, includeBuiltins);
+        if (q === "") {
+            SearchService.cancel(channel);
+            const slice = (typeof limit === "number" && limit > 0) ? catalog.slice(0, limit) : catalog.slice(0, 24);
+            if (cb) cb(slice);
+            return;
+        }
+        const byId = {};
+        const reqItems = [];
+        for (let i = 0; i < catalog.length; ++i) {
+            const it = catalog[i];
+            byId[it.id] = it;
+            reqItems.push({
+                id: it.id,
+                primary: it.name || "",
+                secondary: it.genericName || it.comment || "",
+                keywords: (it.keywords || "") + " " + (it.category || "") + " " + (it.comment || "")
+            });
+        }
+        SearchService.rank(channel, q, reqItems, limit || 24, function(hits) {
+            const ranked = [];
+            for (let i = 0; i < hits.length; ++i) {
+                const h = hits[i];
+                const base = byId[h.id];
+                if (!base) continue;
+                ranked.push({
+                    id: base.id,
+                    name: base.name,
+                    category: base.category,
+                    iconName: base.iconName,
+                    fallbackSvg: base.fallbackSvg,
+                    islandApp: base.islandApp || "",
+                    entry: base.entry || null,
+                    score: h.score,
+                    highlightRanges: h.ranges || []
+                });
+            }
+            if (cb) cb(ranked);
+        });
+    }
+
+    function updateIslandSearch(query) {
+        const q = String(query || "").trim();
+        rankApps("island-apps", q, "All", q !== "", 4, function(hits) {
+            root.islandAppHits = hits;
+        });
     }
 
     function searchAllApps(query, limit) {
         const q = String(query || "").trim();
         const max = limit || 4;
-        const hits = q !== "" ? searchPaithoshApps(q, "All") : [];
-        const sys = searchApps(q, "All");
-        for (let i = 0; i < sys.length && hits.length < max; ++i) {
-            hits.push(sys[i]);
-        }
-        return hits.slice(0, max);
+        if (q === "") return allApps("All", false).slice(0, max);
+        return islandAppHits.slice(0, max);
     }
 
     function openApp(appItem, shellState) {
@@ -72,26 +137,14 @@ Singleton {
 
     function searchApps(query, category) {
         const q = String(query || "").trim().toLowerCase();
-        const catFilter = category || "All";
-        const entries = DesktopEntries.applications ? DesktopEntries.applications.values : [];
+        const catalog = allApps(category, false);
+        if (q === "") return catalog.slice(0, 24);
         const out = [];
-
-        if (entries) {
-            for (let i = 0; i < entries.length; ++i) {
-                const e = entries[i];
-                if (!e || e.noDisplay || !e.name) continue;
-                const cat = mapCategory(e.categories);
-                if (catFilter !== "All" && cat !== catFilter) continue;
-                const hay = (e.name + " " + (e.genericName || "") + " " + (e.comment || "") + " " + cat).toLowerCase();
-                if (q !== "" && hay.indexOf(q) === -1) continue;
-                out.push({
-                    id: e.id || e.name,
-                    name: e.name,
-                    category: cat,
-                    iconName: e.icon || "",
-                    fallbackSvg: iconForCategory(cat, e.id),
-                    entry: e
-                });
+        for (let i = 0; i < catalog.length; ++i) {
+            const e = catalog[i];
+            const hay = (e.name + " " + (e.genericName || "") + " " + (e.comment || "") + " " + e.category).toLowerCase();
+            if (hay.indexOf(q) !== -1) {
+                out.push(e);
                 if (out.length >= 24) break;
             }
         }
