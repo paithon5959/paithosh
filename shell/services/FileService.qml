@@ -109,6 +109,9 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root.refreshDrives();
         }
+        function onBackendUpdated() {
+            if (BackendService.ready && BackendService.available) root.refreshDrives();
+        }
     }
 
     function _setDriveBusy(dev, state) {

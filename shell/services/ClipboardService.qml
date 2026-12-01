@@ -437,6 +437,11 @@ Singleton {
                 Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
             }
         }
+        function onBackendUpdated() {
+            if (BackendService.ready && BackendService.available && root.macroPhase === "idle") {
+                Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+            }
+        }
     }
 
     Component.onCompleted: {

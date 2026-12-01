@@ -3753,7 +3753,7 @@ Item {
                                         }
                                         if (PackageService.buildingCoreBackends) return "Building paithosh core backend...";
                                         if (PackageService.shellUpdateError !== "") return PackageService.shellUpdateError;
-                                        if (PackageService.shellUpdateBehind > 0) {
+                                         if (PackageService.shellUpdateBehind > 0) {
                                             if (isRelease && PackageService.shellTargetVersion !== "") {
                                                 return "Release " + PackageService.shellTargetVersion + " available (" + PackageService.shellUpdateBehind + (PackageService.shellUpdateBehind === 1 ? " commit)" : " commits)")
                                                     + (PackageService.shellLatestSummary !== "" ? " — " + PackageService.shellLatestSummary : "");
@@ -3761,7 +3761,9 @@ Item {
                                             return PackageService.shellUpdateBehind + (PackageService.shellUpdateBehind === 1 ? " new commit available" : " new commits available")
                                                 + (PackageService.shellLatestSummary !== "" ? " — " + PackageService.shellLatestSummary : "");
                                         }
-                                        if (!BackendService.available) return "Core backend not built — click Update to build";
+                                        if (!BackendService.available) return "Core backend not built — click Rebuild";
+                                        if (BackendService.needsRebuild) return "Core backend outdated (" + (BackendService.staleReason || "outdated") + ") — click Rebuild";
+                                        if (BackendService.paishoNeedsRebuild) return "Session supervisor outdated (" + (BackendService.paishoStaleReason || "outdated") + ") — click Rebuild";
                                         if (isRelease && PackageService.shellUpdateAhead > 0 && PackageService.shellTargetVersion !== "") {
                                             return "Ahead of latest stable release " + PackageService.shellTargetVersion + " (" + PackageService.shellUpdateAhead + (PackageService.shellUpdateAhead === 1 ? " commit)" : " commits)");
                                         }
@@ -3777,16 +3779,21 @@ Item {
                                     RowLayout {
                                         spacing: 8
                                         CtrlBtn {
+                                            visible: PackageService.shellUpdateError !== "" && PackageService.shellUpdateBehind === 0 && !PackageService.shellUpdating && !PackageService.buildingCoreBackends
+                                            text: "Reload"
+                                            ghost: true
+                                            enabled: !PackageService.shellChecking && !PackageService.installingDeps
+                                            onClicked: PackageService.reloadUpdatedShell()
+                                        }
+                                        CtrlBtn {
                                             text: PackageService.shellChecking ? "Checking..." : "Check"
                                             ghost: true
-                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends
+                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends && !PackageService.installingDeps
                                             onClicked: PackageService.checkShellUpdate()
                                         }
                                         CtrlBtn {
-                                            readonly property bool canSwitchToRelease: PackageService.shellUpdateStream === "release"
-                                                && PackageService.shellUpdateBehind === 0
-                                                && PackageService.shellUpdateAhead > 0
-                                                && PackageService.shellTargetVersion !== ""
+                                            readonly property bool canSwitchToRelease: PackageService.canSwitchToRelease
+                                            readonly property bool needsBackendBuild: !BackendService.available || BackendService.needsRebuild || BackendService.paishoNeedsRebuild
                                             text: {
                                                 if (PackageService.shellUpdating) return "Updating...";
                                                 if (PackageService.buildingCoreBackends) return "Building...";
@@ -3796,19 +3803,21 @@ Item {
                                                         : ("Update (" + PackageService.shellUpdateBehind + ")");
                                                 }
                                                 if (canSwitchToRelease) return "Switch (" + PackageService.shellTargetVersion + ")";
+                                                if (needsBackendBuild) return "Rebuild";
                                                 return "Update";
                                             }
-                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease || !BackendService.available)
+                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends && !PackageService.installingDeps && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease || needsBackendBuild)
                                             onClicked: PackageService.updateShell()
                                         }
                                     }
                                 }
                                 Item {
+                                    readonly property bool showProgress: PackageService.shellUpdating || PackageService.buildingCoreBackends
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 14
                                     Layout.rightMargin: 14
-                                    implicitHeight: PackageService.shellUpdating ? 32 : 0
-                                    opacity: PackageService.shellUpdating ? 1.0 : 0.0
+                                    implicitHeight: showProgress ? 32 : 0
+                                    opacity: showProgress ? 1.0 : 0.0
                                     visible: implicitHeight > 0.5 || opacity > 0.01
                                     clip: true
                                     Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }

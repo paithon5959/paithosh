@@ -108,6 +108,16 @@ QtObject {
                 rpcProc.running = true;
             }
         }
+        function onBackendUpdated() {
+            if (!BackendService.available || !root._bootReady) return;
+            restartTimer.stop();
+            if (rpcProc.running) rpcProc.running = false;
+            Qt.callLater(function() {
+                if (BackendService.available && root._bootReady && !rpcProc.running) {
+                    rpcProc.running = true;
+                }
+            });
+        }
     }
 
     property Process _rpcProc: Process {

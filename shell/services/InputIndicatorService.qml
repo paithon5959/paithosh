@@ -31,6 +31,11 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root.syncWatcher();
         }
+        function onBackendUpdated() {
+            if (!BackendService.available) return;
+            if (root.shouldWatch) root.restartWatcher();
+            fcitxPopupSyncTimer.restart();
+        }
     }
 
     function syncWatcher() {

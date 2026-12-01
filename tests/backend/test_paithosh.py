@@ -158,10 +158,18 @@ class Test02CoreSubcommands(unittest.TestCase):
 
 
 class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
-    def test_audit_declares_cargo_core_required_across_distros(self) -> None:
+    @staticmethod
+    def _mk_stub(bin_dir: Path, name: str, body: str) -> Path:
+        p = bin_dir / name
+        p.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body, encoding="utf-8")
+        p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return p
+
+    def test_audit_declares_cargo_and_cc_core_required_across_distros(self) -> None:
         audit_sh = REPO_ROOT / "installer" / "lib" / "audit.sh"
-        expected = {"fedora": "cargo", "arch": "rust", "debian": "cargo", "ubuntu": "cargo"}
-        for os_id, expected_pkg in expected.items():
+        expected_cargo = {"fedora": "cargo", "arch": "rust", "debian": "cargo", "ubuntu": "cargo"}
+        expected_cc = {"fedora": "gcc", "arch": "gcc", "debian": "build-essential", "ubuntu": "build-essential"}
+        for os_id, expected_pkg in expected_cargo.items():
             env = dict(os.environ, PAITHOSH_MOCK_OS=os_id)
             out = subprocess.check_output(["bash", str(audit_sh), "--json"], env=env, text=True)
             data = json.loads(out)
@@ -170,10 +178,15 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             self.assertEqual(pkgs["cargo"]["group"], "core", os_id)
             self.assertTrue(pkgs["cargo"]["required"], os_id)
             self.assertEqual(pkgs["cargo"]["pkg"], expected_pkg, os_id)
+            self.assertIn("cc", pkgs, os_id)
+            self.assertEqual(pkgs["cc"]["group"], "core", os_id)
+            self.assertTrue(pkgs["cc"]["required"], os_id)
+            self.assertEqual(pkgs["cc"]["pkg"], expected_cc[os_id], os_id)
 
-    def test_audit_detects_missing_cargo_in_stripped_path(self) -> None:
+    def test_audit_detects_missing_cargo_and_rustup_in_home(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            bin_dir = Path(td) / "bin"
+            td_p = Path(td)
+            bin_dir = td_p / "bin"
             bin_dir.mkdir()
             for tool in ("bash", "python3", "grep", "awk", "sed", "tr", "cut", "head", "wc", "find", "id", "pgrep", "dirname", "readlink", "cat", "git"):
                 p = shutil.which(tool)
@@ -187,35 +200,302 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             pkgs = {p["id"]: p for p in json.loads(out)["packages"]}
             self.assertFalse(pkgs["cargo"]["installed"], "cargo must be reported missing when absent from PATH")
 
-    def test_updater_scripts_syntax_and_missing_cargo_handling(self) -> None:
-        pkg_qml = REPO_ROOT / "shell" / "services" / "PackageService.qml"
-        upd_sh = _extract_qml_sh(pkg_qml, "shellUpdateProc")
-        build_sh = _extract_qml_sh(pkg_qml, "nativeBuildProc")
-        subprocess.run(["sh", "-n"], input=upd_sh, text=True, check=True)
-        subprocess.run(["sh", "-n"], input=build_sh, text=True, check=True)
-        self.assertIn("NEEDS_CARGO=1", upd_sh)
-        self.assertIn("backend/Cargo.toml", upd_sh)
-        self.assertIn("backend/Cargo.toml", build_sh)
-        self.assertIn("sddm/paithosh/theme.conf", upd_sh)
-        self.assertIn("STAGE|10|", upd_sh)
-        self.assertIn("diff -rq -x PreviewHarness.qml -x theme.conf", upd_sh)
-        self.assertIn("timeout 45 pkexec", upd_sh)
+            # Now place cargo in ~/.cargo/bin (rustup style) without adding it to PATH
+            cargo_home_bin = td_p / ".cargo" / "bin"
+            cargo_home_bin.mkdir(parents=True)
+            self._mk_stub(cargo_home_bin, "cargo", "echo 'cargo 1.90.0'\n")
+            out2 = subprocess.check_output(
+                ["bash", str(REPO_ROOT / "installer" / "lib" / "audit.sh"), "--json"],
+                env=env, text=True,
+            )
+            pkgs2 = {p["id"]: p for p in json.loads(out2)["packages"]}
+            self.assertTrue(pkgs2["cargo"]["installed"], "~/.cargo/bin/cargo must be detected by audit.sh")
 
-        # Running nativeBuildProc without cargo in PATH must fail cleanly with explicit error
+    def test_build_native_guards_and_fingerprint_staleness(self) -> None:
+        build_sh_path = REPO_ROOT / "installer" / "lib" / "build-native.sh"
+        upd_sh_path = REPO_ROOT / "installer" / "lib" / "update-shell.sh"
+        subprocess.run(["bash", "-n", str(build_sh_path)], check=True)
+        subprocess.run(["bash", "-n", str(upd_sh_path)], check=True)
+
         with tempfile.TemporaryDirectory() as td:
-            bin_dir = Path(td) / "bin"
+            td_p = Path(td)
+            bin_dir = td_p / "bin"
             bin_dir.mkdir()
-            for tool in ("sh", "mkdir", "ln", "chmod", "find", "head"):
+            for tool in (
+                "bash", "sh", "python3", "dirname", "basename", "mkdir", "ln", "chmod", "find", "head", "tail",
+                "tr", "mv", "rm", "mktemp", "mkfifo", "timeout", "grep", "cat", "id", "cmp", "readlink",
+            ):
                 p = shutil.which(tool)
                 if p:
                     (bin_dir / tool).symlink_to(p)
-            res = subprocess.run(
-                ["sh", "-c", build_sh, "sh", str(REPO_ROOT)],
-                env={"HOME": td, "PATH": str(bin_dir)},
-                capture_output=True, text=True, check=False,
+
+            # Create fake repo with backend & paisho crates
+            fake_repo = td_p / "repo"
+            for crate_rel, bname in (("backend", "paithosh"), ("paisho", "paisho")):
+                cdir = fake_repo / crate_rel
+                (cdir / "src").mkdir(parents=True)
+                (cdir / "Cargo.toml").write_text(f'[package]\nname = "{bname}"\nversion = "0.1.0"\nedition = "2024"\n', encoding="utf-8")
+                (cdir / "Cargo.lock").write_text("# lock v1\n", encoding="utf-8")
+                (cdir / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+                (cdir / "src" / "extra.rs").write_text("pub fn x() {}\n", encoding="utf-8")
+
+            home_dir = td_p / "home"
+            home_dir.mkdir()
+            base_env = {"HOME": str(home_dir), "PATH": str(bin_dir)}
+
+            # 1. Missing cargo -> exits 10 (NEEDS_CARGO) with explicit error
+            res_no_cargo = subprocess.run(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "all"],
+                env=base_env, capture_output=True, text=True, check=False,
             )
-            self.assertNotEqual(res.returncode, 0)
-            self.assertIn("cargo is required", res.stderr)
+            self.assertEqual(res_no_cargo.returncode, 10, res_no_cargo.stderr)
+            self.assertIn("cargo is required", res_no_cargo.stderr)
+
+            # 2. Old rustc (<1.88) in ~/.cargo/bin -> detected via PATH normalization and fails MSRV
+            rustup_bin = home_dir / ".cargo" / "bin"
+            rustup_bin.mkdir(parents=True)
+            self._mk_stub(rustup_bin, "cargo", "echo 'cargo 1.80.0'\n")
+            self._mk_stub(rustup_bin, "rustc", "echo 'rustc 1.80.0 (old)'\n")
+            res_msrv = subprocess.run(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"],
+                env=base_env, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(res_msrv.returncode, 0)
+            self.assertNotEqual(res_msrv.returncode, 10)
+            self.assertIn("1.88+", res_msrv.stderr)
+
+            # 3. Valid rustc >= 1.88 but missing C linker (cc/gcc/clang)
+            self._mk_stub(rustup_bin, "rustc", "echo 'rustc 1.100.0 (ok)'\n")
+            res_nocc = subprocess.run(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"],
+                env=base_env, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(res_nocc.returncode, 0)
+            self.assertIn("linker", res_nocc.stderr.lower())
+
+            # 4. Add cc + mock cargo that builds executable scripts & logs flags
+            self._mk_stub(bin_dir, "cc", "exit 0\n")
+            cargo_log = td_p / "cargo_calls.log"
+            self._mk_stub(
+                rustup_bin,
+                "cargo",
+                f'echo "$*" >> "{cargo_log}"\n'
+                'manifest=""\n'
+                'while [ $# -gt 0 ]; do\n'
+                '  if [ "$1" = "--manifest-path" ]; then manifest="$2"; shift 2; else shift; fi\n'
+                'done\n'
+                'cdir="$(dirname "$manifest")"\n'
+                'name="$(basename "$cdir")"\n'
+                '[ "$name" = "backend" ] && bname="paithosh" || bname="paisho"\n'
+                'echo "   Compiling $bname v0.1.0"\n'
+                'mkdir -p "$cdir/target/release"\n'
+                'printf "#!/bin/sh\\necho $bname 0.1.0\\n" > "$cdir/target/release/$bname"\n'
+                'chmod +x "$cdir/target/release/$bname"\n',
+            )
+            res_ok = subprocess.run(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "all", "--stage-range", "55:82"],
+                env=base_env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr + res_ok.stdout)
+            self.assertIn("--locked", cargo_log.read_text(encoding="utf-8"))
+            self.assertIn("STAGE|55|", res_ok.stdout)
+            self.assertTrue((home_dir / ".local" / "bin" / "paithosh").is_symlink())
+            self.assertTrue((home_dir / ".local" / "bin" / "paisho").is_symlink())
+
+            # 5. Status JSON reports clean, and deleting symlink repairs it even when need_build=0
+            st1 = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env=base_env, text=True,
+            ))
+            self.assertFalse(st1["paithoshNeedsRebuild"])
+            self.assertFalse(st1["paishoNeedsRebuild"])
+            self.assertTrue(st1["cargoOk"] and st1["msrvOk"] and st1["linkerOk"])
+
+            (home_dir / ".local" / "bin" / "paisho").unlink()
+            calls_before = len(cargo_log.read_text(encoding="utf-8").splitlines())
+            subprocess.run(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "all"],
+                env=base_env, check=True, capture_output=True, text=True,
+            )
+            calls_after = len(cargo_log.read_text(encoding="utf-8").splitlines())
+            self.assertEqual(calls_before, calls_after, "Should not recompile when up to date")
+            self.assertTrue((home_dir / ".local" / "bin" / "paisho").is_symlink(), "Must repair symlink even when need_build=0")
+
+            # 6. Cargo.lock edit must trigger stale detection + rebuild
+            (fake_repo / "backend" / "Cargo.lock").write_text("# lock v2\n", encoding="utf-8")
+            st_lock = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env=base_env, text=True,
+            ))
+            self.assertTrue(st_lock["paithoshNeedsRebuild"])
+            self.assertEqual(st_lock["paithoshStaleReason"], "outdated")
+            subprocess.run(["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"], env=base_env, check=True, capture_output=True)
+
+            # 7. Deleting a source file (even with older mtimes) must trigger stale detection!
+            (fake_repo / "backend" / "src" / "extra.rs").unlink()
+            st_del = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env=base_env, text=True,
+            ))
+            self.assertTrue(st_del["paithoshNeedsRebuild"])
+            subprocess.run(["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"], env=base_env, check=True, capture_output=True)
+
+            # 8. Corrupt / 0-byte binary must be flagged broken (not accepted by [ -x ])
+            # Place a working fallback binary in /usr/local/bin equivalent via PATH to confirm fallback detection
+            fb_dir = td_p / "fb_bin"
+            fb_dir.mkdir()
+            fb_paithosh = fb_dir / "paithosh"
+            fb_paithosh.write_text("#!/bin/sh\necho old 0.0.1\n", encoding="utf-8")
+            fb_paithosh.chmod(0o755)
+            repo_bin = fake_repo / "backend" / "target" / "release" / "paithosh"
+            repo_bin.write_bytes(b"")
+            st_broken = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env={"HOME": str(home_dir), "PATH": f"{bin_dir}:{fb_dir}"},
+                text=True,
+            ))
+            self.assertTrue(st_broken["paithoshNeedsRebuild"])
+            self.assertEqual(st_broken["paithoshStaleReason"], "broken")
+            self.assertTrue(st_broken["usingFallback"])
+
+            # 9. Read-only target directory reports explicit chown diagnostic
+            (fake_repo / "backend" / "target").chmod(0o555)
+            try:
+                res_ro = subprocess.run(
+                    ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"],
+                    env=base_env, capture_output=True, text=True, check=False,
+                )
+                self.assertNotEqual(res_ro.returncode, 0)
+                self.assertIn("not writable", res_ro.stderr)
+            finally:
+                (fake_repo / "backend" / "target").chmod(0o755)
+
+    def test_update_shell_order_guards_and_e2e(self) -> None:
+        upd_sh_path = REPO_ROOT / "installer" / "lib" / "update-shell.sh"
+        pkg_qml = REPO_ROOT / "shell" / "services" / "PackageService.qml"
+        backend_qml = REPO_ROOT / "shell" / "services" / "BackendService.qml"
+
+        upd_txt = upd_sh_path.read_text(encoding="utf-8")
+        # Build MUST execute before sync-hypr.sh, and updater uses --prune and --tags --force
+        self.assertLess(upd_txt.index('build_script="${dir}/installer/lib/build-native.sh"'), upd_txt.index('bash "${dir}/installer/lib/sync-hypr.sh"'))
+        self.assertIn("fetch --prune", upd_txt)
+        self.assertIn("fetch --tags --force", upd_txt)
+        self.assertIn("has_polkit_agent", upd_txt)
+        self.assertIn("UPDATE_END=1", upd_txt)
+
+        pkg_txt = pkg_qml.read_text(encoding="utf-8")
+        self.assertIn("update-shell.sh", pkg_txt)
+        self.assertIn("build-native.sh", pkg_txt)
+        self.assertIn("Quickshell.watchFiles = false", pkg_txt)
+        self.assertIn("_restoreWatchFiles", pkg_txt)
+        self.assertIn("PAISHO_REPO_ROOT", pkg_txt)
+        self.assertIn("shellReloadRequested(true", pkg_txt)
+        self.assertNotIn("shellReloadRequested(false", pkg_txt)
+
+        back_txt = backend_qml.read_text(encoding="utf-8")
+        self.assertIn("PAISHO_REPO_ROOT", back_txt)
+        self.assertIn("needsRebuild", back_txt)
+        self.assertIn("backendUpdated", back_txt)
+        self.assertIn("!_stdoutDone || !_exited", back_txt)
+
+        # Verify all core daemon services subscribe to onBackendUpdated
+        for svc in (
+            "SearchService.qml", "DiscordRpcService.qml", "InputIndicatorService.qml",
+            "CursorService.qml", "ModuleService.qml", "SoftwareService.qml",
+            "ClipboardService.qml", "FileService.qml",
+        ):
+            self.assertIn("onBackendUpdated", (REPO_ROOT / "shell" / "services" / svc).read_text(encoding="utf-8"), svc)
+
+        # End-to-end updater test in temporary git repo with real order trace & Polkit-free sys-sync check
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            origin = td_p / "origin.git"
+            work = td_p / "work"
+            local = td_p / "local"
+            home = td_p / "home"
+            sys_bins = td_p / "sys_bin"
+            sddm_dst = td_p / "sys_sddm"
+            home.mkdir()
+            sys_bins.mkdir()
+            sddm_dst.mkdir()
+            (sys_bins / "paithosh").write_text("old-copy", encoding="utf-8")
+
+            subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+            subprocess.run(["git", "-C", str(work), "config", "user.email", "t@t"], check=True)
+            subprocess.run(["git", "-C", str(work), "config", "user.name", "t"], check=True)
+
+            trace_log = td_p / "trace.log"
+            (work / "installer" / "lib").mkdir(parents=True)
+            (work / "defaults" / "hypr").mkdir(parents=True)
+            (work / "backend" / "src").mkdir(parents=True)
+            (work / "paisho" / "src").mkdir(parents=True)
+            (work / "sddm" / "paithosh").mkdir(parents=True)
+            (work / "sddm" / "paithosh" / "Main.qml").write_text("// sddm v1\n", encoding="utf-8")
+            (work / "backend" / "Cargo.toml").write_text('[package]\nname="paithosh"\nversion="0.1.0"\n', encoding="utf-8")
+            (work / "paisho" / "Cargo.toml").write_text('[package]\nname="paisho"\nversion="0.1.0"\n', encoding="utf-8")
+
+            bn = work / "installer" / "lib" / "build-native.sh"
+            bn.write_text(
+                f'#!/usr/bin/env bash\nset -eu\necho "build:$*" >> "{trace_log}"\n'
+                'target=""; repo=""\n'
+                'while [ $# -gt 0 ]; do case "$1" in --target) target="$2"; shift 2 ;; --repo-root) repo="$2"; shift 2 ;; *) shift ;; esac; done\n'
+                'if [ "$target" = "paithosh" ] || [ "$target" = "all" ]; then\n'
+                '  mkdir -p "$repo/backend/target/release"\n'
+                '  printf "#!/bin/sh\\nexit 0\\n" > "$repo/backend/target/release/paithosh"\n'
+                '  chmod +x "$repo/backend/target/release/paithosh"\n'
+                'fi\n'
+                'if [ "$target" = "paisho" ] || [ "$target" = "all" ]; then\n'
+                '  mkdir -p "$repo/paisho/target/release"\n'
+                '  printf "#!/bin/sh\\nexit 0\\n" > "$repo/paisho/target/release/paisho"\n'
+                '  chmod +x "$repo/paisho/target/release/paisho"\n'
+                'fi\n',
+                encoding="utf-8",
+            )
+            bn.chmod(0o755)
+            sh_sync = work / "installer" / "lib" / "sync-hypr.sh"
+            sh_sync.write_text(f'#!/usr/bin/env bash\necho "sync-hypr:$*" >> "{trace_log}"\n', encoding="utf-8")
+            sh_sync.chmod(0o755)
+            shutil.copy2(upd_sh_path, work / "installer" / "lib" / "update-shell.sh")
+
+            subprocess.run(["git", "-C", str(work), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(work), "commit", "-q", "-m", "v1"], check=True)
+            subprocess.run(["git", "-C", str(work), "branch", "-M", "master"], check=True)
+            subprocess.run(["git", "-C", str(work), "tag", "v1.0"], check=True)
+            subprocess.run(["git", "-C", str(work), "remote", "add", "origin", str(origin)], check=True)
+            subprocess.run(["git", "-C", str(work), "push", "-q", "-u", "origin", "master", "--tags"], check=True)
+
+            subprocess.run(["git", "clone", "-q", "--no-local", "--branch", "master", f"file://{origin}", str(local)], check=True)
+
+            # Commit v2 upstream
+            (work / "sddm" / "paithosh" / "Main.qml").write_text("// sddm v2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(work), "commit", "-q", "-am", "v2"], check=True)
+            subprocess.run(["git", "-C", str(work), "push", "-q", "origin", "master"], check=True)
+
+            # Stale index.lock must be rejected cleanly
+            lock_p = local / ".git" / "index.lock"
+            lock_p.write_text("", encoding="utf-8")
+            env_upd = dict(
+                os.environ,
+                HOME=str(home),
+                PAITHOSH_SYS_BIN_DIR=str(sys_bins),
+                PAITHOSH_SDDM_SYS_DIR=str(sddm_dst),
+            )
+            r_lock = subprocess.run(["bash", str(upd_sh_path), str(local), "main"], env=env_upd, capture_output=True, text=True)
+            self.assertNotEqual(r_lock.returncode, 0)
+            self.assertIn("index.lock", r_lock.stderr)
+            lock_p.unlink()
+
+            # Clean update runs build-native BEFORE sync-hypr, migrates sys paithosh to symlink, updates sddm, emits UPDATE_END=1
+            r_ok = subprocess.run(["bash", str(upd_sh_path), str(local), "main"], env=env_upd, capture_output=True, text=True)
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr + r_ok.stdout)
+            self.assertIn("UPDATE_END=1", r_ok.stdout)
+            trace = trace_log.read_text(encoding="utf-8").splitlines()
+            build_idxs = [i for i, l in enumerate(trace) if l.startswith("build:")]
+            sync_idxs = [i for i, l in enumerate(trace) if l.startswith("sync-hypr:")]
+            self.assertTrue(build_idxs and sync_idxs and max(build_idxs) < min(sync_idxs), trace)
+            self.assertTrue((sys_bins / "paithosh").is_symlink(), "stale regular /usr/local/bin/paithosh must be migrated to symlink")
+            self.assertEqual((sddm_dst / "Main.qml").read_text(encoding="utf-8"), "// sddm v2\n")
 
     def test_apply_sh_syntax_and_invariants(self) -> None:
         apply_sh = REPO_ROOT / "installer" / "lib" / "apply.sh"
@@ -228,6 +508,9 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertLess(txt.index("sync-hypr.sh"), txt.index('paithosh" theme-sync'))
         self.assertLess(txt.index("backend/Cargo.toml"), txt.index("sync-hypr.sh"))
         self.assertLess(txt.index("backend/Cargo.toml"), txt.index('paithosh" theme-sync'))
+        self.assertLess(txt.index("Checked out release tag"), txt.index("backend/Cargo.toml"))
+        self.assertIn("ln -sfn", txt)
+        self.assertIn("TARGET_USER", txt)
         self.assertIn("cargo is required to build the paithosh core backend", txt)
 
     def test_hypr_diff_mouse_ctl_and_wallpaper_color(self) -> None:

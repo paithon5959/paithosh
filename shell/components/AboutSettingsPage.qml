@@ -29,11 +29,12 @@ ColumnLayout {
     property bool healthRunning: false
     property string lastCheckTime: "--:--:--"
     property int healthOkCount: 0
-    property int healthTotalCount: 8
+    property int healthTotalCount: 9
     property var healthItems: [
         { id: "config", icon: "document", title: "Shell Config", detail: "Waiting to check...", status: "ok" },
         { id: "compositor", icon: "layers", title: "Compositor IPC", detail: "Waiting to check...", status: "ok" },
         { id: "session", icon: "shield", title: "Session Supervisor", detail: "Waiting to check...", status: "ok" },
+        { id: "backend", icon: "cpu", title: "Rust Core Backend", detail: "Waiting to check...", status: "ok" },
         { id: "shader", icon: "sparkles", title: "Gooey Shader", detail: "Waiting to check...", status: "ok" },
         { id: "cli", icon: "terminal", title: "Core CLI Tools", detail: "Waiting to check...", status: "ok" },
         { id: "disk", icon: "hard-drive", title: "Storage", detail: "Waiting to check...", status: "ok" },
@@ -57,9 +58,46 @@ ColumnLayout {
         }
     }
 
+    function _backendHealthEntry() {
+        let backendStatus = "ok";
+        let backendDetail = "paithosh & paisho ready";
+        if (!BackendService.available) {
+            backendStatus = "error";
+            if (!BackendService.cargoAvailable) backendDetail = "paithosh missing • cargo not installed";
+            else if (!BackendService.msrvOk) backendDetail = "paithosh missing • Rust 1.88+ required";
+            else if (!BackendService.linkerOk) backendDetail = "paithosh missing • C linker (cc/gcc) missing";
+            else backendDetail = "paithosh binary missing — click Rebuild in Updates";
+        } else if (BackendService.needsRebuild || BackendService.paishoNeedsRebuild) {
+            backendStatus = "warn";
+            backendDetail = "Outdated binary (" + (BackendService.needsRebuild ? "paithosh" : "paisho") + ") — rebuild in Updates";
+        } else if (BackendService.sysBinOutdated) {
+            backendStatus = "warn";
+            backendDetail = "Active • stale copy in /usr/local/bin";
+        } else if (BackendService.rustcVersion !== "") {
+            backendDetail = "paithosh & paisho ready • " + BackendService.rustcVersion.split(" ").slice(0, 2).join(" ");
+        }
+        return { id: "backend", icon: "cpu", title: "Rust Core Backend", detail: backendDetail, status: backendStatus };
+    }
+
+    function _syncBackendHealthItem() {
+        const next = [];
+        let okCount = 0;
+        for (let i = 0; i < healthItems.length; ++i) {
+            const it = (healthItems[i] && healthItems[i].id === "backend") ? _backendHealthEntry() : healthItems[i];
+            next.push(it);
+            if (it && it.status === "ok") okCount++;
+        }
+        healthItems = next;
+        healthOkCount = okCount;
+        healthTotalCount = next.length;
+    }
+
     function runHealthCheck() {
         if (healthRunning) return;
         healthRunning = true;
+        BackendService.refresh(() => {
+            if (!root.healthRunning) root._syncBackendHealthItem();
+        });
         healthProc.running = false;
         healthProc.running = true;
     }
@@ -259,6 +297,7 @@ ColumnLayout {
                             : "Direct Hyprland session • Use Paithosh session in SDDM for Blackspace recovery",
                         status: "ok"
                     },
+                    root._backendHealthEntry(),
                     {
                         id: "shader",
                         icon: "sparkles",

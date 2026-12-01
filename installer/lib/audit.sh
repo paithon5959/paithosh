@@ -75,6 +75,9 @@ detect_distro() {
 
 # Maps specs -> distro packages with multi-mode probes and anti-bloat filtering.
 audit_json() {
+    if [[ -n "${HOME:-}" && -d "${HOME}/.cargo/bin" && ":${PATH}:" != *":${HOME}/.cargo/bin:"* ]]; then
+        export PATH="${HOME}/.cargo/bin:${PATH}"
+    fi
     IFS='|' read -r distro_id family pkg_mgr pretty_name <<<"$(detect_distro)"
 
     local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -150,6 +153,7 @@ audit_json() {
         "core|python3|bin:python3|Python 3"
         "core|git|bin:git|Git"
         "core|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
+        "core|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
         "wayland|grim|bin:grim|Grim (Screenshots)"
         "wayland|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|wl-copy|bin:wl-copy|wl-clipboard"
@@ -234,6 +238,7 @@ def pkg_name(fam, mgr, item_id):
         "python3": {"arch": "python", "fedora": "python3", "debian": "python3"},
         "git": {"arch": "git", "fedora": "git", "debian": "git"},
         "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
+        "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},
         "wl-copy": {"arch": "wl-clipboard", "fedora": "wl-clipboard", "debian": "wl-clipboard"},

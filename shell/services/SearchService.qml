@@ -20,11 +20,21 @@ Singleton {
         function onReadyChanged() {
             root._ensureDaemon();
         }
+        function onBackendUpdated() {
+            if (!BackendService.available) return;
+            restartTimer.stop();
+            if (daemonProc.running) daemonProc.running = false;
+            Qt.callLater(function() {
+                daemonProc.command = BackendService.cmd("search", ["daemon"]);
+                root._ensureDaemon();
+            });
+        }
     }
 
     function _ensureDaemon() {
         if (!BackendService.ready || !BackendService.available) return;
         if (!daemonProc.running) {
+            daemonProc.command = BackendService.cmd("search", ["daemon"]);
             daemonProc.running = true;
         }
     }

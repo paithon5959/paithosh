@@ -329,6 +329,22 @@ PanelWindow {
                 "    if [ -n \"$latest_tag\" ]; then " +
                 "      prev_head=\"$(git -C \"$repo_root\" rev-parse HEAD 2>/dev/null || true)\"; " +
                 "      if git -C \"$repo_root\" checkout --quiet \"$latest_tag\" 2>/dev/null; then " +
+                "        cur_head=\"$(git -C \"$repo_root\" rev-parse HEAD 2>/dev/null || true)\"; " +
+                "        if [ -n \"$prev_head\" ] && [ \"$prev_head\" != \"$cur_head\" ] && { [ -f \"$repo_root/backend/Cargo.toml\" ] || [ -f \"$repo_root/paisho/Cargo.toml\" ]; }; then " +
+                "          if ! git -C \"$repo_root\" diff --quiet \"$prev_head\" HEAD -- backend paisho 2>/dev/null; then " +
+                "            [ -d \"$HOME/.cargo/bin\" ] && PATH=\"$HOME/.cargo/bin:$PATH\"; " +
+                "            if [ -f \"$repo_root/installer/lib/build-native.sh\" ]; then " +
+                "              bash \"$repo_root/installer/lib/build-native.sh\" --repo-root \"$repo_root\" --target all --quiet-ok >/dev/null 2>&1 || true; " +
+                "            elif command -v cargo >/dev/null 2>&1; then " +
+                "              if [ -f \"$repo_root/backend/Cargo.toml\" ] && cargo build --release --locked --manifest-path \"$repo_root/backend/Cargo.toml\" >/dev/null 2>&1; then " +
+                "                mkdir -p \"$HOME/.local/bin\" && chmod +x \"$repo_root/backend/target/release/paithosh\" && ln -sf \"$repo_root/backend/target/release/paithosh\" \"$HOME/.local/bin/paithosh\"; " +
+                "              fi; " +
+                "              if [ -f \"$repo_root/paisho/Cargo.toml\" ] && cargo build --release --locked --manifest-path \"$repo_root/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
+                "                mkdir -p \"$HOME/.local/bin\" && chmod +x \"$repo_root/paisho/target/release/paisho\" && ln -sf \"$repo_root/paisho/target/release/paisho\" \"$HOME/.local/bin/paisho\"; " +
+                "              fi; " +
+                "            fi; " +
+                "          fi; " +
+                "        fi; " +
                 "        if [ \"$sync_hypr\" = \"1\" ] && [ -n \"$prev_head\" ] && ! git -C \"$repo_root\" diff --quiet \"$prev_head\" HEAD -- defaults/hypr 2>/dev/null; then " +
                 "          bash \"$repo_root/installer/lib/sync-hypr.sh\" --repo-root \"$repo_root\" --mode replace --no-backup --no-reload >/dev/null 2>&1 || true; " +
                 "          autostart_lua=\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/config/autostart.lua\"; " +

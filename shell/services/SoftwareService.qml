@@ -50,6 +50,9 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready && !root.infoLoaded) root.refreshInfo();
         }
+        function onBackendUpdated() {
+            if (BackendService.ready && BackendService.available) root.refreshInfo();
+        }
     }
 
     function refreshInfo() {

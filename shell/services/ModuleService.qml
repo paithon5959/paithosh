@@ -30,6 +30,9 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root.refresh(null);
         }
+        function onBackendUpdated() {
+            if (BackendService.ready && BackendService.available) root.refresh(null);
+        }
     }
 
     function _syncServiceModel(installedList) {

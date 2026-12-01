@@ -83,6 +83,12 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root._syncDaemon();
         }
+        function onBackendUpdated() {
+            if (!BackendService.available) return;
+            daemonProc._activeSig = "";
+            if (daemonProc.running) daemonProc.running = false;
+            Qt.callLater(root._syncDaemon);
+        }
     }
 
     readonly property string daemonSignature: style + "|" + size + "|" + colorMode + "|" + lightThemeId + "|" + darkThemeId + "|" + (motionBlur ? "1" : "0")

@@ -3,6 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if [[ -n "${HOME:-}" ]]; then
+    if [[ -d "${HOME}/.cargo/bin" && ":${PATH}:" != *":${HOME}/.cargo/bin:"* ]]; then
+        export PATH="${HOME}/.cargo/bin:${PATH}"
+    fi
+    if [[ -d "${HOME}/.local/bin" && ":${PATH}:" != *":${HOME}/.local/bin:"* ]]; then
+        export PATH="${HOME}/.local/bin:${PATH}"
+    fi
+fi
+TARGET_USER="${SUDO_USER:-$(id -nu "${PKEXEC_UID:-$(id -u)}" 2>/dev/null || id -un)}"
 # shellcheck source=./audit.sh
 source "$SCRIPT_DIR/audit.sh"
 
@@ -481,16 +490,37 @@ PY
     fi
 fi
 
+{
+# In CLI/non-deferred release mode, check out the release tag BEFORE building binaries and syncing Hyprland config
+if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_CHECKOUT" != "true" && -n "${LATEST_RELEASE_TAG:-}" ]]; then
+    if git -C "$REPO_ROOT" checkout --quiet "$LATEST_RELEASE_TAG" 2>/dev/null; then
+        echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
+    else
+        echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2
+    fi
+fi
+
 # Build mandatory paithosh core Rust backend before sync-hypr / theme-sync / SDDM sync
 if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Build paithosh backend (cargo build --release --manifest-path ${REPO_ROOT}/backend/Cargo.toml)"
+        echo "[dry-run] Build paithosh backend (cargo build --release --locked --manifest-path ${REPO_ROOT}/backend/Cargo.toml)"
         echo "[dry-run] Symlink ${LOCAL_BIN}/paithosh -> ${PAITHOSH_BIN}"
+    elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
+        echo "[paithosh] Building paithosh core backend..."
+        b_rc=0
+        bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paithosh || b_rc=$?
+        if [[ "$b_rc" -eq 10 ]]; then
+            echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
+            exit 1
+        elif [[ "$b_rc" -ne 0 ]]; then
+            echo "[paithosh] ERROR: Failed to build required paithosh core backend." >&2
+            exit 1
+        fi
     elif command -v cargo >/dev/null 2>&1; then
         echo "[paithosh] Building paithosh core backend..."
-        if cargo build --release --manifest-path "${REPO_ROOT}/backend/Cargo.toml"; then
+        if cargo build --release --locked --manifest-path "${REPO_ROOT}/backend/Cargo.toml"; then
             mkdir -p "$LOCAL_BIN"
             chmod +x "$PAITHOSH_BIN"
             ln -sf "$PAITHOSH_BIN" "${LOCAL_BIN}/paithosh"
@@ -753,18 +783,35 @@ if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Build paisho (cargo build --release --manifest-path ${REPO_ROOT}/paisho/Cargo.toml)"
+        echo "[dry-run] Build paisho (cargo build --release --locked --manifest-path ${REPO_ROOT}/paisho/Cargo.toml)"
         echo "[dry-run] Symlink ${LOCAL_BIN}/paisho -> ${PAISHO_BIN}"
         echo "[dry-run] Install /usr/local/bin/paisho and /usr/share/wayland-sessions/paisho.desktop (if privileged)"
+    elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
+        echo "[paithosh] Building paisho supervisor..."
+        if bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paisho; then
+            run_privileged rm -f /usr/local/bin/paisho >/dev/null 2>&1 || true
+            run_privileged install -Dm755 "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
+            if command -v restorecon >/dev/null 2>&1; then
+                run_privileged restorecon /usr/local/bin/paisho >/dev/null 2>&1 || true
+            fi
+            if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
+                run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
+            fi
+        else
+            echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
+        fi
     elif command -v cargo >/dev/null 2>&1; then
         echo "[paithosh] Building paisho supervisor..."
-        if cargo build --release --manifest-path "${REPO_ROOT}/paisho/Cargo.toml"; then
+        if cargo build --release --locked --manifest-path "${REPO_ROOT}/paisho/Cargo.toml"; then
             mkdir -p "$LOCAL_BIN"
             chmod +x "$PAISHO_BIN"
             ln -sf "$PAISHO_BIN" "${LOCAL_BIN}/paisho"
             echo "[paithosh] Installed ${LOCAL_BIN}/paisho"
             run_privileged rm -f /usr/local/bin/paisho >/dev/null 2>&1 || true
             run_privileged install -Dm755 "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
+            if command -v restorecon >/dev/null 2>&1; then
+                run_privileged restorecon /usr/local/bin/paisho >/dev/null 2>&1 || true
+            fi
             if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
                 run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
             fi
@@ -776,14 +823,13 @@ if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     fi
 fi
 
-# 7b. Install system-wide paithosh binary (if privileged)
+# 7b. Symlink system-wide paithosh binary (if privileged) so rebuilds stay in sync
 if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Install /usr/local/bin/paithosh (if privileged)"
+        echo "[dry-run] Symlink /usr/local/bin/paithosh -> ${PAITHOSH_BIN} (if privileged)"
     elif [[ -x "$PAITHOSH_BIN" ]]; then
-        run_privileged rm -f /usr/local/bin/paithosh >/dev/null 2>&1 || true
-        run_privileged install -Dm755 "$PAITHOSH_BIN" /usr/local/bin/paithosh >/dev/null 2>&1 || true
+        run_privileged ln -sfn "$PAITHOSH_BIN" /usr/local/bin/paithosh >/dev/null 2>&1 || true
     fi
 fi
 
@@ -797,7 +843,7 @@ if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
            run_privileged cp -r "${REPO_ROOT}/sddm/paithosh" /usr/share/sddm/themes/paithosh; then
             run_privileged rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml || true
             run_privileged chmod -R a+rX /usr/share/sddm/themes/paithosh || true
-            run_privileged chown "${USER}:" /usr/share/sddm/themes/paithosh/theme.conf /usr/share/sddm/themes/paithosh/assets || true
+            run_privileged chown "${TARGET_USER}:" /usr/share/sddm/themes/paithosh/theme.conf /usr/share/sddm/themes/paithosh/assets || true
             if command -v restorecon >/dev/null 2>&1; then
                 run_privileged restorecon -RF /usr/share/sddm/themes/paithosh || true
             fi
@@ -813,21 +859,6 @@ if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
     fi
 fi
 
-{
-    if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_CHECKOUT" != "true" && -n "${LATEST_RELEASE_TAG:-}" ]]; then
-        prev_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
-        if git -C "$REPO_ROOT" checkout --quiet "$LATEST_RELEASE_TAG" 2>/dev/null; then
-            echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
-            if [[ "$SYNC_HYPR" == "true" && -n "$prev_head" ]] && ! git -C "$REPO_ROOT" diff --quiet "$prev_head" HEAD -- defaults/hypr 2>/dev/null; then
-                bash "$SCRIPT_DIR/sync-hypr.sh" --repo-root "$REPO_ROOT" --mode replace --no-backup --no-reload || true
-                if [[ "$AUTOSTART" != "true" ]]; then
-                    disable_lua_autostart "$AUTOSTART_LUA"
-                fi
-            fi
-        else
-            echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2
-        fi
-    fi
     echo "[paithosh] Tip: Select the 'Paithosh (paisho)' session in SDDM for automatic Blackspace recovery."
     echo "[paithosh] Installation complete!"
     exit 0

@@ -42,6 +42,8 @@ run_self_checks() {
         "$REPO_ROOT/installer/install_cli.sh"
         "$REPO_ROOT/installer/lib/audit.sh"
         "$REPO_ROOT/installer/lib/apply.sh"
+        "$REPO_ROOT/installer/lib/build-native.sh"
+        "$REPO_ROOT/installer/lib/update-shell.sh"
         "$REPO_ROOT/installer/lib/sync-hypr.sh"
         "$REPO_ROOT/installer/test_installer.sh"
         "$REPO_ROOT/shell/scripts/xdph-share-picker.sh"
@@ -85,6 +87,7 @@ assert "qt5ct" in pkgs and pkgs["qt5ct"]["group"] == "core" and pkgs["qt5ct"].ge
 assert "xdg-portal-gtk" in pkgs and pkgs["xdg-portal-gtk"]["group"] == "core" and pkgs["xdg-portal-gtk"].get("required") is True, pkgs.get("xdg-portal-gtk")
 assert "gsettings-proxy" in pkgs and pkgs["gsettings-proxy"]["group"] == "core" and pkgs["gsettings-proxy"].get("required") is True, pkgs.get("gsettings-proxy")
 assert "cargo" in pkgs and pkgs["cargo"]["group"] == "core" and pkgs["cargo"].get("required") is True, pkgs.get("cargo")
+assert "cc" in pkgs and pkgs["cc"]["group"] == "core" and pkgs["cc"].get("required") is True, pkgs.get("cc")
 assert pkgs["wg-quick"]["group"] == "system", pkgs["wg-quick"]
 assert "kdeconnectd" not in all_pkg_strs, all_pkg_strs
 assert "policykit-1" not in all_pkg_strs, all_pkg_strs
@@ -481,7 +484,7 @@ PY
         grep -Fq "config ok" <<<"$v_out"
     fi
 
-    # 7j. PackageService.qml shellUpdateProc must NOT swallow git pull failures on dirty repo
+    # 7j. PackageService.qml & update-shell.sh must NOT swallow git pull failures on dirty repo
     local git_test="$TMP_HOME/git-upd"
     mkdir -p "$git_test"
     git init -q --bare "$git_test/origin.git"
@@ -502,16 +505,14 @@ PY
     git -C "$git_test/work" push -q origin master
     echo "dirty" > "$git_test/local/README.md"
 
-    python3 - "$REPO_ROOT/shell/services/PackageService.qml" "$git_test/local" "$git_test/home" <<'PY'
-import re, subprocess, sys
+    python3 - "$REPO_ROOT/shell/services/PackageService.qml" "$REPO_ROOT/installer/lib/update-shell.sh" "$git_test/local" "$git_test/home" <<'PY'
+import os, subprocess, sys
 qml = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r'id:\s*shellUpdateProc[\s\S]*?command:\s*\[\s*"sh",\s*"-c",\s*((?:"(?:[^"\\]|\\.)*"\s*\+\s*)*"(?:[^"\\]|\\.)*")', qml)
-assert m, "Could not locate shellUpdateProc command in PackageService.qml"
-parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
-script = bytes("".join(parts), "utf-8").decode("unicode_escape")
+assert "update-shell.sh" in qml, "PackageService.qml must invoke update-shell.sh"
+os.makedirs(sys.argv[4], exist_ok=True)
 res = subprocess.run(
-    ["sh", "-c", script, "sh", sys.argv[2]],
-    env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": sys.argv[3]},
+    ["bash", sys.argv[2], sys.argv[3], "main"],
+    env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": sys.argv[4]},
     capture_output=True, text=True
 )
 assert res.returncode != 0, f"Expected non-zero rc on dirty pull, got {res.returncode}, out={res.stdout}"

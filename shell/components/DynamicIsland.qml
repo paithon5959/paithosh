@@ -163,11 +163,11 @@ PanelWindow {
         }
         return items;
     }
-    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating
+    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating || PackageService.buildingCoreBackends
     property real shownOsdVal: shellState.osdValue
     property real shownKdePct: KdeConnectService.transferActive
         ? KdeConnectService.transferProgress
-        : (PackageService.shellUpdating
+        : ((PackageService.shellUpdating || PackageService.buildingCoreBackends)
             ? PackageService.shellUpdateProgress
             : (updateRingActive ? PackageService.updateProgress : 0))
 

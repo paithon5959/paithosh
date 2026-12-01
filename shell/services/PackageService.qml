@@ -34,10 +34,13 @@ Singleton {
     readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.config")) + "/paithosh/package-settings.json"
 
     // Paithosh Shell git repo updates ("main" | "release", default "main")
-    readonly property string shellProjectRoot: Quickshell.shellDir.replace(/\/shell\/?$/, "")
+    readonly property string shellProjectRoot: (Quickshell.env("PAISHO_REPO_ROOT") || "").trim() || Quickshell.shellDir.replace(/\/shell\/?$/, "")
     property string shellUpdateStream: "main"
     property bool shellChecking: false
     property bool shellUpdating: false
+    property bool _shellScriptRunning: false
+    property bool _pendingShellReloadAfterUpdate: false
+    property bool _savedWatchFiles: true
     property int shellUpdateProgress: 0
     property string shellUpdateStage: ""
     property bool shellCheckedOnce: false
@@ -50,6 +53,10 @@ Singleton {
     property string shellLatestSummary: ""
     property string shellReleaseChangelog: ""
     property var shellCommits: []
+    readonly property bool canSwitchToRelease: shellUpdateStream === "release"
+        && shellUpdateBehind === 0
+        && shellUpdateAhead > 0
+        && shellTargetVersion !== ""
     signal shellReloadRequested(bool hard, string reason)
     property string shellUpdateError: ""
 
@@ -99,6 +106,7 @@ Singleton {
         if (shellUpdating) return (shellUpdateStage !== "" ? shellUpdateStage : "Updating shell...") + (shellUpdateProgress > 0 ? (" " + shellUpdateProgress + "%") : "");
         if (hyprSyncing) return "Syncing Hyprland...";
         if (installingDeps) return "Installing required packages...";
+        if (buildingCoreBackends) return "Building core backend...";
         if (otdBusy) return otdInstalled ? "Updating tablet driver..." : "Installing tablet driver...";
         if (StorageService.activeOpText !== "") return StorageService.activeOpText;
         return "";
@@ -922,15 +930,92 @@ Singleton {
         shellCheckProc.running = true;
     }
 
+    function _restoreWatchFiles() {
+        Quickshell.watchFiles = root._savedWatchFiles;
+    }
+
+    function _finishShellUpdate(ok, errMsg, shouldReload, reloadDelayMs, statusMsg, statusKind) {
+        root.shellUpdating = false;
+        if (ok) {
+            root.shellUpdateProgress = 100;
+            root.shellUpdateStage = shouldReload ? "Reloading Paithosh Shell..." : "";
+            root.shellUpdateError = "";
+            if (statusMsg) root.triggerStatusEvent(statusMsg, statusKind || "ok", true);
+            if (shouldReload) {
+                root._pendingShellReloadAfterUpdate = false;
+                shellReloadTimer.interval = reloadDelayMs || 400;
+                shellReloadTimer.restart();
+            } else {
+                root._restoreWatchFiles();
+            }
+        } else {
+            root.shellUpdateProgress = 0;
+            root.shellUpdateStage = "";
+            root.shellUpdateError = errMsg || "Shell update failed";
+            root._restoreWatchFiles();
+            root.triggerStatusEvent(statusMsg || "Shell update failed", statusKind || "danger", true);
+        }
+    }
+
+    function reloadUpdatedShell() {
+        if (shellUpdating || buildingCoreBackends || installingDeps) return;
+        root._pendingShellReloadAfterUpdate = false;
+        shellReloadTimer.interval = 80;
+        shellReloadTimer.restart();
+    }
+
     function updateShell() {
-        if (shellChecking || shellUpdating || hyprSyncing) return;
+        if (shellChecking || shellUpdating || hyprSyncing || installingDeps || buildingCoreBackends) return;
+
+        // If no git update or release rollback is pending, only check deps / rebuild local Rust binaries
+        if (shellUpdateBehind === 0 && !canSwitchToRelease) {
+            shellUpdating = true;
+            shellUpdateProgress = 15;
+            shellUpdateStage = "Checking build dependencies...";
+            shellUpdateError = "";
+            triggerStatusEvent("Building Paithosh backends...", "info", false);
+            checkRequiredDeps((hasMissing) => {
+                if (hasMissing) {
+                    root.shellUpdateProgress = 45;
+                    root.shellUpdateStage = "Installing required packages (" + root.missingCorePkgs + ")...";
+                    root.installMissingCoreDeps((ok) => {
+                        if (!ok) {
+                            root._finishShellUpdate(false, root.depsError || "Failed to install required dependencies", false, 0, "Required packages failed", "danger");
+                            return;
+                        }
+                        const needReload = root._pendingShellReloadAfterUpdate;
+                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends ready", "ok");
+                    });
+                } else {
+                    root.shellUpdateProgress = 65;
+                    root.shellUpdateStage = "Building Rust backends...";
+                    root.ensureNativeBackends((buildOk, buildErr) => {
+                        if (!buildOk) {
+                            root._finishShellUpdate(false, buildErr || "Failed to build Rust backends", false, 0, "Backend build failed", "danger");
+                            return;
+                        }
+                        const needReload = root._pendingShellReloadAfterUpdate;
+                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends rebuilt", "ok");
+                    });
+                }
+            });
+            return;
+        }
+
+        // Disable Quickshell live file watcher before git modifies QML files so cargo build is never killed mid-flight
+        _savedWatchFiles = Quickshell.watchFiles;
+        Quickshell.watchFiles = false;
+
         shellUpdating = true;
+        _shellScriptRunning = true;
         shellUpdateProgress = 5;
         shellUpdateStage = "Checking repository...";
         shellUpdateError = "";
         shellUpdateProc.outBuf = "";
         shellUpdateProc.errBuf = "";
         shellUpdateProc._stderrDone = false;
+        shellUpdateProc._stdoutEndSeen = false;
+        shellUpdateProc._waitStdoutRetried = false;
         shellUpdateProc._exited = false;
         shellUpdateProc._exitCode = -1;
         triggerStatusEvent("Updating Paithosh Shell...", "info", false);
@@ -950,7 +1035,7 @@ Singleton {
     }
 
     function syncHyprConfig(mode) {
-        if (hyprSyncing || shellUpdating) return;
+        if (hyprSyncing || shellUpdating || buildingCoreBackends) return;
         const syncMode = (mode === "update") ? "update" : "replace";
         hyprSyncing = true;
         hyprSyncError = "";
@@ -1028,6 +1113,10 @@ Singleton {
 
     function ensureNativeBackends(onDone) {
         const cb = typeof onDone === "function" ? onDone : null;
+        if (root._shellScriptRunning) {
+            if (cb) cb(false, "Shell update in progress");
+            return;
+        }
         if (nativeBuildProc.running) {
             if (cb) nativeBuildProc._callbacks.push(cb);
             return;
@@ -1036,7 +1125,6 @@ Singleton {
         nativeBuildProc._callbacks = cb ? [cb] : [];
         nativeBuildProc.outBuf = "";
         nativeBuildProc.errBuf = "";
-        nativeBuildProc._stdoutDone = false;
         nativeBuildProc._stderrDone = false;
         nativeBuildProc._exited = false;
         nativeBuildProc._exitCode = -1;
@@ -1045,12 +1133,12 @@ Singleton {
 
     function installMissingCoreDeps(onDone) {
         const cb = typeof onDone === "function" ? onDone : null;
-        if (installingDeps || buildingCoreBackends) {
+        if (installingDeps || buildingCoreBackends || root._shellScriptRunning) {
             if (cb) cb(false);
             return;
         }
         if (missingCorePkgs === "") {
-            if (!BackendService.available) {
+            if (!BackendService.available || BackendService.needsRebuild || BackendService.paishoNeedsRebuild) {
                 root.triggerStatusEvent("Building paithosh core backend...", "info", false);
                 root.ensureNativeBackends((buildOk, buildErr) => {
                     if (!buildOk) {
@@ -1247,8 +1335,15 @@ Singleton {
         interval: 400
         repeat: false
         onTriggered: {
-            root.shellReloadRequested(false, "Shell Updated");
+            root.shellReloadRequested(true, "Shell Updated");
         }
+    }
+
+    Timer {
+        id: shellStdoutDrainTimer
+        interval: 45
+        repeat: false
+        onTriggered: shellUpdateProc.tryFinish()
     }
 
     Process {
@@ -1307,6 +1402,7 @@ Singleton {
                 }
             }
             root.checkRequiredDeps();
+            BackendService.refresh();
         }
 
         command: [
@@ -1319,10 +1415,10 @@ Singleton {
             "remote=$(git -C \"$dir\" config \"branch.$branch.remote\" 2>/dev/null || echo origin); " +
             "git -C \"$dir\" remote get-url \"$remote\" >/dev/null 2>&1 || remote=origin; " +
             "if [ \"$(git -C \"$dir\" rev-parse --is-shallow-repository 2>/dev/null || echo false)\" = \"true\" ]; then " +
-                "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --quiet \"$remote\" 2>/dev/null || true; " +
+                "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --force --quiet \"$remote\" 2>/dev/null || true; " +
             "fi; " +
             "if [ \"$stream\" = \"release\" ]; then " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --tags --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
+                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
                 "latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -n \"$latest_tag\" ] || { echo 'ERR=No release tags found in repository'; exit 1; }; " +
@@ -1349,11 +1445,15 @@ Singleton {
                     "else git -C \"$dir\" tag -l --format='%(contents)' \"$latest_tag\" 2>/dev/null | sed 's/^/CHANGELOG=/' || true; fi; " +
                 "fi; " +
             "else " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch from $remote\"; exit 1; }; " +
-                "if git -C \"$dir\" rev-parse --verify \"${remote}/main\" >/dev/null 2>&1; then target=\"${remote}/main\"; " +
-                "elif git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then target=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || echo \"${remote}/master\"); " +
-                "elif git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target=\"${remote}/master\"; " +
-                "else echo \"ERR=Remote main branch not found on $remote\"; exit 1; fi; " +
+                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --prune --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch from $remote\"; exit 1; }; " +
+                "target=''; " +
+                "if git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then " +
+                    "hr=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || true); " +
+                    "[ -n \"$hr\" ] && git -C \"$dir\" rev-parse --verify \"$hr\" >/dev/null 2>&1 && target=\"$hr\"; " +
+                "fi; " +
+                "if [ -z \"$target\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target=\"${remote}/master\"; " +
+                "elif [ -z \"$target\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/main\" >/dev/null 2>&1; then target=\"${remote}/main\"; " +
+                "elif [ -z \"$target\" ]; then echo \"ERR=Remote default branch not found on $remote\"; exit 1; fi; " +
                 "behind=$(git -C \"$dir\" rev-list --count \"HEAD..${target}\" 2>/dev/null || echo 0); " +
                 "ahead=$(git -C \"$dir\" rev-list --count \"${target}..HEAD\" 2>/dev/null || echo 0); " +
                 "summary=''; [ \"$behind\" -gt 0 ] 2>/dev/null && summary=$(git -C \"$dir\" log -1 --pretty=%s \"$target\" 2>/dev/null || echo ''); " +
@@ -1388,20 +1488,34 @@ Singleton {
         property string outBuf: ""
         property string errBuf: ""
         property bool _stderrDone: false
+        property bool _stdoutEndSeen: false
+        property bool _waitStdoutRetried: false
         property bool _exited: false
         property int _exitCode: -1
 
         function tryFinish() {
             if (!_stderrDone || !_exited) return;
+            if (_exitCode === 0 && !_stdoutEndSeen && !_waitStdoutRetried) {
+                _waitStdoutRetried = true;
+                shellStdoutDrainTimer.restart();
+                return;
+            }
+            shellStdoutDrainTimer.stop();
             _exited = false;
+            root._shellScriptRunning = false;
+
             if (_exitCode === 0) {
-                root.shellUpdateProgress = 100;
-                root.shellUpdateStage = "Reloading Paithosh Shell...";
-                root.shellUpdating = false;
+                root._pendingShellReloadAfterUpdate = true;
                 const lines = (outBuf || "").trim().split("\n");
                 let hyprSyncWarn = false;
                 let needsCargo = false;
                 let backendBuildWarn = false;
+                let backendBuildErr = "";
+                let paishoBuildWarn = false;
+                let paishoBuildErr = "";
+                let sysSyncWarn = false;
+                let sysSyncDeferred = false;
+                let modulesPendingDeps = "";
                 for (let i = 0; i < lines.length; ++i) {
                     const eq = lines[i].indexOf("=");
                     if (eq === -1) continue;
@@ -1413,6 +1527,12 @@ Singleton {
                     else if (k === "HYPR_SYNC_WARN") hyprSyncWarn = true;
                     else if (k === "NEEDS_CARGO") needsCargo = true;
                     else if (k === "PAITHOSH_BUILD_WARN") backendBuildWarn = true;
+                    else if (k === "PAITHOSH_BUILD_ERR") backendBuildErr = v;
+                    else if (k === "PAISHO_BUILD_WARN") paishoBuildWarn = true;
+                    else if (k === "PAISHO_BUILD_ERR") paishoBuildErr = v;
+                    else if (k === "SYS_SYNC_WARN") sysSyncWarn = true;
+                    else if (k === "SYS_SYNC_DEFERRED") sysSyncDeferred = true;
+                    else if (k === "MODULES_PENDING_DEPS") modulesPendingDeps = v;
                 }
                 root.shellUpdateBehind = 0;
                 root.shellUpdateAhead = 0;
@@ -1426,128 +1546,108 @@ Singleton {
                 root.checkHyprSyncStatus();
                 root.checkRequiredDeps((hasMissing) => {
                     if (hasMissing) {
+                        root.shellUpdateProgress = Math.max(root.shellUpdateProgress, 88);
+                        root.shellUpdateStage = "Installing required packages (" + root.missingCorePkgs + ")...";
                         root.triggerStatusEvent("Installing required shell packages (" + root.missingCorePkgs + ")...", "info", false);
                         root.installMissingCoreDeps((ok) => {
-                            if (!ok && root.depsError !== "") root.shellUpdateError = root.depsError;
-                            root.triggerStatusEvent(ok ? "Paithosh Shell updated — reloading..." : "Updated shell — install missing deps in Updates", ok ? "ok" : "warn", true);
-                            shellReloadTimer.interval = ok ? 400 : 2200;
-                            shellReloadTimer.restart();
+                            if (!ok) {
+                                root._finishShellUpdate(
+                                    false,
+                                    root.depsError || "Updated shell — failed to install required dependencies",
+                                    false, 0,
+                                    "Updated shell — install missing deps in Updates", "danger"
+                                );
+                                return;
+                            }
+                            BackendService.refresh(() => {
+                                root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                            }, true);
                         });
-                    } else if (needsCargo || backendBuildWarn || !BackendService.available) {
+                    } else if (needsCargo) {
+                        root.shellUpdateProgress = Math.max(root.shellUpdateProgress, 90);
+                        root.shellUpdateStage = "Building paithosh core backend...";
                         root.triggerStatusEvent("Building paithosh core backend...", "info", false);
                         root.ensureNativeBackends((buildOk, buildErr) => {
                             if (!buildOk) {
-                                root.shellUpdateError = buildErr || "Failed to build paithosh core backend";
-                                root.triggerStatusEvent("Updated shell — backend build failed", "warn", true);
-                                shellReloadTimer.interval = 2200;
-                            } else {
-                                root.triggerStatusEvent("Paithosh Shell updated — reloading...", "ok", true);
-                                shellReloadTimer.interval = 400;
+                                root._finishShellUpdate(
+                                    false,
+                                    buildErr || "Failed to build paithosh core backend",
+                                    false, 0,
+                                    "Updated shell — backend build failed", "danger"
+                                );
+                                return;
                             }
-                            shellReloadTimer.restart();
+                            root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
                         });
+                    } else if (backendBuildWarn) {
+                        const msg = backendBuildErr || root.extractShellError(shellUpdateProc.errBuf) || "Failed to build paithosh core backend";
+                        BackendService.refresh(() => {
+                            root._finishShellUpdate(false, msg, false, 0, "Updated shell — backend build failed", "danger");
+                        }, false);
                     } else {
-                        BackendService.refresh();
-                        root.triggerStatusEvent("Paithosh Shell updated — reloading...", "ok", true);
-                        shellReloadTimer.interval = 400;
-                        shellReloadTimer.restart();
+                        BackendService.refresh((avail) => {
+                            if (!avail || BackendService.needsRebuild) {
+                                root.shellUpdateStage = "Building paithosh core backend...";
+                                root.triggerStatusEvent("Building paithosh core backend...", "info", false);
+                                root.ensureNativeBackends((buildOk, buildErr) => {
+                                    if (!buildOk) {
+                                        root._finishShellUpdate(
+                                            false,
+                                            buildErr || "Failed to build paithosh core backend",
+                                            false, 0,
+                                            "Updated shell — backend build failed", "danger"
+                                        );
+                                        return;
+                                    }
+                                    root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                                });
+                                return;
+                            }
+                            if (paishoBuildWarn) {
+                                root._finishShellUpdate(
+                                    true, "", true, 1600,
+                                    paishoBuildErr ? ("Shell updated (paisho warn: " + paishoBuildErr + ")") : "Shell updated (paisho build warning)",
+                                    "warn"
+                                );
+                            } else if (sysSyncWarn || sysSyncDeferred) {
+                                root._finishShellUpdate(
+                                    true, "", true, 1400,
+                                    sysSyncDeferred ? "Shell updated (system binary/SDDM sync deferred)" : "Shell updated (system sync warning)",
+                                    "warn"
+                                );
+                            } else if (modulesPendingDeps !== "") {
+                                root._finishShellUpdate(
+                                    true, "", true, 1400,
+                                    "Shell updated (module deps pending: " + modulesPendingDeps + ")",
+                                    "warn"
+                                );
+                            } else {
+                                root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                            }
+                        }, true);
                     }
                 });
             } else {
-                root.shellUpdating = false;
-                root.shellUpdateProgress = 0;
-                root.shellUpdateStage = "";
                 const parsedErr = root.extractShellError(errBuf);
-                root.shellUpdateError = parsedErr !== "" ? parsedErr : (root.shellUpdateStream === "release" ? "Release checkout failed" : "Fast-forward pull failed");
-                root.triggerStatusEvent("Shell update failed", "danger", true);
+                const msg = parsedErr !== "" ? parsedErr : (root.shellUpdateStream === "release" ? "Release checkout failed" : "Fast-forward pull failed");
+                root._finishShellUpdate(false, msg, false, 0, "Shell update failed", "danger");
             }
         }
 
         command: [
-            "sh", "-c",
-            "set -eu; dir=\"$1\"; stream=\"${2:-main}\"; " +
-            "printf 'STAGE|10|Checking repository...\\n'; " +
-            "git -C \"$dir\" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo 'Not a git repository' >&2; exit 1; }; " +
-            "git -C \"$dir\" checkout -- sddm/paithosh/theme.conf 2>/dev/null || true; " +
-            "if ! git -C \"$dir\" diff --quiet || ! git -C \"$dir\" diff --cached --quiet; then " +
-            "echo 'error: Local modifications in repository block update' >&2; exit 1; fi; " +
-            "branch=$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || true); " +
-            "remote=$(git -C \"$dir\" config \"branch.${branch}.remote\" 2>/dev/null || echo origin); " +
-            "git -C \"$dir\" remote get-url \"$remote\" >/dev/null 2>&1 || remote=origin; " +
-            "printf 'STAGE|25|Fetching latest changes...\\n'; " +
-            "if [ \"$(git -C \"$dir\" rev-parse --is-shallow-repository 2>/dev/null || echo false)\" = \"true\" ]; then " +
-                "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --quiet \"$remote\" 2>/dev/null || true; " +
-            "fi; " +
-            "if [ \"$stream\" = \"release\" ]; then " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --tags --quiet \"$remote\"; " +
-                "latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
-                "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
-                "[ -n \"$latest_tag\" ] || { echo 'error: No release tags found in repository' >&2; exit 1; }; " +
-                "printf 'STAGE|45|Switching to release %s...\\n' \"$latest_tag\"; " +
-                "git -C \"$dir\" checkout --quiet \"$latest_tag\"; " +
-            "else " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --quiet \"$remote\"; " +
-                "if git -C \"$dir\" rev-parse --verify \"${remote}/main\" >/dev/null 2>&1; then target_branch=main; target=\"${remote}/main\"; " +
-                "elif git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then target=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || echo \"${remote}/master\"); target_branch=\"${target#*/}\"; " +
-                "elif git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target_branch=master; target=\"${remote}/master\"; " +
-                "else echo \"error: Remote main branch not found on $remote\" >&2; exit 1; fi; " +
-                "printf 'STAGE|45|Applying updates...\\n'; " +
-                "if [ \"$branch\" != \"$target_branch\" ]; then " +
-                    "if git -C \"$dir\" show-ref --verify --quiet \"refs/heads/${target_branch}\"; then git -C \"$dir\" checkout --quiet \"$target_branch\"; " +
-                    "else git -C \"$dir\" checkout --quiet -b \"$target_branch\" \"$target\"; fi; " +
-                "fi; " +
-                "if ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" merge --ff-only --quiet \"$target\" 2>/dev/null; then " +
-                    "git -C \"$dir\" reset --hard --quiet \"$target\"; " +
-                "fi; " +
-            "fi; " +
-            "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\n' \"$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD)\" \"$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo '')\" \"$(git -C \"$dir\" describe --tags --exact-match HEAD 2>/dev/null || echo '')\"; " +
-            "if [ -f \"$dir/installer/lib/sync-hypr.sh\" ]; then " +
-            "printf 'STAGE|60|Syncing Hyprland config...\\n'; " +
-            "bash \"$dir/installer/lib/sync-hypr.sh\" --repo-root \"$dir\" --mode update || echo 'HYPR_SYNC_WARN=1'; fi; " +
-            "if command -v cargo >/dev/null 2>&1; then " +
-            "  if [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
-            "    pbin=\"$dir/paisho/target/release/paisho\"; " +
-            "    need_build=0; " +
-            "    if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then need_build=1; fi; " +
-            "    if [ \"$need_build\" = \"1\" ]; then " +
-            "      printf 'STAGE|70|Building session supervisor...\\n'; " +
-            "      if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
-            "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
-            "      else echo 'PAISHO_BUILD_WARN=1'; fi; " +
-            "    fi; " +
-            "  fi; " +
-            "  if [ -f \"$dir/backend/Cargo.toml\" ]; then " +
-            "    bbin=\"$dir/backend/target/release/paithosh\"; " +
-            "    need_bbuild=0; " +
-            "    if [ ! -x \"$bbin\" ] || [ -n \"$(find \"$dir/backend/src\" \"$dir/backend/Cargo.toml\" -newer \"$bbin\" 2>/dev/null | head -n1)\" ]; then need_bbuild=1; fi; " +
-            "    if [ \"$need_bbuild\" = \"1\" ]; then " +
-            "      printf 'STAGE|78|Building core backend...\\n'; " +
-            "      if cargo build --release --manifest-path \"$dir/backend/Cargo.toml\" >/dev/null 2>&1; then " +
-            "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$bbin\" \"$HOME/.local/bin/paithosh\"; " +
-            "      else echo 'PAITHOSH_BUILD_WARN=1'; fi; " +
-            "    fi; " +
-            "  fi; " +
-            "elif [ -f \"$dir/backend/Cargo.toml\" ] || [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
-            "  echo 'NEEDS_CARGO=1'; " +
-            "fi; " +
-            "if [ -d \"$dir/sddm/paithosh\" ] && [ -d /usr/share/sddm/themes/paithosh ]; then " +
-            "  if ! diff -rq -x PreviewHarness.qml -x theme.conf \"$dir/sddm/paithosh\" /usr/share/sddm/themes/paithosh >/dev/null 2>&1; then " +
-            "    printf 'STAGE|92|Syncing login theme...\\n'; " +
-            "    if [ -w /usr/share/sddm/themes/paithosh ]; then " +
-            "      cp -r \"$dir/sddm/paithosh/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml; " +
-            "    elif command -v pkexec >/dev/null 2>&1; then " +
-            "      timeout 45 pkexec sh -c 'cp -r \"$1/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml && chmod -R a+rX /usr/share/sddm/themes/paithosh && (command -v restorecon >/dev/null 2>&1 && restorecon -RF /usr/share/sddm/themes/paithosh || true)' sh \"$dir/sddm/paithosh\" || echo 'SDDM_SYNC_WARN=1'; " +
-            "    fi; " +
-            "  fi; " +
-            "  if [ -x \"$dir/backend/target/release/paithosh\" ]; then \"$dir/backend/target/release/paithosh\" sync-sddm || true; fi; " +
-            "fi; " +
-            "printf 'STAGE|98|Finalizing update...\\n'",
-            "sh", root.shellProjectRoot, root.shellUpdateStream
+            "bash", root.shellProjectRoot + "/installer/lib/update-shell.sh",
+            root.shellProjectRoot,
+            root.shellUpdateStream
         ]
         stdout: SplitParser {
             onRead: (line) => {
                 const s = String(line || "").trim();
                 if (!s) return;
+                if (s === "UPDATE_END=1") {
+                    shellUpdateProc._stdoutEndSeen = true;
+                    shellUpdateProc.tryFinish();
+                    return;
+                }
                 if (s.startsWith("STAGE|")) {
                     const parts = s.split("|");
                     const pct = Math.max(0, Math.min(100, parseInt(parts[1], 10) || 0));
@@ -1827,54 +1927,46 @@ Singleton {
         id: nativeBuildProc
         property string outBuf: ""
         property string errBuf: ""
-        property bool _stdoutDone: false
         property bool _stderrDone: false
         property bool _exited: false
         property int _exitCode: -1
         property var _callbacks: []
 
         command: [
-            "sh", "-c",
-            "set -eu; dir=\"$1\"; " +
-            "command -v cargo >/dev/null 2>&1 || { echo 'error: cargo is required to build paithosh core backend' >&2; exit 1; }; " +
-            "mkdir -p \"$HOME/.local/bin\"; " +
-            "if [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
-            "  pbin=\"$dir/paisho/target/release/paisho\"; " +
-            "  if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then " +
-            "    if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
-            "      ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
-            "    else echo 'PAISHO_BUILD_WARN=1'; fi; " +
-            "  fi; " +
-            "fi; " +
-            "if [ -f \"$dir/backend/Cargo.toml\" ]; then " +
-            "  bbin=\"$dir/backend/target/release/paithosh\"; " +
-            "  if [ ! -x \"$bbin\" ] || [ -n \"$(find \"$dir/backend/src\" \"$dir/backend/Cargo.toml\" -newer \"$bbin\" 2>/dev/null | head -n1)\" ]; then " +
-            "    cargo build --release --manifest-path \"$dir/backend/Cargo.toml\"; " +
-            "  fi; " +
-            "  chmod +x \"$bbin\"; " +
-            "  ln -sf \"$bbin\" \"$HOME/.local/bin/paithosh\"; " +
-            "  if [ -d /usr/share/sddm/themes/paithosh ]; then \"$bbin\" sync-sddm || true; fi; " +
-            "fi",
-            "sh", root.shellProjectRoot
+            "bash", root.shellProjectRoot + "/installer/lib/build-native.sh",
+            "--repo-root", root.shellProjectRoot,
+            "--target", "all",
+            "--stage-range", "65:95"
         ]
 
         function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
+            if (!_stderrDone || !_exited) return;
             _exited = false;
-            root.buildingCoreBackends = false;
-            BackendService.refresh();
             const ok = _exitCode === 0;
             const errMsg = ok ? "" : (root.extractShellError(errBuf) || "Failed to build paithosh core backend (exit " + _exitCode + ")");
-            const cbs = nativeBuildProc._callbacks.slice();
-            nativeBuildProc._callbacks = [];
-            for (let i = 0; i < cbs.length; ++i) cbs[i](ok, errMsg);
+            BackendService.refresh(() => {
+                root.buildingCoreBackends = false;
+                const cbs = nativeBuildProc._callbacks.slice();
+                nativeBuildProc._callbacks = [];
+                for (let i = 0; i < cbs.length; ++i) cbs[i](ok, errMsg);
+            }, ok);
         }
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                nativeBuildProc.outBuf = text || "";
-                nativeBuildProc._stdoutDone = true;
-                nativeBuildProc.tryFinish();
+        stdout: SplitParser {
+            onRead: (line) => {
+                const s = String(line || "").trim();
+                if (!s) return;
+                if (s.startsWith("STAGE|")) {
+                    const parts = s.split("|");
+                    const pct = Math.max(0, Math.min(100, parseInt(parts[1], 10) || 0));
+                    const label = parts.slice(2).join("|").trim();
+                    if (root.shellUpdating || root.buildingCoreBackends) {
+                        root.shellUpdateProgress = Math.max(root.shellUpdateProgress, pct);
+                        if (label !== "") root.shellUpdateStage = label;
+                    }
+                    return;
+                }
+                nativeBuildProc.outBuf += (nativeBuildProc.outBuf !== "" ? "\n" : "") + s;
             }
         }
         stderr: StdioCollector {
