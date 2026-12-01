@@ -93,14 +93,44 @@ class Test02CoreSubcommands(unittest.TestCase):
         self.assertEqual(run_rust("storage", ["--self-test"]).returncode, 0)
 
     def test_sync_sddm_and_input_indicator_cli(self) -> None:
+        repo_conf = REPO_ROOT / "sddm" / "paithosh" / "theme.conf"
+        repo_conf_before = repo_conf.read_bytes()
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
             cfg = home / ".config" / "paithosh"
             cfg.mkdir(parents=True)
-            (cfg / "settings.json").write_text(json.dumps({"themePreset": "Nord Frost"}), encoding="utf-8")
-            env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"))
+            (cfg / "settings.json").write_text(
+                json.dumps({"activePreset": "Nord Frost", "barPosition": "bottom"}),
+                encoding="utf-8",
+            )
+            sys_dir = home / "sys_sddm"
+            sys_dir.mkdir()
+            env = dict(
+                os.environ,
+                HOME=str(home),
+                XDG_CONFIG_HOME=str(home / ".config"),
+                PAITHOSH_SDDM_SYS_DIR=str(sys_dir),
+            )
+            env.pop("PAITHOSH_SDDM_REPO_DIR", None)
             res = run_rust("sync-sddm", [], env=env)
             self.assertEqual(res.returncode, 0, res.stderr)
+
+            sys_conf = (sys_dir / "theme.conf").read_text(encoding="utf-8")
+            self.assertIn("Preset=Nord Frost", sys_conf)
+            self.assertIn("BarPosition=bottom", sys_conf)
+            self.assertEqual(
+                repo_conf.read_bytes(),
+                repo_conf_before,
+                "sync-sddm must not modify tracked repo sddm/paithosh/theme.conf by default",
+            )
+
+            # Explicit PAITHOSH_SDDM_REPO_DIR override should still work
+            explicit_repo = home / "explicit_repo_sddm"
+            explicit_repo.mkdir()
+            env_explicit = dict(env, PAITHOSH_SDDM_REPO_DIR=str(explicit_repo))
+            res2 = run_rust("sync-sddm", [], env=env_explicit)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn("BarPosition=bottom", (explicit_repo / "theme.conf").read_text(encoding="utf-8"))
 
             fcitx_res = run_rust("input-indicator", ["set-fcitx-popup", "false"], env=env)
             self.assertEqual(fcitx_res.returncode, 0, fcitx_res.stderr)
@@ -152,6 +182,7 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertIn("NEEDS_CARGO=1", upd_sh)
         self.assertIn("backend/Cargo.toml", upd_sh)
         self.assertIn("backend/Cargo.toml", build_sh)
+        self.assertIn("sddm/paithosh/theme.conf", upd_sh)
 
         # Running nativeBuildProc without cargo in PATH must fail cleanly with explicit error
         with tempfile.TemporaryDirectory() as td:

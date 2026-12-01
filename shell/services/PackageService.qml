@@ -1460,6 +1460,7 @@ Singleton {
             "sh", "-c",
             "set -eu; dir=\"$1\"; stream=\"${2:-main}\"; " +
             "git -C \"$dir\" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo 'Not a git repository' >&2; exit 1; }; " +
+            "git -C \"$dir\" checkout -- sddm/paithosh/theme.conf 2>/dev/null || true; " +
             "if ! git -C \"$dir\" diff --quiet || ! git -C \"$dir\" diff --cached --quiet; then " +
             "echo 'error: Local modifications in repository block update' >&2; exit 1; fi; " +
             "branch=$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || true); " +

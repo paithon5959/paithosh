@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::util::{home_dir, py_round, resolve_repo_root};
+use crate::util::{home_dir, py_round};
 
 fn is_writable(path: &Path) -> bool {
     let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
@@ -128,13 +128,13 @@ pub fn run(_args: &[String]) -> i32 {
         return 1;
     };
 
-    let repo_theme = if let Ok(v) = env::var("PAITHOSH_SDDM_REPO_DIR")
-        && !v.is_empty()
-    {
-        Some(PathBuf::from(v))
-    } else {
-        resolve_repo_root().map(|r| r.join("sddm").join("paithosh"))
-    };
+    // Only write to a repo theme dir when explicitly requested via env var;
+    // mutating the tracked `<repo>/sddm/paithosh/theme.conf` dirties the git
+    // working tree and blocks shell updates.
+    let repo_theme = env::var("PAITHOSH_SDDM_REPO_DIR")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
 
     let sys_theme = if let Ok(v) = env::var("PAITHOSH_SDDM_SYS_DIR")
         && !v.is_empty()
