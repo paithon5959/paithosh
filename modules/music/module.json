@@ -1,0 +1,55 @@
+{
+  "id": "music",
+  "name": "Music",
+  "version": "1.0.0",
+  "description": "Mixcloud radio streaming, live DSP/EQ, sidechain audio ducking, and Progressive Audio Mix.",
+  "category": "Media",
+  "icon": "music",
+  "keywords": "mixcloud audio radio dj player stream music paithosh",
+  "entryView": "MusicView.qml",
+  "entryService": "MusicService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [
+    {
+      "id": "mpv",
+      "label": "MPV Audio Engine",
+      "probe": "bin:mpv",
+      "required": true,
+      "packages": {
+        "fedora": "mpv",
+        "arch": "mpv",
+        "debian": "mpv"
+      }
+    },
+    {
+      "id": "yt-dlp",
+      "label": "Stream Resolver (yt-dlp)",
+      "probe": "bin:yt-dlp",
+      "required": true,
+      "packages": {
+        "fedora": "yt-dlp",
+        "arch": "yt-dlp",
+        "debian": "yt-dlp"
+      }
+    },
+    {
+      "id": "ffmpeg",
+      "label": "FFmpeg Audio Filters",
+      "probe": "bin:ffmpeg",
+      "required": false,
+      "packages": {
+        "fedora": "ffmpeg-free",
+        "arch": "ffmpeg",
+        "debian": "ffmpeg"
+      }
+    }
+  ],
+  "configFiles": [
+    "mixcloud.json"
+  ]
+}

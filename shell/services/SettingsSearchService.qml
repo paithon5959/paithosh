@@ -208,6 +208,15 @@ QtObject {
             icon: "bolt"
         },
         {
+            id: "updates-software-manager",
+            page: "updates",
+            pageLabel: "Updates",
+            title: "Software & Modules",
+            subtitle: "Install or remove Paithosh modules, Flatpak, and system apps",
+            keywords: "software store manager modules flatpak install remove music packages",
+            icon: "download"
+        },
+        {
             id: "updates-shell-stream",
             page: "updates",
             pageLabel: "Updates",

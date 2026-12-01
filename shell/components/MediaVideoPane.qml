@@ -25,7 +25,11 @@ Item {
         && !audioOut.muted
         && audioOut.volume > 0.01
 
-    on_ShouldDuckMusicChanged: MixcloudService.setExternalDuck("files-video", _shouldDuckMusic, "File Manager Video")
+    on_ShouldDuckMusicChanged: ModuleApi.emit("audio.duck", {
+        source: "files-video",
+        active: _shouldDuckMusic,
+        label: "File Manager Video"
+    })
 
     signal openExternalRequested()
 
@@ -90,7 +94,7 @@ Item {
     function stopMedia() {
         player.stop();
         player.source = "";
-        MixcloudService.setExternalDuck("files-video", false, "");
+        ModuleApi.emit("audio.duck", { source: "files-video", active: false, label: "" });
     }
 
     onSourceChanged: {

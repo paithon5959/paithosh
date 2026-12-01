@@ -3718,6 +3718,19 @@ Item {
                             spacing: 10
                             SettingGroup {
                                 SettingRow {
+                                    iconName: "download"
+                                    title: "Software & Modules"
+                                    subtitle: "Install or remove Paithosh modules, Flatpak apps, and system packages"
+                                    searchKeywords: "software modules flatpak install remove music apps"
+                                    CtrlBtn {
+                                        text: "Open"
+                                        ghost: true
+                                        onClicked: root.shellState.openIslandApp("software", null)
+                                    }
+                                }
+                            }
+                            SettingGroup {
+                                SettingRow {
                                     showDivider: true
                                     iconName: "paithosh"
                                     title: {

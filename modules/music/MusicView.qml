@@ -3,13 +3,17 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Widgets
-import ".."
-import "common"
-import "../services"
+import qs
+import qs.components
+import qs.components.common
 
 FocusScope {
     id: root
     required property var shellState
+    required property var api
+    required property var moduleService
+    property string moduleDir: ""
+    readonly property var mixcloud: root.moduleService
 
     implicitWidth: 880
     implicitHeight: 540
@@ -22,7 +26,7 @@ FocusScope {
     property bool linkCopied: false
     property string prevSectionBeforeCreator: "discover"
     property string prevSectionBeforeSettings: "discover"
-    property bool _settingsLoaded: MixcloudService.activeSection === "settings"
+    property bool _settingsLoaded: root.mixcloud.activeSection === "settings"
 
     // Paste Mixcloud URL modal state (root-hoisted)
     property bool urlModalOpen: false
@@ -39,63 +43,63 @@ FocusScope {
     readonly property bool anyModalOpen: urlModalOpen || detailModalOpen
 
     readonly property var activeListItems: {
-        const sec = MixcloudService.activeSection;
-        if (sec === "queue") return MixcloudService.queue || [];
-        if (sec === "favorites") return MixcloudService.favorites || [];
-        if (sec === "recent") return MixcloudService.recent || [];
-        return MixcloudService.feedItems || [];
+        const sec = root.mixcloud.activeSection;
+        if (sec === "queue") return root.mixcloud.queue || [];
+        if (sec === "favorites") return root.mixcloud.favorites || [];
+        if (sec === "recent") return root.mixcloud.recent || [];
+        return root.mixcloud.feedItems || [];
     }
 
     readonly property bool isFeedSection: {
-        const s = MixcloudService.activeSection;
+        const s = root.mixcloud.activeSection;
         return s === "discover" || s === "search" || s === "creator";
     }
 
     readonly property string sectionTitle: {
-        const s = MixcloudService.activeSection;
+        const s = root.mixcloud.activeSection;
         if (s === "settings") return "Music Settings";
         if (s === "queue") return "Up Next Queue";
         if (s === "favorites") return "Favorites";
         if (s === "recent") return "Recently Played";
-        if (s === "search") return "Search • \"" + MixcloudService.searchQuery + "\"";
-        if (s === "creator") return MixcloudService.creatorName || MixcloudService.creatorUsername || "Creator";
-        return MixcloudService.genreLabel(MixcloudService.activeGenre);
+        if (s === "search") return "Search • \"" + root.mixcloud.searchQuery + "\"";
+        if (s === "creator") return root.mixcloud.creatorName || root.mixcloud.creatorUsername || "Creator";
+        return root.mixcloud.genreLabel(root.mixcloud.activeGenre);
     }
 
     Connections {
-        target: MixcloudService
+        target: root.mixcloud
         function onActiveSectionChanged() {
-            if (MixcloudService.activeSection === "settings") {
+            if (root.mixcloud.activeSection === "settings") {
                 root._settingsLoaded = true;
             }
         }
     }
 
     function openSettingsSection(tab) {
-        if (MixcloudService.activeSection !== "settings") {
-            root.prevSectionBeforeSettings = MixcloudService.activeSection || "discover";
+        if (root.mixcloud.activeSection !== "settings") {
+            root.prevSectionBeforeSettings = root.mixcloud.activeSection || "discover";
         }
         if (tab && tab !== "") {
-            MixcloudService.settingsTab = tab;
+            root.mixcloud.settingsTab = tab;
         }
         root._settingsLoaded = true;
-        MixcloudService.activeSection = "settings";
+        root.mixcloud.activeSection = "settings";
     }
 
     readonly property string activeBannerText: {
-        if (MixcloudService.errorMessage !== "") return MixcloudService.errorMessage;
-        if (MixcloudService.feedError !== "") return MixcloudService.feedError;
+        if (root.mixcloud.errorMessage !== "") return root.mixcloud.errorMessage;
+        if (root.mixcloud.feedError !== "") return root.mixcloud.feedError;
         return "";
     }
 
-    readonly property bool showDepsBanner: MixcloudService.depsChecked && !MixcloudService.depsReady
+    readonly property bool showDepsBanner: root.mixcloud.depsChecked && !root.mixcloud.depsReady
     readonly property bool showErrorBanner: activeBannerText !== ""
 
     Component.onCompleted: {
-        isListView = MixcloudService.prefListView;
-        MixcloudService.ensureBackend();
-        if (MixcloudService.feedItems.length === 0 && !MixcloudService.feedLoading && MixcloudService.activeSection !== "settings") {
-            MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+        isListView = root.mixcloud.prefListView;
+        root.mixcloud.ensureBackend();
+        if (root.mixcloud.feedItems.length === 0 && !root.mixcloud.feedLoading && root.mixcloud.activeSection !== "settings") {
+            root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
         }
     }
 
@@ -139,7 +143,7 @@ FocusScope {
         }
         urlModalBusy = true;
         urlModalError = "";
-        MixcloudService.resolveAndFetchUrl(raw, (ok, item, err) => {
+        root.mixcloud.resolveAndFetchUrl(raw, (ok, item, err) => {
             urlModalBusy = false;
             if (!ok || !item) {
                 triggerUrlShake(err || "Could not load Mixcloud show");
@@ -147,9 +151,9 @@ FocusScope {
             }
             closeUrlModal();
             if (playNow) {
-                MixcloudService.playTrack(item, null);
+                root.mixcloud.playTrack(item, null);
             } else {
-                MixcloudService.enqueueTrack(item);
+                root.mixcloud.enqueueTrack(item);
             }
         });
     }
@@ -163,7 +167,7 @@ FocusScope {
         detailModalOpen = true;
         detailOverlay.forceActiveFocus();
         const targetKey = track.key;
-        MixcloudService.fetchShowDetail(targetKey, (ok, raw) => {
+        root.mixcloud.fetchShowDetail(targetKey, (ok, raw) => {
             if (!root.detailTrack || root.detailTrack.key !== targetKey) return;
             root.detailLoading = false;
             if (ok && raw && typeof raw.description === "string") {
@@ -179,57 +183,57 @@ FocusScope {
 
     function openCreatorSection(username, displayName) {
         if (!username) return;
-        if (MixcloudService.activeSection !== "creator") {
-            prevSectionBeforeCreator = MixcloudService.activeSection;
+        if (root.mixcloud.activeSection !== "creator") {
+            prevSectionBeforeCreator = root.mixcloud.activeSection;
         }
-        MixcloudService.loadCreator(username, displayName, false);
+        root.mixcloud.loadCreator(username, displayName, false);
     }
 
     function submitSidebarSearch() {
         const q = searchField.text.trim();
         if (q === "") {
-            MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+            root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
             return;
         }
         if (q.toLowerCase().indexOf("mixcloud.com/") !== -1) {
-            MixcloudService.resolveAndFetchUrl(q, (ok, item, err) => {
+            root.mixcloud.resolveAndFetchUrl(q, (ok, item, err) => {
                 if (ok && item) {
                     searchField.text = "";
-                    MixcloudService.playTrack(item, null);
+                    root.mixcloud.playTrack(item, null);
                 } else {
-                    MixcloudService.feedError = err || "Invalid Mixcloud URL";
+                    root.mixcloud.feedError = err || "Invalid Mixcloud URL";
                 }
             });
             return;
         }
-        MixcloudService.searchShows(q, false);
+        root.mixcloud.searchShows(q, false);
     }
 
     function openTrackContextMenu(srcItem, mouse, track, indexInList) {
         if (!track) return;
         const pt = srcItem.mapToItem(root, mouse.x, mouse.y);
-        const isFav = MixcloudService.isFavorite(track.key);
-        const inQueueSec = MixcloudService.activeSection === "queue";
+        const isFav = root.mixcloud.isFavorite(track.key);
+        const inQueueSec = root.mixcloud.activeSection === "queue";
         const items = [
             {
                 text: "Play Now",
                 iconName: "play",
                 action: () => inQueueSec
-                    ? MixcloudService.playQueueAt(indexInList)
-                    : MixcloudService.playTrack(track, root.activeListItems)
+                    ? root.mixcloud.playQueueAt(indexInList)
+                    : root.mixcloud.playTrack(track, root.activeListItems)
             },
             {
                 text: "Play Next",
                 iconName: "next",
-                action: () => MixcloudService.playNextInQueue(track)
+                action: () => root.mixcloud.playNextInQueue(track)
             },
             {
                 text: inQueueSec ? "Remove from Queue" : "Add to Queue",
                 iconName: inQueueSec ? "minus" : "plus",
                 danger: inQueueSec,
                 action: () => inQueueSec
-                    ? MixcloudService.removeQueueAt(indexInList)
-                    : MixcloudService.enqueueTrack(track)
+                    ? root.mixcloud.removeQueueAt(indexInList)
+                    : root.mixcloud.enqueueTrack(track)
             },
             { separator: true },
             {
@@ -241,7 +245,7 @@ FocusScope {
             {
                 text: isFav ? "Remove Favorite" : "Add to Favorites",
                 iconName: "star",
-                action: () => MixcloudService.toggleFavorite(track)
+                action: () => root.mixcloud.toggleFavorite(track)
             },
             {
                 text: "Mix Details",
@@ -252,7 +256,7 @@ FocusScope {
             {
                 text: "Copy Mixcloud Link",
                 iconName: "link",
-                action: () => FileService.copyToClipboard(track.url)
+                action: () => root.api.copyToClipboard(track.url)
             },
             {
                 text: "Open in Browser",
@@ -286,28 +290,28 @@ FocusScope {
             if (searchField.activeFocus || searchField.text !== "") {
                 searchField.text = "";
                 root.forceActiveFocus();
-                if (MixcloudService.activeSection === "search") {
-                    MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                if (root.mixcloud.activeSection === "search") {
+                    root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                 }
                 event.accepted = true;
                 return;
             }
-            if (MixcloudService.activeSection === "settings") {
+            if (root.mixcloud.activeSection === "settings") {
                 const back = prevSectionBeforeSettings || "discover";
                 if (back === "discover") {
-                    MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                    root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                 } else {
-                    MixcloudService.activeSection = back;
+                    root.mixcloud.activeSection = back;
                 }
                 event.accepted = true;
                 return;
             }
-            if (MixcloudService.activeSection === "creator") {
+            if (root.mixcloud.activeSection === "creator") {
                 const back = prevSectionBeforeCreator || "discover";
                 if (back === "discover") {
-                    MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                    root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                 } else {
-                    MixcloudService.activeSection = back;
+                    root.mixcloud.activeSection = back;
                 }
                 event.accepted = true;
                 return;
@@ -330,7 +334,7 @@ FocusScope {
             return;
         }
         if (event.key === Qt.Key_F5 || (ctrl && event.key === Qt.Key_R)) {
-            if (isFeedSection) MixcloudService.refreshFeed();
+            if (isFeedSection) root.mixcloud.refreshFeed();
             event.accepted = true;
             return;
         }
@@ -338,22 +342,22 @@ FocusScope {
         if (searchField.activeFocus || (settingsLoader.item && settingsLoader.item.inputFocused)) return;
 
         if (event.key === Qt.Key_Space) {
-            MixcloudService.togglePlay();
+            root.mixcloud.togglePlay();
             event.accepted = true;
         } else if (event.key === Qt.Key_Left) {
-            MixcloudService.seekTo(MixcloudService.position - 15);
+            root.mixcloud.seekTo(root.mixcloud.position - 15);
             event.accepted = true;
         } else if (event.key === Qt.Key_Right) {
-            MixcloudService.seekTo(MixcloudService.position + 15);
+            root.mixcloud.seekTo(root.mixcloud.position + 15);
             event.accepted = true;
         } else if (event.key === Qt.Key_Up) {
-            MixcloudService.setVolume(MixcloudService.volume + 5);
+            root.mixcloud.setVolume(root.mixcloud.volume + 5);
             event.accepted = true;
         } else if (event.key === Qt.Key_Down) {
-            MixcloudService.setVolume(MixcloudService.volume - 5);
+            root.mixcloud.setVolume(root.mixcloud.volume - 5);
             event.accepted = true;
         } else if (event.key === Qt.Key_M) {
-            MixcloudService.toggleMute();
+            root.mixcloud.toggleMute();
             event.accepted = true;
         }
     }
@@ -524,8 +528,8 @@ FocusScope {
                                 onClicked: {
                                     searchField.text = "";
                                     root.forceActiveFocus();
-                                    if (MixcloudService.activeSection === "search") {
-                                        MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                                    if (root.mixcloud.activeSection === "search") {
+                                        root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                                     }
                                 }
                             }
@@ -637,13 +641,13 @@ FocusScope {
                                 Repeater {
                                     model: [
                                         { key: "discover", label: "Discover", icon: "sparkles", count: 0 },
-                                        { key: "queue", label: "Queue", icon: "list", count: MixcloudService.queue.length },
-                                        { key: "favorites", label: "Favorites", icon: "star", count: MixcloudService.favorites.length },
-                                        { key: "recent", label: "Recent", icon: "clock", count: MixcloudService.recent.length }
+                                        { key: "queue", label: "Queue", icon: "list", count: root.mixcloud.queue.length },
+                                        { key: "favorites", label: "Favorites", icon: "star", count: root.mixcloud.favorites.length },
+                                        { key: "recent", label: "Recent", icon: "clock", count: root.mixcloud.recent.length }
                                     ]
                                     delegate: Rectangle {
                                         required property var modelData
-                                        readonly property bool isActive: MixcloudService.activeSection === modelData.key
+                                        readonly property bool isActive: root.mixcloud.activeSection === modelData.key
                                         Layout.fillWidth: true
                                         height: 26
                                         radius: 7
@@ -705,9 +709,9 @@ FocusScope {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 if (modelData.key === "discover") {
-                                                    MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                                                    root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                                                 } else {
-                                                    MixcloudService.activeSection = modelData.key;
+                                                    root.mixcloud.activeSection = modelData.key;
                                                 }
                                             }
                                         }
@@ -788,10 +792,10 @@ FocusScope {
                                 spacing: 2
 
                                 Repeater {
-                                    model: MixcloudService.genres
+                                    model: root.mixcloud.genres
                                     delegate: Rectangle {
                                         required property var modelData
-                                        readonly property bool isActive: MixcloudService.activeSection === "discover" && MixcloudService.activeGenre === modelData.slug
+                                        readonly property bool isActive: root.mixcloud.activeSection === "discover" && root.mixcloud.activeGenre === modelData.slug
                                         Layout.fillWidth: true
                                         height: 26
                                         radius: 7
@@ -845,7 +849,7 @@ FocusScope {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: MixcloudService.loadDiscover(modelData.slug, MixcloudService.sortMode, false)
+                                            onClicked: root.mixcloud.loadDiscover(modelData.slug, root.mixcloud.sortMode, false)
                                         }
                                     }
                                 }
@@ -863,7 +867,7 @@ FocusScope {
 
                 Rectangle {
                     id: settingsNavRow
-                    readonly property bool isActive: MixcloudService.activeSection === "settings"
+                    readonly property bool isActive: root.mixcloud.activeSection === "settings"
                     Layout.fillWidth: true
                     height: 30
                     radius: 8
@@ -912,7 +916,7 @@ FocusScope {
                         }
 
                         Rectangle {
-                            visible: MixcloudService.isMixing
+                            visible: root.mixcloud.isMixing
                             width: 6
                             height: 6
                             radius: 3
@@ -961,23 +965,23 @@ FocusScope {
                             spacing: 6
 
                             SvgIcon {
-                                sourceName: !MixcloudService.depsChecked
+                                sourceName: !root.mixcloud.depsChecked
                                     ? "activity"
-                                    : (MixcloudService.depsReady ? "check" : "alert-triangle")
+                                    : (root.mixcloud.depsReady ? "check" : "alert-triangle")
                                 iconSize: 12
-                                color: !MixcloudService.depsChecked
+                                color: !root.mixcloud.depsChecked
                                     ? Theme.textMuted
-                                    : (MixcloudService.depsReady ? Theme.textSub : Theme.warn)
+                                    : (root.mixcloud.depsReady ? Theme.textSub : Theme.warn)
                                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: !MixcloudService.depsChecked
+                                text: !root.mixcloud.depsChecked
                                     ? "Checking audio engine..."
-                                    : (MixcloudService.depsReady ? "Audio engine ready" : "Audio tools unavailable")
-                                color: (!MixcloudService.depsChecked || MixcloudService.depsReady) ? Theme.textSub : Theme.warn
+                                    : (root.mixcloud.depsReady ? "Audio engine ready" : "Audio tools unavailable")
+                                color: (!root.mixcloud.depsChecked || root.mixcloud.depsReady) ? Theme.textSub : Theme.warn
                                 font.family: Theme.fontSans
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -1016,18 +1020,18 @@ FocusScope {
                     spacing: 8
 
                     PillButton {
-                        visible: MixcloudService.activeSection === "creator" || MixcloudService.activeSection === "settings"
+                        visible: root.mixcloud.activeSection === "creator" || root.mixcloud.activeSection === "settings"
                         iconName: "arrow-left"
                         iconSize: 13
                         fixedWidth: 30
                         fixedHeight: 30
                         radius: 8
                         onClicked: {
-                            const back = (MixcloudService.activeSection === "settings" ? root.prevSectionBeforeSettings : root.prevSectionBeforeCreator) || "discover";
+                            const back = (root.mixcloud.activeSection === "settings" ? root.prevSectionBeforeSettings : root.prevSectionBeforeCreator) || "discover";
                             if (back === "discover") {
-                                MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false);
+                                root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
                             } else {
-                                MixcloudService.activeSection = back;
+                                root.mixcloud.activeSection = back;
                             }
                         }
                     }
@@ -1044,7 +1048,7 @@ FocusScope {
                     }
 
                     Rectangle {
-                        visible: MixcloudService.activeSection !== "settings"
+                        visible: root.mixcloud.activeSection !== "settings"
                         height: 22
                         width: countLbl.implicitWidth + 14
                         radius: 11
@@ -1066,7 +1070,7 @@ FocusScope {
 
                     // Concentric Popular / Latest Segmented Control (r=9 track, 2px pad, r=7 thumb)
                     Rectangle {
-                        visible: MixcloudService.activeSection === "discover"
+                        visible: root.mixcloud.activeSection === "discover"
                         width: 136
                         height: 30
                         radius: 9
@@ -1076,7 +1080,7 @@ FocusScope {
                         clip: true
 
                         Rectangle {
-                            x: MixcloudService.sortMode === "latest" ? (parent.width / 2 + 1) : 2
+                            x: root.mixcloud.sortMode === "latest" ? (parent.width / 2 + 1) : 2
                             y: 2
                             width: parent.width / 2 - 3
                             height: parent.height - 4
@@ -1099,7 +1103,7 @@ FocusScope {
                                 ]
                                 delegate: Item {
                                     required property var modelData
-                                    readonly property bool isSel: MixcloudService.sortMode === modelData.key
+                                    readonly property bool isSel: root.mixcloud.sortMode === modelData.key
                                     width: (parent.width) / 2
                                     height: parent.height
                                     scale: segMouse.pressed ? 0.95 : 1.0
@@ -1121,8 +1125,8 @@ FocusScope {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            if (MixcloudService.sortMode !== modelData.key) {
-                                                MixcloudService.loadDiscover(MixcloudService.activeGenre, modelData.key, false);
+                                            if (root.mixcloud.sortMode !== modelData.key) {
+                                                root.mixcloud.loadDiscover(root.mixcloud.activeGenre, modelData.key, false);
                                             }
                                         }
                                     }
@@ -1133,7 +1137,7 @@ FocusScope {
 
                     // View Toggle (Grid / List)
                     PillButton {
-                        visible: MixcloudService.activeSection !== "settings"
+                        visible: root.mixcloud.activeSection !== "settings"
                         iconName: root.isListView ? "grid" : "list"
                         iconSize: 14
                         fixedWidth: 30
@@ -1141,7 +1145,7 @@ FocusScope {
                         radius: 8
                         onClicked: {
                             root.isListView = !root.isListView;
-                            MixcloudService.setPrefListView(root.isListView);
+                            root.mixcloud.setPrefListView(root.isListView);
                         }
                     }
 
@@ -1158,7 +1162,7 @@ FocusScope {
                             fixedWidth: 30
                             fixedHeight: 30
                             radius: 8
-                            onClicked: MixcloudService.refreshFeed()
+                            onClicked: root.mixcloud.refreshFeed()
                         }
 
                         SvgIcon {
@@ -1174,7 +1178,7 @@ FocusScope {
                                 to: 360
                                 duration: 760
                                 loops: Animation.Infinite
-                                running: MixcloudService.feedLoading && !Theme.reduceMotion
+                                running: root.mixcloud.feedLoading && !Theme.reduceMotion
                                 onRunningChanged: if (!running) refreshIcon.rotation = 0
                             }
                         }
@@ -1182,7 +1186,7 @@ FocusScope {
 
                     // Clear Queue
                     PillButton {
-                        visible: MixcloudService.activeSection === "queue" && MixcloudService.queue.length > 0
+                        visible: root.mixcloud.activeSection === "queue" && root.mixcloud.queue.length > 0
                         text: "Clear"
                         iconName: "trash"
                         iconSize: 12
@@ -1190,7 +1194,7 @@ FocusScope {
                         fixedHeight: 30
                         horizontalPadding: 10
                         radius: 8
-                        onClicked: MixcloudService.clearQueue()
+                        onClicked: root.mixcloud.clearQueue()
                     }
 
                     // Quit Music App (saves playback position, stops mpv, closes view)
@@ -1204,7 +1208,7 @@ FocusScope {
                         horizontalPadding: 10
                         radius: 8
                         onClicked: {
-                            MixcloudService.quitApp();
+                            root.mixcloud.quitApp();
                             if (root.shellState) {
                                 if (root.shellState.detachedApp === "music") {
                                     root.shellState.closeDetachedApp();
@@ -1259,8 +1263,8 @@ FocusScope {
                                 Layout.minimumWidth: 0
                                 text: {
                                     const missing = [];
-                                    if (!MixcloudService.hasMpv) missing.push("mpv");
-                                    if (!MixcloudService.hasYtDlp) missing.push("yt-dlp");
+                                    if (!root.mixcloud.hasMpv) missing.push("mpv");
+                                    if (!root.mixcloud.hasYtDlp) missing.push("yt-dlp");
                                     return "Missing " + missing.join(" & ") + " for Mixcloud audio playback";
                                 }
                                 color: Theme.warn
@@ -1273,7 +1277,7 @@ FocusScope {
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: MixcloudService.installHint
+                                text: root.mixcloud.installHint
                                 color: Theme.textSub
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
@@ -1289,7 +1293,7 @@ FocusScope {
                             fixedHeight: 28
                             radius: 8
                             onClicked: {
-                                FileService.copyToClipboard(MixcloudService.installHint);
+                                root.api.copyToClipboard(root.mixcloud.installHint);
                                 root.hintCopied = true;
                                 copyResetTimer.restart();
                             }
@@ -1302,7 +1306,7 @@ FocusScope {
                             fontSize: 11
                             fixedHeight: 28
                             radius: 8
-                            onClicked: MixcloudService.recheckDeps()
+                            onClicked: root.mixcloud.recheckDeps()
                         }
                     }
                 }
@@ -1357,10 +1361,10 @@ FocusScope {
                             fixedHeight: 26
                             radius: 7
                             onClicked: {
-                                if (MixcloudService.errorMessage !== "" && MixcloudService.currentTrack) {
-                                    MixcloudService.playTrack(MixcloudService.currentTrack, null);
+                                if (root.mixcloud.errorMessage !== "" && root.mixcloud.currentTrack) {
+                                    root.mixcloud.playTrack(root.mixcloud.currentTrack, null);
                                 } else {
-                                    MixcloudService.refreshFeed();
+                                    root.mixcloud.refreshFeed();
                                 }
                             }
                         }
@@ -1372,8 +1376,8 @@ FocusScope {
                             fixedHeight: 26
                             radius: 7
                             onClicked: {
-                                MixcloudService.errorMessage = "";
-                                MixcloudService.feedError = "";
+                                root.mixcloud.errorMessage = "";
+                                root.mixcloud.feedError = "";
                             }
                         }
                     }
@@ -1390,7 +1394,7 @@ FocusScope {
                 // Loading Overlay (animated)
                 Item {
                     anchors.fill: parent
-                    opacity: (MixcloudService.activeSection !== "settings" && root.isFeedSection && MixcloudService.feedLoading && root.activeListItems.length === 0) ? 1.0 : 0.0
+                    opacity: (root.mixcloud.activeSection !== "settings" && root.isFeedSection && root.mixcloud.feedLoading && root.activeListItems.length === 0) ? 1.0 : 0.0
                     visible: opacity > 0.01
                     z: 2
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -1410,7 +1414,7 @@ FocusScope {
                                 to: 360
                                 duration: 800
                                 loops: Animation.Infinite
-                                running: MixcloudService.feedLoading && !Theme.reduceMotion
+                                running: root.mixcloud.feedLoading && !Theme.reduceMotion
                             }
                         }
 
@@ -1427,7 +1431,7 @@ FocusScope {
                 // Empty State (animated)
                 Item {
                     anchors.fill: parent
-                    opacity: (MixcloudService.activeSection !== "settings" && root.activeListItems.length === 0 && !(root.isFeedSection && MixcloudService.feedLoading)) ? 1.0 : 0.0
+                    opacity: (root.mixcloud.activeSection !== "settings" && root.activeListItems.length === 0 && !(root.isFeedSection && root.mixcloud.feedLoading)) ? 1.0 : 0.0
                     visible: opacity > 0.01
                     z: 2
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -1448,7 +1452,7 @@ FocusScope {
 
                             SvgIcon {
                                 anchors.centerIn: parent
-                                sourceName: MixcloudService.activeSection === "favorites" ? "star" : (MixcloudService.activeSection === "recent" ? "clock" : "music")
+                                sourceName: root.mixcloud.activeSection === "favorites" ? "star" : (root.mixcloud.activeSection === "recent" ? "clock" : "music")
                                 iconSize: 20
                                 color: Theme.textSub
                             }
@@ -1459,7 +1463,7 @@ FocusScope {
                             Layout.minimumWidth: 0
                             horizontalAlignment: Text.AlignHCenter
                             text: {
-                                const s = MixcloudService.activeSection;
+                                const s = root.mixcloud.activeSection;
                                 if (s === "queue") return "Queue is empty";
                                 if (s === "favorites") return "No favorites yet";
                                 if (s === "recent") return "No recently played mixes";
@@ -1479,7 +1483,7 @@ FocusScope {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
                             text: {
-                                const s = MixcloudService.activeSection;
+                                const s = root.mixcloud.activeSection;
                                 if (s === "queue") return "Play a mix from Discover or paste a Mixcloud URL to build your queue.";
                                 if (s === "favorites") return "Star any DJ set or show to keep it ready here.";
                                 if (s === "recent") return "Shows you play will appear here automatically.";
@@ -1495,11 +1499,11 @@ FocusScope {
                             spacing: 8
 
                             PillButton {
-                                visible: MixcloudService.activeSection !== "discover"
+                                visible: root.mixcloud.activeSection !== "discover"
                                 text: "Browse Discover"
                                 iconName: "sparkles"
                                 active: true
-                                onClicked: MixcloudService.loadDiscover(MixcloudService.activeGenre, MixcloudService.sortMode, false)
+                                onClicked: root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false)
                             }
 
                             PillButton {
@@ -1517,7 +1521,7 @@ FocusScope {
                     anchors.fill: parent
                     anchors.margins: 12
                     anchors.bottomMargin: 8
-                    visible: MixcloudService.activeSection !== "settings" && !root.isListView && root.activeListItems.length > 0
+                    visible: root.mixcloud.activeSection !== "settings" && !root.isListView && root.activeListItems.length > 0
                     clip: true
                     reuseItems: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -1538,15 +1542,15 @@ FocusScope {
 
                     footer: Item {
                         width: mixGrid.width
-                        height: (root.isFeedSection && MixcloudService.nextPageUrl !== "") ? 48 : 4
+                        height: (root.isFeedSection && root.mixcloud.nextPageUrl !== "") ? 48 : 4
 
                         PillButton {
                             anchors.centerIn: parent
-                            visible: root.isFeedSection && MixcloudService.nextPageUrl !== ""
-                            text: MixcloudService.feedLoadingMore ? "Loading..." : "Load More"
+                            visible: root.isFeedSection && root.mixcloud.nextPageUrl !== ""
+                            text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
                             iconName: "refresh"
-                            enabled: !MixcloudService.feedLoadingMore
-                            onClicked: MixcloudService.loadMore()
+                            enabled: !root.mixcloud.feedLoadingMore
+                            onClicked: root.mixcloud.loadMore()
                         }
                     }
 
@@ -1557,8 +1561,8 @@ FocusScope {
                         width: mixGrid.cellWidth
                         height: mixGrid.cellHeight
 
-                        readonly property bool isCurrent: MixcloudService.currentTrack !== null && MixcloudService.currentTrack.key === modelData.key
-                        readonly property bool isPlayingHere: isCurrent && MixcloudService.isPlaying
+                        readonly property bool isCurrent: root.mixcloud.currentTrack !== null && root.mixcloud.currentTrack.key === modelData.key
+                        readonly property bool isPlayingHere: isCurrent && root.mixcloud.isPlaying
 
                         Rectangle {
                             anchors.fill: parent
@@ -1588,11 +1592,11 @@ FocusScope {
                                     if (mouse.button === Qt.RightButton) {
                                         root.openTrackContextMenu(gridCell, mouse, modelData, index);
                                     } else if (isCurrent) {
-                                        MixcloudService.togglePlay();
-                                    } else if (MixcloudService.activeSection === "queue") {
-                                        MixcloudService.playQueueAt(index);
+                                        root.mixcloud.togglePlay();
+                                    } else if (root.mixcloud.activeSection === "queue") {
+                                        root.mixcloud.playQueueAt(index);
                                     } else {
-                                        MixcloudService.playTrack(modelData, root.activeListItems);
+                                        root.mixcloud.playTrack(modelData, root.activeListItems);
                                     }
                                 }
                             }
@@ -1665,7 +1669,7 @@ FocusScope {
                                         Text {
                                             id: durBadgeLbl
                                             anchors.centerIn: parent
-                                            text: MixcloudService.formatDuration(modelData.duration)
+                                            text: root.mixcloud.formatDuration(modelData.duration)
                                             color: Theme.text
                                             font.family: Theme.fontMono
                                             font.pixelSize: 10
@@ -1713,7 +1717,7 @@ FocusScope {
 
                                     Text {
                                         visible: modelData.plays > 0
-                                        text: MixcloudService.formatCount(modelData.plays)
+                                        text: root.mixcloud.formatCount(modelData.plays)
                                         color: Theme.textMuted
                                         font.family: Theme.fontMono
                                         font.pixelSize: 10
@@ -1730,7 +1734,7 @@ FocusScope {
                     anchors.fill: parent
                     anchors.margins: 12
                     anchors.bottomMargin: 8
-                    visible: MixcloudService.activeSection !== "settings" && root.isListView && root.activeListItems.length > 0
+                    visible: root.mixcloud.activeSection !== "settings" && root.isListView && root.activeListItems.length > 0
                     clip: true
                     reuseItems: true
                     spacing: 6
@@ -1749,15 +1753,15 @@ FocusScope {
 
                     footer: Item {
                         width: mixList.width
-                        height: (root.isFeedSection && MixcloudService.nextPageUrl !== "") ? 48 : 4
+                        height: (root.isFeedSection && root.mixcloud.nextPageUrl !== "") ? 48 : 4
 
                         PillButton {
                             anchors.centerIn: parent
-                            visible: root.isFeedSection && MixcloudService.nextPageUrl !== ""
-                            text: MixcloudService.feedLoadingMore ? "Loading..." : "Load More"
+                            visible: root.isFeedSection && root.mixcloud.nextPageUrl !== ""
+                            text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
                             iconName: "refresh"
-                            enabled: !MixcloudService.feedLoadingMore
-                            onClicked: MixcloudService.loadMore()
+                            enabled: !root.mixcloud.feedLoadingMore
+                            onClicked: root.mixcloud.loadMore()
                         }
                     }
 
@@ -1765,9 +1769,9 @@ FocusScope {
                         id: listRow
                         required property var modelData
                         required property int index
-                        readonly property bool isCurrent: MixcloudService.currentTrack !== null && MixcloudService.currentTrack.key === modelData.key
-                        readonly property bool isPlayingHere: isCurrent && MixcloudService.isPlaying
-                        readonly property bool isFav: MixcloudService.isFavorite(modelData.key)
+                        readonly property bool isCurrent: root.mixcloud.currentTrack !== null && root.mixcloud.currentTrack.key === modelData.key
+                        readonly property bool isPlayingHere: isCurrent && root.mixcloud.isPlaying
+                        readonly property bool isFav: root.mixcloud.isFavorite(modelData.key)
 
                         width: mixList.width - 6
                         height: 54
@@ -1796,11 +1800,11 @@ FocusScope {
                                 if (mouse.button === Qt.RightButton) {
                                     root.openTrackContextMenu(listRow, mouse, modelData, index);
                                 } else if (isCurrent) {
-                                    MixcloudService.togglePlay();
-                                } else if (MixcloudService.activeSection === "queue") {
-                                    MixcloudService.playQueueAt(index);
+                                    root.mixcloud.togglePlay();
+                                } else if (root.mixcloud.activeSection === "queue") {
+                                    root.mixcloud.playQueueAt(index);
                                 } else {
-                                    MixcloudService.playTrack(modelData, root.activeListItems);
+                                    root.mixcloud.playTrack(modelData, root.activeListItems);
                                 }
                             }
                         }
@@ -1868,14 +1872,14 @@ FocusScope {
 
                             Text {
                                 visible: modelData.plays > 0
-                                text: MixcloudService.formatCount(modelData.plays) + " plays"
+                                text: root.mixcloud.formatCount(modelData.plays) + " plays"
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 11
                             }
 
                             Text {
-                                text: MixcloudService.formatDuration(modelData.duration)
+                                text: root.mixcloud.formatDuration(modelData.duration)
                                 color: Theme.textSub
                                 font.family: Theme.fontMono
                                 font.pixelSize: 11
@@ -1889,22 +1893,22 @@ FocusScope {
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 7
-                                onClicked: MixcloudService.toggleFavorite(modelData)
+                                onClicked: root.mixcloud.toggleFavorite(modelData)
                             }
 
                             PillButton {
-                                iconName: MixcloudService.activeSection === "queue" ? "minus" : "plus"
+                                iconName: root.mixcloud.activeSection === "queue" ? "minus" : "plus"
                                 iconSize: 13
                                 subtle: true
-                                danger: MixcloudService.activeSection === "queue"
+                                danger: root.mixcloud.activeSection === "queue"
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 7
                                 onClicked: {
-                                    if (MixcloudService.activeSection === "queue") {
-                                        MixcloudService.removeQueueAt(index);
+                                    if (root.mixcloud.activeSection === "queue") {
+                                        root.mixcloud.removeQueueAt(index);
                                     } else {
-                                        MixcloudService.enqueueTrack(modelData);
+                                        root.mixcloud.enqueueTrack(modelData);
                                     }
                                 }
                             }
@@ -1916,8 +1920,8 @@ FocusScope {
                 Loader {
                     id: settingsLoader
                     anchors.fill: parent
-                    active: MixcloudService.activeSection === "settings" || root._settingsLoaded
-                    opacity: MixcloudService.activeSection === "settings" ? 1.0 : 0.0
+                    active: root.mixcloud.activeSection === "settings" || root._settingsLoaded
+                    opacity: root.mixcloud.activeSection === "settings" ? 1.0 : 0.0
                     visible: opacity > 0.01
                     z: 3
                     clip: true
@@ -1925,6 +1929,8 @@ FocusScope {
                     sourceComponent: Component {
                         MusicSettingsPage {
                             shellState: root.shellState
+                            api: root.api
+                            mixcloud: root.mixcloud
                             menuHost: root
                             selectMenu: ctxMenu
                         }
@@ -1962,9 +1968,9 @@ FocusScope {
 
                         Text {
                             readonly property real shownPos: scrubWrap.dragging
-                                ? (scrubWrap.dragRatio * MixcloudService.effectiveDuration)
-                                : MixcloudService.position
-                            text: MixcloudService.formatDuration(shownPos)
+                                ? (scrubWrap.dragRatio * root.mixcloud.effectiveDuration)
+                                : root.mixcloud.position
+                            text: root.mixcloud.formatDuration(shownPos)
                             color: scrubWrap.dragging ? Theme.accent : Theme.textSub
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -1978,8 +1984,8 @@ FocusScope {
 
                             property bool dragging: false
                             property real dragRatio: 0.0
-                            readonly property real shownRatio: dragging ? dragRatio : MixcloudService.progress
-                            readonly property bool interactive: MixcloudService.hasTrack && MixcloudService.effectiveDuration > 0
+                            readonly property real shownRatio: dragging ? dragRatio : root.mixcloud.progress
+                            readonly property bool interactive: root.mixcloud.hasTrack && root.mixcloud.effectiveDuration > 0
                             readonly property bool expanded: interactive && (scrubMouse.containsMouse || dragging)
 
                             Rectangle {
@@ -2038,7 +2044,7 @@ FocusScope {
                                     if (scrubWrap.dragging) {
                                         const target = scrubWrap.dragRatio;
                                         scrubWrap.dragging = false;
-                                        MixcloudService.seekFraction(target);
+                                        root.mixcloud.seekFraction(target);
                                     }
                                 }
                                 onCanceled: scrubWrap.dragging = false
@@ -2046,7 +2052,7 @@ FocusScope {
                         }
 
                         Text {
-                            text: MixcloudService.formatDuration(MixcloudService.effectiveDuration)
+                            text: root.mixcloud.formatDuration(root.mixcloud.effectiveDuration)
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -2072,17 +2078,17 @@ FocusScope {
                                 radius: 9
                                 color: Theme.cardBg
                                 border.width: 1
-                                border.color: MixcloudService.isDucking
+                                border.color: root.mixcloud.isDucking
                                     ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.55)
                                     : Theme.borderSubtle
                                 Behavior on border.color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                                 Image {
                                     anchors.fill: parent
-                                    source: MixcloudService.currentTrack ? (MixcloudService.currentTrack.artSmall || MixcloudService.currentTrack.artLarge) : ""
+                                    source: root.mixcloud.currentTrack ? (root.mixcloud.currentTrack.artSmall || root.mixcloud.currentTrack.artLarge) : ""
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
-                                    visible: MixcloudService.currentTrack !== null && (MixcloudService.currentTrack.artSmall || MixcloudService.currentTrack.artLarge) !== ""
+                                    visible: root.mixcloud.currentTrack !== null && (root.mixcloud.currentTrack.artSmall || root.mixcloud.currentTrack.artLarge) !== ""
                                 }
 
                                 SvgIcon {
@@ -2090,7 +2096,7 @@ FocusScope {
                                     sourceName: "music"
                                     iconSize: 17
                                     color: Theme.textSub
-                                    visible: !MixcloudService.currentTrack || ((MixcloudService.currentTrack.artSmall || MixcloudService.currentTrack.artLarge) === "")
+                                    visible: !root.mixcloud.currentTrack || ((root.mixcloud.currentTrack.artSmall || root.mixcloud.currentTrack.artLarge) === "")
                                 }
                             }
 
@@ -2110,7 +2116,7 @@ FocusScope {
                                     Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: MixcloudService.currentTrack ? MixcloudService.currentTrack.name : "Nothing Playing"
+                                        text: root.mixcloud.currentTrack ? root.mixcloud.currentTrack.name : "Nothing Playing"
                                         color: Theme.text
                                         font.family: Theme.fontSans
                                         font.pixelSize: 13
@@ -2123,7 +2129,7 @@ FocusScope {
                                         spacing: 6
 
                                         Rectangle {
-                                            visible: MixcloudService.isDucking
+                                            visible: root.mixcloud.isDucking
                                             Layout.preferredHeight: 16
                                             Layout.preferredWidth: duckBadgeLbl.implicitWidth + 10
                                             Layout.alignment: Qt.AlignVCenter
@@ -2145,7 +2151,7 @@ FocusScope {
                                         }
 
                                         Rectangle {
-                                            visible: MixcloudService.isMixing
+                                            visible: root.mixcloud.isMixing
                                             Layout.preferredHeight: 16
                                             Layout.preferredWidth: mixBadgeLbl.implicitWidth + 10
                                             Layout.alignment: Qt.AlignVCenter
@@ -2160,13 +2166,13 @@ FocusScope {
                                             Text {
                                                 id: mixBadgeLbl
                                                 anchors.centerIn: parent
-                                                text: MixcloudService.mixStage === "blending"
-                                                    ? ("Mix " + Math.round(MixcloudService.mixProgress * 100) + "%")
-                                                    : (MixcloudService.mixStage === "analyzing"
+                                                text: root.mixcloud.mixStage === "blending"
+                                                    ? ("Mix " + Math.round(root.mixcloud.mixProgress * 100) + "%")
+                                                    : (root.mixcloud.mixStage === "analyzing"
                                                         ? "Analyzing"
-                                                        : (MixcloudService.mixStage === "syncing"
+                                                        : (root.mixcloud.mixStage === "syncing"
                                                             ? "Syncing"
-                                                            : (MixcloudService.mixStage === "swapping" ? "Swapping" : "Cueing")))
+                                                            : (root.mixcloud.mixStage === "swapping" ? "Swapping" : "Cueing")))
                                                 color: Theme.accent
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: 9
@@ -2186,18 +2192,18 @@ FocusScope {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: {
-                                                if (!MixcloudService.currentTrack) return "Choose a Mixcloud set to start";
-                                                if (MixcloudService.playbackState === "resolving") return "Resolving stream...";
-                                                if (MixcloudService.playbackState === "buffering") return "Buffering audio...";
-                                                if (MixcloudService.playbackState === "error") return "Playback error • Retry";
-                                                if (MixcloudService.isDucking && MixcloudService.duckSource !== "") {
-                                                    return MixcloudService.duckSource + " • " + (MixcloudService.currentTrack.artist || "Mixcloud");
+                                                if (!root.mixcloud.currentTrack) return "Choose a Mixcloud set to start";
+                                                if (root.mixcloud.playbackState === "resolving") return "Resolving stream...";
+                                                if (root.mixcloud.playbackState === "buffering") return "Buffering audio...";
+                                                if (root.mixcloud.playbackState === "error") return "Playback error • Retry";
+                                                if (root.mixcloud.isDucking && root.mixcloud.duckSource !== "") {
+                                                    return root.mixcloud.duckSource + " • " + (root.mixcloud.currentTrack.artist || "Mixcloud");
                                                 }
-                                                return MixcloudService.currentTrack.artist || "Mixcloud";
+                                                return root.mixcloud.currentTrack.artist || "Mixcloud";
                                             }
-                                            color: MixcloudService.playbackState === "error"
+                                            color: root.mixcloud.playbackState === "error"
                                                 ? Theme.dangerText
-                                                : (MixcloudService.isBusy ? Theme.accent : Theme.textSub)
+                                                : (root.mixcloud.isBusy ? Theme.accent : Theme.textSub)
                                             font.family: Theme.fontSans
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
@@ -2208,10 +2214,10 @@ FocusScope {
                                 MouseArea {
                                     id: nowMouse
                                     anchors.fill: parent
-                                    enabled: MixcloudService.hasTrack
+                                    enabled: root.mixcloud.hasTrack
                                     hoverEnabled: true
                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: root.openDetailModal(MixcloudService.currentTrack)
+                                    onClicked: root.openDetailModal(root.mixcloud.currentTrack)
                                 }
                             }
                         }
@@ -2224,12 +2230,12 @@ FocusScope {
                             PillButton {
                                 iconName: "media-shuffle"
                                 iconSize: 14
-                                subtle: !MixcloudService.shuffle
-                                active: MixcloudService.shuffle
+                                subtle: !root.mixcloud.shuffle
+                                active: root.mixcloud.shuffle
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.toggleShuffle()
+                                onClicked: root.mixcloud.toggleShuffle()
                             }
 
                             PillButton {
@@ -2239,8 +2245,8 @@ FocusScope {
                                 fixedWidth: 30
                                 fixedHeight: 30
                                 radius: 9
-                                enabled: MixcloudService.hasTrack
-                                onClicked: MixcloudService.previous()
+                                enabled: root.mixcloud.hasTrack
+                                onClicked: root.mixcloud.previous()
                             }
 
                             Item {
@@ -2250,18 +2256,18 @@ FocusScope {
                                 PillButton {
                                     id: playBtn
                                     anchors.fill: parent
-                                    iconName: MixcloudService.isBusy ? "" : (MixcloudService.isPlaying ? "media-pause" : "media-play")
+                                    iconName: root.mixcloud.isBusy ? "" : (root.mixcloud.isPlaying ? "media-pause" : "media-play")
                                     iconSize: 16
                                     active: true
                                     fixedWidth: 36
                                     fixedHeight: 36
                                     radius: 18
-                                    onClicked: MixcloudService.togglePlay()
+                                    onClicked: root.mixcloud.togglePlay()
                                 }
 
                                 SvgIcon {
                                     anchors.centerIn: parent
-                                    visible: MixcloudService.isBusy
+                                    visible: root.mixcloud.isBusy
                                     sourceName: "refresh"
                                     iconSize: 15
                                     color: Theme.accentFg
@@ -2271,7 +2277,7 @@ FocusScope {
                                         to: 360
                                         duration: 720
                                         loops: Animation.Infinite
-                                        running: MixcloudService.isBusy && !Theme.reduceMotion
+                                        running: root.mixcloud.isBusy && !Theme.reduceMotion
                                     }
                                 }
                             }
@@ -2283,19 +2289,19 @@ FocusScope {
                                 fixedWidth: 30
                                 fixedHeight: 30
                                 radius: 9
-                                enabled: MixcloudService.queue.length > 0
-                                onClicked: MixcloudService.next()
+                                enabled: root.mixcloud.queue.length > 0
+                                onClicked: root.mixcloud.next()
                             }
 
                             PillButton {
-                                iconName: MixcloudService.repeatMode === "one" ? "media-repeat-one" : "media-repeat"
+                                iconName: root.mixcloud.repeatMode === "one" ? "media-repeat-one" : "media-repeat"
                                 iconSize: 14
-                                subtle: MixcloudService.repeatMode === "off"
-                                active: MixcloudService.repeatMode !== "off"
+                                subtle: root.mixcloud.repeatMode === "off"
+                                active: root.mixcloud.repeatMode !== "off"
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.cycleRepeat()
+                                onClicked: root.mixcloud.cycleRepeat()
                             }
                         }
 
@@ -2305,32 +2311,32 @@ FocusScope {
                             spacing: 6
 
                             PillButton {
-                                readonly property bool curFav: MixcloudService.currentTrack !== null && MixcloudService.isFavorite(MixcloudService.currentTrack.key)
+                                readonly property bool curFav: root.mixcloud.currentTrack !== null && root.mixcloud.isFavorite(root.mixcloud.currentTrack.key)
                                 iconName: curFav ? "media-heart-filled" : "media-heart"
                                 iconSize: 14
                                 subtle: !curFav
                                 active: curFav
-                                enabled: MixcloudService.hasTrack
+                                enabled: root.mixcloud.hasTrack
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: if (MixcloudService.currentTrack) MixcloudService.toggleFavorite(MixcloudService.currentTrack)
+                                onClicked: if (root.mixcloud.currentTrack) root.mixcloud.toggleFavorite(root.mixcloud.currentTrack)
                             }
 
                             // Compact Mix Now Trigger / Cancel Button
                             Rectangle {
                                 id: mixBtn
-                                readonly property bool canMix: MixcloudService.isMixing || (MixcloudService.hasTrack && MixcloudService.peekNextQueueEntry() !== null)
+                                readonly property bool canMix: root.mixcloud.isMixing || (root.mixcloud.hasTrack && root.mixcloud.peekNextQueueEntry() !== null)
                                 width: 28
                                 height: 28
                                 radius: 8
                                 clip: true
                                 opacity: canMix ? 1.0 : 0.38
-                                color: MixcloudService.isMixing
+                                color: root.mixcloud.isMixing
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
                                     : ((canMix && mixBtnMouse.containsMouse) ? Theme.cardHover : Theme.cardBg)
-                                border.width: (MixcloudService.isMixing || (canMix && mixBtnMouse.containsMouse)) ? 1 : 0
-                                border.color: MixcloudService.isMixing
+                                border.width: (root.mixcloud.isMixing || (canMix && mixBtnMouse.containsMouse)) ? 1 : 0
+                                border.color: root.mixcloud.isMixing
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
                                     : Theme.borderSubtle
                                 scale: (canMix && mixBtnMouse.pressed) ? 0.93 : 1.0
@@ -2344,7 +2350,7 @@ FocusScope {
                                     anchors.centerIn: parent
                                     sourceName: "layers"
                                     iconSize: 14
-                                    color: MixcloudService.isMixing
+                                    color: root.mixcloud.isMixing
                                         ? Theme.accent
                                         : ((mixBtn.canMix && mixBtnMouse.containsMouse) ? Theme.text : Theme.textSub)
                                     Behavior on color { ColorAnimation { duration: 160 } }
@@ -2357,8 +2363,8 @@ FocusScope {
                                     hoverEnabled: mixBtn.canMix
                                     cursorShape: mixBtn.canMix ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: {
-                                        if (MixcloudService.isMixing) MixcloudService.cancelMix();
-                                        else MixcloudService.mixNow();
+                                        if (root.mixcloud.isMixing) root.mixcloud.cancelMix();
+                                        else root.mixcloud.mixNow();
                                     }
                                 }
                             }
@@ -2370,15 +2376,15 @@ FocusScope {
                                 height: 28
                                 radius: 8
                                 clip: true
-                                color: MixcloudService.isDucking
+                                color: root.mixcloud.isDucking
                                     ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.20)
-                                    : (MixcloudService.autoDuckEnabled
+                                    : (root.mixcloud.autoDuckEnabled
                                         ? (duckBtnMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
                                         : (duckBtnMouse.containsMouse ? Theme.cardBg : "transparent"))
-                                border.width: (MixcloudService.isDucking || MixcloudService.autoDuckEnabled || duckBtnMouse.containsMouse) ? 1 : 0
-                                border.color: MixcloudService.isDucking
+                                border.width: (root.mixcloud.isDucking || root.mixcloud.autoDuckEnabled || duckBtnMouse.containsMouse) ? 1 : 0
+                                border.color: root.mixcloud.isDucking
                                     ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.55)
-                                    : (MixcloudService.autoDuckEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle)
+                                    : (root.mixcloud.autoDuckEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle)
                                 scale: duckBtnMouse.pressed ? 0.93 : 1.0
 
                                 Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -2389,9 +2395,9 @@ FocusScope {
                                     anchors.centerIn: parent
                                     sourceName: "media-duck"
                                     iconSize: 14
-                                    color: MixcloudService.isDucking
+                                    color: root.mixcloud.isDucking
                                         ? Theme.info
-                                        : (MixcloudService.autoDuckEnabled ? Theme.accent : Theme.textMuted)
+                                        : (root.mixcloud.autoDuckEnabled ? Theme.accent : Theme.textMuted)
                                     Behavior on color { ColorAnimation { duration: 160 } }
                                 }
 
@@ -2400,7 +2406,7 @@ FocusScope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: MixcloudService.toggleAutoDuck()
+                                    onClicked: root.mixcloud.toggleAutoDuck()
                                 }
                             }
 
@@ -2411,15 +2417,15 @@ FocusScope {
                             }
 
                             PillButton {
-                                iconName: (MixcloudService.muted || MixcloudService.volume === 0)
+                                iconName: (root.mixcloud.muted || root.mixcloud.volume === 0)
                                     ? "media-vol-mute"
-                                    : (MixcloudService.volume < 50 ? "media-vol-low" : "media-vol-high")
+                                    : (root.mixcloud.volume < 50 ? "media-vol-low" : "media-vol-high")
                                 iconSize: 14
                                 subtle: true
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.toggleMute()
+                                onClicked: root.mixcloud.toggleMute()
                             }
 
                             // Slim Volume Slider (64px, h: 4 -> 6 on hover, handle 12x12)
@@ -2428,7 +2434,7 @@ FocusScope {
                                 width: 64
                                 height: 18
 
-                                readonly property real volRatio: MixcloudService.muted ? 0 : (MixcloudService.volume / 100.0)
+                                readonly property real volRatio: root.mixcloud.muted ? 0 : (root.mixcloud.volume / 100.0)
                                 readonly property bool hovered: volMouse.containsMouse || volMouse.pressed
 
                                 Rectangle {
@@ -2447,9 +2453,9 @@ FocusScope {
                                         anchors.top: parent.top
                                         anchors.bottom: parent.bottom
                                         radius: parent.radius
-                                        color: MixcloudService.muted
+                                        color: root.mixcloud.muted
                                             ? Theme.textMuted
-                                            : (MixcloudService.isDucking ? Theme.info : Theme.accent)
+                                            : (root.mixcloud.isDucking ? Theme.info : Theme.accent)
                                         width: volSlider.volRatio <= 0 ? 0 : Math.min(parent.width, volHandle.x + volHandle.width / 2)
                                         Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
                                     }
@@ -2462,7 +2468,7 @@ FocusScope {
                                     radius: 6
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Math.max(0, Math.min(parent.width - width, (parent.width - width) * volSlider.volRatio))
-                                    color: MixcloudService.isDucking ? Theme.info : Theme.accent
+                                    color: root.mixcloud.isDucking ? Theme.info : Theme.accent
                                     border.width: 2
                                     border.color: Theme.surfaceRaised
                                     scale: volMouse.pressed ? 1.18 : (volMouse.containsMouse ? 1.0 : 0.78)
@@ -2477,7 +2483,7 @@ FocusScope {
                                     cursorShape: Qt.PointingHandCursor
                                     function applyX(mx) {
                                         const pct = Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100);
-                                        MixcloudService.setVolume(pct);
+                                        root.mixcloud.setVolume(pct);
                                     }
                                     onPressed: (m) => applyX(m.x)
                                     onPositionChanged: (m) => { if (pressed) applyX(m.x); }
@@ -2487,8 +2493,8 @@ FocusScope {
                             Text {
                                 Layout.preferredWidth: 30
                                 horizontalAlignment: Text.AlignRight
-                                text: MixcloudService.muted ? "Mute" : (MixcloudService.volume + "%")
-                                color: MixcloudService.isDucking ? Theme.info : Theme.textSub
+                                text: root.mixcloud.muted ? "Mute" : (root.mixcloud.volume + "%")
+                                color: root.mixcloud.isDucking ? Theme.info : Theme.textSub
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 Behavior on color { ColorAnimation { duration: 220 } }
@@ -2798,9 +2804,9 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 text: root.detailTrack
-                                    ? (MixcloudService.formatDuration(root.detailTrack.duration)
-                                       + " • " + MixcloudService.formatCount(root.detailTrack.plays) + " plays"
-                                       + " • " + MixcloudService.formatCount(root.detailTrack.favorites) + " favs")
+                                    ? (root.mixcloud.formatDuration(root.detailTrack.duration)
+                                       + " • " + root.mixcloud.formatCount(root.detailTrack.plays) + " plays"
+                                       + " • " + root.mixcloud.formatCount(root.detailTrack.favorites) + " favs")
                                     : ""
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
@@ -2903,7 +2909,7 @@ FocusScope {
                             iconName: root.detailLinkCopied ? "check" : "link"
                             onClicked: {
                                 if (root.detailTrack) {
-                                    FileService.copyToClipboard(root.detailTrack.url);
+                                    root.api.copyToClipboard(root.detailTrack.url);
                                     root.detailLinkCopied = true;
                                     copyResetTimer.restart();
                                 }
@@ -2922,7 +2928,7 @@ FocusScope {
                             text: "Queue"
                             iconName: "plus"
                             onClicked: {
-                                if (root.detailTrack) MixcloudService.enqueueTrack(root.detailTrack);
+                                if (root.detailTrack) root.mixcloud.enqueueTrack(root.detailTrack);
                             }
                         }
 
@@ -2933,7 +2939,7 @@ FocusScope {
                             onClicked: {
                                 const tr = root.detailTrack;
                                 root.closeDetailModal();
-                                if (tr) MixcloudService.playTrack(tr, null);
+                                if (tr) root.mixcloud.playTrack(tr, null);
                             }
                         }
                     }

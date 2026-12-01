@@ -1,19 +1,21 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import ".."
-import "common"
-import "../services"
+import qs
+import qs.components
+import qs.components.common
 
 Item {
     id: root
 
     required property var shellState
+    required property var api
+    required property var mixcloud
     required property var menuHost
     required property var selectMenu
 
     readonly property bool inputFocused: duckIgnoreInput ? duckIgnoreInput.activeFocus : false
-    readonly property string activeTab: MixcloudService.settingsTab || "audio"
+    readonly property string activeTab: root.mixcloud.settingsTab || "audio"
     readonly property int tabIndex: {
         const t = activeTab;
         if (t === "mix") return 1;
@@ -111,9 +113,9 @@ Item {
         if (st === "cueing") return "Cueing Next";
         if (st === "analyzing") return "Analyzing PCM";
         if (st === "syncing") return "Beat & Offset Sync";
-        if (st === "blending") return "Blending " + Math.round(MixcloudService.mixProgress * 100) + "%";
+        if (st === "blending") return "Blending " + Math.round(root.mixcloud.mixProgress * 100) + "%";
         if (st === "swapping") return "Swapping Deck";
-        return MixcloudService.mixEnabled ? "Armed" : "Off";
+        return root.mixcloud.mixEnabled ? "Armed" : "Off";
     }
 
     // ------------------------------------------------------------------
@@ -776,10 +778,10 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    MixcloudService.settingsTab = modelData.key;
+                                    root.mixcloud.settingsTab = modelData.key;
                                     pageFlick.contentY = 0;
                                     if (modelData.key === "data") {
-                                        MixcloudService.refreshStateDiagnostics();
+                                        root.mixcloud.refreshStateDiagnostics();
                                     }
                                 }
                             }
@@ -840,7 +842,7 @@ Item {
                         radius: 11
                         color: Theme.surfaceRaised
                         border.width: 1
-                        border.color: MixcloudService.audioDspEnabled ? Theme.borderSubtle : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.35)
+                        border.color: root.mixcloud.audioDspEnabled ? Theme.borderSubtle : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.35)
                         clip: true
 
                         RowLayout {
@@ -863,7 +865,7 @@ Item {
                                     anchors.centerIn: parent
                                     sourceName: "activity"
                                     iconSize: 15
-                                    color: MixcloudService.audioDspEnabled ? Theme.accent : Theme.textMuted
+                                    color: root.mixcloud.audioDspEnabled ? Theme.accent : Theme.textMuted
                                 }
                             }
 
@@ -875,7 +877,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: MixcloudService.audioDspEnabled ? "Live Audio EQ & DSP Active" : "Audio DSP Bypassed (Pure Bitstream)"
+                                    text: root.mixcloud.audioDspEnabled ? "Live Audio EQ & DSP Active" : "Audio DSP Bypassed (Pure Bitstream)"
                                     color: Theme.text
                                     font.family: Theme.fontSans
                                     font.pixelSize: 12
@@ -886,11 +888,11 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: "Bass " + root.signedDb(MixcloudService.eqBassDb)
-                                        + " • Mid " + root.signedDb(MixcloudService.eqMidDb)
-                                        + " • High " + root.signedDb(MixcloudService.eqHighDb)
-                                        + (MixcloudService.audioLimiter ? " • Limiter" : "")
-                                        + (MixcloudService.audioNormalize ? " • Norm" : "")
+                                    text: "Bass " + root.signedDb(root.mixcloud.eqBassDb)
+                                        + " • Mid " + root.signedDb(root.mixcloud.eqMidDb)
+                                        + " • High " + root.signedDb(root.mixcloud.eqHighDb)
+                                        + (root.mixcloud.audioLimiter ? " • Limiter" : "")
+                                        + (root.mixcloud.audioNormalize ? " • Norm" : "")
                                     color: Theme.textSub
                                     font.family: Theme.fontMono
                                     font.pixelSize: 10
@@ -904,7 +906,7 @@ Item {
                                 iconSize: 12
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.applyAudioPreset("standard")
+                                onClicked: root.mixcloud.applyAudioPreset("standard")
                             }
                         }
                     }
@@ -921,44 +923,44 @@ Item {
                             title: "Standard"
                             subtitle: "Flat reference • Limiter ON"
                             iconName: "music"
-                            active: MixcloudService.audioPreset === "standard"
-                            onTriggered: MixcloudService.applyAudioPreset("standard")
+                            active: root.mixcloud.audioPreset === "standard"
+                            onTriggered: root.mixcloud.applyAudioPreset("standard")
                         }
                         MPresetCard {
                             title: "Warm & Deep"
                             subtitle: "+4.5 dB Bass • Smooth highs"
                             iconName: "droplet"
-                            active: MixcloudService.audioPreset === "warm"
-                            onTriggered: MixcloudService.applyAudioPreset("warm")
+                            active: root.mixcloud.audioPreset === "warm"
+                            onTriggered: root.mixcloud.applyAudioPreset("warm")
                         }
                         MPresetCard {
                             title: "Bass Boost"
                             subtitle: "+7.0 dB Sub • Headroom guard"
                             iconName: "bolt"
-                            active: MixcloudService.audioPreset === "bass"
-                            onTriggered: MixcloudService.applyAudioPreset("bass")
+                            active: root.mixcloud.audioPreset === "bass"
+                            onTriggered: root.mixcloud.applyAudioPreset("bass")
                         }
                         MPresetCard {
                             title: "Vocal & Clear"
                             subtitle: "+3.5 dB Mid • Loudness norm"
                             iconName: "mic"
-                            active: MixcloudService.audioPreset === "vocal"
-                            onTriggered: MixcloudService.applyAudioPreset("vocal")
+                            active: root.mixcloud.audioPreset === "vocal"
+                            onTriggered: root.mixcloud.applyAudioPreset("vocal")
                         }
                         MPresetCard {
                             title: "Club / Bright"
                             subtitle: "+4 dB Low/High • Wide 1.15x"
                             iconName: "sparkles"
-                            active: MixcloudService.audioPreset === "club"
-                            onTriggered: MixcloudService.applyAudioPreset("club")
+                            active: root.mixcloud.audioPreset === "club"
+                            onTriggered: root.mixcloud.applyAudioPreset("club")
                         }
                         MPresetCard {
                             title: "Custom"
                             subtitle: "Parametric Hz, Q & spatial"
                             iconName: "sliders"
-                            active: MixcloudService.audioPreset === "custom"
+                            active: root.mixcloud.audioPreset === "custom"
                             onTriggered: {
-                                MixcloudService.applyAudioPreset("custom");
+                                root.mixcloud.applyAudioPreset("custom");
                                 audioAdv.expanded = true;
                             }
                         }
@@ -973,10 +975,10 @@ Item {
                             title: "Enable Audio Engine (EQ & DSP)"
                             subtitle: "Apply live real-time tone shaping during playback"
                             MCtrlSwitch {
-                                checked: MixcloudService.audioDspEnabled
+                                checked: root.mixcloud.audioDspEnabled
                                 onToggled: (v) => {
-                                    MixcloudService.audioDspEnabled = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioDspEnabled = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -984,16 +986,16 @@ Item {
                         MSettingRow {
                             iconName: "gauge"
                             title: "Bass"
-                            subtitle: "Low-frequency punch & warmth (" + Math.round(MixcloudService.eqBassFreq) + " Hz)"
+                            subtitle: "Low-frequency punch & warmth (" + Math.round(root.mixcloud.eqBassFreq) + " Hz)"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
-                                value: MixcloudService.eqBassDb
-                                valueText: root.signedDb(MixcloudService.eqBassDb)
+                                value: root.mixcloud.eqBassDb
+                                valueText: root.signedDb(root.mixcloud.eqBassDb)
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqBassDb = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqBassDb = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1001,16 +1003,16 @@ Item {
                         MSettingRow {
                             iconName: "sliders"
                             title: "Mid"
-                            subtitle: "Vocal clarity, synths & mix presence (" + Math.round(MixcloudService.eqMidFreq) + " Hz)"
+                            subtitle: "Vocal clarity, synths & mix presence (" + Math.round(root.mixcloud.eqMidFreq) + " Hz)"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
-                                value: MixcloudService.eqMidDb
-                                valueText: root.signedDb(MixcloudService.eqMidDb)
+                                value: root.mixcloud.eqMidDb
+                                valueText: root.signedDb(root.mixcloud.eqMidDb)
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqMidDb = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqMidDb = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1018,16 +1020,16 @@ Item {
                         MSettingRow {
                             iconName: "sparkles"
                             title: "High"
-                            subtitle: "Treble air, hi-hats & crisp sparkle (" + Math.round(MixcloudService.eqHighFreq) + " Hz)"
+                            subtitle: "Treble air, hi-hats & crisp sparkle (" + Math.round(root.mixcloud.eqHighFreq) + " Hz)"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
-                                value: MixcloudService.eqHighDb
-                                valueText: root.signedDb(MixcloudService.eqHighDb)
+                                value: root.mixcloud.eqHighDb
+                                valueText: root.signedDb(root.mixcloud.eqHighDb)
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqHighDb = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqHighDb = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1037,12 +1039,12 @@ Item {
                             title: "Loudness Normalization"
                             subtitle: "Dynamic gain leveling across quiet & loud DJ sets"
                             MCtrlSwitch {
-                                enabled: MixcloudService.audioDspEnabled
-                                checked: MixcloudService.audioNormalize
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioNormalize
                                 onToggled: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioNormalize = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioNormalize = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1052,12 +1054,12 @@ Item {
                             title: "Soft-Clip Limiter"
                             subtitle: "Prevent digital clipping when boosting Bass/Mid/High"
                             MCtrlSwitch {
-                                enabled: MixcloudService.audioDspEnabled
-                                checked: MixcloudService.audioLimiter
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioLimiter
                                 onToggled: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioLimiter = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioLimiter = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1074,14 +1076,14 @@ Item {
                             title: "Preamp Gain"
                             subtitle: "Input trim before EQ stages"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 6; stepSize: 0.5
-                                value: MixcloudService.audioPreampDb
-                                valueText: root.signedDb(MixcloudService.audioPreampDb)
+                                value: root.mixcloud.audioPreampDb
+                                valueText: root.signedDb(root.mixcloud.audioPreampDb)
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioPreampDb = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioPreampDb = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1091,12 +1093,12 @@ Item {
                             title: "Auto Headroom Guard"
                             subtitle: "Automatically trim preamp by half of highest EQ boost"
                             MCtrlSwitch {
-                                enabled: MixcloudService.audioDspEnabled
-                                checked: MixcloudService.audioAutoHeadroom
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioAutoHeadroom
                                 onToggled: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioAutoHeadroom = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioAutoHeadroom = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1106,14 +1108,14 @@ Item {
                             title: "Bass Center Frequency"
                             subtitle: "Low-shelf anchor frequency"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 40; to: 250; stepSize: 5
-                                value: MixcloudService.eqBassFreq
-                                valueText: Math.round(MixcloudService.eqBassFreq) + " Hz"
+                                value: root.mixcloud.eqBassFreq
+                                valueText: Math.round(root.mixcloud.eqBassFreq) + " Hz"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqBassFreq = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqBassFreq = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1123,14 +1125,14 @@ Item {
                             title: "Bass Q Slope"
                             subtitle: "Shelf steepness (lower = wider)"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 0.3; to: 2.0; stepSize: 0.05
-                                value: MixcloudService.eqBassQ
-                                valueText: MixcloudService.eqBassQ.toFixed(2) + " Q"
+                                value: root.mixcloud.eqBassQ
+                                valueText: root.mixcloud.eqBassQ.toFixed(2) + " Q"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqBassQ = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqBassQ = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1140,14 +1142,14 @@ Item {
                             title: "Mid Center Frequency"
                             subtitle: "Peaking filter target frequency"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 300; to: 4000; stepSize: 50
-                                value: MixcloudService.eqMidFreq
-                                valueText: Math.round(MixcloudService.eqMidFreq) + " Hz"
+                                value: root.mixcloud.eqMidFreq
+                                valueText: Math.round(root.mixcloud.eqMidFreq) + " Hz"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqMidFreq = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqMidFreq = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1157,14 +1159,14 @@ Item {
                             title: "Mid Q Bandwidth"
                             subtitle: "Higher Q narrows the affected vocal band"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 0.4; to: 3.0; stepSize: 0.1
-                                value: MixcloudService.eqMidQ
-                                valueText: MixcloudService.eqMidQ.toFixed(1) + " Q"
+                                value: root.mixcloud.eqMidQ
+                                valueText: root.mixcloud.eqMidQ.toFixed(1) + " Q"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqMidQ = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqMidQ = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1174,14 +1176,14 @@ Item {
                             title: "High Center Frequency"
                             subtitle: "High-shelf treble corner frequency"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 4000; to: 16000; stepSize: 250
-                                value: MixcloudService.eqHighFreq
-                                valueText: Math.round(MixcloudService.eqHighFreq) + " Hz"
+                                value: root.mixcloud.eqHighFreq
+                                valueText: Math.round(root.mixcloud.eqHighFreq) + " Hz"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqHighFreq = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqHighFreq = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1191,14 +1193,14 @@ Item {
                             title: "High Q Slope"
                             subtitle: "Treble shelf transition slope"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 0.3; to: 2.0; stepSize: 0.05
-                                value: MixcloudService.eqHighQ
-                                valueText: MixcloudService.eqHighQ.toFixed(2) + " Q"
+                                value: root.mixcloud.eqHighQ
+                                valueText: root.mixcloud.eqHighQ.toFixed(2) + " Q"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.eqHighQ = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.eqHighQ = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1208,14 +1210,14 @@ Item {
                             title: "Stereo Width"
                             subtitle: "Expand or narrow stereo soundstage (1.00x = neutral)"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled
+                                enabled: root.mixcloud.audioDspEnabled
                                 from: 0.5; to: 1.8; stepSize: 0.05
-                                value: MixcloudService.audioStereoWidth
-                                valueText: MixcloudService.audioStereoWidth.toFixed(2) + "x"
+                                value: root.mixcloud.audioStereoWidth
+                                valueText: root.mixcloud.audioStereoWidth.toFixed(2) + "x"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioStereoWidth = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioStereoWidth = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1225,12 +1227,12 @@ Item {
                             title: "Headphone Crossfeed"
                             subtitle: "Gentle L/R bleed for natural speaker-like imaging"
                             MCtrlSwitch {
-                                enabled: MixcloudService.audioDspEnabled
-                                checked: MixcloudService.audioCrossfeed
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioCrossfeed
                                 onToggled: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioCrossfeed = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioCrossfeed = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1240,14 +1242,14 @@ Item {
                             title: "Crossfeed Strength"
                             subtitle: "Amount of cross-channel acoustic blend"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled && MixcloudService.audioCrossfeed
+                                enabled: root.mixcloud.audioDspEnabled && root.mixcloud.audioCrossfeed
                                 from: 0.10; to: 0.80; stepSize: 0.05
-                                value: MixcloudService.audioCrossfeedStrength
-                                valueText: Math.round(MixcloudService.audioCrossfeedStrength * 100) + "%"
+                                value: root.mixcloud.audioCrossfeedStrength
+                                valueText: Math.round(root.mixcloud.audioCrossfeedStrength * 100) + "%"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioCrossfeedStrength = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioCrossfeedStrength = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1257,14 +1259,14 @@ Item {
                             title: "Normalizer Peak Target"
                             subtitle: "Target peak ceiling when normalization is active"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled && MixcloudService.audioNormalize
+                                enabled: root.mixcloud.audioDspEnabled && root.mixcloud.audioNormalize
                                 from: 0.75; to: 0.98; stepSize: 0.01
-                                value: MixcloudService.audioNormPeak
-                                valueText: Math.round(MixcloudService.audioNormPeak * 100) + "%"
+                                value: root.mixcloud.audioNormPeak
+                                valueText: Math.round(root.mixcloud.audioNormPeak * 100) + "%"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioNormPeak = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioNormPeak = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1274,14 +1276,14 @@ Item {
                             title: "Normalizer Analysis Window"
                             subtitle: "Shorter frames adapt faster; longer frames preserve dynamics"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled && MixcloudService.audioNormalize
+                                enabled: root.mixcloud.audioDspEnabled && root.mixcloud.audioNormalize
                                 from: 100; to: 500; stepSize: 20
-                                value: MixcloudService.audioNormFrameMs
-                                valueText: Math.round(MixcloudService.audioNormFrameMs) + " ms"
+                                value: root.mixcloud.audioNormFrameMs
+                                valueText: Math.round(root.mixcloud.audioNormFrameMs) + " ms"
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioNormFrameMs = Math.round(v);
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioNormFrameMs = Math.round(v);
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1291,14 +1293,14 @@ Item {
                             title: "Limiter Ceiling"
                             subtitle: "Maximum output peak ceiling"
                             MCtrlSlider {
-                                enabled: MixcloudService.audioDspEnabled && MixcloudService.audioLimiter
+                                enabled: root.mixcloud.audioDspEnabled && root.mixcloud.audioLimiter
                                 from: -6.0; to: -0.1; stepSize: 0.1
-                                value: MixcloudService.audioLimiterCeilingDb
-                                valueText: root.signedDb(MixcloudService.audioLimiterCeilingDb)
+                                value: root.mixcloud.audioLimiterCeilingDb
+                                valueText: root.signedDb(root.mixcloud.audioLimiterCeilingDb)
                                 onMoved: (v) => {
-                                    MixcloudService.audioPreset = "custom";
-                                    MixcloudService.audioLimiterCeilingDb = v;
-                                    MixcloudService.scheduleAudioDspSync();
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioLimiterCeilingDb = v;
+                                    root.mixcloud.scheduleAudioDspSync();
                                 }
                             }
                         }
@@ -1312,7 +1314,7 @@ Item {
                                 iconName: "refresh"
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.applyAudioPreset("standard")
+                                onClicked: root.mixcloud.applyAudioPreset("standard")
                             }
                         }
                     }
@@ -1335,11 +1337,11 @@ Item {
                         implicitHeight: mixStatusCol.implicitHeight + 20
                         radius: 12
                         clip: true
-                        color: MixcloudService.isMixing
+                        color: root.mixcloud.isMixing
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
                             : Theme.surfaceRaised
                         border.width: 1
-                        border.color: MixcloudService.isMixing
+                        border.color: root.mixcloud.isMixing
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
                             : Theme.borderSubtle
 
@@ -1364,13 +1366,13 @@ Item {
                                     radius: 9
                                     color: Theme.cardBg
                                     border.width: 1
-                                    border.color: MixcloudService.isMixing ? Theme.accent : Theme.borderSubtle
+                                    border.color: root.mixcloud.isMixing ? Theme.accent : Theme.borderSubtle
 
                                     SvgIcon {
                                         anchors.centerIn: parent
                                         sourceName: "layers"
                                         iconSize: 16
-                                        color: MixcloudService.isMixing ? Theme.accent : Theme.textSub
+                                        color: root.mixcloud.isMixing ? Theme.accent : Theme.textSub
                                     }
                                 }
 
@@ -1387,10 +1389,10 @@ Item {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: {
-                                                if (MixcloudService.isMixing && MixcloudService.mixNextTrack) {
-                                                    return "Next: " + MixcloudService.mixNextTrack.name;
+                                                if (root.mixcloud.isMixing && root.mixcloud.mixNextTrack) {
+                                                    return "Next: " + root.mixcloud.mixNextTrack.name;
                                                 }
-                                                const nxt = MixcloudService.peekNextQueueEntry();
+                                                const nxt = root.mixcloud.peekNextQueueEntry();
                                                 if (nxt && nxt.track) return "Up Next: " + nxt.track.name;
                                                 return "Progressive Dual-Deck Mix";
                                             }
@@ -1407,15 +1409,15 @@ Item {
                                             Layout.alignment: Qt.AlignVCenter
                                             radius: 9
                                             clip: true
-                                            color: MixcloudService.isMixing
+                                            color: root.mixcloud.isMixing
                                                 ? Theme.accent
-                                                : (MixcloudService.mixEnabled ? Theme.cardBg : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08))
+                                                : (root.mixcloud.mixEnabled ? Theme.cardBg : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08))
 
                                             Text {
                                                 id: stageBadgeLbl
                                                 anchors.centerIn: parent
-                                                text: root.mixStageLabel(MixcloudService.mixStage)
-                                                color: MixcloudService.isMixing ? Theme.accentFg : Theme.textSub
+                                                text: root.mixStageLabel(root.mixcloud.mixStage)
+                                                color: root.mixcloud.isMixing ? Theme.accentFg : Theme.textSub
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: 9
                                                 font.weight: Font.Bold
@@ -1427,30 +1429,30 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                         text: {
-                                            if (MixcloudService.isMixing) {
+                                            if (root.mixcloud.isMixing) {
                                                 const parts = [];
-                                                if (MixcloudService.mixBpmA > 0 || MixcloudService.mixBpmB > 0) {
-                                                    parts.push("BPM " + MixcloudService.mixBpmA.toFixed(0) + "→" + MixcloudService.mixBpmB.toFixed(0));
+                                                if (root.mixcloud.mixBpmA > 0 || root.mixcloud.mixBpmB > 0) {
+                                                    parts.push("BPM " + root.mixcloud.mixBpmA.toFixed(0) + "→" + root.mixcloud.mixBpmB.toFixed(0));
                                                 }
-                                                if (MixcloudService.mixKeyA !== "" && MixcloudService.mixKeyB !== "") {
-                                                    const compat = MixcloudService.mixKeyCompat !== "" ? (" (" + MixcloudService.mixKeyCompat + ")") : "";
-                                                    parts.push("Key " + MixcloudService.mixKeyA + "→" + MixcloudService.mixKeyB + compat);
+                                                if (root.mixcloud.mixKeyA !== "" && root.mixcloud.mixKeyB !== "") {
+                                                    const compat = root.mixcloud.mixKeyCompat !== "" ? (" (" + root.mixcloud.mixKeyCompat + ")") : "";
+                                                    parts.push("Key " + root.mixcloud.mixKeyA + "→" + root.mixcloud.mixKeyB + compat);
                                                 }
-                                                if (MixcloudService.mixActiveEqMode !== "") {
-                                                    parts.push(root.eqModeLabel(MixcloudService.mixActiveEqMode));
+                                                if (root.mixcloud.mixActiveEqMode !== "") {
+                                                    parts.push(root.eqModeLabel(root.mixcloud.mixActiveEqMode));
                                                 }
-                                                parts.push("Trim " + root.signedDb(MixcloudService.mixGainTrimDb));
-                                                if (MixcloudService.mixStage === "blending" && Math.abs(MixcloudService.mixPhaseErrMs) > 0.5) {
-                                                    parts.push("Phase " + root.signedMs(MixcloudService.mixPhaseErrMs));
+                                                parts.push("Trim " + root.signedDb(root.mixcloud.mixGainTrimDb));
+                                                if (root.mixcloud.mixStage === "blending" && Math.abs(root.mixcloud.mixPhaseErrMs) > 0.5) {
+                                                    parts.push("Phase " + root.signedMs(root.mixcloud.mixPhaseErrMs));
                                                 } else {
-                                                    parts.push("Off " + Math.round(MixcloudService.mixOffsetMs) + "ms");
+                                                    parts.push("Off " + Math.round(root.mixcloud.mixOffsetMs) + "ms");
                                                 }
-                                                parts.push("Spd " + MixcloudService.mixSpeedRatio.toFixed(3) + "x");
-                                                if (MixcloudService.mixBufferMs > 0) parts.push("Buf " + Math.round(MixcloudService.mixBufferMs) + "ms");
+                                                parts.push("Spd " + root.mixcloud.mixSpeedRatio.toFixed(3) + "x");
+                                                if (root.mixcloud.mixBufferMs > 0) parts.push("Buf " + Math.round(root.mixcloud.mixBufferMs) + "ms");
                                                 return parts.join(" • ");
                                             }
-                                            if (MixcloudService.mixNote !== "") return MixcloudService.mixNote;
-                                            return MixcloudService.hasFfmpeg
+                                            if (root.mixcloud.mixNote !== "") return root.mixcloud.mixNote;
+                                            return root.mixcloud.hasFfmpeg
                                                 ? "Cues Deck B silently at vol 0, matches loudness, key, EQ & beat phase"
                                                 : "Using smooth gain crossfade (advanced beat analysis unavailable)";
                                         }
@@ -1462,17 +1464,17 @@ Item {
                                 }
 
                                 PillButton {
-                                    readonly property bool canMix: MixcloudService.isMixing || (MixcloudService.hasTrack && MixcloudService.peekNextQueueEntry() !== null)
-                                    text: MixcloudService.isMixing ? "Cancel" : "Mix Now"
-                                    iconName: MixcloudService.isMixing ? "close" : "play"
-                                    danger: MixcloudService.isMixing
-                                    active: !MixcloudService.isMixing && canMix
+                                    readonly property bool canMix: root.mixcloud.isMixing || (root.mixcloud.hasTrack && root.mixcloud.peekNextQueueEntry() !== null)
+                                    text: root.mixcloud.isMixing ? "Cancel" : "Mix Now"
+                                    iconName: root.mixcloud.isMixing ? "close" : "play"
+                                    danger: root.mixcloud.isMixing
+                                    active: !root.mixcloud.isMixing && canMix
                                     fixedHeight: 28
                                     radius: 8
                                     enabled: canMix
                                     onClicked: {
-                                        if (MixcloudService.isMixing) MixcloudService.cancelMix();
-                                        else MixcloudService.mixNow();
+                                        if (root.mixcloud.isMixing) root.mixcloud.cancelMix();
+                                        else root.mixcloud.mixNow();
                                     }
                                 }
                             }
@@ -1480,8 +1482,8 @@ Item {
                             // Animated Blend Progress Bar (visible during active mix)
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: MixcloudService.isMixing ? 6 : 0
-                                opacity: MixcloudService.isMixing ? 1.0 : 0.0
+                                Layout.preferredHeight: root.mixcloud.isMixing ? 6 : 0
+                                opacity: root.mixcloud.isMixing ? 1.0 : 0.0
                                 clip: true
 
                                 Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -1502,7 +1504,7 @@ Item {
                                         anchors.bottom: parent.bottom
                                         radius: 2
                                         color: Theme.accent
-                                        width: Math.max(0, Math.min(parent.width, parent.width * MixcloudService.mixProgress))
+                                        width: Math.max(0, Math.min(parent.width, parent.width * root.mixcloud.mixProgress))
                                         Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                                     }
                                 }
@@ -1522,44 +1524,44 @@ Item {
                             title: "Off"
                             subtitle: "Play queue tracks sequentially"
                             iconName: "minus"
-                            active: MixcloudService.mixPreset === "off"
-                            onTriggered: MixcloudService.applyMixPreset("off")
+                            active: root.mixcloud.mixPreset === "off"
+                            onTriggered: root.mixcloud.applyMixPreset("off")
                         }
                         MPresetCard {
                             title: "Seamless"
                             subtitle: "8s Equal Power • Vol + Offset"
                             iconName: "link"
-                            active: MixcloudService.mixPreset === "seamless"
-                            onTriggered: MixcloudService.applyMixPreset("seamless")
+                            active: root.mixcloud.mixPreset === "seamless"
+                            onTriggered: root.mixcloud.applyMixPreset("seamless")
                         }
                         MPresetCard {
                             title: "Progressive DJ"
                             subtitle: "14s Blend • Bass Swap & Phrase"
                             iconName: "layers"
-                            active: MixcloudService.mixPreset === "progressive"
-                            onTriggered: MixcloudService.applyMixPreset("progressive")
+                            active: root.mixcloud.mixPreset === "progressive"
+                            onTriggered: root.mixcloud.applyMixPreset("progressive")
                         }
                         MPresetCard {
                             title: "Melodic Flow"
                             subtitle: "16s Smooth • Warm Filter Sweep"
                             iconName: "wind"
-                            active: MixcloudService.mixPreset === "melodic"
-                            onTriggered: MixcloudService.applyMixPreset("melodic")
+                            active: root.mixcloud.mixPreset === "melodic"
+                            onTriggered: root.mixcloud.applyMixPreset("melodic")
                         }
                         MPresetCard {
                             title: "Long Club Blend"
                             subtitle: "22s Extended • 3-Band Vocal Pocket"
                             iconName: "sparkles"
-                            active: MixcloudService.mixPreset === "club"
-                            onTriggered: MixcloudService.applyMixPreset("club")
+                            active: root.mixcloud.mixPreset === "club"
+                            onTriggered: root.mixcloud.applyMixPreset("club")
                         }
                         MPresetCard {
                             title: "Custom"
                             subtitle: "Lead time, tempo cap & ms offset"
                             iconName: "sliders"
-                            active: MixcloudService.mixPreset === "custom"
+                            active: root.mixcloud.mixPreset === "custom"
                             onTriggered: {
-                                MixcloudService.applyMixPreset("custom");
+                                root.mixcloud.applyMixPreset("custom");
                                 mixAdv.expanded = true;
                             }
                         }
@@ -1574,12 +1576,12 @@ Item {
                             title: "Enable Progressive Mix"
                             subtitle: "Pre-cue next track silently & blend smoothly before track end"
                             MCtrlSwitch {
-                                checked: MixcloudService.mixEnabled
+                                checked: root.mixcloud.mixEnabled
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = v ? (MixcloudService.mixPreset === "off" ? "progressive" : MixcloudService.mixPreset) : "off";
-                                    MixcloudService.mixEnabled = v;
-                                    if (!v && MixcloudService.isMixing) MixcloudService.cancelMix();
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = v ? (root.mixcloud.mixPreset === "off" ? "progressive" : root.mixcloud.mixPreset) : "off";
+                                    root.mixcloud.mixEnabled = v;
+                                    if (!v && root.mixcloud.isMixing) root.mixcloud.cancelMix();
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1589,14 +1591,14 @@ Item {
                             title: "Blend Duration"
                             subtitle: "Total overlap time while Track 1 yields to Track 2"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 from: 4; to: 30; stepSize: 1
-                                value: MixcloudService.mixDurationSec
-                                valueText: Math.round(MixcloudService.mixDurationSec) + " s"
+                                value: root.mixcloud.mixDurationSec
+                                valueText: Math.round(root.mixcloud.mixDurationSec) + " s"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixDurationSec = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixDurationSec = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1606,13 +1608,13 @@ Item {
                             title: "Crossfade Curve"
                             subtitle: "Volume envelope shape between Deck A and Deck B"
                             MCtrlSelect {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 options: ["Progressive", "Equal Power", "Smooth S-Curve", "Linear"]
-                                currentText: root.curveLabel(MixcloudService.mixCurve)
+                                currentText: root.curveLabel(root.mixcloud.mixCurve)
                                 onSelected: (label) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixCurve = root.curveId(label);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixCurve = root.curveId(label);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1622,13 +1624,13 @@ Item {
                             title: "Transition EQ Style"
                             subtitle: "Swap bass or carve vocal/melody pocket so tracks never clash"
                             MCtrlSelect {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 options: ["Bass Swap", "3-Band Vocal Pocket", "Warm Filter Sweep", "Clean Gain"]
-                                currentText: root.eqModeLabel(MixcloudService.mixEqMode)
+                                currentText: root.eqModeLabel(root.mixcloud.mixEqMode)
                                 onSelected: (label) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixEqMode = root.eqModeId(label);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixEqMode = root.eqModeId(label);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1638,12 +1640,12 @@ Item {
                             title: "Harmonic Key Continuity"
                             subtitle: "Detect Camelot key & adapt overlap cleanly on harmonic clashes"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixHarmonicAdapt
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixHarmonicAdapt
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixHarmonicAdapt = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixHarmonicAdapt = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1653,12 +1655,12 @@ Item {
                             title: "Match Volume (Perceptual Loudness)"
                             subtitle: "Compare K-weighted outro vs intro loudness & trim incoming gain"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixMatchVolume
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixMatchVolume
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMatchVolume = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMatchVolume = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1668,12 +1670,12 @@ Item {
                             title: "Match Tempo (BPM + Micro-PLL)"
                             subtitle: "Detect 3-band BPM, couple deck speeds & lock beat phase live"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixMatchTempo
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixMatchTempo
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMatchTempo = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMatchTempo = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1683,12 +1685,12 @@ Item {
                             title: "Align Beat, Phrase & Buffer Offset"
                             subtitle: "Skip intro silence, exact-seek cue & lock beat/downbeat phase"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixMatchOffset
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixMatchOffset
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMatchOffset = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMatchOffset = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1705,14 +1707,14 @@ Item {
                             title: "EQ Crossover Frequency"
                             subtitle: "Sub-bass swap boundary frequency during transitions"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixEqMode !== "clean"
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixEqMode !== "clean"
                                 from: 100; to: 320; stepSize: 10
-                                value: MixcloudService.mixEqCrossoverHz
-                                valueText: Math.round(MixcloudService.mixEqCrossoverHz) + " Hz"
+                                value: root.mixcloud.mixEqCrossoverHz
+                                valueText: Math.round(root.mixcloud.mixEqCrossoverHz) + " Hz"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixEqCrossoverHz = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixEqCrossoverHz = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1722,14 +1724,14 @@ Item {
                             title: "EQ Swap Depth"
                             subtitle: "Bass attenuation depth during spectral transition"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixEqMode !== "clean"
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixEqMode !== "clean"
                                 from: 6; to: 24; stepSize: 1
-                                value: MixcloudService.mixEqSwapDepthDb
-                                valueText: "-" + Math.round(MixcloudService.mixEqSwapDepthDb) + " dB"
+                                value: root.mixcloud.mixEqSwapDepthDb
+                                valueText: "-" + Math.round(root.mixcloud.mixEqSwapDepthDb) + " dB"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixEqSwapDepthDb = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixEqSwapDepthDb = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1739,12 +1741,12 @@ Item {
                             title: "Phrase / Downbeat Sync (4-Beat)"
                             subtitle: "Align Beat-1 downbeats across 4-beat bars on auto transitions"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchOffset
-                                checked: MixcloudService.mixPhraseSync
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchOffset
+                                checked: root.mixcloud.mixPhraseSync
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixPhraseSync = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixPhraseSync = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1754,12 +1756,12 @@ Item {
                             title: "Smart Outro Cue"
                             subtitle: "Detect energy fade-outs and mix before quiet reverb tails"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixSmartOutro
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixSmartOutro
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixSmartOutro = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixSmartOutro = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1769,12 +1771,12 @@ Item {
                             title: "Coupled Dual-Deck Tempo Glide"
                             subtitle: "Nudge both decks smoothly in lockstep for zero beat drift"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchTempo
-                                checked: MixcloudService.mixCoupledTempo
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchTempo
+                                checked: root.mixcloud.mixCoupledTempo
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixCoupledTempo = v;
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixCoupledTempo = v;
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1784,14 +1786,14 @@ Item {
                             title: "Pre-Cue Lead Time"
                             subtitle: "Seconds before track end to start resolving & buffering Deck B"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 from: 15; to: 60; stepSize: 1
-                                value: MixcloudService.mixCueLeadSec
-                                valueText: Math.round(MixcloudService.mixCueLeadSec) + " s"
+                                value: root.mixcloud.mixCueLeadSec
+                                valueText: Math.round(root.mixcloud.mixCueLeadSec) + " s"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixCueLeadSec = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixCueLeadSec = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1801,14 +1803,14 @@ Item {
                             title: "PCM Analysis Window"
                             subtitle: "Audio slice duration probed from Track A outro & Track B intro"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 from: 6; to: 20; stepSize: 1
-                                value: MixcloudService.mixAnalysisWindowSec
-                                valueText: Math.round(MixcloudService.mixAnalysisWindowSec) + " s"
+                                value: root.mixcloud.mixAnalysisWindowSec
+                                valueText: Math.round(root.mixcloud.mixAnalysisWindowSec) + " s"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixAnalysisWindowSec = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixAnalysisWindowSec = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1818,14 +1820,14 @@ Item {
                             title: "Max Tempo Shift Cap"
                             subtitle: "Skip BPM stretch if track speeds differ by more than this %"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchTempo
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchTempo
                                 from: 0; to: 12; stepSize: 1
-                                value: MixcloudService.mixMaxTempoShiftPct
-                                valueText: "±" + Math.round(MixcloudService.mixMaxTempoShiftPct) + "%"
+                                value: root.mixcloud.mixMaxTempoShiftPct
+                                valueText: "±" + Math.round(root.mixcloud.mixMaxTempoShiftPct) + "%"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMaxTempoShiftPct = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMaxTempoShiftPct = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1835,14 +1837,14 @@ Item {
                             title: "Tempo Glide Release"
                             subtitle: "Seconds to smoothly return Deck B to 1.00x native tempo"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchTempo
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchTempo
                                 from: 4; to: 24; stepSize: 1
-                                value: MixcloudService.mixTempoReleaseSec
-                                valueText: Math.round(MixcloudService.mixTempoReleaseSec) + " s"
+                                value: root.mixcloud.mixTempoReleaseSec
+                                valueText: Math.round(root.mixcloud.mixTempoReleaseSec) + " s"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixTempoReleaseSec = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixTempoReleaseSec = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1852,14 +1854,14 @@ Item {
                             title: "Max Volume Trim"
                             subtitle: "Maximum automatic loudness adjustment on incoming track"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchVolume
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchVolume
                                 from: 0; to: 12; stepSize: 1
-                                value: MixcloudService.mixMaxGainTrimDb
-                                valueText: "±" + Math.round(MixcloudService.mixMaxGainTrimDb) + " dB"
+                                value: root.mixcloud.mixMaxGainTrimDb
+                                valueText: "±" + Math.round(root.mixcloud.mixMaxGainTrimDb) + " dB"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMaxGainTrimDb = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMaxGainTrimDb = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1869,14 +1871,14 @@ Item {
                             title: "Intro Silence Threshold"
                             subtitle: "Skip leading silence quieter than this level before mixing"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchOffset
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchOffset
                                 from: -55; to: -24; stepSize: 1
-                                value: MixcloudService.mixSilenceThresholdDb
-                                valueText: Math.round(MixcloudService.mixSilenceThresholdDb) + " dBFS"
+                                value: root.mixcloud.mixSilenceThresholdDb
+                                valueText: Math.round(root.mixcloud.mixSilenceThresholdDb) + " dBFS"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixSilenceThresholdDb = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixSilenceThresholdDb = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1886,14 +1888,14 @@ Item {
                             title: "Manual Buffer Offset Calibration"
                             subtitle: "Fine-tune Deck B seek compensation (+ later / - earlier)"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled && MixcloudService.mixMatchOffset
+                                enabled: root.mixcloud.mixEnabled && root.mixcloud.mixMatchOffset
                                 from: -250; to: 250; stepSize: 10
-                                value: MixcloudService.mixManualOffsetMs
-                                valueText: root.signedMs(MixcloudService.mixManualOffsetMs)
+                                value: root.mixcloud.mixManualOffsetMs
+                                valueText: root.signedMs(root.mixcloud.mixManualOffsetMs)
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixManualOffsetMs = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixManualOffsetMs = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1903,14 +1905,14 @@ Item {
                             title: "Minimum Track Duration"
                             subtitle: "Only auto-cue tracks at least this long"
                             MCtrlSlider {
-                                enabled: MixcloudService.mixEnabled
+                                enabled: root.mixcloud.mixEnabled
                                 from: 20; to: 120; stepSize: 5
-                                value: MixcloudService.mixMinTrackDurationSec
-                                valueText: Math.round(MixcloudService.mixMinTrackDurationSec) + " s"
+                                value: root.mixcloud.mixMinTrackDurationSec
+                                valueText: Math.round(root.mixcloud.mixMinTrackDurationSec) + " s"
                                 onMoved: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixMinTrackDurationSec = Math.round(v);
-                                    MixcloudService.syncMixConfigNow();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixMinTrackDurationSec = Math.round(v);
+                                    root.mixcloud.syncMixConfigNow();
                                 }
                             }
                         }
@@ -1920,12 +1922,12 @@ Item {
                             title: "Mix on Shuffle / Repeat All"
                             subtitle: "Allow progressive transitions when Shuffle or Repeat All is active"
                             MCtrlSwitch {
-                                enabled: MixcloudService.mixEnabled
-                                checked: MixcloudService.mixAllowOnShuffle
+                                enabled: root.mixcloud.mixEnabled
+                                checked: root.mixcloud.mixAllowOnShuffle
                                 onToggled: (v) => {
-                                    MixcloudService.mixPreset = "custom";
-                                    MixcloudService.mixAllowOnShuffle = v;
-                                    MixcloudService.scheduleSave();
+                                    root.mixcloud.mixPreset = "custom";
+                                    root.mixcloud.mixAllowOnShuffle = v;
+                                    root.mixcloud.scheduleSave();
                                 }
                             }
                         }
@@ -1939,7 +1941,7 @@ Item {
                                 iconName: "refresh"
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.applyMixPreset("progressive")
+                                onClicked: root.mixcloud.applyMixPreset("progressive")
                             }
                         }
                     }
@@ -1962,11 +1964,11 @@ Item {
                         implicitHeight: duckStatusRow.implicitHeight + 18
                         radius: 12
                         clip: true
-                        color: MixcloudService.isDucking
+                        color: root.mixcloud.isDucking
                             ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.14)
                             : Theme.surfaceRaised
                         border.width: 1
-                        border.color: MixcloudService.isDucking
+                        border.color: root.mixcloud.isDucking
                             ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.45)
                             : Theme.borderSubtle
 
@@ -1987,13 +1989,13 @@ Item {
                                 radius: 9
                                 color: Theme.cardBg
                                 border.width: 1
-                                border.color: MixcloudService.isDucking ? Theme.info : Theme.borderSubtle
+                                border.color: root.mixcloud.isDucking ? Theme.info : Theme.borderSubtle
 
                                 SvgIcon {
                                     anchors.centerIn: parent
                                     sourceName: "media-duck"
                                     iconSize: 16
-                                    color: MixcloudService.isDucking ? Theme.info : (MixcloudService.autoDuckEnabled ? Theme.accent : Theme.textMuted)
+                                    color: root.mixcloud.isDucking ? Theme.info : (root.mixcloud.autoDuckEnabled ? Theme.accent : Theme.textMuted)
                                 }
                             }
 
@@ -2005,10 +2007,10 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: MixcloudService.isDucking
-                                        ? ("Ducking for " + (MixcloudService.duckSource || "External Audio"))
-                                        : (MixcloudService.autoDuckEnabled ? "Sidechain Ducking Armed" : "Auto-Ducking Disabled")
-                                    color: MixcloudService.isDucking ? Theme.info : Theme.text
+                                    text: root.mixcloud.isDucking
+                                        ? ("Ducking for " + (root.mixcloud.duckSource || "External Audio"))
+                                        : (root.mixcloud.autoDuckEnabled ? "Sidechain Ducking Armed" : "Auto-Ducking Disabled")
+                                    color: root.mixcloud.isDucking ? Theme.info : Theme.text
                                     font.family: Theme.fontSans
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
@@ -2018,9 +2020,9 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: "Gain " + Math.round(MixcloudService.duckGain * 100) + "% • Target "
-                                        + Math.round(MixcloudService.duckLevel * 100) + "% • Monitoring "
-                                        + MixcloudService.duckMonitoredCount + " stream(s)"
+                                    text: "Gain " + Math.round(root.mixcloud.duckGain * 100) + "% • Target "
+                                        + Math.round(root.mixcloud.duckLevel * 100) + "% • Monitoring "
+                                        + root.mixcloud.duckMonitoredCount + " stream(s)"
                                     color: Theme.textSub
                                     font.family: Theme.fontMono
                                     font.pixelSize: 10
@@ -2033,15 +2035,15 @@ Item {
                                 Layout.preferredWidth: duckPillLbl.implicitWidth + 14
                                 Layout.alignment: Qt.AlignVCenter
                                 radius: 11
-                                color: MixcloudService.isDucking ? Theme.info : Theme.cardBg
-                                border.width: MixcloudService.isDucking ? 0 : 1
+                                color: root.mixcloud.isDucking ? Theme.info : Theme.cardBg
+                                border.width: root.mixcloud.isDucking ? 0 : 1
                                 border.color: Theme.borderSubtle
 
                                 Text {
                                     id: duckPillLbl
                                     anchors.centerIn: parent
-                                    text: MixcloudService.isDucking ? "ACTIVE" : (MixcloudService.duckMode === "rms" ? "RMS 4kHz" : "Presence")
-                                    color: MixcloudService.isDucking ? "#ffffff" : Theme.textSub
+                                    text: root.mixcloud.isDucking ? "ACTIVE" : (root.mixcloud.duckMode === "rms" ? "RMS 4kHz" : "Presence")
+                                    color: root.mixcloud.isDucking ? "#ffffff" : Theme.textSub
                                     font.family: Theme.fontMono
                                     font.pixelSize: 9
                                     font.weight: Font.Bold
@@ -2062,30 +2064,30 @@ Item {
                             title: "Gentle"
                             subtitle: "40% music volume • Soft slow restore"
                             iconName: "droplet"
-                            active: MixcloudService.duckPreset === "gentle"
-                            onTriggered: MixcloudService.applyDuckPreset("gentle")
+                            active: root.mixcloud.duckPreset === "gentle"
+                            onTriggered: root.mixcloud.applyDuckPreset("gentle")
                         }
                         MPresetCard {
                             title: "Balanced"
                             subtitle: "24% music volume • Hybrid RMS sidechain"
                             iconName: "media-duck"
-                            active: MixcloudService.duckPreset === "balanced"
-                            onTriggered: MixcloudService.applyDuckPreset("balanced")
+                            active: root.mixcloud.duckPreset === "balanced"
+                            onTriggered: root.mixcloud.applyDuckPreset("balanced")
                         }
                         MPresetCard {
                             title: "Focus / Call"
                             subtitle: "10% music volume • Long voice hold"
                             iconName: "mic"
-                            active: MixcloudService.duckPreset === "focus"
-                            onTriggered: MixcloudService.applyDuckPreset("focus")
+                            active: root.mixcloud.duckPreset === "focus"
+                            onTriggered: root.mixcloud.applyDuckPreset("focus")
                         }
                         MPresetCard {
                             title: "Custom"
                             subtitle: "Attack, hold, threshold & app exclusions"
                             iconName: "sliders"
-                            active: MixcloudService.duckPreset === "custom"
+                            active: root.mixcloud.duckPreset === "custom"
                             onTriggered: {
-                                MixcloudService.applyDuckPreset("custom");
+                                root.mixcloud.applyDuckPreset("custom");
                                 duckAdv.expanded = true;
                             }
                         }
@@ -2100,15 +2102,15 @@ Item {
                             title: "Enable Smart Auto-Ducking"
                             subtitle: "Yield music gracefully when Discord, calls or videos emit sound"
                             MCtrlSwitch {
-                                checked: MixcloudService.autoDuckEnabled
+                                checked: root.mixcloud.autoDuckEnabled
                                 onToggled: (v) => {
-                                    MixcloudService.autoDuckEnabled = v;
+                                    root.mixcloud.autoDuckEnabled = v;
                                     if (!v) {
-                                        MixcloudService.isDucking = false;
-                                        MixcloudService.duckSource = "";
-                                        MixcloudService.duckGain = 1.0;
+                                        root.mixcloud.isDucking = false;
+                                        root.mixcloud.duckSource = "";
+                                        root.mixcloud.duckGain = 1.0;
                                     }
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2118,14 +2120,14 @@ Item {
                             title: "Duck Volume Level"
                             subtitle: "Target music level relative to master volume while ducking"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 from: 8; to: 75; stepSize: 2
-                                value: Math.round(MixcloudService.duckLevel * 100)
-                                valueText: Math.round(MixcloudService.duckLevel * 100) + "%"
+                                value: Math.round(root.mixcloud.duckLevel * 100)
+                                valueText: Math.round(root.mixcloud.duckLevel * 100) + "%"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckLevel = Math.max(0.08, Math.min(0.75, v / 100.0));
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckLevel = Math.max(0.08, Math.min(0.75, v / 100.0));
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2135,13 +2137,13 @@ Item {
                             title: "Detection Mode"
                             subtitle: "RMS listens to actual audio energy; Presence triggers on any open stream"
                             MCtrlSelect {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 options: ["RMS Audio Level", "Stream Active"]
-                                currentText: MixcloudService.duckMode === "presence" ? "Stream Active" : "RMS Audio Level"
+                                currentText: root.mixcloud.duckMode === "presence" ? "Stream Active" : "RMS Audio Level"
                                 onSelected: (label) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckMode = (label === "Stream Active") ? "presence" : "rms";
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckMode = (label === "Stream Active") ? "presence" : "rms";
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2158,14 +2160,14 @@ Item {
                             title: "Attack Debounce"
                             subtitle: "Wait duration before ducking to filter brief UI clicks"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 from: 20; to: 300; stepSize: 10
-                                value: MixcloudService.duckAttackMs
-                                valueText: MixcloudService.duckAttackMs + " ms"
+                                value: root.mixcloud.duckAttackMs
+                                valueText: root.mixcloud.duckAttackMs + " ms"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckAttackMs = Math.round(v);
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckAttackMs = Math.round(v);
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2175,14 +2177,14 @@ Item {
                             title: "Release Hold"
                             subtitle: "Bridge short speech pauses before restoring music volume"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 from: 100; to: 2000; stepSize: 20
-                                value: MixcloudService.duckReleaseHoldMs
-                                valueText: MixcloudService.duckReleaseHoldMs + " ms"
+                                value: root.mixcloud.duckReleaseHoldMs
+                                valueText: root.mixcloud.duckReleaseHoldMs + " ms"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckReleaseHoldMs = Math.round(v);
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckReleaseHoldMs = Math.round(v);
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2192,14 +2194,14 @@ Item {
                             title: "Duck-In Fade Duration"
                             subtitle: "Cosine S-curve fade duration when lowering music"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 from: 80; to: 1000; stepSize: 20
-                                value: MixcloudService.duckFadeDownMs
-                                valueText: MixcloudService.duckFadeDownMs + " ms"
+                                value: root.mixcloud.duckFadeDownMs
+                                valueText: root.mixcloud.duckFadeDownMs + " ms"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckFadeDownMs = Math.round(v);
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckFadeDownMs = Math.round(v);
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2209,14 +2211,14 @@ Item {
                             title: "Restore Fade Duration"
                             subtitle: "Cosine S-curve fade duration when returning to full volume"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled
+                                enabled: root.mixcloud.autoDuckEnabled
                                 from: 150; to: 2000; stepSize: 25
-                                value: MixcloudService.duckFadeUpMs
-                                valueText: MixcloudService.duckFadeUpMs + " ms"
+                                value: root.mixcloud.duckFadeUpMs
+                                valueText: root.mixcloud.duckFadeUpMs + " ms"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckFadeUpMs = Math.round(v);
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckFadeUpMs = Math.round(v);
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2226,14 +2228,14 @@ Item {
                             title: "RMS Sensitivity Gate"
                             subtitle: "Ignore background noise quieter than this dBFS threshold"
                             MCtrlSlider {
-                                enabled: MixcloudService.autoDuckEnabled && MixcloudService.duckMode === "rms"
+                                enabled: root.mixcloud.autoDuckEnabled && root.mixcloud.duckMode === "rms"
                                 from: -60; to: -25; stepSize: 1
-                                value: MixcloudService.duckRmsThresholdDb
-                                valueText: Math.round(MixcloudService.duckRmsThresholdDb) + " dBFS"
+                                value: root.mixcloud.duckRmsThresholdDb
+                                valueText: Math.round(root.mixcloud.duckRmsThresholdDb) + " dBFS"
                                 onMoved: (v) => {
-                                    MixcloudService.duckPreset = "custom";
-                                    MixcloudService.duckRmsThresholdDb = Math.round(v);
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckPreset = "custom";
+                                    root.mixcloud.duckRmsThresholdDb = Math.round(v);
+                                    root.mixcloud.syncDuckingNow();
                                 }
                             }
                         }
@@ -2264,22 +2266,22 @@ Item {
                                     font.pixelSize: 11
                                     clip: true
                                     selectByMouse: true
-                                    Component.onCompleted: text = MixcloudService.duckIgnoredApps
+                                    Component.onCompleted: text = root.mixcloud.duckIgnoredApps
                                     Connections {
-                                        target: MixcloudService
+                                        target: root.mixcloud
                                         function onDuckIgnoredAppsChanged() {
-                                            if (!duckIgnoreInput.activeFocus && duckIgnoreInput.text !== MixcloudService.duckIgnoredApps) {
-                                                duckIgnoreInput.text = MixcloudService.duckIgnoredApps;
+                                            if (!duckIgnoreInput.activeFocus && duckIgnoreInput.text !== root.mixcloud.duckIgnoredApps) {
+                                                duckIgnoreInput.text = root.mixcloud.duckIgnoredApps;
                                             }
                                         }
                                     }
                                     onEditingFinished: {
-                                        MixcloudService.duckIgnoredApps = text.trim();
-                                        MixcloudService.syncDuckingNow();
+                                        root.mixcloud.duckIgnoredApps = text.trim();
+                                        root.mixcloud.syncDuckingNow();
                                     }
                                     Keys.onReturnPressed: {
-                                        MixcloudService.duckIgnoredApps = text.trim();
-                                        MixcloudService.syncDuckingNow();
+                                        root.mixcloud.duckIgnoredApps = text.trim();
+                                        root.mixcloud.syncDuckingNow();
                                         root.duckApplyLabel = "Saved!";
                                         transientResetTimer.restart();
                                         duckIgnoreInput.focus = false;
@@ -2304,8 +2306,8 @@ Item {
                                 fixedHeight: 30
                                 radius: 8
                                 onClicked: {
-                                    MixcloudService.duckIgnoredApps = duckIgnoreInput.text.trim();
-                                    MixcloudService.syncDuckingNow();
+                                    root.mixcloud.duckIgnoredApps = duckIgnoreInput.text.trim();
+                                    root.mixcloud.syncDuckingNow();
                                     root.duckApplyLabel = "Saved!";
                                     transientResetTimer.restart();
                                 }
@@ -2322,8 +2324,8 @@ Item {
                                 fixedHeight: 28
                                 radius: 8
                                 onClicked: {
-                                    MixcloudService.duckIgnoredApps = "";
-                                    MixcloudService.applyDuckPreset("balanced");
+                                    root.mixcloud.duckIgnoredApps = "";
+                                    root.mixcloud.applyDuckPreset("balanced");
                                 }
                             }
                         }
@@ -2350,13 +2352,13 @@ Item {
                             title: "Default Discover Genre"
                             subtitle: "Initial Mixcloud genre loaded when launching Music"
                             MCtrlSelect {
-                                options: MixcloudService.genres.map(g => g.label)
-                                currentText: MixcloudService.genreLabel(MixcloudService.activeGenre)
+                                options: root.mixcloud.genres.map(g => g.label)
+                                currentText: root.mixcloud.genreLabel(root.mixcloud.activeGenre)
                                 onSelected: (label) => {
-                                    for (let i = 0; i < MixcloudService.genres.length; ++i) {
-                                        if (MixcloudService.genres[i].label === label) {
-                                            MixcloudService.activeGenre = MixcloudService.genres[i].slug;
-                                            MixcloudService.scheduleSave();
+                                    for (let i = 0; i < root.mixcloud.genres.length; ++i) {
+                                        if (root.mixcloud.genres[i].label === label) {
+                                            root.mixcloud.activeGenre = root.mixcloud.genres[i].slug;
+                                            root.mixcloud.scheduleSave();
                                             break;
                                         }
                                     }
@@ -2370,10 +2372,10 @@ Item {
                             subtitle: "Order Mixcloud Discover shows by Popular or Latest"
                             MCtrlSelect {
                                 options: ["Popular", "Latest"]
-                                currentText: MixcloudService.sortMode === "latest" ? "Latest" : "Popular"
+                                currentText: root.mixcloud.sortMode === "latest" ? "Latest" : "Popular"
                                 onSelected: (label) => {
-                                    MixcloudService.sortMode = (label === "Latest") ? "latest" : "popular";
-                                    MixcloudService.scheduleSave();
+                                    root.mixcloud.sortMode = (label === "Latest") ? "latest" : "popular";
+                                    root.mixcloud.scheduleSave();
                                 }
                             }
                         }
@@ -2384,9 +2386,9 @@ Item {
                             subtitle: "Card Grid artwork or dense List rows"
                             MCtrlSelect {
                                 options: ["Grid", "List"]
-                                currentText: MixcloudService.prefListView ? "List" : "Grid"
+                                currentText: root.mixcloud.prefListView ? "List" : "Grid"
                                 onSelected: (label) => {
-                                    MixcloudService.setPrefListView(label === "List");
+                                    root.mixcloud.setPrefListView(label === "List");
                                 }
                             }
                         }
@@ -2401,10 +2403,10 @@ Item {
                             title: "Remember Playback Position"
                             subtitle: "Resume last track timestamp across reloads & Quit"
                             MCtrlSwitch {
-                                checked: MixcloudService.rememberPosition
+                                checked: root.mixcloud.rememberPosition
                                 onToggled: (v) => {
-                                    MixcloudService.rememberPosition = v;
-                                    MixcloudService.scheduleSave();
+                                    root.mixcloud.rememberPosition = v;
+                                    root.mixcloud.scheduleSave();
                                 }
                             }
                         }
@@ -2415,10 +2417,10 @@ Item {
                             subtitle: "Stream readahead buffer budget (applies on next track)"
                             MCtrlSelect {
                                 options: ["Low (16 MiB / 10s)", "Balanced (32 MiB / 20s)", "High (64 MiB / 45s)"]
-                                currentText: root.bufferLabel(MixcloudService.bufferPreset)
+                                currentText: root.bufferLabel(root.mixcloud.bufferPreset)
                                 onSelected: (label) => {
-                                    MixcloudService.bufferPreset = root.bufferId(label);
-                                    MixcloudService.syncPlaybackConfigNow();
+                                    root.mixcloud.bufferPreset = root.bufferId(label);
+                                    root.mixcloud.syncPlaybackConfigNow();
                                 }
                             }
                         }
@@ -2428,10 +2430,10 @@ Item {
                             title: "Pitch-Preserving Tempo Sync"
                             subtitle: "Keep musical key natural when Progressive Mix adjusts BPM speed"
                             MCtrlSwitch {
-                                checked: MixcloudService.pitchCorrection
+                                checked: root.mixcloud.pitchCorrection
                                 onToggled: (v) => {
-                                    MixcloudService.pitchCorrection = v;
-                                    MixcloudService.syncPlaybackConfigNow();
+                                    root.mixcloud.pitchCorrection = v;
+                                    root.mixcloud.syncPlaybackConfigNow();
                                 }
                             }
                         }
@@ -2490,7 +2492,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: MixcloudService.statePath
+                                        text: root.mixcloud.statePath
                                         color: Theme.textMuted
                                         font.family: Theme.fontMono
                                         font.pixelSize: 10
@@ -2510,7 +2512,7 @@ Item {
                                     Text {
                                         id: sizeChipLbl
                                         anchors.centerIn: parent
-                                        text: MixcloudService.formatBytes(MixcloudService.stateFileSizeBytes)
+                                        text: root.mixcloud.formatBytes(root.mixcloud.stateFileSizeBytes)
                                         color: Theme.text
                                         font.family: Theme.fontMono
                                         font.pixelSize: 10
@@ -2526,10 +2528,10 @@ Item {
 
                                 Repeater {
                                     model: [
-                                        { label: "Queue", val: MixcloudService.queue.length },
-                                        { label: "Favorites", val: MixcloudService.favorites.length },
-                                        { label: "Recent", val: MixcloudService.recent.length },
-                                        { label: "Backups", val: MixcloudService.backupCount }
+                                        { label: "Queue", val: root.mixcloud.queue.length },
+                                        { label: "Favorites", val: root.mixcloud.favorites.length },
+                                        { label: "Recent", val: root.mixcloud.recent.length },
+                                        { label: "Backups", val: root.mixcloud.backupCount }
                                     ]
                                     delegate: Rectangle {
                                         required property var modelData
@@ -2567,13 +2569,13 @@ Item {
                             // Audio Engine Readiness Summary (monochrome at rest, fault-only semantic tint)
                             Rectangle {
                                 id: engineSummaryBar
-                                readonly property int readyCount: (MixcloudService.hasMpv ? 1 : 0)
-                                    + (MixcloudService.hasYtDlp ? 1 : 0)
-                                    + (MixcloudService.hasFfmpeg ? 1 : 0)
-                                    + (MixcloudService.hasPactl ? 1 : 0)
-                                    + (MixcloudService.hasParec ? 1 : 0)
+                                readonly property int readyCount: (root.mixcloud.hasMpv ? 1 : 0)
+                                    + (root.mixcloud.hasYtDlp ? 1 : 0)
+                                    + (root.mixcloud.hasFfmpeg ? 1 : 0)
+                                    + (root.mixcloud.hasPactl ? 1 : 0)
+                                    + (root.mixcloud.hasParec ? 1 : 0)
                                 readonly property bool allReady: readyCount === 5
-                                readonly property bool degraded: MixcloudService.depsChecked && !allReady
+                                readonly property bool degraded: root.mixcloud.depsChecked && !allReady
 
                                 Layout.fillWidth: true
                                 height: 32
@@ -2596,11 +2598,11 @@ Item {
                                     spacing: 8
 
                                     SvgIcon {
-                                        sourceName: !MixcloudService.depsChecked
+                                        sourceName: !root.mixcloud.depsChecked
                                             ? "activity"
                                             : (engineSummaryBar.allReady ? "check" : "alert-triangle")
                                         iconSize: 13
-                                        color: !MixcloudService.depsChecked
+                                        color: !root.mixcloud.depsChecked
                                             ? Theme.textMuted
                                             : (engineSummaryBar.allReady ? Theme.textSub : Theme.warn)
                                         Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -2609,11 +2611,11 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: !MixcloudService.depsChecked
+                                        text: !root.mixcloud.depsChecked
                                             ? "Checking audio components..."
                                             : (engineSummaryBar.allReady
                                                 ? "All audio components ready"
-                                                : (MixcloudService.depsReady
+                                                : (root.mixcloud.depsReady
                                                     ? "Core playback ready — some mixing or ducking features limited"
                                                     : "Audio playback unavailable — required components missing"))
                                         color: engineSummaryBar.degraded ? Theme.warn : Theme.textSub
@@ -2624,7 +2626,7 @@ Item {
                                     }
 
                                     Text {
-                                        visible: MixcloudService.depsChecked
+                                        visible: root.mixcloud.depsChecked
                                         text: engineSummaryBar.readyCount + "/5"
                                         color: engineSummaryBar.degraded ? Theme.warn : Theme.textMuted
                                         font.family: Theme.fontMono
@@ -2644,48 +2646,48 @@ Item {
                             showDivider: false
                             iconName: "list"
                             title: "Clear Up Next Queue"
-                            subtitle: MixcloudService.queue.length + " queued mix(es)"
+                            subtitle: root.mixcloud.queue.length + " queued mix(es)"
                             PillButton {
                                 text: root.confirmAction === "queue" ? "Confirm?" : "Clear Queue"
                                 iconName: root.confirmAction === "queue" ? "check" : "trash"
                                 danger: true
                                 active: root.confirmAction === "queue"
-                                enabled: MixcloudService.queue.length > 0
+                                enabled: root.mixcloud.queue.length > 0
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: root.requestTwoStepAction("queue", () => MixcloudService.clearQueue())
+                                onClicked: root.requestTwoStepAction("queue", () => root.mixcloud.clearQueue())
                             }
                         }
 
                         MSettingRow {
                             iconName: "clock"
                             title: "Clear Recently Played"
-                            subtitle: MixcloudService.recent.length + " history item(s)"
+                            subtitle: root.mixcloud.recent.length + " history item(s)"
                             PillButton {
                                 text: root.confirmAction === "recent" ? "Confirm?" : "Clear History"
                                 iconName: root.confirmAction === "recent" ? "check" : "trash"
                                 danger: true
                                 active: root.confirmAction === "recent"
-                                enabled: MixcloudService.recent.length > 0
+                                enabled: root.mixcloud.recent.length > 0
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: root.requestTwoStepAction("recent", () => MixcloudService.clearRecent())
+                                onClicked: root.requestTwoStepAction("recent", () => root.mixcloud.clearRecent())
                             }
                         }
 
                         MSettingRow {
                             iconName: "star"
                             title: "Clear Favorites"
-                            subtitle: MixcloudService.favorites.length + " saved favorite(s)"
+                            subtitle: root.mixcloud.favorites.length + " saved favorite(s)"
                             PillButton {
                                 text: root.confirmAction === "favorites" ? "Confirm?" : "Clear Favorites"
                                 iconName: root.confirmAction === "favorites" ? "check" : "trash"
                                 danger: true
                                 active: root.confirmAction === "favorites"
-                                enabled: MixcloudService.favorites.length > 0
+                                enabled: root.mixcloud.favorites.length > 0
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: root.requestTwoStepAction("favorites", () => MixcloudService.clearFavorites())
+                                onClicked: root.requestTwoStepAction("favorites", () => root.mixcloud.clearFavorites())
                             }
                         }
                     }
@@ -2704,7 +2706,7 @@ Item {
                                 fixedHeight: 28
                                 radius: 8
                                 onClicked: {
-                                    FileService.copyToClipboard(MixcloudService.getExportJson());
+                                    root.api.copyToClipboard(root.mixcloud.getExportJson());
                                     root.jsonCopied = true;
                                     transientResetTimer.restart();
                                 }
@@ -2714,8 +2716,8 @@ Item {
                         MSettingRow {
                             iconName: "download"
                             title: "Export & Restore Backup"
-                            subtitle: MixcloudService.lastBackupStatus !== ""
-                                ? MixcloudService.lastBackupStatus
+                            subtitle: root.mixcloud.lastBackupStatus !== ""
+                                ? root.mixcloud.lastBackupStatus
                                 : "Save timestamped snapshot to ~/.config/paithosh/backups"
 
                             PillButton {
@@ -2723,16 +2725,16 @@ Item {
                                 iconName: "download"
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.exportBackup()
+                                onClicked: root.mixcloud.exportBackup()
                             }
 
                             PillButton {
                                 text: "Restore Latest"
                                 iconName: "restore"
-                                enabled: MixcloudService.backupCount > 0
+                                enabled: root.mixcloud.backupCount > 0
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: MixcloudService.restoreLatestBackup()
+                                onClicked: root.mixcloud.restoreLatestBackup()
                             }
                         }
 
@@ -2746,8 +2748,8 @@ Item {
                                 fixedHeight: 28
                                 radius: 8
                                 onClicked: {
-                                    MixcloudService.recheckDeps();
-                                    MixcloudService.refreshStateDiagnostics();
+                                    root.mixcloud.recheckDeps();
+                                    root.mixcloud.refreshStateDiagnostics();
                                 }
                             }
                         }
@@ -2763,7 +2765,7 @@ Item {
                                 active: root.confirmAction === "resetAll"
                                 fixedHeight: 28
                                 radius: 8
-                                onClicked: root.requestTwoStepAction("resetAll", () => MixcloudService.resetAllSettings())
+                                onClicked: root.requestTwoStepAction("resetAll", () => root.mixcloud.resetAllSettings())
                             }
                         }
                     }

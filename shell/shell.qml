@@ -2,13 +2,17 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import QtQuick
+import QtQml.Models
 import "services"
 import "components"
 
 ShellRoot {
     id: root
 
-    Component.onCompleted: SoundService.recoverOrphanedDuck()
+    Component.onCompleted: {
+        SoundService.recoverOrphanedDuck();
+        ModuleApi.shellStateRef = stateObj;
+    }
 
     PersistentProperties {
         id: reloadState
@@ -261,8 +265,7 @@ ShellRoot {
         "components/LauncherView.qml",
         "components/DashboardView.qml",
         "components/FilesView.qml",
-        "components/MusicView.qml",
-        "components/MusicSettingsPage.qml",
+        "components/SoftwareView.qml",
         "components/SettingsView.qml",
         "components/ClipboardView.qml",
         "components/SearchResultsView.qml",
@@ -892,11 +895,12 @@ ShellRoot {
 
         property var activeScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
         property string openPopover: "" // "" | "launcher" | "dashboard" | "search" | "overview"
-        property string islandApp: "" // "" | "settings" | "files" | "music" | "picker" | "portal" | "appchooser"
-        property string detachedApp: "" // "" | "settings" | "files" | "music" | "picker"
+        property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
+        property string detachedApp: "" // "" | "settings" | "files" | "software" | "picker" | <moduleId>
         property string dashboardTab: "mission" // "mission" | "tasks" | "kde" | "power"
         property string settingsPage: "home"
         property string settingsSpotlight: ""
+        property string softwareFocusModule: ""
         property string pickerMode: "upload"
         property string pickerResultPath: ""
         property var onPickerSelected: null
@@ -2530,6 +2534,38 @@ ShellRoot {
         }
     }
 
+    // Dynamic Module Service Host (hot-load/hot-unload installed Paithosh module daemons)
+    Instantiator {
+        id: moduleServiceHost
+        model: ModuleService.serviceModel
+        delegate: Loader {
+            readonly property string modId: model ? model.moduleId : ""
+            readonly property string modDir: model ? model.installDir : ""
+            readonly property string modUrl: model ? model.serviceUrl : ""
+            active: modUrl !== ""
+            function syncService() {
+                if (active && modUrl !== "" && source.toString() !== modUrl) {
+                    setSource(modUrl, {
+                        api: ModuleApi,
+                        moduleId: modId,
+                        moduleDir: modDir
+                    });
+                }
+            }
+            Component.onCompleted: syncService()
+            onModUrlChanged: syncService()
+            onLoaded: {
+                if (item && modId !== "") {
+                    ModuleService.registerServiceInstance(modId, item);
+                }
+            }
+            Component.onDestruction: {
+                if (modId !== "") ModuleService.unregisterServiceInstance(modId);
+                if (source.toString() !== "") source = "";
+            }
+        }
+    }
+
     // IPC API for Hyprland keybindings & KDE preview verification
     IpcHandler {
         target: "paithosh"
@@ -2576,15 +2612,53 @@ ShellRoot {
             stateObj.openIslandApp("files", null);
         }
 
+        function openSoftware(focusId: string): void {
+            if (LockService.locked) return;
+            ModuleApi.openSoftware(focusId);
+        }
+
+        function openModule(id: string): void {
+            ModuleApi.openModule(id, null);
+        }
+
+        function installModule(id: string): void {
+            SoftwareService.installItem("modules", String(id || "").trim(), {}, null);
+        }
+
+        function removeModule(id: string): void {
+            SoftwareService.removeItem("modules", String(id || "").trim(), {}, null);
+        }
+
+        function listModules(): string {
+            return JSON.stringify(ModuleService.catalog || []);
+        }
+
+        function isModuleReady(id: string): bool {
+            const mod = ModuleService.getModule(id);
+            if (!mod) return false;
+            return !mod.entryService || mod.entryService === "" || ModuleService.getService(mod.id) !== null;
+        }
+
+        function setModuleStatus(id: string, text: string, tone: string): void {
+            ModuleApi.setStatus(id, {
+                text: text,
+                tone: tone !== "" ? tone : "info",
+                icon: "layers"
+            });
+        }
+
+        function clearModuleStatus(id: string): void {
+            if (id !== "") ModuleApi.clearStatus(id);
+            else ModuleApi.clearAllStatuses();
+        }
+
         function openMusic(): void {
-            stateObj.openIslandApp("music", null);
+            ModuleApi.openModule("music", null);
         }
 
         function openMusicSettings(tab: string): void {
             if (LockService.locked) return;
-            if (tab !== "") MixcloudService.settingsTab = tab;
-            MixcloudService.activeSection = "settings";
-            stateObj.showIslandApp("music", null);
+            ModuleApi.openModule("music", { section: "settings", settingsTab: tab });
         }
 
         function openPicker(mode: string): void {
@@ -2756,6 +2830,7 @@ ShellRoot {
             stateObj.chargeSlotOpen = false;
             stateObj.kdeSlotOpen = false;
             PackageService.dismissStatusEvent();
+            ModuleApi.clearAllStatuses();
 
             const hasFocus = stateName.indexOf("focus") !== -1 || stateName === "all";
             const hasMedia = stateName.indexOf("media") !== -1 || stateName === "all";

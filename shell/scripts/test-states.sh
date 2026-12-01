@@ -19,7 +19,18 @@ ipc() {
     qs ipc -p "$SHELL_DIR" call paithosh "$@"
 }
 
+WAS_MUSIC_INSTALLED="$(ipc isModuleReady music 2>/dev/null || echo false)"
+
 cleanup() {
+    local cur_music
+    cur_music="$(ipc isModuleReady music 2>/dev/null || echo false)"
+    if [[ "$WAS_MUSIC_INSTALLED" == "false" && "$cur_music" == "true" ]]; then
+        ipc removeModule music >/dev/null 2>&1 || true
+        sleep 0.3
+    elif [[ "$WAS_MUSIC_INSTALLED" == "true" && "$cur_music" == "false" ]]; then
+        ipc installModule music >/dev/null 2>&1 || true
+        sleep 0.5
+    fi
     if [[ "$STARTED_HERE" == true && "$KEEP_ALIVE" == false ]]; then
         qs kill -p "$SHELL_DIR" >/dev/null 2>&1 || true
     fi
@@ -94,7 +105,7 @@ for m in confirm multi monitor progress; do
 done
 ipc closeModal
 
-echo "[7b/8] Testing Attached Settings, Files & Upload/Download Picker..."
+echo "[7b/8] Testing Attached Settings, Files, Software Manager, Module API & Music Hot-Load..."
 ipc openSettings "system"
 sleep 0.35
 ipc triggerPackageUpdate 4
@@ -135,16 +146,73 @@ ipc openSettings "lockscreen"
 sleep 0.45
 ipc openFiles
 sleep 0.35
+
+# Module API inline slot + Software Manager + uninstalled Music redirect
+ipc setModuleStatus "test-mod" "Module API Ready" "ok"
+sleep 0.35
+ipc clearModuleStatus "test-mod"
+sleep 0.2
+if [[ "$WAS_MUSIC_INSTALLED" == "true" ]]; then
+    ipc removeModule music
+    for _ in $(seq 1 30); do
+        [[ "$(ipc isModuleReady music)" == "false" ]] && break
+        sleep 0.1
+    done
+fi
+ipc openSoftware ""
+sleep 0.4
 ipc openMusic
+sleep 0.4
+
+# Hot-install Music module -> verify full Music parity + live Theme sync + bottom bar mirror
+ipc installModule music
+MUSIC_READY=false
+for _ in $(seq 1 40); do
+    if [[ "$(ipc isModuleReady music)" == "true" ]]; then
+        MUSIC_READY=true
+        break
+    fi
+    sleep 0.15
+done
+if [[ "$MUSIC_READY" != "true" ]]; then
+    echo "FAIL: Music module did not become ready after hot-install!" >&2
+    exit 1
+fi
+ipc openMusic
+sleep 0.55
+ipc setWallpaperColor true "Solid"
 sleep 0.45
 for tab in audio mix ducking playback data; do
     ipc openMusicSettings "$tab"
     sleep 0.35
 done
 ipc detachApp music
-sleep 0.35
+sleep 0.45
 ipc reattachApp music
+sleep 0.45
+ipc setBarPosition bottom
 sleep 0.35
+ipc openSoftware ""
+sleep 0.35
+ipc openMusic
+sleep 0.35
+ipc setBarPosition top
+ipc setWallpaperColor false "Solid"
+sleep 0.35
+ipc applyState normal
+
+# Hot-uninstall Music module -> verify zero orphan daemons
+ipc removeModule music
+for _ in $(seq 1 30); do
+    [[ "$(ipc isModuleReady music)" == "false" ]] && break
+    sleep 0.1
+done
+sleep 0.3
+if pgrep -f "modules/music/scripts/paithosh-mixcloud.py" >/dev/null 2>&1; then
+    echo "FAIL: Orphaned paithosh-mixcloud.py process detected after module uninstall!" >&2
+    exit 1
+fi
+
 ipc openPicker "upload"
 sleep 0.35
 ipc openPicker "download"
@@ -162,4 +230,4 @@ if echo "$LOGS" | grep -iE "TypeError|ReferenceError|SyntaxError|Cannot assign|U
     exit 1
 fi
 
-echo "PASS: All Paithosh Quickshell states, popovers, modals & logs verified cleanly."
+echo "PASS: All Paithosh Quickshell states, modules, Software Manager, popovers, modals & logs verified cleanly."

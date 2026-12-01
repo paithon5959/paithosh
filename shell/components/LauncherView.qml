@@ -151,6 +151,13 @@ Item {
         }
     }
 
+    Connections {
+        target: ModuleService
+        function onRevisionChanged() {
+            appsChangedTimer.restart();
+        }
+    }
+
     ColumnLayout {
         id: mainCol
         width: parent.width

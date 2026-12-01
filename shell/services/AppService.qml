@@ -29,12 +29,27 @@ Singleton {
     }
 
     function builtinApps(category) {
+        void ModuleService.revision;
         const catFilter = category || "All";
         const builtins = [
             { id: "paithosh-files", name: "Files", category: "System", keywords: "file manager folder explorer paithosh", iconName: "", fallbackSvg: "folder", islandApp: "files" },
             { id: "paithosh-settings", name: "Settings", category: "System", keywords: "preferences control panel config paithosh", iconName: "", fallbackSvg: "settings", islandApp: "settings" },
-            { id: "paithosh-music", name: "Music", category: "Media", keywords: "mixcloud audio radio dj player stream paithosh", iconName: "", fallbackSvg: "music", islandApp: "music" }
+            { id: "paithosh-software", name: "Software", category: "System", keywords: "software store apps modules flatpak install remove packages paithosh", iconName: "", fallbackSvg: "download", islandApp: "software" }
         ];
+        const mods = ModuleService.installedModules || [];
+        for (let i = 0; i < mods.length; ++i) {
+            const m = mods[i];
+            if (!m || !m.entryView || m.entryView === "") continue;
+            builtins.push({
+                id: "paithosh-mod-" + m.id,
+                name: m.name || m.id,
+                category: m.category || "System",
+                keywords: (m.keywords || "") + " module paithosh",
+                iconName: "",
+                fallbackSvg: m.icon || "layers",
+                islandApp: m.id
+            });
+        }
         if (catFilter === "All") return builtins;
         return builtins.filter(function(b) { return b.category === catFilter; });
     }

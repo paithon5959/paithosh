@@ -1,10 +1,13 @@
-pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
 
-Singleton {
+Scope {
     id: root
+
+    required property var api
+    required property string moduleId
+    required property string moduleDir
 
     readonly property var genres: [
         { slug: "lo-fi", label: "Lo-Fi" },
@@ -22,7 +25,7 @@ Singleton {
     readonly property string configDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
     readonly property string statePath: configDir + "/mixcloud.json"
     readonly property string backupDir: configDir + "/backups"
-    readonly property string _daemonScript: Quickshell.shellDir + "/scripts/paithosh-mixcloud.py"
+    readonly property string _daemonScript: root.moduleDir + "/scripts/paithosh-mixcloud.py"
 
     // Dependency & daemon status
     property bool depsChecked: false
@@ -401,11 +404,68 @@ Singleton {
         onTriggered: root.writeStateNow()
     }
 
+    readonly property QtObject mediaProvider: QtObject {
+        readonly property string sourceName: "Mixcloud"
+        readonly property string appId: root.moduleId
+        readonly property bool hasActiveSession: root.hasActiveSession
+        readonly property bool isPlaying: root.isPlaying
+        readonly property string trackTitle: root.currentTrack ? (root.currentTrack.name || "") : ""
+        readonly property string trackArtist: root.currentTrack ? (root.currentTrack.artist || "") : ""
+        readonly property string trackAlbum: "Mixcloud"
+        readonly property url trackArtUrl: root.currentTrack ? (root.currentTrack.artSmall || "") : ""
+        readonly property real progress: root.progress
+        readonly property real position: root.position
+        readonly property real effectiveDuration: root.effectiveDuration
+        function togglePlay() { root.togglePlay(); }
+        function next() { root.next(); }
+        function previous() { root.previous(); }
+        function pause() { if (root.isPlaying) root.togglePlay(); }
+    }
+
+    onHasActiveSessionChanged: if (root.api) root.api.notifyMediaChanged()
+    onIsPlayingChanged: if (root.api) root.api.notifyMediaChanged()
+    onCurrentTrackChanged: if (root.api) root.api.notifyMediaChanged()
+
+    Component.onCompleted: {
+        if (root.api) {
+            root.api.registerMediaProvider(root.moduleId, root.mediaProvider);
+            root.api.on("audio.duck", root.moduleId, function(payload) {
+                if (payload && typeof payload === "object") {
+                    root.setExternalDuck(
+                        String(payload.source || "external"),
+                        Boolean(payload.active),
+                        String(payload.label || "")
+                    );
+                }
+            });
+            root.api.on("module:" + root.moduleId + ":open", root.moduleId, function(params) {
+                if (!params || typeof params !== "object") return;
+                if (typeof params.settingsTab === "string" && params.settingsTab !== "") {
+                    root.settingsTab = params.settingsTab;
+                }
+                if (typeof params.section === "string" && params.section !== "") {
+                    root.activeSection = params.section;
+                }
+            });
+        }
+    }
+
     Component.onDestruction: {
+        saveTimer.stop();
+        dspSyncTimer.stop();
+        positionSaveTimer.stop();
         root.writeStateNow();
         if (daemonProc.running) {
             daemonProc.write(JSON.stringify({ cmd: "quit" }) + "\n");
             daemonProc.running = false;
+        }
+        if (diagProc.running) diagProc.running = false;
+        if (backupProc.running) backupProc.running = false;
+        if (restoreProc.running) restoreProc.running = false;
+        if (root.api) {
+            root.api.unregisterMediaProvider(root.moduleId);
+            root.api.offAll(root.moduleId);
+            root.api.clearStatus(root.moduleId);
         }
     }
 

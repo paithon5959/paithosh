@@ -20,25 +20,41 @@ Singleton {
 
     readonly property var player: mprisPlayer
 
-    readonly property bool useMixcloud: MixcloudService.hasActiveSession && !(mprisPlayer && mprisPlayer.isPlaying && !MixcloudService.isPlaying)
+    readonly property var moduleProvider: {
+        void ModuleApi.mediaRevision;
+        return ModuleApi.activeMediaProvider;
+    }
 
-    readonly property bool active: previewMediaActive || useMixcloud || (mprisPlayer !== null && ((mprisPlayer.trackTitle || "") !== "" || mprisPlayer.isPlaying))
-    readonly property bool isPlaying: useMixcloud ? MixcloudService.isPlaying : (mprisPlayer ? mprisPlayer.isPlaying : (previewMediaActive ? previewPlaying : false))
-    readonly property string trackTitle: useMixcloud
-        ? (MixcloudService.currentTrack ? MixcloudService.currentTrack.name : "")
+    readonly property bool useModuleProvider: moduleProvider !== null
+        && Boolean(moduleProvider.hasActiveSession)
+        && !(mprisPlayer && mprisPlayer.isPlaying && !moduleProvider.isPlaying)
+
+    readonly property string activeSourceName: useModuleProvider
+        ? String(moduleProvider.sourceName || "Module")
+        : "MPRIS"
+    readonly property string activeAppId: useModuleProvider
+        ? String(moduleProvider.appId || "")
+        : ""
+
+    readonly property bool active: previewMediaActive || useModuleProvider || (mprisPlayer !== null && ((mprisPlayer.trackTitle || "") !== "" || mprisPlayer.isPlaying))
+    readonly property bool isPlaying: useModuleProvider
+        ? Boolean(moduleProvider.isPlaying)
+        : (mprisPlayer ? mprisPlayer.isPlaying : (previewMediaActive ? previewPlaying : false))
+    readonly property string trackTitle: useModuleProvider
+        ? String(moduleProvider.trackTitle || "")
         : ((mprisPlayer && mprisPlayer.trackTitle) ? mprisPlayer.trackTitle : (previewMediaActive ? "Lofi Beats" : ""))
-    readonly property string trackArtist: useMixcloud
-        ? (MixcloudService.currentTrack ? MixcloudService.currentTrack.artist : "")
+    readonly property string trackArtist: useModuleProvider
+        ? String(moduleProvider.trackArtist || "")
         : ((mprisPlayer && mprisPlayer.trackArtist) ? mprisPlayer.trackArtist : (previewMediaActive ? "Chillhop Music" : ""))
-    readonly property string trackAlbum: useMixcloud
-        ? "Mixcloud"
+    readonly property string trackAlbum: useModuleProvider
+        ? String(moduleProvider.trackAlbum || "Module")
         : ((mprisPlayer && mprisPlayer.trackAlbum) ? mprisPlayer.trackAlbum : (previewMediaActive ? "Cozy Vinyl" : ""))
-    readonly property url trackArtUrl: useMixcloud
-        ? (MixcloudService.currentTrack ? MixcloudService.currentTrack.artSmall : "")
+    readonly property url trackArtUrl: useModuleProvider
+        ? (moduleProvider.trackArtUrl || "")
         : ((mprisPlayer && mprisPlayer.trackArtUrl) ? mprisPlayer.trackArtUrl : "")
 
     readonly property real progress: {
-        if (useMixcloud) return MixcloudService.progress;
+        if (useModuleProvider) return Number(moduleProvider.progress || 0);
         if (mprisPlayer && mprisPlayer.length > 0) {
             return Math.max(0, Math.min(1, mprisPlayer.position / mprisPlayer.length));
         }
@@ -59,16 +75,16 @@ Singleton {
         return m + ":" + ss;
     }
 
-    readonly property string positionText: useMixcloud
-        ? formatTime(MixcloudService.position)
+    readonly property string positionText: useModuleProvider
+        ? formatTime(moduleProvider.position)
         : (mprisPlayer ? formatTime(mprisPlayer.position) : "1:42")
-    readonly property string lengthText: useMixcloud
-        ? formatTime(MixcloudService.effectiveDuration)
+    readonly property string lengthText: useModuleProvider
+        ? formatTime(moduleProvider.effectiveDuration)
         : (mprisPlayer ? formatTime(mprisPlayer.length) : "3:18")
 
     Timer {
         interval: 1000
-        running: !root.useMixcloud && root.mprisPlayer !== null && root.mprisPlayer.isPlaying
+        running: !root.useModuleProvider && root.mprisPlayer !== null && root.mprisPlayer.isPlaying
         repeat: true
         onTriggered: {
             if (root.mprisPlayer && root.mprisPlayer.positionSupported) {
@@ -78,8 +94,8 @@ Singleton {
     }
 
     function togglePlay() {
-        if (useMixcloud) {
-            MixcloudService.togglePlay();
+        if (useModuleProvider && typeof moduleProvider.togglePlay === "function") {
+            moduleProvider.togglePlay();
         } else if (mprisPlayer) {
             mprisPlayer.togglePlaying();
         } else {
@@ -88,13 +104,19 @@ Singleton {
     }
 
     function next() {
-        if (useMixcloud) MixcloudService.next();
-        else if (mprisPlayer && mprisPlayer.canGoNext) mprisPlayer.next();
+        if (useModuleProvider && typeof moduleProvider.next === "function") {
+            moduleProvider.next();
+        } else if (mprisPlayer && mprisPlayer.canGoNext) {
+            mprisPlayer.next();
+        }
     }
 
     function previous() {
-        if (useMixcloud) MixcloudService.previous();
-        else if (mprisPlayer && mprisPlayer.canGoPrevious) mprisPlayer.previous();
+        if (useModuleProvider && typeof moduleProvider.previous === "function") {
+            moduleProvider.previous();
+        } else if (mprisPlayer && mprisPlayer.canGoPrevious) {
+            mprisPlayer.previous();
+        }
     }
 
     function togglePreviewMedia() {
@@ -102,8 +124,8 @@ Singleton {
     }
 
     function pauseAll() {
-        if (MixcloudService.isPlaying) {
-            MixcloudService.togglePlay();
+        if (moduleProvider && Boolean(moduleProvider.isPlaying) && typeof moduleProvider.pause === "function") {
+            moduleProvider.pause();
         }
         const list = Mpris.players ? Mpris.players.values : [];
         for (let i = 0; i < list.length; ++i) {

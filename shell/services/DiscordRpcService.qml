@@ -55,7 +55,7 @@ QtObject {
                 musicTitle: MediaService.trackTitle,
                 musicArtist: MediaService.trackArtist,
                 musicPlaying: MediaService.isPlaying,
-                musicSource: MediaService.useMixcloud ? "Mixcloud" : "MPRIS"
+                musicSource: MediaService.activeSourceName
             }
         };
         rpcProc.write(JSON.stringify(payload) + "\n");

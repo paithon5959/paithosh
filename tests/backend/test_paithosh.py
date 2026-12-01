@@ -5,6 +5,7 @@ installer mandatory `cargo` enforcement, and shell updater required-package pipe
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -32,6 +33,13 @@ DELETED_PY = (
     "shell/scripts/mouse-ctl.py",
     "shell/scripts/paithosh-wallpaper-color.py",
     "installer/lib/hypr-config-diff.py",
+)
+EXTRACTED_MUSIC_SHELL_FILES = (
+    "shell/services/MixcloudService.qml",
+    "shell/components/MusicView.qml",
+    "shell/components/MusicSettingsPage.qml",
+    "shell/scripts/paithosh-mixcloud.py",
+    "shell/scripts/test-mixcloud-mix.py",
 )
 
 
@@ -63,14 +71,20 @@ class Test01CleanupAndBinary(unittest.TestCase):
         for rel in DELETED_PY:
             self.assertFalse((REPO_ROOT / rel).exists(), f"Obsolete script still exists: {rel}")
 
-        # Verify no active QML or installer scripts reference deleted .py files
-        pattern = re.compile("|".join(re.escape(Path(rel).name) for rel in DELETED_PY))
+        # Verify no active QML or installer scripts reference deleted .py or extracted Music files
+        removed_paths = DELETED_PY + EXTRACTED_MUSIC_SHELL_FILES
+        for rel in EXTRACTED_MUSIC_SHELL_FILES:
+            self.assertFalse((REPO_ROOT / rel).exists(), f"Extracted music file still exists in shell: {rel}")
+
+        pattern = re.compile("|".join(re.escape(Path(rel).name) for rel in removed_paths))
         for root in (REPO_ROOT / "shell", REPO_ROOT / "installer"):
             for p in root.rglob("*"):
                 if not p.is_file() or p.suffix not in (".qml", ".sh", ".py"):
                     continue
+                if p.name in ("test-states.sh", "test-profiler.sh"):
+                    continue
                 txt = p.read_text(encoding="utf-8", errors="ignore")
-                self.assertIsNone(pattern.search(txt), f"Stale reference to deleted .py in {p}")
+                self.assertIsNone(pattern.search(txt), f"Stale reference to removed/extracted file in {p}")
 
 
 class Test02CoreSubcommands(unittest.TestCase):
@@ -312,6 +326,201 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             self.assertEqual(f2.returncode, 0, f2.stderr)
             names2 = {i["name"] for i in json.loads(f2.stdout)["items"]}
             self.assertEqual(names2, {"ming-vanilla", ".ming-secret.txt"})
+
+
+class Test05SoftwareAndModules(unittest.TestCase):
+    @staticmethod
+    def _mk_stub(bin_dir: Path, name: str, script_body: str) -> None:
+        p = bin_dir / name
+        p.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + script_body, encoding="utf-8")
+        p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    def test_self_test_info_and_security_rejections(self) -> None:
+        st = run_rust("software", ["--self-test"])
+        self.assertEqual(st.returncode, 0, st.stderr)
+        self.assertIn("self-test OK", st.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            mod_dir = td_p / "modules"
+            env = dict(os.environ, PAITHOSH_MODULES_DIR=str(mod_dir), PAITHOSH_REPO_ROOT=str(REPO_ROOT))
+            info = json.loads(run_rust("software", ["info"], env=env).stdout)
+            self.assertEqual(info["runtimeDir"], str(mod_dir))
+            self.assertEqual(info["catalogDir"], str(REPO_ROOT / "modules"))
+
+            for bad_id in ("../evil", "settings", "Music"):
+                r = run_rust("software", ["install", "--source", "modules", bad_id], env=env)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertFalse(json.loads(r.stdout.strip().splitlines()[-1])["ok"])
+
+            for bad_pkg in ("mpv;rm", "-badflag", "pkg/../evil"):
+                r = run_rust("software", ["install", "--source", "system", bad_pkg], env=env)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertFalse(json.loads(r.stdout.strip().splitlines()[-1])["ok"])
+
+    def test_music_module_install_remove_deps_and_config_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            bin_dir = td_p / "bin"
+            bin_dir.mkdir()
+            for tool in ("bash", "sh", "mkdir", "printf"):
+                real = shutil.which(tool)
+                if real:
+                    (bin_dir / tool).symlink_to(real)
+
+            log_file = td_p / "pkg_calls.log"
+            self._mk_stub(
+                bin_dir,
+                "dnf5",
+                f'echo "dnf5 $*" >> "{log_file}"\necho "Installed $*"\n',
+            )
+
+            cfg_home = td_p / "cfg"
+            (cfg_home / "paithosh").mkdir(parents=True)
+            mix_cfg = cfg_home / "paithosh" / "mixcloud.json"
+            mix_cfg.write_text('{"volume":77}', encoding="utf-8")
+            runtime_dir = td_p / "runtime_modules"
+
+            base_env = {
+                "HOME": str(td_p),
+                "XDG_CONFIG_HOME": str(cfg_home),
+                "PATH": str(bin_dir),
+                "PAITHOSH_MOCK_OS": "fedora",
+                "PAITHOSH_NO_PKEXEC": "1",
+                "PAITHOSH_MODULES_DIR": str(runtime_dir),
+                "PAITHOSH_REPO_ROOT": str(REPO_ROOT),
+            }
+
+            # Case A: missing required deps (mpv & yt-dlp) -> must invoke dnf5 install
+            mods_before = json.loads(run_rust("software", ["modules"], env=base_env).stdout)
+            music_b = next(m for m in mods_before if m["id"] == "music")
+            self.assertFalse(music_b["installed"])
+            self.assertEqual(set(music_b["missingPackages"]), {"mpv", "yt-dlp"})
+
+            inst = run_rust("software", ["install", "--source", "modules", "music"], env=base_env)
+            self.assertEqual(inst.returncode, 0, inst.stderr + inst.stdout)
+            events = [json.loads(ln) for ln in inst.stdout.strip().splitlines()]
+            self.assertTrue(events[-1]["ok"])
+            self.assertIn("dnf5 install -y -- mpv yt-dlp", log_file.read_text(encoding="utf-8"))
+
+            daemon_dst = runtime_dir / "music" / "scripts" / "paithosh-mixcloud.py"
+            self.assertTrue(daemon_dst.is_file())
+            self.assertTrue(os.access(daemon_dst, os.X_OK))
+
+            # Remove preserves system deps and mixcloud.json
+            rem = run_rust("software", ["remove", "--source", "modules", "music"], env=base_env)
+            self.assertEqual(rem.returncode, 0, rem.stderr + rem.stdout)
+            self.assertFalse((runtime_dir / "music").exists())
+            self.assertEqual(mix_cfg.read_text(encoding="utf-8"), '{"volume":77}')
+
+            # Case B: satisfied deps -> zero dnf5 calls!
+            log_file.unlink()
+            self._mk_stub(bin_dir, "mpv", "exit 0\n")
+            self._mk_stub(bin_dir, "yt-dlp", "exit 0\n")
+            inst2 = run_rust("software", ["install", "--source", "modules", "music"], env=base_env)
+            self.assertEqual(inst2.returncode, 0, inst2.stderr + inst2.stdout)
+            self.assertFalse(log_file.exists(), "must not invoke pkg manager when deps are already satisfied")
+
+    def test_cross_distro_fedora_arch_debian_and_flatpak_appstream_mocks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            desktop_dir = td_p / "applications"
+            desktop_dir.mkdir()
+            (desktop_dir / "kitty.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Kitty\nComment=Fast terminal\nCategories=System;\nExec=kitty\n",
+                encoding="utf-8",
+            )
+            (desktop_dir / "org.mozilla.firefox.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Firefox\nExec=flatpak run org.mozilla.firefox\nX-Flatpak=org.mozilla.firefox\n",
+                encoding="utf-8",
+            )
+
+            appstream_dir = td_p / "appstream" / "flathub" / "x86_64" / "active"
+            appstream_dir.mkdir(parents=True)
+            (appstream_dir / "appstream.xml").write_text(
+                '<components><component type="desktop-application"><id>org.videolan.VLC</id><name>VLC</name><summary>Media Player</summary><releases><release version="3.0.24"/></releases></component></components>',
+                encoding="utf-8",
+            )
+            fed_as = td_p / "appstream" / "fedora" / "x86_64"
+            fed_as.mkdir(parents=True)
+            with gzip.open(fed_as / "appstream.xml.gz", "wt", encoding="utf-8") as gz:
+                gz.write('<components><component type="desktop"><id>org.gimp.GIMP</id><name>GIMP</name><summary>Image Editor</summary></component></components>')
+
+            cases = [
+                ("fedora", "dnf5", {
+                    "dnf5": 'if [ "${1:-}" = "search" ]; then printf "Matched fields: name\\n vlc.x86_64\\tVLC media player\\n"; else echo "FED:$*" >> "$PAITHOSH_MOCK_LOG"; fi\n',
+                    "rpm": 'printf "kitty\\t0.51.1\\tTerminal\\n"\n',
+                }, "vlc", "FED:install -y -- vlc"),
+                ("arch", "pacman", {
+                    "pacman": 'if [ "${1:-}" = "-Qo" ]; then printf "%s is owned by kitty 0.51.1\\n" "$2"; elif [ "${1:-}" = "-Ss" ]; then printf "extra/vlc 3.0.21-1\\n    VLC player\\n"; else echo "ARCH:$*" >> "$PAITHOSH_MOCK_LOG"; fi\n',
+                }, "vlc", "ARCH:-S --needed --noconfirm -- vlc"),
+                ("debian", "apt", {
+                    "apt-cache": 'printf "vlc - multimedia player\\n"\n',
+                    "apt-get": 'echo "DEB:$*" >> "$PAITHOSH_MOCK_LOG"\n',
+                    "dpkg": 'printf "kitty: %s\\n" "$2"\n',
+                }, "vlc", "DEB:install -y -- vlc"),
+            ]
+
+            for mock_os, expected_mgr, stubs, query, expected_call in cases:
+                sub_dir = td_p / f"case_{mock_os}"
+                bin_dir = sub_dir / "bin"
+                bin_dir.mkdir(parents=True)
+                for tool in ("bash", "sh", "printf"):
+                    real = shutil.which(tool)
+                    if real:
+                        (bin_dir / tool).symlink_to(real)
+                for name, body in stubs.items():
+                    self._mk_stub(bin_dir, name, body)
+                self._mk_stub(
+                    bin_dir,
+                    "flatpak",
+                    'if [ "${1:-}" = "remotes" ]; then printf "flathub\\tsystem\\n"; '
+                    'elif [ "${1:-}" = "list" ]; then printf "org.videolan.VLC\\tVLC\\t3.0.24\\tPlayer\\tflathub\\tsystem\\n"; '
+                    'elif [ "${1:-}" = "search" ]; then printf "org.videolan.VLC\\tVLC\\tMedia player\\t3.0.24\\tflathub\\n"; '
+                    'else echo "FP:$*" >> "$PAITHOSH_MOCK_LOG"; fi\n',
+                )
+                call_log = sub_dir / "calls.log"
+                env = {
+                    "HOME": str(td_p),
+                    "PATH": str(bin_dir),
+                    "PAITHOSH_MOCK_OS": mock_os,
+                    "PAITHOSH_NO_PKEXEC": "1",
+                    "PAITHOSH_MODULES_DIR": str(sub_dir / "mods"),
+                    "PAITHOSH_REPO_ROOT": str(REPO_ROOT),
+                    "PAITHOSH_SYSTEM_DESKTOP_DIRS": str(desktop_dir),
+                    "PAITHOSH_FLATPAK_APPSTREAM_DIR": str(td_p / "appstream"),
+                    "PAITHOSH_MOCK_LOG": str(call_log),
+                }
+
+                info = json.loads(run_rust("software", ["info"], env=env).stdout)
+                self.assertEqual(info["pkgMgr"], expected_mgr)
+
+                listed = json.loads(run_rust("software", ["list", "--source", "all"], env=env).stdout)
+                sys_ids = [it["id"] for it in listed if it["source"] == "system"]
+                self.assertEqual(sys_ids, ["kitty"], f"Flatpak desktop should be filtered on {mock_os}")
+                fp_ids = [it["id"] for it in listed if it["source"] == "flatpak"]
+                self.assertEqual(fp_ids, ["org.videolan.VLC"])
+
+                searched = json.loads(run_rust("software", ["search", query, "--source", "all"], env=env).stdout)
+                self.assertTrue(any(it["source"] == "system" and it["id"] == "vlc" for it in searched), mock_os)
+                self.assertTrue(any(it["source"] == "flatpak" and it["id"] == "org.videolan.VLC" for it in searched), mock_os)
+
+                # Local AppStream XML path (without PAITHOSH_MOCK_OS) finds both .xml and .xml.gz
+                app_env = dict(env)
+                app_env.pop("PAITHOSH_MOCK_OS")
+                gimp_hits = json.loads(run_rust("software", ["search", "gimp", "--source", "flatpak"], env=app_env).stdout)
+                self.assertTrue(any(it["id"] == "org.gimp.GIMP" for it in gimp_hits))
+
+                inst_sys = run_rust("software", ["install", "--source", "system", "vlc"], env=env)
+                self.assertEqual(inst_sys.returncode, 0, inst_sys.stdout + inst_sys.stderr)
+                inst_fp = run_rust("software", ["install", "--source", "flatpak", "org.videolan.VLC"], env=env)
+                self.assertEqual(inst_fp.returncode, 0, inst_fp.stdout + inst_fp.stderr)
+                rem_fp = run_rust("software", ["remove", "--source", "flatpak", "org.videolan.VLC"], env=env)
+                self.assertEqual(rem_fp.returncode, 0, rem_fp.stdout + rem_fp.stderr)
+                log_txt = call_log.read_text(encoding="utf-8")
+                self.assertIn(expected_call, log_txt)
+                self.assertIn("FP:install -y --noninteractive --system flathub org.videolan.VLC", log_txt)
+                self.assertIn("FP:uninstall -y --noninteractive org.videolan.VLC", log_txt)
 
 
 if __name__ == "__main__":

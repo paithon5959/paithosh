@@ -5,31 +5,56 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CFG="$SHELL_DIR/shell.qml"
 
-pkill -x qs 2>/dev/null || true
-sleep 0.5
+STARTED_HERE=false
+QS_PID="$(pgrep -u "$(id -u)" -f "qs -p $SHELL_DIR(/shell\.qml)?$" | head -n1 || true)"
+if [[ -z "$QS_PID" ]] && qs list --all 2>/dev/null | grep -q "$SHELL_DIR"; then
+    QS_PID="$(qs list --all 2>/dev/null | awk -v dir="$SHELL_DIR" '
+        /Process ID:/ { pid=$3 }
+        /Config path:/ && index($0, dir) { print pid; exit }
+    ' || true)"
+fi
 
-echo "Starting Quickshell for component profiling..."
-qs -p "$CFG" >/tmp/qs-profiler.log 2>&1 &
-QS_PID=$!
-
-cleanup() {
-    kill "$QS_PID" 2>/dev/null || true
-    wait "$QS_PID" 2>/dev/null || true
-}
-trap cleanup EXIT
-
-for _ in $(seq 1 30); do
-    if qs ipc -p "$CFG" show >/dev/null 2>&1; then
-        break
-    fi
-    sleep 0.2
-done
+if [[ -z "$QS_PID" ]]; then
+    echo "Starting Quickshell for component profiling..."
+    qs -p "$CFG" >/tmp/qs-profiler.log 2>&1 &
+    QS_PID=$!
+    STARTED_HERE=true
+    for _ in $(seq 1 30); do
+        if qs ipc -p "$SHELL_DIR" show >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.2
+    done
+else
+    echo "Using active Quickshell instance (PID $QS_PID) for component profiling..."
+fi
 
 if ! kill -0 "$QS_PID" 2>/dev/null; then
-    echo "ERROR: Quickshell failed to start. Log:"
-    cat /tmp/qs-profiler.log
+    echo "ERROR: Quickshell process is not running."
     exit 1
 fi
+
+ipc() {
+    qs ipc -p "$SHELL_DIR" call paithosh "$@" >/dev/null 2>&1 || true
+}
+
+WAS_MUSIC_INSTALLED="$(qs ipc -p "$SHELL_DIR" call paithosh isModuleReady music 2>/dev/null || echo false)"
+
+cleanup() {
+    local cur_music
+    cur_music="$(qs ipc -p "$SHELL_DIR" call paithosh isModuleReady music 2>/dev/null || echo false)"
+    if [[ "$WAS_MUSIC_INSTALLED" == "false" && "$cur_music" == "true" ]]; then
+        ipc removeModule music
+    elif [[ "$WAS_MUSIC_INSTALLED" == "true" && "$cur_music" == "false" ]]; then
+        ipc installModule music
+    fi
+    ipc applyState normal
+    if [[ "$STARTED_HERE" == true ]]; then
+        kill "$QS_PID" 2>/dev/null || true
+        wait "$QS_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
 
 # Detect GPU telemetry backend (NVIDIA -> AMD -> Intel)
 GPU_BACKEND="none"
@@ -121,6 +146,7 @@ printf "%-26s | %11s | %12s | %7s | %-16s | %7s | %4s\n" \
     "Component / State" "RSS" "Delta RSS" "%CPU" "GPU (Util/Clk)" "Threads" "FDs"
 printf -- "---------------------------+-------------+--------------+---------+------------------+---------+-----\n"
 
+ipc applyState normal
 BASE_RSS=$(awk '/VmRSS:/ {print $2}' "/proc/$QS_PID/status" 2>/dev/null || echo 0)
 sample_proc "Baseline (Idle)" "$BASE_RSS" >/dev/null
 BASE_RSS=$(cat /tmp/qs-profiler-last-rss)
@@ -144,33 +170,49 @@ run_step() {
     LAST_RSS=$(cat /tmp/qs-profiler-last-rss)
 }
 
-run_step "OSD (Volume + Bright)" qs ipc -p "$CFG" call osd show volume 75
-run_step "Media + Focus" qs ipc -p "$CFG" call island setFocus "Profiler" "kitty"
-run_step "Dashboard (Overview)" qs ipc -p "$CFG" call popover openDashboard overview
-run_step "Dashboard (Tasks)" qs ipc -p "$CFG" call popover openDashboard tasks
-run_step "Launcher" qs ipc -p "$CFG" call popover openLauncher
-qs ipc -p "$CFG" call popover close >/dev/null 2>&1 || true
-run_step "Settings (Island)" qs ipc -p "$CFG" call island openApp settings
-qs ipc -p "$CFG" call island collapseApp >/dev/null 2>&1 || true
-run_step "Files (Island)" qs ipc -p "$CFG" call island openApp files
-qs ipc -p "$CFG" call island collapseApp >/dev/null 2>&1 || true
-run_step "Picker (Island)" qs ipc -p "$CFG" call island openApp picker
-qs ipc -p "$CFG" call island collapseApp >/dev/null 2>&1 || true
-run_step "Modal (Power)" qs ipc -p "$CFG" call modal open power
-qs ipc -p "$CFG" call modal close >/dev/null 2>&1 || true
+run_step "OSD (Volume + Bright)" ipc adjustVolume 0
+run_step "Media + Focus" ipc applyState focus-media
+run_step "Dashboard (Mission)" ipc toggleDashboard mission
+ipc toggleDashboard ""
+run_step "Launcher" ipc toggleLauncher
+ipc toggleLauncher
+run_step "Settings (Island)" ipc openSettings system
+ipc applyState normal
+run_step "Files (Island)" ipc openFiles
+ipc applyState normal
+run_step "Software (Island)" ipc openSoftware ""
+ipc applyState normal
 
-# GPU Render Burst Test: rapid morph + popover transitions to measure GPU spike
+install_music_wait() {
+    ipc installModule music
+    for _ in $(seq 1 40); do
+        [[ "$(qs ipc -p "$SHELL_DIR" call paithosh isModuleReady music 2>/dev/null || echo false)" == "true" ]] && break
+        sleep 0.1
+    done
+}
+run_step "Hot-Install Music" install_music_wait
+run_step "Music (Island)" ipc openMusic
+run_step "Music (Detached)" ipc detachApp music
+ipc reattachApp music
+ipc applyState normal
+run_step "Hot-Uninstall Music" ipc removeModule music
+
+run_step "Picker (Island)" ipc openPicker upload
+ipc applyState normal
+run_step "Modal (Confirm)" ipc openModal confirm
+ipc closeModal
+
 gpu_burst_test() {
     for _ in 1 2 3; do
-        qs ipc -p "$CFG" call popover openDashboard tasks >/dev/null 2>&1 || true
+        ipc toggleDashboard tasks
         sleep 0.15
-        qs ipc -p "$CFG" call popover openLauncher >/dev/null 2>&1 || true
+        ipc toggleLauncher
         sleep 0.15
     done
-    qs ipc -p "$CFG" call popover close >/dev/null 2>&1 || true
+    ipc applyState normal
 }
 run_step "GPU Burst (Morph/Spark)" gpu_burst_test
-run_step "Post-GC / Rest" qs ipc -p "$CFG" call island clearFocus
+run_step "Post-GC / Rest" ipc applyState normal
 
 TOTAL_DELTA=$(awk "BEGIN {printf \"%+.2f\", ($LAST_RSS - $BASE_RSS)/1024}")
 echo ""

@@ -105,10 +105,14 @@ PanelWindow {
         }
     }
 
+    readonly property var _activeExpandedModule: {
+        void ModuleService.revision;
+        return ModuleService.getModule(shellState.islandApp);
+    }
     readonly property string attachedTitle: {
         if (shellState.islandApp === "settings") return "Settings (Island)";
         if (shellState.islandApp === "files") return "Files (Island)";
-        if (shellState.islandApp === "music") return "Music (Island)";
+        if (shellState.islandApp === "software") return "Software (Island)";
         if (shellState.islandApp === "picker") {
             if (shellState.pickerDirectory) return "Select Folder (Island)";
             return shellState.pickerMode === "download" ? "Save Location (Island)" : "Upload Location (Island)";
@@ -116,6 +120,7 @@ PanelWindow {
         if (shellState.islandApp === "portal") return "Screen Share (Island)";
         if (shellState.islandApp === "appchooser") return "Choose Application (Island)";
         if (shellState.islandApp === "weather") return "Weather Forecast";
+        if (_activeExpandedModule) return (_activeExpandedModule.name || _activeExpandedModule.id) + " (Island)";
         return "";
     }
     readonly property string activeTitle: isAppExpandedOnScreen ? attachedTitle : CompositorService.activeTitleFor(modelData)
@@ -132,7 +137,7 @@ PanelWindow {
     }
     readonly property bool hasAlert: alertMode > 0 && !isAppExpandedOnScreen
 
-    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy
+    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus
 
     property bool bootEntered: false
     readonly property bool isReloadExiting: shellState.reloadPhase === "exiting" || shellState.reloadPhase === "committing" || shellState.reloadPhase === "revealing"
@@ -206,7 +211,7 @@ PanelWindow {
 
     property bool _cachedSettings: false
     property bool _cachedFiles: false
-    property bool _cachedMusic: false
+    property bool _cachedSoftware: false
     property bool _cachedPicker: false
     property bool _cachedWeather: false
     property string _lastIslandApp: ""
@@ -216,7 +221,7 @@ PanelWindow {
         if (!Theme.reduceMotion) return;
         if (appName === "settings") _cachedSettings = true;
         else if (appName === "files") _cachedFiles = true;
-        else if (appName === "music") _cachedMusic = true;
+        else if (appName === "software") _cachedSoftware = true;
         else if (appName === "picker") _cachedPicker = true;
         else if (appName === "weather") _cachedWeather = true;
     }
@@ -227,7 +232,7 @@ PanelWindow {
             if (!Theme.reduceMotion) {
                 root._cachedSettings = false;
                 root._cachedFiles = false;
-                root._cachedMusic = false;
+                root._cachedSoftware = false;
                 root._cachedPicker = false;
                 root._cachedWeather = false;
             } else if (root.isAppExpandedOnScreen) {
@@ -249,8 +254,10 @@ PanelWindow {
             Qt.callLater(() => { if (appChooserLoader.item) appChooserLoader.item.forceActiveFocus(); });
         } else if (app === "files" && filesLoader.item) {
             Qt.callLater(() => { if (filesLoader.item) filesLoader.item.forceActiveFocus(); });
-        } else if (app === "music" && musicLoader.item) {
-            Qt.callLater(() => { if (musicLoader.item) musicLoader.item.forceActiveFocus(); });
+        } else if (app === "software" && softwareLoader.item) {
+            Qt.callLater(() => { if (softwareLoader.item) softwareLoader.item.forceActiveFocus(); });
+        } else if (root._activeExpandedModule && moduleAppLoader.item) {
+            Qt.callLater(() => { if (moduleAppLoader.item) moduleAppLoader.item.forceActiveFocus(); });
         } else {
             expandedFocusItem.forceActiveFocus();
         }
@@ -713,8 +720,22 @@ PanelWindow {
                     return w;
                 }
                 readonly property int compactWidth: Math.max(260, Math.ceil(weatherLabel.implicitWidth + slotsTargetWidth + clockLabel.implicitWidth + 84))
-                height: root.isAppExpandedOnScreen ? Math.min(root.shellState.islandApp === "weather" ? 320 : 626, root.height - 96) : Theme.islandHeight
-                width: root.isAppExpandedOnScreen ? Math.min(root.shellState.islandApp === "weather" ? 680 : 920, root.width - 48) : compactWidth
+                readonly property int targetAppWidth: {
+                    if (root.shellState.islandApp === "weather") return 680;
+                    if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.preferredWidth > 0) {
+                        return root._activeExpandedModule.island.preferredWidth;
+                    }
+                    return 920;
+                }
+                readonly property int targetAppHeight: {
+                    if (root.shellState.islandApp === "weather") return 320;
+                    if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.preferredHeight > 0) {
+                        return root._activeExpandedModule.island.preferredHeight;
+                    }
+                    return 626;
+                }
+                height: root.isAppExpandedOnScreen ? Math.min(targetAppHeight, root.height - 96) : Theme.islandHeight
+                width: root.isAppExpandedOnScreen ? Math.min(targetAppWidth, root.width - 48) : compactWidth
                 radius: root.isAppExpandedOnScreen ? 18 : Theme.islandRadius
                 color: "transparent"
                 border.width: root.dropHovered ? 2 : 1
@@ -1665,6 +1686,85 @@ PanelWindow {
                         }
                     }
 
+                    // 7.7. Internal Module Inline Status Slot (populated via ModuleApi.setStatus)
+                    IslandSlot {
+                        id: slotModuleStatus
+                        readonly property var st: ModuleApi.activeStatus
+                        open: ModuleApi.hasStatus && !root.isSearchOnThisScreen
+                        maxSlotWidth: 280
+
+                        readonly property color modTint: {
+                            if (!st) return Theme.info;
+                            if (st.tone === "ok") return Theme.ok;
+                            if (st.tone === "warn") return Theme.warn;
+                            if (st.tone === "danger") return Theme.dangerText;
+                            return Theme.info;
+                        }
+
+                        Item {
+                            id: modStatusWrap
+                            width: Math.min(280, modStatusCol.implicitWidth + 24)
+                            height: Theme.islandHeight
+                            clip: true
+                            scale: (modStatusHover.hovered && pillHeaderMouse.pressed) ? 0.94 : 1.0
+                            Behavior on scale {
+                                NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                            }
+
+                            HoverHandler {
+                                id: modStatusHover
+                            }
+
+                            Column {
+                                id: modStatusCol
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Row {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: 6
+
+                                    SvgIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        sourceName: (slotModuleStatus.st && slotModuleStatus.st.icon) ? slotModuleStatus.st.icon : "layers"
+                                        iconSize: 15
+                                        color: slotModuleStatus.modTint
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: slotModuleStatus.st ? (slotModuleStatus.st.text || "") : ""
+                                        color: slotModuleStatus.modTint
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                        width: Math.min(implicitWidth, 214)
+                                    }
+                                }
+
+                                Rectangle {
+                                    readonly property real pct: (slotModuleStatus.st && typeof slotModuleStatus.st.progress === "number") ? slotModuleStatus.st.progress : -1
+                                    visible: pct >= 0
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(210, Math.max(88, modStatusCol.implicitWidth - 4))
+                                    height: 3
+                                    radius: 1.5
+                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+                                    clip: true
+
+                                    Rectangle {
+                                        height: parent.height
+                                        radius: 1.5
+                                        color: slotModuleStatus.modTint
+                                        width: parent.width * Math.max(0.05, Math.min(1.0, parent.pct))
+                                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 8. Inline Notification Bell Slot
                     IslandSlot {
                         id: slotNotif
@@ -1721,6 +1821,7 @@ PanelWindow {
                     }
 
                     MouseArea {
+                        id: pillHeaderMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1737,6 +1838,13 @@ PanelWindow {
                                 const pt = mapToItem(slotSearch, mouse.x, mouse.y);
                                 if (pt.x >= 0 && pt.x <= slotSearch.width) {
                                     mouse.accepted = false;
+                                    return;
+                                }
+                            }
+                            if (slotModuleStatus.open && !root.isSearchOnThisScreen && mouse.button === Qt.LeftButton) {
+                                const ptMod = mapToItem(slotModuleStatus, mouse.x, mouse.y);
+                                if (ptMod.x >= 0 && ptMod.x <= slotModuleStatus.width) {
+                                    ModuleApi.triggerActiveStatusClick();
                                     return;
                                 }
                             }
@@ -1796,7 +1904,12 @@ PanelWindow {
                     x: 0
                     y: root.isBottom ? (appHeaderSep.y - height) : (appHeaderSep.y + appHeaderSep.height)
                     width: parent.width
-                    height: (root.isAppExpandedOnScreen && root.shellState.islandApp !== "weather" && root.shellState.islandApp !== "portal" && root.shellState.islandApp !== "appchooser") ? 26 : 0
+                    readonly property bool _isDetachable: {
+                        if (root.shellState.islandApp === "weather" || root.shellState.islandApp === "portal" || root.shellState.islandApp === "appchooser") return false;
+                        if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.detachable === false) return false;
+                        return true;
+                    }
+                    height: (root.isAppExpandedOnScreen && _isDetachable) ? 26 : 0
                     color: Qt.rgba(1, 1, 1, 0.04)
                     clip: true
                     visible: height > 0
@@ -1896,15 +2009,56 @@ PanelWindow {
                     }
 
                     Loader {
-                        id: musicLoader
+                        id: softwareLoader
                         anchors.fill: parent
-                        active: (Theme.reduceMotion && root._cachedMusic) || ((root.isAppExpandedOnScreen || appBody.visible) && root._renderedIslandApp === "music")
-                        visible: root._renderedIslandApp === "music"
+                        active: (Theme.reduceMotion && root._cachedSoftware) || ((root.isAppExpandedOnScreen || appBody.visible) && root._renderedIslandApp === "software")
+                        visible: root._renderedIslandApp === "software"
                         function ensureSource() {
-                            if (active && source.toString() === "") setSource("MusicView.qml", { shellState: root.shellState });
+                            if (active && source.toString() === "") setSource("SoftwareView.qml", { shellState: root.shellState });
                         }
                         Component.onCompleted: ensureSource()
                         onActiveChanged: ensureSource()
+                        onLoaded: if (item && root.isAppExpandedOnScreen) Qt.callLater(() => { if (item) item.forceActiveFocus(); })
+                    }
+
+                    Loader {
+                        id: moduleAppLoader
+                        anchors.fill: parent
+                        readonly property var _mod: {
+                            void ModuleService.revision;
+                            return ModuleService.getModule(root._renderedIslandApp);
+                        }
+                        readonly property string _svcRev: String(ModuleService.serviceRevision)
+                        readonly property var _svcObj: (_mod && _mod.id) ? ModuleService.getService(_mod.id) : null
+                        readonly property bool _readyToLoad: _mod !== null && (!_mod.entryService || _mod.entryService === "" || _svcObj !== null)
+                        readonly property string _targetUrl: _readyToLoad ? ModuleService.resolveViewUrl(_mod.id) : ""
+
+                        active: (root.isAppExpandedOnScreen || appBody.visible) && _mod !== null && _readyToLoad
+                        visible: _mod !== null
+
+                        function syncSource() {
+                            void _svcRev;
+                            if (!active) {
+                                if (!_mod && source.toString() !== "") {
+                                    Qt.callLater(function() { if (!active && source.toString() !== "") source = ""; });
+                                }
+                                return;
+                            }
+                            if (_targetUrl === "") return;
+                            if (source.toString() !== _targetUrl) {
+                                setSource(_targetUrl, {
+                                    shellState: root.shellState,
+                                    api: ModuleApi,
+                                    moduleService: _svcObj,
+                                    moduleDir: _mod.installDir || ""
+                                });
+                            }
+                        }
+
+                        Component.onCompleted: syncSource()
+                        onActiveChanged: syncSource()
+                        on_TargetUrlChanged: syncSource()
+                        on_SvcObjChanged: syncSource()
                         onLoaded: if (item && root.isAppExpandedOnScreen) Qt.callLater(() => { if (item) item.forceActiveFocus(); })
                     }
 
@@ -2061,8 +2215,8 @@ PanelWindow {
                         onExited: root.hovered = false
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
-                                if (MediaService.useMixcloud) {
-                                    root.shellState.openIslandApp("music", root.modelData);
+                                if (MediaService.activeAppId !== "") {
+                                    root.shellState.openIslandApp(MediaService.activeAppId, root.modelData);
                                 } else {
                                     root.shellState.togglePopover("dashboard", root.modelData);
                                 }
