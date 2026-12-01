@@ -3738,6 +3738,7 @@ Item {
                                             if (PackageService.shellUpdateStage !== "") return PackageService.shellUpdateStage;
                                             return isRelease ? "Switching to latest release and reloading shell..." : "Pulling latest changes from main and reloading shell...";
                                         }
+                                        if (PackageService.buildingCoreBackends) return "Building paithosh core backend...";
                                         if (PackageService.shellUpdateError !== "") return PackageService.shellUpdateError;
                                         if (PackageService.shellUpdateBehind > 0) {
                                             if (isRelease && PackageService.shellTargetVersion !== "") {
@@ -3747,6 +3748,7 @@ Item {
                                             return PackageService.shellUpdateBehind + (PackageService.shellUpdateBehind === 1 ? " new commit available" : " new commits available")
                                                 + (PackageService.shellLatestSummary !== "" ? " — " + PackageService.shellLatestSummary : "");
                                         }
+                                        if (!BackendService.available) return "Core backend not built — click Update to build";
                                         if (isRelease && PackageService.shellUpdateAhead > 0 && PackageService.shellTargetVersion !== "") {
                                             return "Ahead of latest stable release " + PackageService.shellTargetVersion + " (" + PackageService.shellUpdateAhead + (PackageService.shellUpdateAhead === 1 ? " commit)" : " commits)");
                                         }
@@ -3764,7 +3766,7 @@ Item {
                                         CtrlBtn {
                                             text: PackageService.shellChecking ? "Checking..." : "Check"
                                             ghost: true
-                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating
+                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends
                                             onClicked: PackageService.checkShellUpdate()
                                         }
                                         CtrlBtn {
@@ -3774,6 +3776,7 @@ Item {
                                                 && PackageService.shellTargetVersion !== ""
                                             text: {
                                                 if (PackageService.shellUpdating) return "Updating...";
+                                                if (PackageService.buildingCoreBackends) return "Building...";
                                                 if (PackageService.shellUpdateBehind > 0) {
                                                     return PackageService.shellUpdateStream === "release" && PackageService.shellTargetVersion !== ""
                                                         ? ("Update (" + PackageService.shellTargetVersion + ")")
@@ -3782,7 +3785,7 @@ Item {
                                                 if (canSwitchToRelease) return "Switch (" + PackageService.shellTargetVersion + ")";
                                                 return "Update";
                                             }
-                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease)
+                                            enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease || !BackendService.available)
                                             onClicked: PackageService.updateShell()
                                         }
                                     }
@@ -4300,28 +4303,18 @@ Item {
                                     }
                                 }
                                 SettingRow {
-                                    visible: PackageService.missingCoreDeps.length > 0 || !BackendService.available
+                                    visible: PackageService.missingCoreDeps.length > 0
                                     showDivider: true
                                     iconName: "alert-triangle"
-                                    title: PackageService.missingCoreDeps.length > 0
-                                        ? "Required Shell Packages Missing"
-                                        : "Core Backend Not Built"
+                                    title: "Required Shell Packages Missing"
                                     subtitle: PackageService.installingDeps
                                         ? ("Installing: " + PackageService.missingCorePkgs)
-                                        : (PackageService.buildingCoreBackends
-                                            ? "Building paithosh & paisho Rust backends..."
-                                            : (PackageService.depsError !== ""
-                                                ? PackageService.depsError
-                                                : (PackageService.missingCoreDeps.length > 0
-                                                    ? ("Mandatory dependencies missing (" + PackageService.missingCorePkgs + ")")
-                                                    : "Build mandatory paithosh Rust backend with cargo")))
+                                        : (PackageService.depsError !== ""
+                                            ? PackageService.depsError
+                                            : ("Mandatory dependencies missing (" + PackageService.missingCorePkgs + ")"))
                                     searchKeywords: "cargo rust paithosh hyprcursor required dependencies cursor packages install"
                                     CtrlBtn {
-                                        text: PackageService.installingDeps
-                                            ? "Installing..."
-                                            : (PackageService.buildingCoreBackends
-                                                ? "Building..."
-                                                : (PackageService.missingCoreDeps.length > 0 ? "Install Required" : "Build Backend"))
+                                        text: PackageService.installingDeps ? "Installing..." : "Install Required"
                                         enabled: !PackageService.installingDeps && !PackageService.buildingCoreBackends && !PackageService.shellUpdating
                                         onClicked: PackageService.installMissingCoreDeps()
                                     }

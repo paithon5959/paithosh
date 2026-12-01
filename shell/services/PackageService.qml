@@ -1496,7 +1496,9 @@ Singleton {
                     "if git -C \"$dir\" show-ref --verify --quiet \"refs/heads/${target_branch}\"; then git -C \"$dir\" checkout --quiet \"$target_branch\"; " +
                     "else git -C \"$dir\" checkout --quiet -b \"$target_branch\" \"$target\"; fi; " +
                 "fi; " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" merge --ff-only --quiet \"$target\"; " +
+                "if ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" merge --ff-only --quiet \"$target\" 2>/dev/null; then " +
+                    "git -C \"$dir\" reset --hard --quiet \"$target\"; " +
+                "fi; " +
             "fi; " +
             "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\n' \"$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD)\" \"$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo '')\" \"$(git -C \"$dir\" describe --tags --exact-match HEAD 2>/dev/null || echo '')\"; " +
             "if [ -f \"$dir/installer/lib/sync-hypr.sh\" ]; then " +
