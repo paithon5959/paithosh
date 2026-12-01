@@ -163,13 +163,15 @@ PanelWindow {
         }
         return items;
     }
-    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating || PackageService.buildingCoreBackends
+    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating || PackageService.buildingCoreBackends || SoftwareService.isBusy
     property real shownOsdVal: shellState.osdValue
     property real shownKdePct: KdeConnectService.transferActive
         ? KdeConnectService.transferProgress
-        : ((PackageService.shellUpdating || PackageService.buildingCoreBackends)
-            ? PackageService.shellUpdateProgress
-            : (updateRingActive ? PackageService.updateProgress : 0))
+        : (SoftwareService.isBusy
+            ? SoftwareService.busyProgress
+            : ((PackageService.shellUpdating || PackageService.buildingCoreBackends)
+                ? PackageService.shellUpdateProgress
+                : (updateRingActive ? PackageService.updateProgress : 0)))
 
     Behavior on shownOsdVal {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -608,7 +610,7 @@ PanelWindow {
             readonly property real pct: root.shownKdePct
             property color activeColor: KdeConnectService.transferActive
                 ? (KdeConnectService.sending ? Theme.accent : Theme.ok)
-                : Theme.info
+                : (SoftwareService.isBusy ? Theme.accent : Theme.info)
             readonly property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
 
             x: Theme.shaderPad + mainPill.x - pad

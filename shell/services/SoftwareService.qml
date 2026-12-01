@@ -33,8 +33,16 @@ Singleton {
     property string busyAction: "" // "" | "install" | "remove"
     property int busyProgress: 0
     property string busyStage: ""
+    property string busySpeed: ""
     property string lastError: ""
     property string lastMessage: ""
+    property bool authPromptOpen: false
+    property string authPromptTitle: "Administrator Password Required"
+    property string authPromptDesc: ""
+    property string authPromptActionLabel: "Authenticate"
+    property string authPromptError: ""
+    property var _pendingAuthOp: null
+    property var _lastAuthOp: null
     property int _searchSeq: 0
     property int _featuredSeq: 0
     property var _opCallbacks: []
@@ -146,7 +154,7 @@ Singleton {
         searchProc.running = true;
     }
 
-    function _runOp(action, source, id, extraArgs, onDone) {
+    function _runOp(action, source, id, extraArgs, onDone, opts) {
         if (!BackendService.ready) {
             if (typeof onDone === "function") onDone(false, "Backend not ready");
             return;
@@ -155,14 +163,43 @@ Singleton {
             if (typeof onDone === "function") onDone(false, "Another operation is already running");
             return;
         }
+        const needsPriv = (source === "system") || Boolean(opts && opts.needsPriv);
+        const sudoPassword = (opts && typeof opts.sudoPassword === "string") ? opts.sudoPassword : "";
+        if (needsPriv && sudoPassword === "") {
+            const mgr = (info && info.pkgMgr) ? info.pkgMgr : "package manager";
+            const verb = action === "install" ? "install" : "remove";
+            _pendingAuthOp = {
+                action: action,
+                source: source,
+                id: id,
+                extraArgs: (extraArgs || []).slice(),
+                onDone: onDone || null,
+                opts: Object.assign({}, opts || {})
+            };
+            authPromptTitle = "Administrator Password Required";
+            authPromptDesc = "Enter your sudo password to " + verb + " " + id + " via " + mgr + ".";
+            authPromptActionLabel = action === "install" ? "Authenticate & Install" : "Authenticate & Remove";
+            authPromptError = "";
+            authPromptOpen = true;
+            return;
+        }
         if (typeof onDone === "function") {
             _opCallbacks.push(onDone);
         }
+        _lastAuthOp = needsPriv ? {
+            action: action,
+            source: source,
+            id: id,
+            extraArgs: (extraArgs || []).slice(),
+            onDone: null,
+            opts: Object.assign({}, opts || {}, { sudoPassword: "" })
+        } : null;
         busyAction = action;
         busySource = source;
         busyId = id;
         busyProgress = 8;
         busyStage = (action === "install" ? "Installing " : "Removing ") + id + "...";
+        busySpeed = "";
         lastError = "";
         lastMessage = "";
         opProc.doneReceived = false;
@@ -171,7 +208,12 @@ Singleton {
         opProc.errBuf = "";
 
         const args = [action, "--source", source, id, "--repo", BackendService.repoRoot].concat(extraArgs || []);
+        if (sudoPassword !== "") {
+            args.push("--sudo-stdin");
+        }
         opProc.command = BackendService.cmd("software", args);
+        opProc.stdinEnabled = sudoPassword !== "";
+        opProc.pendingStdin = sudoPassword !== "" ? (sudoPassword + "\n") : "";
         opProc.running = false;
         opProc.running = true;
 
@@ -186,6 +228,33 @@ Singleton {
         });
     }
 
+    function cancelAuthPrompt() {
+        authPromptOpen = false;
+        authPromptError = "";
+        const pending = _pendingAuthOp;
+        _pendingAuthOp = null;
+        if (pending && typeof pending.onDone === "function") {
+            try { pending.onDone(false, "Authentication cancelled"); } catch (e) {}
+        }
+    }
+
+    function submitAuthPassword(password) {
+        if (!password || password.length === 0) {
+            authPromptError = "Password cannot be empty";
+            return;
+        }
+        const pending = _pendingAuthOp;
+        if (!pending) {
+            authPromptOpen = false;
+            return;
+        }
+        _pendingAuthOp = null;
+        authPromptOpen = false;
+        authPromptError = "";
+        const nextOpts = Object.assign({}, pending.opts || {}, { sudoPassword: password });
+        _runOp(pending.action, pending.source, pending.id, pending.extraArgs, pending.onDone, nextOpts);
+    }
+
     function installItem(source, id, opts, onDone) {
         const extra = [];
         if (opts && opts.noDeps) extra.push("--no-deps");
@@ -194,7 +263,7 @@ Singleton {
             extra.push("--origin");
             extra.push(String(opts.origin));
         }
-        _runOp("install", source, id, extra, onDone);
+        _runOp("install", source, id, extra, onDone, opts);
     }
 
     function removeItem(source, id, opts, onDone) {
@@ -203,7 +272,7 @@ Singleton {
         if (source === "modules") {
             ModuleService.onModuleUninstalled(id, ModuleApi.shellStateRef);
         }
-        _runOp("remove", source, id, extra, onDone);
+        _runOp("remove", source, id, extra, onDone, opts);
     }
 
     Process {
@@ -313,7 +382,16 @@ Singleton {
         property bool doneOk: false
         property string doneErr: ""
         property string errBuf: ""
+        property string pendingStdin: ""
         running: false
+
+        onRunningChanged: {
+            if (running && pendingStdin !== "") {
+                opProc.write(pendingStdin);
+                opProc.pendingStdin = "";
+                opProc.stdinEnabled = false;
+            }
+        }
 
         stdout: SplitParser {
             onRead: function(line) {
@@ -326,9 +404,15 @@ Singleton {
                         const txt = String(ev.text || root.busyStage);
                         root.busyProgress = pct;
                         root.busyStage = txt;
+                        if (typeof ev.speed === "string" && ev.speed !== "") {
+                            root.busySpeed = ev.speed;
+                        }
+                        const statusText = root.busySpeed !== ""
+                            ? (txt + " • " + root.busySpeed)
+                            : txt;
                         ModuleApi.setStatus("paithosh-software", {
                             icon: root.busyAction === "install" ? "download" : "trash",
-                            text: txt,
+                            text: statusText,
                             tone: "info",
                             progress: pct / 100.0,
                             onClick: function() {
@@ -356,12 +440,24 @@ Singleton {
             const err = opProc.doneReceived
                 ? opProc.doneErr
                 : ((opProc.errBuf || "").trim() || (ok ? "" : "Operation failed"));
+            const isBadPwd = !ok && /incorrect sudo password|incorrect password|sorry, try again/i.test(err);
 
             root.busyId = "";
             root.busySource = "";
             root.busyAction = "";
             root.busyProgress = ok ? 100 : 0;
             root.busyStage = "";
+            root.busySpeed = "";
+
+            if (isBadPwd && root._lastAuthOp) {
+                root._pendingAuthOp = root._lastAuthOp;
+                root._lastAuthOp = null;
+                root.authPromptError = "Incorrect sudo password. Please try again.";
+                root.authPromptOpen = true;
+                ModuleApi.clearStatus("paithosh-software");
+                return;
+            }
+            root._lastAuthOp = null;
 
             if (ok) {
                 const msg = (action === "install" ? "Installed " : "Removed ") + targetId;

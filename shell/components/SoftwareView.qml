@@ -157,7 +157,7 @@ FocusScope {
         const purge = modalPurgeData;
         modalOpen = false;
         if (kind === "deps") {
-            SoftwareService.installItem("modules", item.id, {}, null);
+            SoftwareService.installItem("modules", item.id, { needsPriv: true }, null);
         } else if (kind === "install") {
             SoftwareService.installItem(item.source || "flatpak", item.id, { origin: item.origin || "" }, null);
         } else if (kind === "remove") {
@@ -916,8 +916,10 @@ FocusScope {
 
                                     Text {
                                         visible: SoftwareService.isBusy
-                                        text: SoftwareService.busyProgress + "%"
-                                        color: Theme.info
+                                        text: SoftwareService.busySpeed !== ""
+                                            ? (SoftwareService.busySpeed + " • " + SoftwareService.busyProgress + "%")
+                                            : (SoftwareService.busyProgress + "%")
+                                        color: Theme.accent
                                         font.family: Theme.fontMono
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
@@ -949,9 +951,9 @@ FocusScope {
                                     Rectangle {
                                         height: parent.height
                                         radius: 2
-                                        color: Theme.info
+                                        color: Theme.accent
                                         width: parent.width * Math.max(0.05, Math.min(1.0, SoftwareService.busyProgress / 100.0))
-                                        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                     }
                                 }
                             }
@@ -1788,6 +1790,189 @@ FocusScope {
                         active: true
                         danger: root.modalKind === "remove"
                         onClicked: root.confirmModal()
+                    }
+                }
+            }
+        }
+    }
+
+    // Root-hoisted Sudo Password Dialog (Tier 5 in-app modal, z >= 80)
+    Item {
+        id: authModalOverlay
+        anchors.fill: parent
+        z: 95
+        opacity: SoftwareService.authPromptOpen ? 1.0 : 0.0
+        visible: opacity > 0.01
+
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+        Connections {
+            target: SoftwareService
+            function onAuthPromptOpenChanged() {
+                if (SoftwareService.authPromptOpen) {
+                    sudoPwdInput.text = "";
+                    sudoPwdInput.forceActiveFocus();
+                } else {
+                    sudoPwdInput.text = "";
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(0, 0, 0, 0.55)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: SoftwareService.cancelAuthPrompt()
+            }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(400, parent.width - 40)
+            implicitHeight: authModalCol.implicitHeight + 36
+            radius: 14
+            clip: true
+            color: Theme.surfaceBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+            scale: SoftwareService.authPromptOpen ? 1.0 : 0.94
+
+            Behavior on scale {
+                NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+            }
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: authModalCol
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        width: 34; height: 34; radius: 10
+                        color: Theme.surfaceRaised
+                        border.width: 1; border.color: Theme.borderSubtle
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "lock"
+                            iconSize: 16
+                            color: Theme.accent
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: SoftwareService.authPromptTitle
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 15
+                            font.weight: Font.Bold
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: SoftwareService.authPromptDesc
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    PillButton {
+                        iconName: "close"
+                        iconSize: 12
+                        subtle: true
+                        fixedWidth: 28
+                        fixedHeight: 28
+                        radius: 8
+                        onClicked: SoftwareService.cancelAuthPrompt()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 38
+                    radius: 9
+                    clip: true
+                    color: Theme.pillBg
+                    border.width: 1
+                    border.color: sudoPwdInput.activeFocus
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                        : Theme.borderSubtle
+
+                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 8
+
+                        AnimatedTextInput {
+                            id: sudoPwdInput
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            textColor: Theme.text
+                            echoMode: TextInput.Password
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            clip: true
+                            Keys.onReturnPressed: SoftwareService.submitAuthPassword(sudoPwdInput.text)
+                            Keys.onEnterPressed: SoftwareService.submitAuthPassword(sudoPwdInput.text)
+                            Keys.onEscapePressed: SoftwareService.cancelAuthPrompt()
+
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: "Enter sudo password..."
+                                color: Theme.textMuted
+                                font: sudoPwdInput.font
+                                visible: sudoPwdInput.text.length === 0
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: SoftwareService.authPromptError !== ""
+                    Layout.fillWidth: true
+                    text: SoftwareService.authPromptError
+                    color: Theme.dangerText
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    SoftBtn {
+                        text: "Cancel"
+                        onClicked: SoftwareService.cancelAuthPrompt()
+                    }
+
+                    SoftBtn {
+                        text: SoftwareService.authPromptActionLabel
+                        active: true
+                        onClicked: SoftwareService.submitAuthPassword(sudoPwdInput.text)
                     }
                 }
             }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -1648,12 +1648,17 @@ fn sanitize_search_query(q: &str) -> Result<String, String> {
 }
 
 fn emit_stage(pct: u8, text: &str) {
+    emit_stage_ex(pct, text, "");
+}
+
+fn emit_stage_ex(pct: u8, text: &str, speed: &str) {
     let mut out = io::stdout().lock();
-    let _ = writeln!(
-        out,
-        "{}",
+    let payload = if speed.is_empty() {
         json!({"type": "stage", "pct": pct, "text": text})
-    );
+    } else {
+        json!({"type": "stage", "pct": pct, "text": text, "speed": speed})
+    };
+    let _ = writeln!(out, "{payload}");
     let _ = out.flush();
 }
 
@@ -1714,9 +1719,173 @@ fn use_pkexec() -> bool {
     !is_root && !disabled
 }
 
-fn run_privileged_pkg_cmd(distro: &DistroInfo, install: bool, pkgs: &[String], base_pct: u8, span_pct: u8) -> Result<(), String> {
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek() {
+                Some(&'[') => {
+                    let _ = chars.next();
+                    for nc in chars.by_ref() {
+                        if ('@'..='~').contains(&nc) {
+                            break;
+                        }
+                    }
+                }
+                Some(&']') => {
+                    let _ = chars.next();
+                    while let Some(nc) = chars.next() {
+                        if nc == '\x07' {
+                            break;
+                        }
+                        if nc == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if !c.is_control() || c == ' ' || c == '\t' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn extract_speed(s: &str) -> Option<String> {
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    for (idx, tok) in toks.iter().enumerate() {
+        let clean = tok.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | '|' | ';'));
+        let lower = clean.to_lowercase();
+        if lower.ends_with("/s")
+            && (lower.contains("b/s") || lower.contains("ib/s"))
+        {
+            if clean.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                return Some(clean.to_string());
+            }
+            if idx > 0 {
+                let prev = toks[idx - 1].trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | '|'));
+                if prev.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                    return Some(format!("{prev} {clean}"));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn stream_progress_chunks<R: io::Read>(mut reader: R, base_pct: u8, span_pct: u8) {
+    let mut buf = [0u8; 512];
+    let mut pending = Vec::<u8>::new();
+    let mut line_count = 0u32;
+    let mut last_pct = base_pct;
+    let mut last_emit = std::time::Instant::now() - Duration::from_millis(200);
+    let max_pct = base_pct.saturating_add(span_pct).min(98);
+
+    let mut handle_chunk = |raw: &[u8]| {
+        let s = String::from_utf8_lossy(raw);
+        let clean = strip_ansi(&s);
+        let t = clean.trim();
+        if t.is_empty() {
+            return;
+        }
+        line_count = line_count.saturating_add(1);
+        let parsed_pct = extract_percent(t);
+        let speed = extract_speed(t).unwrap_or_default();
+        let next_pct = if let Some(p) = parsed_pct {
+            let scaled = base_pct.saturating_add(((p as f32 / 100.0) * (span_pct as f32)).round() as u8);
+            scaled.clamp(base_pct, max_pct)
+        } else {
+            let frac = ((line_count.min(20) as f32) / 20.0 * (span_pct as f32)) as u8;
+            base_pct.saturating_add(frac).min(max_pct).max(last_pct)
+        };
+        let pct_changed = next_pct != last_pct;
+        if !pct_changed && speed.is_empty() && last_emit.elapsed() < Duration::from_millis(90) {
+            return;
+        }
+        last_pct = next_pct;
+        last_emit = std::time::Instant::now();
+        let short = if t.chars().count() > 68 {
+            let cut: String = t.chars().take(65).collect();
+            format!("{cut}...")
+        } else {
+            t.to_string()
+        };
+        emit_stage_ex(next_pct, &short, &speed);
+    };
+
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                for &b in &buf[..n] {
+                    if b == b'\r' || b == b'\n' {
+                        if !pending.is_empty() {
+                            handle_chunk(&pending);
+                            pending.clear();
+                        }
+                    } else if pending.len() < 1024 {
+                        pending.push(b);
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if !pending.is_empty() {
+        handle_chunk(&pending);
+    }
+}
+
+fn open_pty_stdout() -> Option<(fs::File, fs::File)> {
+    use std::os::fd::FromRawFd;
+    let mut master: libc::c_int = -1;
+    let mut slave: libc::c_int = -1;
+    let mut ws = libc::winsize {
+        ws_row: 30,
+        ws_col: 120,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut ws,
+        )
+    };
+    if rc != 0 || master < 0 || slave < 0 {
+        return None;
+    }
+    unsafe {
+        Some((fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave)))
+    }
+}
+
+fn run_privileged_pkg_cmd(distro: &DistroInfo, install: bool, pkgs: &[String], base_pct: u8, span_pct: u8, sudo_stdin: bool) -> Result<(), String> {
     let (tool, args) = build_pkg_action_args(distro, install, pkgs)?;
-    let mut cmd = if use_pkexec() {
+    let is_root = unsafe { libc::geteuid() } == 0;
+    let mut sudo_pw = String::new();
+    let mut cmd = if !is_root && sudo_stdin {
+        if util::which("sudo").is_none() {
+            return Err("sudo is not installed for privileged package operation".to_string());
+        }
+        let mut line = String::new();
+        let _ = io::stdin().read_line(&mut line);
+        sudo_pw = line.trim_end_matches(&['\r', '\n'][..]).to_string();
+        if sudo_pw.is_empty() {
+            return Err("Incorrect sudo password".to_string());
+        }
+        let mut c = Command::new("sudo");
+        c.args(["-S", "-k", "-p", ""]).arg(&tool).args(&args);
+        c
+    } else if use_pkexec() {
         if util::which("pkexec").is_none() {
             return Err("pkexec is not installed for privileged package operation".to_string());
         }
@@ -1743,10 +1912,28 @@ fn run_privileged_pkg_cmd(distro: &DistroInfo, install: bool, pkgs: &[String], b
         ),
     );
 
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    if !sudo_pw.is_empty() {
+        cmd.stdin(Stdio::piped());
+    }
+    let pty_master = if let Some((master, slave)) = open_pty_stdout() {
+        cmd.stdout(Stdio::from(slave));
+        Some(master)
+    } else {
+        cmd.stdout(Stdio::piped());
+        None
+    };
+    cmd.stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to launch {tool}: {e}"))?;
+    drop(cmd);
+
+    if !sudo_pw.is_empty()
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        let _ = writeln!(stdin, "{sudo_pw}");
+        let _ = stdin.flush();
+    }
 
     let stderr_handle = child.stderr.take().map(|err| {
         thread::spawn(move || {
@@ -1757,24 +1944,10 @@ fn run_privileged_pkg_cmd(distro: &DistroInfo, install: bool, pkgs: &[String], b
         })
     });
 
-    if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
-        let mut line_count = 0u32;
-        for line in reader.lines().map_while(Result::ok) {
-            line_count = line_count.saturating_add(1);
-            let t = line.trim();
-            if t.is_empty() {
-                continue;
-            }
-            let frac = ((line_count.min(20) as f32) / 20.0 * (span_pct as f32)) as u8;
-            let pct = base_pct.saturating_add(frac).min(base_pct.saturating_add(span_pct));
-            let short = if t.len() > 68 {
-                format!("{}...", &t[..65])
-            } else {
-                t.to_string()
-            };
-            emit_stage(pct, &short);
-        }
+    if let Some(master) = pty_master {
+        stream_progress_chunks(master, base_pct, span_pct);
+    } else if let Some(stdout) = child.stdout.take() {
+        stream_progress_chunks(stdout, base_pct, span_pct);
     }
 
     let status = child
@@ -1785,6 +1958,14 @@ fn run_privileged_pkg_cmd(distro: &DistroInfo, install: bool, pkgs: &[String], b
         .unwrap_or_default();
 
     if !status.success() {
+        let lower_err = err_txt.to_lowercase();
+        if !sudo_pw.is_empty()
+            && (lower_err.contains("incorrect password")
+                || lower_err.contains("sorry, try again")
+                || lower_err.contains("authentication failure"))
+        {
+            return Err("Incorrect sudo password".to_string());
+        }
         let msg = err_txt
             .lines()
             .rev()
@@ -1929,25 +2110,7 @@ fn run_flatpak_stream(args: &[&str], label: &str) -> Result<(), String> {
     });
 
     if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
-        let mut last_pct = 15u8;
-        for line in reader.lines().map_while(Result::ok) {
-            let t = line.trim();
-            if t.is_empty() {
-                continue;
-            }
-            if let Some(pct) = extract_percent(t) {
-                last_pct = pct.clamp(15, 95);
-            } else {
-                last_pct = (last_pct + 5).min(90);
-            }
-            let short = if t.len() > 68 {
-                format!("{}...", &t[..65])
-            } else {
-                t.to_string()
-            };
-            emit_stage(last_pct, &short);
-        }
+        stream_progress_chunks(stdout, 15, 80);
     }
 
     let status = child
@@ -2311,6 +2474,7 @@ fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 
     let mut origin = String::new();
     let mut no_deps = false;
     let mut force_user = false;
+    let mut sudo_stdin = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -2328,6 +2492,10 @@ fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 
             }
             "--user" => {
                 force_user = true;
+                i += 1;
+            }
+            "--sudo-stdin" => {
+                sudo_stdin = true;
                 i += 1;
             }
             val if id.is_empty() && !val.starts_with("--") => {
@@ -2358,7 +2526,7 @@ fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 
                     Some(entry) => {
                         emit_stage(10, &format!("Checking dependencies for {}...", entry.name));
                         let dep_res = if !no_deps && !entry.missing_packages.is_empty() {
-                            run_privileged_pkg_cmd(&distro, true, &entry.missing_packages, 20, 50)
+                            run_privileged_pkg_cmd(&distro, true, &entry.missing_packages, 20, 50, sudo_stdin)
                         } else {
                             Ok(())
                         };
@@ -2400,7 +2568,7 @@ fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 
             if !is_valid_pkg_name(&id) {
                 Err(format!("invalid package name '{id}'"))
             } else {
-                run_privileged_pkg_cmd(&distro, true, &[id.clone()], 15, 80)
+                run_privileged_pkg_cmd(&distro, true, &[id.clone()], 15, 80, sudo_stdin)
             }
         }
         other => Err(format!("unknown source '{other}'")),
@@ -2422,6 +2590,7 @@ fn action_remove(args: &[String], runtime_dir: &Path) -> i32 {
     let mut source = String::new();
     let mut id = String::new();
     let mut purge_data = false;
+    let mut sudo_stdin = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -2431,6 +2600,10 @@ fn action_remove(args: &[String], runtime_dir: &Path) -> i32 {
             }
             "--purge-data" => {
                 purge_data = true;
+                i += 1;
+            }
+            "--sudo-stdin" => {
+                sudo_stdin = true;
                 i += 1;
             }
             val if id.is_empty() && !val.starts_with("--") => {
@@ -2468,7 +2641,7 @@ fn action_remove(args: &[String], runtime_dir: &Path) -> i32 {
             if !is_valid_pkg_name(&id) {
                 Err(format!("invalid package name '{id}'"))
             } else {
-                run_privileged_pkg_cmd(&distro, false, &[id.clone()], 15, 80)
+                run_privileged_pkg_cmd(&distro, false, &[id.clone()], 15, 80, sudo_stdin)
             }
         }
         other => Err(format!("unknown source '{other}'")),
@@ -2493,6 +2666,10 @@ fn self_test() -> i32 {
     assert!(!is_valid_module_id("../evil"));
     assert!(!is_valid_module_id(""));
     assert!(is_safe_rel_path("MusicView.qml", false));
+    assert_eq!(strip_ansi("\x1b[32m45%\x1b[0m"), "45%");
+    assert_eq!(extract_percent("[1/3] Downloading foo 42% | 12.4 MiB/s"), Some(42));
+    assert_eq!(extract_speed("[1/3] Downloading foo 42% | 12.4 MiB/s").as_deref(), Some("12.4 MiB/s"));
+    assert_eq!(extract_speed("Downloading 850kB/s (60%)").as_deref(), Some("850kB/s"));
     assert!(!is_safe_rel_path("../secret", false));
     assert!(!is_safe_rel_path("/etc/passwd", false));
     assert!(is_valid_pkg_name("ffmpeg-free"));
