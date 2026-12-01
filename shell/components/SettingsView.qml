@@ -3660,6 +3660,7 @@ Item {
                                             return isRelease ? "Checking GitHub releases for shell updates..." : "Checking main branch for shell updates...";
                                         }
                                         if (PackageService.shellUpdating) {
+                                            if (PackageService.shellUpdateStage !== "") return PackageService.shellUpdateStage;
                                             return isRelease ? "Switching to latest release and reloading shell..." : "Pulling latest changes from main and reloading shell...";
                                         }
                                         if (PackageService.shellUpdateError !== "") return PackageService.shellUpdateError;
@@ -3708,6 +3709,61 @@ Item {
                                             }
                                             enabled: !PackageService.shellChecking && !PackageService.shellUpdating && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease)
                                             onClicked: PackageService.updateShell()
+                                        }
+                                    }
+                                }
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 14
+                                    Layout.rightMargin: 14
+                                    implicitHeight: PackageService.shellUpdating ? 32 : 0
+                                    opacity: PackageService.shellUpdating ? 1.0 : 0.0
+                                    visible: implicitHeight > 0.5 || opacity > 0.01
+                                    clip: true
+                                    Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                    ColumnLayout {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 5
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: PackageService.shellUpdateStage !== "" ? PackageService.shellUpdateStage : "Updating Paithosh Shell..."
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                text: PackageService.shellUpdateProgress + "%"
+                                                color: Theme.accent
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            height: 5
+                                            radius: 3
+                                            color: Theme.cardBg
+                                            clip: true
+
+                                            Rectangle {
+                                                height: parent.height
+                                                width: parent.width * Math.max(0.04, Math.min(1.0, PackageService.shellUpdateProgress / 100.0))
+                                                radius: 3
+                                                color: Theme.accent
+                                                Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                            }
                                         }
                                     }
                                 }

@@ -38,6 +38,8 @@ Singleton {
     property string shellUpdateStream: "main"
     property bool shellChecking: false
     property bool shellUpdating: false
+    property int shellUpdateProgress: 0
+    property string shellUpdateStage: ""
     property bool shellCheckedOnce: false
     property int shellUpdateBehind: 0
     property int shellUpdateAhead: 0
@@ -94,7 +96,7 @@ Singleton {
         if (backingUpBeforeUpdate) return "Pre-update snapshot...";
         if (updating) return "Updating " + selectedCount + (selectedCount === 1 ? " pkg" : " pkgs") + (updateProgress > 0 ? (" " + updateProgress + "%") : "...");
         if (cleaningCache) return "Cleaning cache... " + cleanCacheProgress + "%";
-        if (shellUpdating) return "Updating shell...";
+        if (shellUpdating) return (shellUpdateStage !== "" ? shellUpdateStage : "Updating shell...") + (shellUpdateProgress > 0 ? (" " + shellUpdateProgress + "%") : "");
         if (hyprSyncing) return "Syncing Hyprland...";
         if (installingDeps) return "Installing required packages...";
         if (otdBusy) return otdInstalled ? "Updating tablet driver..." : "Installing tablet driver...";
@@ -923,10 +925,11 @@ Singleton {
     function updateShell() {
         if (shellChecking || shellUpdating || hyprSyncing) return;
         shellUpdating = true;
+        shellUpdateProgress = 5;
+        shellUpdateStage = "Checking repository...";
         shellUpdateError = "";
         shellUpdateProc.outBuf = "";
         shellUpdateProc.errBuf = "";
-        shellUpdateProc._stdoutDone = false;
         shellUpdateProc._stderrDone = false;
         shellUpdateProc._exited = false;
         shellUpdateProc._exitCode = -1;
@@ -1384,16 +1387,17 @@ Singleton {
         id: shellUpdateProc
         property string outBuf: ""
         property string errBuf: ""
-        property bool _stdoutDone: false
         property bool _stderrDone: false
         property bool _exited: false
         property int _exitCode: -1
 
         function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
+            if (!_stderrDone || !_exited) return;
             _exited = false;
-            root.shellUpdating = false;
             if (_exitCode === 0) {
+                root.shellUpdateProgress = 100;
+                root.shellUpdateStage = "Reloading Paithosh Shell...";
+                root.shellUpdating = false;
                 const lines = (outBuf || "").trim().split("\n");
                 let hyprSyncWarn = false;
                 let needsCargo = false;
@@ -1450,6 +1454,9 @@ Singleton {
                     }
                 });
             } else {
+                root.shellUpdating = false;
+                root.shellUpdateProgress = 0;
+                root.shellUpdateStage = "";
                 const parsedErr = root.extractShellError(errBuf);
                 root.shellUpdateError = parsedErr !== "" ? parsedErr : (root.shellUpdateStream === "release" ? "Release checkout failed" : "Fast-forward pull failed");
                 root.triggerStatusEvent("Shell update failed", "danger", true);
@@ -1459,6 +1466,7 @@ Singleton {
         command: [
             "sh", "-c",
             "set -eu; dir=\"$1\"; stream=\"${2:-main}\"; " +
+            "printf 'STAGE|10|Checking repository...\\n'; " +
             "git -C \"$dir\" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo 'Not a git repository' >&2; exit 1; }; " +
             "git -C \"$dir\" checkout -- sddm/paithosh/theme.conf 2>/dev/null || true; " +
             "if ! git -C \"$dir\" diff --quiet || ! git -C \"$dir\" diff --cached --quiet; then " +
@@ -1466,6 +1474,7 @@ Singleton {
             "branch=$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || true); " +
             "remote=$(git -C \"$dir\" config \"branch.${branch}.remote\" 2>/dev/null || echo origin); " +
             "git -C \"$dir\" remote get-url \"$remote\" >/dev/null 2>&1 || remote=origin; " +
+            "printf 'STAGE|25|Fetching latest changes...\\n'; " +
             "if [ \"$(git -C \"$dir\" rev-parse --is-shallow-repository 2>/dev/null || echo false)\" = \"true\" ]; then " +
                 "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --quiet \"$remote\" 2>/dev/null || true; " +
             "fi; " +
@@ -1474,6 +1483,7 @@ Singleton {
                 "latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -n \"$latest_tag\" ] || { echo 'error: No release tags found in repository' >&2; exit 1; }; " +
+                "printf 'STAGE|45|Switching to release %s...\\n' \"$latest_tag\"; " +
                 "git -C \"$dir\" checkout --quiet \"$latest_tag\"; " +
             "else " +
                 "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --quiet \"$remote\"; " +
@@ -1481,6 +1491,7 @@ Singleton {
                 "elif git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then target=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || echo \"${remote}/master\"); target_branch=\"${target#*/}\"; " +
                 "elif git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target_branch=master; target=\"${remote}/master\"; " +
                 "else echo \"error: Remote main branch not found on $remote\" >&2; exit 1; fi; " +
+                "printf 'STAGE|45|Applying updates...\\n'; " +
                 "if [ \"$branch\" != \"$target_branch\" ]; then " +
                     "if git -C \"$dir\" show-ref --verify --quiet \"refs/heads/${target_branch}\"; then git -C \"$dir\" checkout --quiet \"$target_branch\"; " +
                     "else git -C \"$dir\" checkout --quiet -b \"$target_branch\" \"$target\"; fi; " +
@@ -1489,6 +1500,7 @@ Singleton {
             "fi; " +
             "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\n' \"$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD)\" \"$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo '')\" \"$(git -C \"$dir\" describe --tags --exact-match HEAD 2>/dev/null || echo '')\"; " +
             "if [ -f \"$dir/installer/lib/sync-hypr.sh\" ]; then " +
+            "printf 'STAGE|60|Syncing Hyprland config...\\n'; " +
             "bash \"$dir/installer/lib/sync-hypr.sh\" --repo-root \"$dir\" --mode update || echo 'HYPR_SYNC_WARN=1'; fi; " +
             "if command -v cargo >/dev/null 2>&1; then " +
             "  if [ -f \"$dir/paisho/Cargo.toml\" ]; then " +
@@ -1496,6 +1508,7 @@ Singleton {
             "    need_build=0; " +
             "    if [ ! -x \"$pbin\" ] || [ -n \"$(find \"$dir/paisho/src\" \"$dir/paisho/Cargo.toml\" -newer \"$pbin\" 2>/dev/null | head -n1)\" ]; then need_build=1; fi; " +
             "    if [ \"$need_build\" = \"1\" ]; then " +
+            "      printf 'STAGE|70|Building session supervisor...\\n'; " +
             "      if cargo build --release --manifest-path \"$dir/paisho/Cargo.toml\" >/dev/null 2>&1; then " +
             "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$pbin\" \"$HOME/.local/bin/paisho\"; " +
             "      else echo 'PAISHO_BUILD_WARN=1'; fi; " +
@@ -1506,6 +1519,7 @@ Singleton {
             "    need_bbuild=0; " +
             "    if [ ! -x \"$bbin\" ] || [ -n \"$(find \"$dir/backend/src\" \"$dir/backend/Cargo.toml\" -newer \"$bbin\" 2>/dev/null | head -n1)\" ]; then need_bbuild=1; fi; " +
             "    if [ \"$need_bbuild\" = \"1\" ]; then " +
+            "      printf 'STAGE|78|Building core backend...\\n'; " +
             "      if cargo build --release --manifest-path \"$dir/backend/Cargo.toml\" >/dev/null 2>&1; then " +
             "        mkdir -p \"$HOME/.local/bin\" && ln -sf \"$bbin\" \"$HOME/.local/bin/paithosh\"; " +
             "      else echo 'PAITHOSH_BUILD_WARN=1'; fi; " +
@@ -1515,20 +1529,35 @@ Singleton {
             "  echo 'NEEDS_CARGO=1'; " +
             "fi; " +
             "if [ -d \"$dir/sddm/paithosh\" ] && [ -d /usr/share/sddm/themes/paithosh ]; then " +
-            "  if [ -w /usr/share/sddm/themes/paithosh ]; then " +
-            "    cp -r \"$dir/sddm/paithosh/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml; " +
-            "  elif command -v pkexec >/dev/null 2>&1; then " +
-            "    pkexec sh -c 'cp -r \"$1/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml && chmod -R a+rX /usr/share/sddm/themes/paithosh && (command -v restorecon >/dev/null 2>&1 && restorecon -RF /usr/share/sddm/themes/paithosh || true)' sh \"$dir/sddm/paithosh\" || echo 'SDDM_SYNC_WARN=1'; " +
+            "  if ! diff -rq -x PreviewHarness.qml -x theme.conf \"$dir/sddm/paithosh\" /usr/share/sddm/themes/paithosh >/dev/null 2>&1; then " +
+            "    printf 'STAGE|92|Syncing login theme...\\n'; " +
+            "    if [ -w /usr/share/sddm/themes/paithosh ]; then " +
+            "      cp -r \"$dir/sddm/paithosh/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml; " +
+            "    elif command -v pkexec >/dev/null 2>&1; then " +
+            "      timeout 45 pkexec sh -c 'cp -r \"$1/.\" /usr/share/sddm/themes/paithosh/ && rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml && chmod -R a+rX /usr/share/sddm/themes/paithosh && (command -v restorecon >/dev/null 2>&1 && restorecon -RF /usr/share/sddm/themes/paithosh || true)' sh \"$dir/sddm/paithosh\" || echo 'SDDM_SYNC_WARN=1'; " +
+            "    fi; " +
             "  fi; " +
             "  if [ -x \"$dir/backend/target/release/paithosh\" ]; then \"$dir/backend/target/release/paithosh\" sync-sddm || true; fi; " +
-            "fi",
+            "fi; " +
+            "printf 'STAGE|98|Finalizing update...\\n'",
             "sh", root.shellProjectRoot, root.shellUpdateStream
         ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                shellUpdateProc.outBuf = text || "";
-                shellUpdateProc._stdoutDone = true;
-                shellUpdateProc.tryFinish();
+        stdout: SplitParser {
+            onRead: (line) => {
+                const s = String(line || "").trim();
+                if (!s) return;
+                if (s.startsWith("STAGE|")) {
+                    const parts = s.split("|");
+                    const pct = Math.max(0, Math.min(100, parseInt(parts[1], 10) || 0));
+                    const label = parts.slice(2).join("|").trim();
+                    root.shellUpdateProgress = Math.max(root.shellUpdateProgress, pct);
+                    if (label !== "") {
+                        root.shellUpdateStage = label;
+                        root.triggerStatusEvent(label + " (" + root.shellUpdateProgress + "%)", "info", false);
+                    }
+                    return;
+                }
+                shellUpdateProc.outBuf += (shellUpdateProc.outBuf !== "" ? "\n" : "") + s;
             }
         }
         stderr: StdioCollector {

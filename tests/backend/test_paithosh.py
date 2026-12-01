@@ -183,6 +183,9 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertIn("backend/Cargo.toml", upd_sh)
         self.assertIn("backend/Cargo.toml", build_sh)
         self.assertIn("sddm/paithosh/theme.conf", upd_sh)
+        self.assertIn("STAGE|10|", upd_sh)
+        self.assertIn("diff -rq -x PreviewHarness.qml -x theme.conf", upd_sh)
+        self.assertIn("timeout 45 pkexec", upd_sh)
 
         # Running nativeBuildProc without cargo in PATH must fail cleanly with explicit error
         with tempfile.TemporaryDirectory() as td:

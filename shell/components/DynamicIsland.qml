@@ -158,11 +158,13 @@ PanelWindow {
         }
         return items;
     }
-    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending
+    readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating
     property real shownOsdVal: shellState.osdValue
     property real shownKdePct: KdeConnectService.transferActive
         ? KdeConnectService.transferProgress
-        : (updateRingActive ? PackageService.updateProgress : 0)
+        : (PackageService.shellUpdating
+            ? PackageService.shellUpdateProgress
+            : (updateRingActive ? PackageService.updateProgress : 0))
 
     Behavior on shownOsdVal {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
