@@ -41,6 +41,17 @@ Singleton {
     property real penPressure: 0.0
     property var penButtons: []
 
+    // Analyze Area (in-memory pen trail + 64x40 heatmap; persists across Settings close while recording)
+    property bool analyzeRecording: false
+    property int analyzeSampleCount: 0
+    property int analyzeRevision: 0
+    readonly property int analyzeGridCols: 64
+    readonly property int analyzeGridRows: 40
+    property var analyzeGrid: []
+    property int analyzeMaxBin: 0
+    property var analyzeTrail: []
+    property var analyzeBounds: null
+
     // Plugins & Filter metadata
     property var installedPlugins: []
     property var filterSchemas: ({})
@@ -332,7 +343,104 @@ Singleton {
         }
     }
 
+    function startAnalyze() {
+        if (analyzeRecording) return;
+        analyzeRecording = true;
+        acquirePenWatch();
+    }
+
+    function stopAnalyze() {
+        if (!analyzeRecording) return;
+        analyzeRecording = false;
+        _recomputeAnalyzeBounds();
+        analyzeRevision += 1;
+        releasePenWatch();
+    }
+
+    function clearAnalyze() {
+        analyzeGrid = [];
+        analyzeMaxBin = 0;
+        analyzeTrail = [];
+        analyzeSampleCount = 0;
+        analyzeBounds = null;
+        analyzeRevision += 1;
+    }
+
+    function _recomputeAnalyzeBounds() {
+        const cols = analyzeGridCols;
+        const rows = analyzeGridRows;
+        if (analyzeSampleCount < 120 || analyzeGrid.length !== cols * rows) {
+            analyzeBounds = null;
+            return;
+        }
+        const xHist = new Array(cols).fill(0);
+        const yHist = new Array(rows).fill(0);
+        let total = 0;
+        for (let r = 0; r < rows; ++r) {
+            const rowOff = r * cols;
+            for (let c = 0; c < cols; ++c) {
+                const v = analyzeGrid[rowOff + c] || 0;
+                if (v > 0) {
+                    xHist[c] += v;
+                    yHist[r] += v;
+                    total += v;
+                }
+            }
+        }
+        if (total <= 0) {
+            analyzeBounds = null;
+            return;
+        }
+        const loTarget = total * 0.05;
+        const hiTarget = total * 0.95;
+        function pctRange(hist, n) {
+            let acc = 0, lo = 0, hi = n - 1, loSet = false;
+            for (let i = 0; i < n; ++i) {
+                acc += hist[i];
+                if (!loSet && acc >= loTarget) { lo = i; loSet = true; }
+                if (acc >= hiTarget) { hi = i; break; }
+            }
+            return [lo / n, (hi + 1) / n];
+        }
+        const xr = pctRange(xHist, cols);
+        const yr = pctRange(yHist, rows);
+        analyzeBounds = { minX: xr[0], maxX: xr[1], minY: yr[0], maxY: yr[1] };
+    }
+
+    function _recordPenSample(nx, ny, prevActive) {
+        const cols = analyzeGridCols;
+        const rows = analyzeGridRows;
+        if (analyzeGrid.length !== cols * rows) {
+            analyzeGrid = new Array(cols * rows).fill(0);
+        }
+        const cx = Math.max(0, Math.min(1, nx));
+        const cy = Math.max(0, Math.min(1, ny));
+        const col = Math.min(cols - 1, Math.floor(cx * cols));
+        const row = Math.min(rows - 1, Math.floor(cy * rows));
+        const idx = row * cols + col;
+        const nextBin = (analyzeGrid[idx] || 0) + 1;
+        analyzeGrid[idx] = nextBin;
+        if (nextBin > analyzeMaxBin) analyzeMaxBin = nextBin;
+
+        // ponytail: 1500-point trail cap, raise or decimate if longer trails are requested
+        const trail = analyzeTrail;
+        const last = trail.length > 0 ? trail[trail.length - 1] : null;
+        const dx = last ? (cx - last.x) : 1;
+        const dy = last ? (cy - last.y) : 1;
+        if (!prevActive || !last || (dx * dx + dy * dy) >= 0.000004) {
+            trail.push({ x: cx, y: cy, brk: !prevActive });
+            if (trail.length > 1500) trail.shift();
+        }
+
+        analyzeSampleCount += 1;
+        if (analyzeSampleCount >= 120 && (analyzeSampleCount === 120 || analyzeSampleCount % 30 === 0)) {
+            _recomputeAnalyzeBounds();
+        }
+        analyzeRevision += 1;
+    }
+
     Component.onDestruction: {
+        analyzeRecording = false;
         _penWatchCount = 0;
         _hotplugWatchCount = 0;
         watchingPen = false;
@@ -702,18 +810,25 @@ Singleton {
     Process {
         id: watchProc
         running: false
+        stdinEnabled: true
         stdout: SplitParser {
             onRead: (line) => {
                 const s = (line || "").trim();
                 if (!s) return;
                 try {
                     const ev = JSON.parse(s);
+                    const prevActive = root.penActive;
                     root.penActive = Boolean(ev.active);
                     if (ev.active) {
-                        root.penNormX = Number(ev.normX || 0);
-                        root.penNormY = Number(ev.normY || 0);
+                        const nx = Number(ev.normX || 0);
+                        const ny = Number(ev.normY || 0);
+                        root.penNormX = nx;
+                        root.penNormY = ny;
                         root.penPressure = Number(ev.pressure || 0);
                         root.penButtons = Array.isArray(ev.buttons) ? ev.buttons : [];
+                        if (root.analyzeRecording) {
+                            root._recordPenSample(nx, ny, prevActive);
+                        }
                     }
                 } catch (e) {}
             }

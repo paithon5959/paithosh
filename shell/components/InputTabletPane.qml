@@ -28,6 +28,8 @@ ColumnLayout {
     property string profileNameInput: "osu-default"
     property bool pasteImportOpen: false
     property string pasteImportText: ""
+    property bool showOsuPlayfield: false
+    property bool analyzePanelOpen: TabletService.analyzeRecording || TabletService.analyzeSampleCount > 0
 
     readonly property var draftProfile: TabletService.activeProfile()
     readonly property var draftTabletInfo: TabletService.activeTablet()
@@ -411,6 +413,52 @@ ColumnLayout {
         ColumnLayout { id: tcCol; width: parent.width; spacing: 0 }
     }
 
+    component MiniTickBox: Item {
+        id: mtb
+        property bool checked: false
+        property string label: ""
+        signal toggled(bool nextVal)
+        implicitWidth: mtbRow.implicitWidth
+        implicitHeight: 24
+
+        RowLayout {
+            id: mtbRow
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 7
+            Rectangle {
+                width: 18; height: 18; radius: 5
+                color: mtb.checked ? Theme.accent : (mtbMouse.containsMouse ? Theme.cardHover : "transparent")
+                border.width: 1
+                border.color: mtb.checked ? Theme.accent : (mtbMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Theme.textMuted)
+                scale: mtbMouse.pressed ? 0.92 : 1.0
+                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    visible: mtb.checked
+                    sourceName: "check"
+                    iconSize: 11
+                    color: Theme.accentFg
+                }
+            }
+            Text {
+                text: mtb.label
+                color: mtb.checked ? Theme.text : Theme.textSub
+                font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            }
+        }
+        MouseArea {
+            id: mtbMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mtb.toggled(!mtb.checked)
+        }
+    }
+
     component MiniNumBox: Rectangle {
         id: mnb
         property string label: ""
@@ -760,20 +808,20 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: 236
                     height: 236
-                    radius: 14; clip: true
+                    radius: 8; clip: true
                     color: Theme.pillBg
                     border.width: 1; border.color: Theme.borderSubtle
 
                     // Rounded Physical Tablet Hardware Bezel
                     Rectangle {
                         id: tabletBezel
-                        readonly property real scaleFactor: Math.min((parent.width - 56) / Math.max(1, root.tabletPhysW), (parent.height - 44) / Math.max(1, root.tabletPhysH))
+                        readonly property real scaleFactor: Math.min((parent.width - 52) / Math.max(1, root.tabletPhysW), (parent.height - 38) / Math.max(1, root.tabletPhysH))
                         readonly property real surfW: Math.max(96, root.tabletPhysW * scaleFactor)
                         readonly property real surfH: Math.max(60, root.tabletPhysH * scaleFactor)
-                        width: surfW + 28
-                        height: surfH + 22
+                        width: surfW + 24
+                        height: surfH + 16
                         anchors.centerIn: parent
-                        radius: 18
+                        radius: 16
                         color: Theme.cardBg
                         border.width: 1.5
                         border.color: TabletService.penActive
@@ -784,13 +832,13 @@ ColumnLayout {
                         // Subtle Tablet Side Status LED
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left; anchors.leftMargin: 5
+                            anchors.left: parent.left; anchors.leftMargin: 4
                             width: 4; height: 18; radius: 2
                             color: TabletService.penActive ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
 
-                        // Aspect-fitted physical tablet active digitizer surface (concentric radius: 11)
+                        // Aspect-fitted physical tablet active digitizer surface (concentric radius: 8 = 16 - 8)
                         Item {
                             id: tabletSurface
                             readonly property real scaleFactor: tabletBezel.scaleFactor
@@ -802,7 +850,7 @@ ColumnLayout {
                             // Clipped rounded surface fill + subtle reference micro-grid
                             Rectangle {
                                 anchors.fill: parent
-                                radius: 11
+                                radius: 8
                                 color: Theme.surfaceRaised
                                 border.width: 1
                                 border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.20)
@@ -900,23 +948,58 @@ ColumnLayout {
                             y: ay - height / 2
                             rotation: Number(root.tabArea.Rotation || 0)
                             radius: Math.max(4, Math.min(8, width * 0.16, height * 0.16))
+                            readonly property real cornerInset: radius * (1 - Math.SQRT1_2)
                             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, dragAreaMouse.containsMouse || dragAreaMouse.pressed ? 0.26 : 0.17)
                             border.width: 1.5
                             border.color: Theme.accent
                             Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
+                            // Optional osu! Playfield Guide (4:3 aspect at 80% height, centered in areaBox)
+                            Rectangle {
+                                id: osuPlayfieldGuide
+                                readonly property real playH: Math.min(areaBox.height * 0.8, areaBox.width * 0.8 * 0.75)
+                                readonly property real playW: playH * (4.0 / 3.0)
+                                anchors.centerIn: parent
+                                width: Math.max(8, playW)
+                                height: Math.max(6, playH)
+                                radius: Math.max(4, Math.min(areaBox.radius - 2, width * 0.14, height * 0.14))
+                                clip: true
+                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.055)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.50)
+                                opacity: root.showOsuPlayfield ? 1.0 : 0.0
+                                scale: root.showOsuPlayfield ? 1.0 : 0.94
+                                visible: opacity > 0.01
+                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                Text {
+                                    anchors.top: parent.top; anchors.left: parent.left
+                                    anchors.topMargin: 3; anchors.leftMargin: 5
+                                    visible: parent.width > 34 && parent.height > 20
+                                    text: "osu!"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Medium
+                                }
+                            }
+
                             // Center crosshair & metrics
                             Column {
                                 anchors.centerIn: parent
+                                width: Math.max(0, areaBox.width - 12)
                                 spacing: 1
                                 Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     visible: areaBox.width > 54 && areaBox.height > 26
                                     text: root._fmtExact(root.tabArea.Width, 4) + " × " + root._fmtExact(root.tabArea.Height, 4) + " mm"
                                     color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
                                 }
                                 Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     visible: areaBox.width > 54 && areaBox.height > 38
                                     text: (Number(root.tabArea.Width || 1) / Math.max(0.1, Number(root.tabArea.Height || 1))).toFixed(4)
                                     color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 8
@@ -950,7 +1033,7 @@ ColumnLayout {
                                 }
                             }
 
-                            // 4 Corner Resize Handles
+                            // 4 Invisible Corner Resize Hitboxes
                             Repeater {
                                 model: [
                                     { sx: -1, sy: -1, ax: 0, ay: 0, cur: Qt.SizeFDiagCursor },
@@ -958,19 +1041,15 @@ ColumnLayout {
                                     { sx: -1, sy:  1, ax: 0, ay: 1, cur: Qt.SizeBDiagCursor },
                                     { sx:  1, sy:  1, ax: 1, ay: 1, cur: Qt.SizeFDiagCursor }
                                 ]
-                                delegate: Rectangle {
+                                delegate: Item {
                                     required property var modelData
-                                    width: 10; height: 10; radius: 5
-                                    x: modelData.ax * areaBox.width - width / 2
-                                    y: modelData.ay * areaBox.height - height / 2
-                                    color: Theme.text
-                                    border.width: 1.5; border.color: Theme.accent
-                                    scale: hMouse.pressed ? 1.25 : (hMouse.containsMouse ? 1.12 : 1.0)
-                                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+                                    width: 14; height: 14
+                                    x: modelData.ax * areaBox.width - modelData.sx * areaBox.cornerInset - width / 2
+                                    y: modelData.ay * areaBox.height - modelData.sy * areaBox.cornerInset - height / 2
 
                                     MouseArea {
                                         id: hMouse
-                                        anchors.fill: parent; anchors.margins: -3
+                                        anchors.fill: parent
                                         hoverEnabled: true; cursorShape: modelData.cur
                                         property real startPxX: 0
                                         property real startPxY: 0
@@ -1003,6 +1082,144 @@ ColumnLayout {
                             }
                         }
 
+                        // Analyze Area Overlay (Heatmap + Pen Trail + P5–P95 Natural Reach)
+                        Canvas {
+                            id: analyzeCanvas
+                            anchors.fill: parent
+                            z: 12
+                            opacity: root.analyzePanelOpen ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                            Timer {
+                                id: analyzeRepaintTimer
+                                interval: 33
+                                repeat: false
+                                onTriggered: if (root.paneVisible && root.analyzePanelOpen) analyzeCanvas.requestPaint()
+                            }
+
+                            Connections {
+                                target: TabletService
+                                function onAnalyzeRevisionChanged() {
+                                    if (root.paneVisible && root.analyzePanelOpen && !analyzeRepaintTimer.running) {
+                                        analyzeRepaintTimer.start();
+                                    }
+                                }
+                            }
+
+                            Connections {
+                                target: root
+                                function onAnalyzePanelOpenChanged() {
+                                    if (root.analyzePanelOpen && root.paneVisible) analyzeCanvas.requestPaint();
+                                }
+                                function onPaneVisibleChanged() {
+                                    if (root.paneVisible && root.analyzePanelOpen) analyzeCanvas.requestPaint();
+                                }
+                            }
+
+                            Connections {
+                                target: Theme
+                                function onAccentChanged() {
+                                    if (root.paneVisible && root.analyzePanelOpen) analyzeCanvas.requestPaint();
+                                }
+                            }
+
+                            onWidthChanged: if (root.paneVisible && root.analyzePanelOpen) requestPaint()
+                            onHeightChanged: if (root.paneVisible && root.analyzePanelOpen) requestPaint()
+
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                const w = width;
+                                const h = height;
+                                ctx.clearRect(0, 0, w, h);
+                                if (w <= 2 || h <= 2 || TabletService.analyzeSampleCount <= 0) return;
+
+                                // Clip strictly to tabletSurface rounded corners (r = 8)
+                                const r = 8;
+                                ctx.save();
+                                ctx.beginPath();
+                                ctx.moveTo(r, 0);
+                                ctx.lineTo(w - r, 0);
+                                ctx.quadraticCurveTo(w, 0, w, r);
+                                ctx.lineTo(w, h - r);
+                                ctx.quadraticCurveTo(w, h, w - r, h);
+                                ctx.lineTo(r, h);
+                                ctx.quadraticCurveTo(0, h, 0, h - r);
+                                ctx.lineTo(0, r);
+                                ctx.quadraticCurveTo(0, 0, r, 0);
+                                ctx.closePath();
+                                ctx.clip();
+
+                                // 1. Density Heatmap
+                                const grid = TabletService.analyzeGrid;
+                                const cols = TabletService.analyzeGridCols;
+                                const rows = TabletService.analyzeGridRows;
+                                const maxBin = Math.max(1, TabletService.analyzeMaxBin);
+                                if (grid && grid.length === cols * rows) {
+                                    const cw = w / cols;
+                                    const ch = h / rows;
+                                    const rad = Math.max(cw, ch) * 0.95;
+                                    const ar = Math.round(Theme.accent.r * 255);
+                                    const ag = Math.round(Theme.accent.g * 255);
+                                    const ab = Math.round(Theme.accent.b * 255);
+                                    for (let row = 0; row < rows; ++row) {
+                                        const off = row * cols;
+                                        const py = (row + 0.5) * ch;
+                                        for (let col = 0; col < cols; ++col) {
+                                            const v = grid[off + col];
+                                            if (v > 0) {
+                                                const alpha = 0.08 + 0.50 * Math.sqrt(v / maxBin);
+                                                ctx.fillStyle = "rgba(" + ar + "," + ag + "," + ab + "," + alpha.toFixed(3) + ")";
+                                                ctx.beginPath();
+                                                ctx.arc((col + 0.5) * cw, py, rad, 0, Math.PI * 2);
+                                                ctx.fill();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. Pen Movement Trail
+                                const trail = TabletService.analyzeTrail;
+                                if (trail && trail.length > 1) {
+                                    const tr = Math.round(Theme.text.r * 255);
+                                    const tg = Math.round(Theme.text.g * 255);
+                                    const tb = Math.round(Theme.text.b * 255);
+                                    ctx.strokeStyle = "rgba(" + tr + "," + tg + "," + tb + ",0.42)";
+                                    ctx.lineWidth = 1.25;
+                                    ctx.lineCap = "round";
+                                    ctx.lineJoin = "round";
+                                    ctx.beginPath();
+                                    for (let i = 0; i < trail.length; ++i) {
+                                        const pt = trail[i];
+                                        const px = pt.x * w;
+                                        const py = pt.y * h;
+                                        if (i === 0 || pt.brk) ctx.moveTo(px, py);
+                                        else ctx.lineTo(px, py);
+                                    }
+                                    ctx.stroke();
+                                }
+
+                                // 3. Natural Reach Outline (P5–P95 read-only visual guide)
+                                const b = TabletService.analyzeBounds;
+                                if (b) {
+                                    const bx = b.minX * w;
+                                    const by = b.minY * h;
+                                    const bw = Math.max(6, (b.maxX - b.minX) * w);
+                                    const bh = Math.max(6, (b.maxY - b.minY) * h);
+                                    const tr = Math.round(Theme.text.r * 255);
+                                    const tg = Math.round(Theme.text.g * 255);
+                                    const tb = Math.round(Theme.text.b * 255);
+                                    ctx.strokeStyle = "rgba(" + tr + "," + tg + "," + tb + ",0.80)";
+                                    ctx.lineWidth = 1.25;
+                                    if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+                                    ctx.strokeRect(bx, by, bw, bh);
+                                    if (ctx.setLineDash) ctx.setLineDash([]);
+                                }
+
+                                ctx.restore();
+                            }
+                        }
+
                         // Live 60Hz Pen Position Pointer + Pressure Ring
                         Item {
                             id: livePenDot
@@ -1027,6 +1244,110 @@ ColumnLayout {
                                 border.width: 1; border.color: Theme.text
                             }
                         }
+                        }
+                    }
+                }
+
+                // Canvas Overlay Options (osu! Playfield + Analyze Area)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 16
+                    MiniTickBox {
+                        label: "osu! Playfield (4:3)"
+                        checked: root.showOsuPlayfield
+                        onToggled: (v) => root.showOsuPlayfield = v
+                    }
+                    MiniTickBox {
+                        label: "Analyze Area"
+                        checked: root.analyzePanelOpen
+                        onToggled: (v) => root.analyzePanelOpen = v
+                    }
+                    Item { Layout.fillWidth: true }
+                    RowLayout {
+                        visible: TabletService.analyzeRecording
+                        spacing: 5
+                        SvgIcon { sourceName: "activity"; iconSize: 12; color: Theme.accent }
+                        Text {
+                            text: "Recording"
+                            color: Theme.accent
+                            font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
+                        }
+                    }
+                }
+
+                // Collapsible Analyze Area Control Bar (Read-Only Visualization — User Decides)
+                Item {
+                    id: analyzeBarWrap
+                    Layout.fillWidth: true
+                    implicitHeight: root.analyzePanelOpen ? analyzeBarRect.implicitHeight : 0
+                    opacity: root.analyzePanelOpen ? 1.0 : 0.0
+                    visible: implicitHeight > 0.5 || opacity > 0.01
+                    clip: true
+                    Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        id: analyzeBarRect
+                        width: parent.width
+                        implicitHeight: analyzeBarRow.implicitHeight + 14
+                        radius: 8
+                        color: Theme.surfaceRaised
+                        border.width: 1
+                        border.color: TabletService.analyzeRecording
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                            : Theme.borderSubtle
+                        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                        RowLayout {
+                            id: analyzeBarRow
+                            anchors.left: parent.left; anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 10; anchors.rightMargin: 10
+                            spacing: 8
+
+                            PillButton {
+                                text: TabletService.analyzeRecording ? "Stop" : "Record"
+                                iconName: TabletService.analyzeRecording ? "square-rounded" : "play"
+                                active: TabletService.analyzeRecording
+                                enabled: root.tabletConnected || TabletService.analyzeRecording
+                                onClicked: {
+                                    if (TabletService.analyzeRecording) TabletService.stopAnalyze();
+                                    else TabletService.startAnalyze();
+                                }
+                            }
+
+                            PillButton {
+                                text: "Clear"
+                                iconName: "trash"
+                                enabled: TabletService.analyzeSampleCount > 0
+                                onClicked: TabletService.clearAnalyze()
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignRight
+                                font.family: TabletService.analyzeSampleCount > 0 ? Theme.fontMono : Theme.fontSans
+                                font.pixelSize: TabletService.analyzeSampleCount > 0 ? 10 : 11
+                                color: TabletService.analyzeBounds ? Theme.textSub : Theme.textMuted
+                                text: {
+                                    const b = TabletService.analyzeBounds;
+                                    if (b) {
+                                        const rw = (b.maxX - b.minX) * root.tabletPhysW;
+                                        const rh = (b.maxY - b.minY) * root.tabletPhysH;
+                                        const cx = ((b.minX + b.maxX) * 0.5) * root.tabletPhysW;
+                                        const cy = ((b.minY + b.maxY) * 0.5) * root.tabletPhysH;
+                                        return TabletService.analyzeSampleCount + " pts • Reach "
+                                            + rw.toFixed(1) + " × " + rh.toFixed(1) + " mm • Center ("
+                                            + cx.toFixed(1) + ", " + cy.toFixed(1) + ")";
+                                    }
+                                    if (TabletService.analyzeSampleCount > 0) {
+                                        return TabletService.analyzeSampleCount + " pts • Keep moving pen for natural reach...";
+                                    }
+                                    return "Record pen movement to map path & comfortable reach";
+                                }
+                            }
                         }
                     }
                 }

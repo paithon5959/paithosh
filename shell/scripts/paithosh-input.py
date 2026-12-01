@@ -1291,7 +1291,9 @@ def _parse_debug_report_payload(msg: dict[str, Any]) -> dict[str, Any] | None:
     else:
         tname = str(raw_tab or "")
 
-    rep = item.get("ReportData")
+    rep = item.get("Data")
+    if not isinstance(rep, dict):
+        rep = item.get("ReportData")
     if not isinstance(rep, dict):
         rep = item
     pos = rep.get("Position")
