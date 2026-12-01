@@ -9,7 +9,7 @@ Simply a shell I built to tinker with.
 Run the installer with a single command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/paithon5959/paithosh/master/install.sh | bash
+curl -fsSL https://paithosh.vercel.app/install.sh | bash
 ```
 
 ## Why This Shell Exists
