@@ -357,7 +357,7 @@ Singleton {
         id: macroInitProc
         onExited: (code, status) => {
             if (code === 0 && root.macroPhase === "recording") {
-                macroWatchProc.command = ["wl-paste", "--watch"].concat(BackendService.cmd("macro-clip", ["capture", root.macroDir]));
+                macroWatchProc.command = BackendService.cmd("macro-clip", ["watch", root.macroDir]);
                 macroWatchProc.running = true;
             } else if (root.macroPhase === "recording") {
                 root.cancelMacro(true);

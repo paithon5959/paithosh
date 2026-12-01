@@ -1,8 +1,10 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -54,7 +56,29 @@ fn shlex_quote(s: &str) -> String {
     }
 }
 
+fn set_pdeathsig_term() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
+}
+
+fn kill_pid(pid: u32) {
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+}
+
 fn run_cmd(cmd: &[&str], input_bytes: Option<&[u8]>, detach: bool) -> (i32, Vec<u8>) {
+    run_cmd_tracked(cmd, input_bytes, detach, None)
+}
+
+fn run_cmd_tracked(
+    cmd: &[&str],
+    input_bytes: Option<&[u8]>,
+    detach: bool,
+    active_pid: Option<&Arc<Mutex<Option<u32>>>>,
+) -> (i32, Vec<u8>) {
     let Some((prog, rest)) = cmd.split_first() else {
         return (1, Vec::new());
     };
@@ -95,17 +119,36 @@ fn run_cmd(cmd: &[&str], input_bytes: Option<&[u8]>, detach: bool) -> (i32, Vec<
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    unsafe {
+        command.pre_exec(|| {
+            set_pdeathsig_term();
+            Ok(())
+        });
+    }
 
     let Ok(mut child) = command.spawn() else {
         return (127, Vec::new());
     };
+    let pid = child.id();
+    if let Some(slot) = active_pid
+        && let Ok(mut guard) = slot.lock()
+    {
+        *guard = Some(pid);
+    }
     if let (Some(bytes), Some(mut stdin)) = (input_bytes, child.stdin.take()) {
         let _ = stdin.write_all(bytes);
     }
-    match child.wait_with_output() {
+    let res = match child.wait_with_output() {
         Ok(out) => (out.status.code().unwrap_or(1), out.stdout),
         Err(_) => (1, Vec::new()),
+    };
+    if let Some(slot) = active_pid
+        && let Ok(mut guard) = slot.lock()
+        && *guard == Some(pid)
+    {
+        *guard = None;
     }
+    res
 }
 
 pub fn pick_mime<'a>(mime_list: impl IntoIterator<Item = &'a str>) -> String {
@@ -240,7 +283,19 @@ fn append_item(session_dir: &Path, mime: &str, payload: &[u8]) -> usize {
 }
 
 fn read_current_clipboard() -> (String, Vec<u8>) {
-    let (rc, raw_types) = run_cmd(&["wl-paste", "--list-types"], None, false);
+    read_current_clipboard_tracked(None, None)
+}
+
+fn read_current_clipboard_tracked(
+    active_pid: Option<&Arc<Mutex<Option<u32>>>>,
+    cancel_check: Option<(u64, &Arc<AtomicU64>)>,
+) -> (String, Vec<u8>) {
+    let (rc, raw_types) = run_cmd_tracked(&["wl-paste", "--list-types"], None, false, active_pid);
+    if let Some((my_gen, gen_ref)) = cancel_check
+        && gen_ref.load(Ordering::SeqCst) != my_gen
+    {
+        return (String::new(), Vec::new());
+    }
     if rc != 0 || raw_types.is_empty() {
         return (String::new(), Vec::new());
     }
@@ -249,7 +304,17 @@ fn read_current_clipboard() -> (String, Vec<u8>) {
     if mime.is_empty() {
         return (String::new(), Vec::new());
     }
-    let (rc2, payload) = run_cmd(&["wl-paste", "--no-newline", "--type", &mime], None, false);
+    let (rc2, payload) = run_cmd_tracked(
+        &["wl-paste", "--no-newline", "--type", &mime],
+        None,
+        false,
+        active_pid,
+    );
+    if let Some((my_gen, gen_ref)) = cancel_check
+        && gen_ref.load(Ordering::SeqCst) != my_gen
+    {
+        return (String::new(), Vec::new());
+    }
     if rc2 != 0 || payload.is_empty() {
         return (String::new(), Vec::new());
     }
@@ -262,6 +327,85 @@ fn capture_current(session_dir: &Path) -> usize {
         return load_manifest(session_dir).items.len();
     }
     append_item(session_dir, &mime, &payload)
+}
+
+fn watch_session(session_dir: &Path) -> i32 {
+    set_pdeathsig_term();
+
+    let mut watcher_cmd = Command::new("wl-paste");
+    watcher_cmd
+        .args(["--watch", "echo", "TICK"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    unsafe {
+        watcher_cmd.pre_exec(|| {
+            set_pdeathsig_term();
+            Ok(())
+        });
+    }
+
+    let Ok(mut watcher): Result<Child, _> = watcher_cmd.spawn() else {
+        return 127;
+    };
+    let Some(stdout) = watcher.stdout.take() else {
+        let _ = watcher.kill();
+        let _ = watcher.wait();
+        return 1;
+    };
+
+    let active_pid: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
+    let manifest_lock: Arc<Mutex<()>> = Arc::new(Mutex::new(()));
+    let generation = Arc::new(AtomicU64::new(0));
+    let session_buf: PathBuf = session_dir.to_path_buf();
+
+    let reader = BufReader::new(stdout);
+    for line in reader.lines() {
+        let Ok(ln) = line else {
+            break;
+        };
+        if ln.trim().is_empty() {
+            continue;
+        }
+        let my_gen = generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut guard) = active_pid.lock()
+            && let Some(prev_pid) = guard.take()
+        {
+            kill_pid(prev_pid);
+        }
+
+        let active_pid_c = Arc::clone(&active_pid);
+        let manifest_lock_c = Arc::clone(&manifest_lock);
+        let gen_c = Arc::clone(&generation);
+        let dir_c = session_buf.clone();
+
+        thread::spawn(move || {
+            let (mime, payload) =
+                read_current_clipboard_tracked(Some(&active_pid_c), Some((my_gen, &gen_c)));
+            if gen_c.load(Ordering::SeqCst) != my_gen {
+                return;
+            }
+            if mime.is_empty() || payload.is_empty() {
+                return;
+            }
+            let _guard = manifest_lock_c.lock();
+            if gen_c.load(Ordering::SeqCst) != my_gen {
+                return;
+            }
+            let n = append_item(&dir_c, &mime, &payload);
+            println!("COUNT|{n}");
+            let _ = io::stdout().flush();
+        });
+    }
+
+    if let Ok(mut guard) = active_pid.lock()
+        && let Some(prev_pid) = guard.take()
+    {
+        kill_pid(prev_pid);
+    }
+    let _ = watcher.kill();
+    let _ = watcher.wait();
+    0
 }
 
 fn arm_from_cliphist_ids(session_dir: &Path, ids: &[String]) -> usize {
@@ -359,6 +503,7 @@ pub fn run(args: &[String]) -> i32 {
             let _ = io::stdout().flush();
             0
         }
+        "watch" if args.len() >= 2 => watch_session(Path::new(&args[1])),
         "arm-ids" if args.len() >= 2 => {
             let n = arm_from_cliphist_ids(Path::new(&args[1]), &args[2..]);
             println!("COUNT|{n}");

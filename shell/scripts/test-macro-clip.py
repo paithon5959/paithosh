@@ -155,8 +155,90 @@ def test_arm_ids_and_unbind_on_failure() -> None:
         assert calls[0] == ["hyprctl", ["eval", 'hl.unbind("CTRL + V")']]
 
 
+def test_watch_cancels_stalled_capture_and_exits_cleanly() -> None:
+    import signal
+    import time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        session = td / "macro"
+        mock_bin = td / "bin"
+        mock_bin.mkdir(parents=True, exist_ok=True)
+        stalled_pid_file = td / "stalled.pid"
+        state_file = td / "state.txt"
+        state_file.write_text("stall", encoding="utf-8")
+
+        wl_paste = mock_bin / "wl-paste"
+        wl_paste.write_text(f"""#!/usr/bin/env python3
+import os, sys, time
+from pathlib import Path
+
+args = sys.argv[1:]
+state_file = Path({str(state_file)!r})
+stalled_pid_file = Path({str(stalled_pid_file)!r})
+
+if "--watch" in args:
+    print("TICK", flush=True)
+    # Wait until stalled capture has started
+    for _ in range(50):
+        if stalled_pid_file.exists():
+            break
+        time.sleep(0.05)
+    state_file.write_text("ok", encoding="utf-8")
+    print("TICK", flush=True)
+    # Stay alive until parent kills us
+    time.sleep(30)
+elif "--list-types" in args:
+    if state_file.read_text(encoding="utf-8").strip() == "stall":
+        print("image/png")
+    else:
+        print("text/plain;charset=utf-8")
+else:
+    if state_file.read_text(encoding="utf-8").strip() == "stall":
+        stalled_pid_file.write_text(str(os.getpid()), encoding="utf-8")
+        time.sleep(30)
+    else:
+        sys.stdout.buffer.write(b"recovered")
+""", encoding="utf-8")
+        wl_paste.chmod(wl_paste.stat().st_mode | stat.S_IEXEC)
+
+        env = dict(os.environ, PATH=f"{mock_bin}:{os.environ.get('PATH', '')}")
+        proc = subprocess.Popen(
+            [PAITHOSH_BIN, "macro-clip", "watch", str(session)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout is not None
+            line = proc.stdout.readline().strip()
+            assert line == "COUNT|1", f"expected COUNT|1, got {line!r}"
+
+            # Verify stalled first wl-paste child was killed
+            stalled_pid = int(stalled_pid_file.read_text(encoding="utf-8").strip())
+            time.sleep(0.1)
+            alive = True
+            try:
+                os.kill(stalled_pid, 0)
+            except ProcessLookupError:
+                alive = False
+            assert not alive, f"stalled wl-paste PID {stalled_pid} should have been killed"
+
+            manifest = json.loads((session / "manifest.json").read_text(encoding="utf-8"))
+            assert len(manifest["items"]) == 1
+            assert manifest["items"][0]["mime"] == "text/plain;charset=utf-8"
+        finally:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=5)
+
+
 def main() -> int:
-    for fn in (test_init_capture_dedupe_and_paste, test_arm_ids_and_unbind_on_failure):
+    for fn in (
+        test_init_capture_dedupe_and_paste,
+        test_arm_ids_and_unbind_on_failure,
+        test_watch_cancels_stalled_capture_and_exits_cleanly,
+    ):
         fn()
         print(f"PASS: {fn.__name__}")
     print("All macro-clip Rust CLI tests passed.")
