@@ -4,6 +4,7 @@
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,8 +66,9 @@ class ChessBoard:
         return b
 
     def load_fen(self, fen):
-        parts = fen.strip().split()
-        if len(parts) < 4:
+        cleaned = (fen or "").strip().strip('"').strip("'")
+        parts = cleaned.split()
+        if len(parts) < 1:
             raise ValueError("Invalid FEN")
         rows = parts[0].split("/")
         if len(rows) != 8:
@@ -87,11 +89,17 @@ class ChessBoard:
             if c != 8:
                 raise ValueError("Invalid FEN row length")
         self.board = board
-        self.turn = parts[1] if parts[1] in ("w", "b") else "w"
-        self.castling = "" if parts[2] == "-" else parts[2]
-        self.ep = -1 if parts[3] == "-" else name_to_sq(parts[3])
-        self.halfmove = int(parts[4]) if len(parts) > 4 else 0
-        self.fullmove = int(parts[5]) if len(parts) > 5 else 1
+        self.turn = parts[1] if len(parts) > 1 and parts[1] in ("w", "b") else "w"
+        self.castling = "" if (len(parts) <= 2 or parts[2] == "-") else parts[2]
+        self.ep = -1 if (len(parts) <= 3 or parts[3] == "-") else name_to_sq(parts[3])
+        try:
+            self.halfmove = int(parts[4]) if len(parts) > 4 else 0
+        except ValueError:
+            self.halfmove = 0
+        try:
+            self.fullmove = int(parts[5]) if len(parts) > 5 else 1
+        except ValueError:
+            self.fullmove = 1
 
     def to_fen(self):
         rows = []
@@ -164,6 +172,91 @@ class ChessBoard:
                 nr += dr
                 nc += dc
         return False
+
+    def attackers_of(self, sq, by_color):
+        r, c = sq_to_rc(sq)
+        out = []
+        pawn = "P" if by_color == "w" else "p"
+        pr = r + 1 if by_color == "w" else r - 1
+        if 0 <= pr < 8:
+            for dc in (-1, 1):
+                pc = c + dc
+                if 0 <= pc < 8 and self.board[pr * 8 + pc] == pawn:
+                    out.append(pr * 8 + pc)
+        knight = "N" if by_color == "w" else "n"
+        for dr, dc in KNIGHT_OFFS:
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < 8 and 0 <= nc < 8 and self.board[nr * 8 + nc] == knight:
+                out.append(nr * 8 + nc)
+        king = "K" if by_color == "w" else "k"
+        for dr, dc in KING_OFFS:
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < 8 and 0 <= nc < 8 and self.board[nr * 8 + nc] == king:
+                out.append(nr * 8 + nc)
+        diag_pieces = ("B", "Q") if by_color == "w" else ("b", "q")
+        for dr, dc in BISHOP_DIRS:
+            nr, nc = r + dr, c + dc
+            while 0 <= nr < 8 and 0 <= nc < 8:
+                p = self.board[nr * 8 + nc]
+                if p:
+                    if p in diag_pieces:
+                        out.append(nr * 8 + nc)
+                    break
+                nr += dr
+                nc += dc
+        orth_pieces = ("R", "Q") if by_color == "w" else ("r", "q")
+        for dr, dc in ROOK_DIRS:
+            nr, nc = r + dr, c + dc
+            while 0 <= nr < 8 and 0 <= nc < 8:
+                p = self.board[nr * 8 + nc]
+                if p:
+                    if p in orth_pieces:
+                        out.append(nr * 8 + nc)
+                    break
+                nr += dr
+                nc += dc
+        return out
+
+    def attacked_squares_from(self, sq):
+        p = self.board[sq]
+        if not p:
+            return []
+        r, c = sq_to_rc(sq)
+        pt = p.lower()
+        out = []
+        if pt == "p":
+            dr = -1 if p.isupper() else 1
+            nr = r + dr
+            if 0 <= nr < 8:
+                for dc in (-1, 1):
+                    nc = c + dc
+                    if 0 <= nc < 8:
+                        out.append(nr * 8 + nc)
+        elif pt == "n":
+            for dr, dc in KNIGHT_OFFS:
+                nr, nc = r + dr, c + dc
+                if 0 <= nr < 8 and 0 <= nc < 8:
+                    out.append(nr * 8 + nc)
+        elif pt == "k":
+            for dr, dc in KING_OFFS:
+                nr, nc = r + dr, c + dc
+                if 0 <= nr < 8 and 0 <= nc < 8:
+                    out.append(nr * 8 + nc)
+        else:
+            dirs = []
+            if pt in ("b", "q"):
+                dirs.extend(BISHOP_DIRS)
+            if pt in ("r", "q"):
+                dirs.extend(ROOK_DIRS)
+            for dr, dc in dirs:
+                nr, nc = r + dr, c + dc
+                while 0 <= nr < 8 and 0 <= nc < 8:
+                    out.append(nr * 8 + nc)
+                    if self.board[nr * 8 + nc]:
+                        break
+                    nr += dr
+                    nc += dc
+        return out
 
     def king_sq(self, color):
         target = "K" if color == "w" else "k"
@@ -697,11 +790,12 @@ class StockfishEngine:
             self.proc.stdin.write(cmd + "\n")
             self.proc.stdin.flush()
 
-    def search(self, fen, movetime_ms=350, skill=20, multipv=1):
+    def search(self, fen, movetime_ms=350, skill=20, multipv=1, max_pv=6):
         if not self.ensure():
             return None
         skill = max(0, min(20, int(skill)))
-        multipv = max(1, min(3, int(multipv)))
+        multipv = max(1, min(5, int(multipv)))
+        max_pv = max(1, int(max_pv))
         self._send(f"setoption name Skill Level value {skill}")
         self._send(f"setoption name MultiPV value {multipv}")
         self._send(f"position fen {fen}")
@@ -745,7 +839,7 @@ class StockfishEngine:
                 l_pv = []
                 if "pv" in toks:
                     i = toks.index("pv")
-                    l_pv = toks[i + 1 : i + 7]
+                    l_pv = toks[i + 1 : i + 1 + max_pv]
                 lines[mpv] = {"cp": l_cp, "mate": l_mate, "depth": d, "pv": l_pv}
                 if mpv == 1:
                     cp, mate, depth, pv = l_cp, l_mate, d, l_pv
@@ -766,6 +860,793 @@ class StockfishEngine:
         self.proc = None
 
 
+PIECE_EN = {
+    "p": "Pawn", "n": "Knight", "b": "Bishop", "r": "Rook", "q": "Queen", "k": "King",
+}
+PIECE_VAL = {"p": 1, "n": 3, "b": 3, "r": 5, "q": 9, "k": 100}
+CENTER_SQS = {name_to_sq(s) for s in ("d4", "e4", "d5", "e5")}
+
+
+def static_exchange_gain(board, from_sq, to_sq):
+    """Static Exchange Evaluation (SEE): net material gain for side moving from_sq -> to_sq."""
+    attacker = board.board[from_sq]
+    target = board.board[to_sq]
+    if not attacker or not target:
+        return 0
+    b = board.clone()
+    side = "b" if attacker.isupper() else "w"
+    gains = [PIECE_VAL.get(target.lower(), 1)]
+    b.board[to_sq] = attacker
+    b.board[from_sq] = ""
+    for _ in range(16):
+        atks = b.attackers_of(to_sq, side)
+        if not atks:
+            break
+        atks.sort(key=lambda s: PIECE_VAL.get(b.board[s].lower(), 1))
+        a_sq = atks[0]
+        recap_p = b.board[a_sq]
+        victim_p = b.board[to_sq]
+        # King cannot capture into a defended square
+        opp = "b" if side == "w" else "w"
+        if recap_p.lower() == "k" and b.is_attacked(to_sq, opp):
+            break
+        gains.append(PIECE_VAL.get(victim_p.lower(), 1) - gains[-1])
+        b.board[to_sq] = recap_p
+        b.board[a_sq] = ""
+        side = opp
+    for i in range(len(gains) - 1, 0, -1):
+        gains[i - 1] = -max(-gains[i - 1], gains[i])
+    return gains[0]
+
+
+def explain_move(prev_board, move_uci, after_board, san="", perspective="w", mode="pruned"):
+    if not move_uci or len(move_uci) < 4:
+        return None
+    fr = name_to_sq(move_uci[:2])
+    to = name_to_sq(move_uci[2:4])
+    if fr < 0 or to < 0:
+        return None
+
+    me = perspective if perspective in ("w", "b") else "w"
+    opp = "b" if me == "w" else "w"
+    mover = prev_board.turn
+    moved_piece = after_board.board[to]
+    if not moved_piece:
+        return None
+    captured_piece = prev_board.board[to]
+    fr_name, to_name = sq_name(fr), sq_name(to)
+    piece_label = PIECE_EN.get(moved_piece.lower(), "Piece")
+
+    arrows = []
+    reticles = []
+    tags = []
+    seen_pairs = set()
+
+    def add_arrow(f_sq, t_sq, kind, badge):
+        # Prevent overlapping arrows on the same square pair (in either direction)
+        pair = tuple(sorted((f_sq, t_sq)))
+        if pair in seen_pairs or f_sq == t_sq:
+            return
+        seen_pairs.add(pair)
+        arrows.append({"from": f_sq, "to": t_sq, "kind": kind, "badge": badge})
+
+    def is_me(p):
+        return bool(p) and (p.isupper() if me == "w" else p.islower())
+
+    def is_opp(p):
+        return bool(p) and (p.islower() if me == "w" else p.isupper())
+
+    if mover == me:
+        # Perspective side just moved: show OUR attacks, defenses, and center control
+        is_castle = moved_piece.lower() == "k" and abs((to % 8) - (fr % 8)) == 2
+        if is_castle:
+            tags.append({"kind": "defend", "text": f"Castled King safely to {to_name} & activated Rook"})
+            reticles.append({"sq": to_name, "kind": "defend"})
+        elif captured_piece:
+            cap_name = PIECE_EN.get(captured_piece.lower(), "piece")
+            tags.append({"kind": "attack", "text": f"Captured enemy {cap_name} on {to_name}"})
+
+        attacked_from_to = after_board.attacked_squares_from(to)
+        direct_enemies = []
+        defended_attacked_friends = []
+        defended_friends = []
+
+        for sq in attacked_from_to:
+            p = after_board.board[sq]
+            if is_opp(p):
+                direct_enemies.append((PIECE_VAL.get(p.lower(), 1), sq, p))
+            elif is_me(p) and p.lower() != "k":
+                if after_board.is_attacked(sq, opp):
+                    defended_attacked_friends.append((PIECE_VAL.get(p.lower(), 1), sq, p))
+                else:
+                    defended_friends.append((PIECE_VAL.get(p.lower(), 1), sq, p))
+
+        direct_enemies.sort(key=lambda x: -x[0])
+        real_enemies = []
+        for val, sq, p in direct_enemies:
+            if p.lower() == "k" or mode == "all":
+                real_enemies.append((val, sq, p))
+            else:
+                see = static_exchange_gain(after_board, to, sq)
+                if see >= 0:
+                    real_enemies.append((val, sq, p))
+
+        if len(real_enemies) >= 2:
+            names = ", ".join(f"{PIECE_EN[p.lower()]} {sq_name(s)}" for _, s, p in real_enemies[:2])
+            tags.append({"kind": "attack", "text": f"Fork / Double attack on {names}"})
+
+        for val, sq, p in real_enemies[:3]:
+            t_name = sq_name(sq)
+            if p.lower() == "k":
+                add_arrow(to_name, t_name, "attack", "Check")
+                reticles.append({"sq": t_name, "kind": "attack"})
+                if len(real_enemies) < 2:
+                    tags.append({"kind": "attack", "text": f"Checks King on {t_name}"})
+            else:
+                undef = not after_board.is_attacked(sq, opp)
+                badge = "Hang!" if undef else "Atk"
+                add_arrow(to_name, t_name, "attack", badge)
+                if undef or val >= 5:
+                    reticles.append({"sq": t_name, "kind": "attack"})
+                if len(real_enemies) < 2:
+                    extra = " (undefended)" if undef else ""
+                    tags.append({"kind": "attack", "text": f"Attacks {PIECE_EN[p.lower()]} on {t_name}{extra}"})
+
+        # Discovered attacks by our sliders
+        for sq_i, p in enumerate(after_board.board):
+            if sq_i == to or not is_me(p) or p.lower() not in ("b", "r", "q"):
+                continue
+            prev_hits = set(prev_board.attacked_squares_from(sq_i)) if prev_board.board[sq_i] == p else set()
+            now_hits = set(after_board.attacked_squares_from(sq_i))
+            for hit_sq in (now_hits - prev_hits):
+                ep = after_board.board[hit_sq]
+                if is_opp(ep) and PIECE_VAL.get(ep.lower(), 1) >= 3:
+                    if mode != "all" and ep.lower() != "k" and static_exchange_gain(after_board, sq_i, hit_sq) < 0:
+                        continue
+                    f_n, t_n = sq_name(sq_i), sq_name(hit_sq)
+                    badge = "Disc.+" if ep.lower() == "k" else "Disc."
+                    add_arrow(f_n, t_n, "attack", badge)
+                    reticles.append({"sq": t_n, "kind": "attack"})
+                    tags.append({"kind": "attack", "text": f"Discovered attack: {PIECE_EN[p.lower()]} {f_n} hits {PIECE_EN[ep.lower()]} {t_n}"})
+                    break
+
+        # Our defenses created by `to`
+        defended_attacked_friends.sort(key=lambda x: -x[0])
+        for _, sq, p in defended_attacked_friends[:2]:
+            t_name = sq_name(sq)
+            add_arrow(to_name, t_name, "defend", "Save")
+            reticles.append({"sq": t_name, "kind": "defend"})
+            tags.append({"kind": "defend", "text": f"Defends threatened {PIECE_EN[p.lower()]} on {t_name}"})
+
+        if not defended_attacked_friends and defended_friends:
+            defended_friends.sort(key=lambda x: -x[0])
+            _, sq, p = defended_friends[0]
+            t_name = sq_name(sq)
+            add_arrow(to_name, t_name, "defend", "Def")
+            tags.append({"kind": "defend", "text": f"Protects {PIECE_EN[p.lower()]} on {t_name}"})
+
+        # Friendly guards protecting `to` if opponent can attack `to`
+        enemy_attackers = after_board.attackers_of(to, opp)
+        friendly_protectors = [s for s in after_board.attackers_of(to, me) if s != to]
+        if enemy_attackers:
+            if friendly_protectors:
+                prot_sq = friendly_protectors[0]
+                prot_p = after_board.board[prot_sq]
+                add_arrow(sq_name(prot_sq), to_name, "defend", "Guard")
+                tags.append({"kind": "defend", "text": f"{piece_label} on {to_name} is guarded by {PIECE_EN[prot_p.lower()]} {sq_name(prot_sq)}"})
+            else:
+                reticles.append({"sq": to_name, "kind": "threat"})
+                atk_p = after_board.board[enemy_attackers[0]]
+                tags.append({"kind": "threat", "text": f"Warning: {piece_label} on {to_name} is undefended (hit by {PIECE_EN[atk_p.lower()]} {sq_name(enemy_attackers[0])})"})
+
+        # Center control
+        center_hits = [sq for sq in attacked_from_to if sq in CENTER_SQS and not after_board.board[sq]]
+        if len(arrows) < 3 and center_hits:
+            for csq in center_hits[:2]:
+                add_arrow(to_name, sq_name(csq), "control", "Center")
+            c_names = ", ".join(sq_name(s) for s in center_hits[:2])
+            tags.append({"kind": "control", "text": f"Controls center squares ({c_names})"})
+        elif not arrows and to in CENTER_SQS:
+            reticles.append({"sq": to_name, "kind": "control"})
+            tags.append({"kind": "control", "text": f"Occupies central square {to_name}"})
+
+        if not tags:
+            tags.append({"kind": "control", "text": f"Develops / repositions {piece_label} to {to_name}"})
+    else:
+        # Opponent just moved: show threats against OUR side, our defenders, and our counter-attacks
+        attacked_from_to = after_board.attacked_squares_from(to)
+        our_targets = []
+        for sq in attacked_from_to:
+            p = after_board.board[sq]
+            if is_me(p):
+                our_targets.append((PIECE_VAL.get(p.lower(), 1), sq, p))
+        our_targets.sort(key=lambda x: -x[0])
+
+        for val, sq, p in our_targets[:2]:
+            t_name = sq_name(sq)
+            badge = "Check" if p.lower() == "k" else "Threat"
+            add_arrow(to_name, t_name, "threat", badge)
+            reticles.append({"sq": t_name, "kind": "threat"})
+            our_guards = [g for g in after_board.attackers_of(sq, me) if g != sq]
+            if our_guards and p.lower() != "k":
+                g_sq = our_guards[0]
+                g_p = after_board.board[g_sq]
+                add_arrow(sq_name(g_sq), t_name, "defend", "Guard")
+                tags.append({"kind": "defend", "text": f"Our {PIECE_EN[p.lower()]} {t_name} is threatened, guarded by {PIECE_EN[g_p.lower()]} {sq_name(g_sq)}"})
+            else:
+                tags.append({"kind": "threat", "text": f"Opponent threatens our {PIECE_EN[p.lower()]} on {t_name}"})
+
+        # Can our pieces attack the opponent's moved piece at `to`?
+        our_attackers = after_board.attackers_of(to, me)
+        if our_attackers:
+            our_attackers.sort(key=lambda s: PIECE_VAL.get(after_board.board[s].lower(), 1))
+            a_sq = our_attackers[0]
+            a_p = after_board.board[a_sq]
+            undef = not after_board.is_attacked(to, opp)
+            add_arrow(sq_name(a_sq), to_name, "attack", "Hang!" if undef else "Atk")
+            tags.append({"kind": "attack", "text": f"Our {PIECE_EN[a_p.lower()]} {sq_name(a_sq)} attacks {piece_label} on {to_name}" + (" (undefended)" if undef else "")})
+
+        if not tags:
+            tags.append({"kind": "control", "text": f"Opponent played {san or move_uci} — no direct threats to our pieces"})
+
+    return {
+        "san": san or move_uci,
+        "uci": move_uci,
+        "perspective": me,
+        "arrows": arrows[:6],
+        "reticles": reticles[:4],
+        "tags": tags[:4],
+    }
+
+
+# ponytail: lightweight classic PST + rule-based positional heuristics instead of parsing Stockfish internal eval trace; upgrade if NNUE term decomposition is needed.
+PST_TABLES = {
+    "p": [
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [35, 35, 35, 40, 40, 35, 35, 35],
+        [10, 10, 18, 25, 25, 18, 10, 10],
+        [4, 4, 10, 22, 22, 10, 4, 4],
+        [0, 0, 4, 18, 18, 4, 0, 0],
+        [4, -4, -8, 0, 0, -8, -4, 4],
+        [5, 10, 10, -18, -18, 10, 10, 5],
+        [0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    "n": [
+        [-35, -25, -18, -15, -15, -18, -25, -35],
+        [-25, -12, 0, 5, 5, 0, -12, -25],
+        [-18, 5, 14, 18, 18, 14, 5, -18],
+        [-15, 8, 18, 24, 24, 18, 8, -15],
+        [-15, 5, 18, 24, 24, 18, 5, -15],
+        [-18, 8, 14, 16, 16, 14, 8, -18],
+        [-25, -12, 2, 6, 6, 2, -12, -25],
+        [-35, -25, -18, -15, -15, -18, -25, -35],
+    ],
+    "b": [
+        [-18, -10, -10, -10, -10, -10, -10, -18],
+        [-10, 4, 0, 4, 4, 0, 4, -10],
+        [-10, 8, 10, 14, 14, 10, 8, -10],
+        [-10, 4, 14, 16, 16, 14, 4, -10],
+        [-10, 10, 12, 16, 16, 12, 10, -10],
+        [-10, 10, 12, 10, 10, 12, 10, -10],
+        [-10, 12, 2, 4, 4, 2, 12, -10],
+        [-18, -10, -10, -10, -10, -10, -10, -18],
+    ],
+    "r": [
+        [6, 10, 12, 14, 14, 12, 10, 6],
+        [14, 20, 20, 22, 22, 20, 20, 14],
+        [-4, 0, 4, 6, 6, 4, 0, -4],
+        [-4, 0, 4, 6, 6, 4, 0, -4],
+        [-4, 0, 4, 6, 6, 4, 0, -4],
+        [-4, 0, 4, 6, 6, 4, 0, -4],
+        [-6, 0, 2, 4, 4, 2, 0, -6],
+        [0, 0, 4, 10, 10, 4, 0, 0],
+    ],
+    "q": [
+        [-16, -8, -6, -4, -4, -6, -8, -16],
+        [-8, 2, 4, 4, 4, 4, 2, -8],
+        [-6, 4, 8, 10, 10, 8, 4, -6],
+        [-4, 2, 8, 10, 10, 8, 2, -4],
+        [0, 2, 8, 10, 10, 8, 2, 0],
+        [-6, 6, 8, 8, 8, 8, 6, -6],
+        [-8, 2, 4, 6, 6, 4, 2, -8],
+        [-16, -8, -6, -4, -4, -6, -8, -16],
+    ],
+    "k": [
+        [-30, -35, -35, -40, -40, -35, -35, -30],
+        [-30, -35, -35, -40, -40, -35, -35, -30],
+        [-25, -30, -30, -35, -35, -30, -30, -25],
+        [-20, -25, -25, -30, -30, -25, -25, -20],
+        [-14, -20, -20, -24, -24, -20, -20, -14],
+        [-6, -12, -14, -16, -16, -14, -12, -6],
+        [10, 12, 0, -6, -6, 0, 12, 10],
+        [14, 24, 10, -4, 0, -2, 24, 14],
+    ],
+}
+
+BASE_VAL_PAWNS = {"p": 1.0, "n": 3.0, "b": 3.2, "r": 5.0, "q": 9.0, "k": 0.0}
+
+
+def evaluate_position_breakdown(board):
+    mat_w = mat_b = 0.0
+    act_w = act_b = 0.0
+    center_w = center_b = 0.0
+    piece_scores = []
+    weaknesses = []
+    coordination = []
+    defense_candidates = []
+
+    pawns_by_file = {"w": [[] for _ in range(8)], "b": [[] for _ in range(8)]}
+
+    for sq, p in enumerate(board.board):
+        if not p:
+            continue
+        is_w = p.isupper()
+        side = "w" if is_w else "b"
+        opp = "b" if is_w else "w"
+        pt = p.lower()
+        r, c = sq_to_rc(sq)
+        r_pst = r if is_w else (7 - r)
+        sign = 1.0 if is_w else -1.0
+
+        base_v = BASE_VAL_PAWNS.get(pt, 0.0)
+        if is_w:
+            mat_w += base_v
+        else:
+            mat_b += base_v
+
+        if pt == "p":
+            pawns_by_file[side][c].append(r)
+
+        pst_cp = PST_TABLES[pt][r_pst][c]
+        hits = board.attacked_squares_from(sq)
+        mob = len(hits)
+        mob_cp = mob * (2.5 if pt in ("n", "b") else (2.0 if pt == "r" else (1.0 if pt == "q" else 0.0)))
+        pos_bonus = round((pst_cp + mob_cp) / 100.0, 2)
+        if pt != "k":
+            if is_w:
+                act_w += pos_bonus
+            else:
+                act_b += pos_bonus
+
+        for hsq in hits:
+            if hsq in CENTER_SQS:
+                if is_w:
+                    center_w += 0.25
+                else:
+                    center_b += 0.25
+        if sq in CENTER_SQS:
+            if is_w:
+                center_w += 0.35
+            else:
+                center_b += 0.35
+
+        # Attacker/defender tracking for defenseMap and hanging detection
+        atks = board.attackers_of(sq, opp)
+        defs = [d for d in board.attackers_of(sq, side) if d != sq]
+        is_hanging = False
+        if pt != "k" and atks:
+            atks_sorted = sorted(atks, key=lambda s: PIECE_VAL.get(board.board[s].lower(), 1))
+            if static_exchange_gain(board, atks_sorted[0], sq) > 0:
+                is_hanging = True
+                weaknesses.append({
+                    "side": side,
+                    "sq": sq_name(sq),
+                    "kind": "hanging",
+                    "text": f"{'White' if is_w else 'Black'} {PIECE_EN[pt]} on {sq_name(sq)} is hanging / losing trade",
+                })
+
+        if pt != "k":
+            note = "Balanced placement"
+            if is_hanging:
+                note = "Hanging / tactical target"
+            elif pos_bonus >= 0.35:
+                note = "High activity / outpost"
+            elif pos_bonus <= -0.15:
+                note = "Passive / cramped square"
+            elif sq in CENTER_SQS:
+                note = "Central presence"
+            piece_scores.append({
+                "sq": sq_name(sq),
+                "piece": PIECE_EN[pt],
+                "code": p,
+                "side": side,
+                "baseVal": round(base_v, 1),
+                "posBonus": pos_bonus,
+                "total": round(base_v + pos_bonus, 2),
+                "note": note,
+            })
+
+        if atks or PIECE_VAL.get(pt, 0) >= 3:
+            status = "danger" if is_hanging else ("contested" if atks else "safe")
+            prio = (100 if is_hanging else (50 if atks else 0)) + PIECE_VAL.get(pt, 1)
+            defense_candidates.append((prio, {
+                "sq": sq_name(sq),
+                "piece": PIECE_EN[pt],
+                "side": side,
+                "defenders": [f"{PIECE_EN[board.board[d].lower()]} {sq_name(d)}" for d in defs[:4]],
+                "attackers": [f"{PIECE_EN[board.board[a].lower()]} {sq_name(a)}" for a in atks[:4]],
+                "status": status,
+            }))
+
+        # Suppress unused var warning
+        _ = sign
+
+    # Pawn structure (doubled, isolated, passed)
+    struct_w = struct_b = 0.0
+    for side in ("w", "b"):
+        opp = "b" if side == "w" else "w"
+        iso_list = []
+        dbl_list = []
+        for f_idx in range(8):
+            ranks = pawns_by_file[side][f_idx]
+            if not ranks:
+                continue
+            if len(ranks) > 1:
+                dbl_list.append(FILES[f_idx])
+                if side == "w":
+                    struct_w -= 0.35 * (len(ranks) - 1)
+                else:
+                    struct_b -= 0.35 * (len(ranks) - 1)
+            has_left = f_idx > 0 and len(pawns_by_file[side][f_idx - 1]) > 0
+            has_right = f_idx < 7 and len(pawns_by_file[side][f_idx + 1]) > 0
+            if not has_left and not has_right:
+                iso_list.append(f"{FILES[f_idx]}{RANKS[ranks[0]]}")
+                if side == "w":
+                    struct_w -= 0.30
+                else:
+                    struct_b -= 0.30
+            # Passed pawn check
+            for r_p in ranks:
+                is_passed = True
+                for adj in range(max(0, f_idx - 1), min(8, f_idx + 2)):
+                    for r_opp in pawns_by_file[opp][adj]:
+                        if (side == "w" and r_opp < r_p) or (side == "b" and r_opp > r_p):
+                            is_passed = False
+                            break
+                    if not is_passed:
+                        break
+                if is_passed:
+                    if side == "w":
+                        struct_w += 0.45
+                    else:
+                        struct_b += 0.45
+        label_side = "White" if side == "w" else "Black"
+        if iso_list:
+            weaknesses.append({"side": side, "sq": iso_list[0], "kind": "pawn", "text": f"{label_side} isolated pawn(s): {', '.join(iso_list[:3])}"})
+        if dbl_list:
+            weaknesses.append({"side": side, "sq": f"{dbl_list[0]}2", "kind": "pawn", "text": f"{label_side} doubled pawns on {', '.join(dbl_list[:2])}-file"})
+
+    # King safety
+    king_w = king_b = 0.0
+    for side in ("w", "b"):
+        ksq = board.king_sq(side)
+        if ksq < 0:
+            continue
+        opp = "b" if side == "w" else "w"
+        kr, kc = sq_to_rc(ksq)
+        shield_r = kr - 1 if side == "w" else kr + 1
+        shield_cnt = 0
+        pawn_ch = "P" if side == "w" else "p"
+        if 0 <= shield_r < 8:
+            for dc in (-1, 0, 1):
+                nc = kc + dc
+                if 0 <= nc < 8 and board.board[shield_r * 8 + nc] == pawn_ch:
+                    shield_cnt += 1
+        ring_threats = 0
+        for dr, dc in KING_OFFS:
+            nr, nc = kr + dr, kc + dc
+            if 0 <= nr < 8 and 0 <= nc < 8 and board.is_attacked(nr * 8 + nc, opp):
+                ring_threats += 1
+        safety = shield_cnt * 0.25 - ring_threats * 0.22
+        if side == "w":
+            king_w += safety
+        else:
+            king_b += safety
+        if ring_threats >= 3 or (shield_cnt == 0 and ring_threats >= 1):
+            weaknesses.append({
+                "side": side,
+                "sq": sq_name(ksq),
+                "kind": "king",
+                "text": f"{'White' if side == 'w' else 'Black'} King ({sq_name(ksq)}) lacks pawn shelter ({ring_threats} zone threats)",
+            })
+
+    # Piece coordination (batteries & mutual protection)
+    seen_coord = set()
+    for sq_i, p in enumerate(board.board):
+        if not p or p.lower() not in ("b", "r", "q", "n"):
+            continue
+        is_w = p.isupper()
+        side = "w" if is_w else "b"
+        side_lbl = "White" if is_w else "Black"
+        hits = board.attacked_squares_from(sq_i)
+        for hsq in hits:
+            hp = board.board[hsq]
+            if not hp or (hp.isupper() != is_w) or hp.lower() == "k" or hsq <= sq_i:
+                continue
+            key = (sq_i, hsq)
+            if key in seen_coord:
+                continue
+            # Battery check (aligned sliders)
+            r1, c1 = sq_to_rc(sq_i)
+            r2, c2 = sq_to_rc(hsq)
+            same_line = (r1 == r2 or c1 == c2) and p.lower() in ("r", "q") and hp.lower() in ("r", "q")
+            same_diag = (abs(r1 - r2) == abs(c1 - c2)) and p.lower() in ("b", "q") and hp.lower() in ("b", "q")
+            if same_line or same_diag:
+                seen_coord.add(key)
+                coordination.append({
+                    "side": side,
+                    "squares": [sq_name(sq_i), sq_name(hsq)],
+                    "text": f"{side_lbl} battery: {PIECE_EN[p.lower()]} {sq_name(sq_i)} + {PIECE_EN[hp.lower()]} {sq_name(hsq)}",
+                })
+            elif sq_i in board.attacked_squares_from(hsq):
+                seen_coord.add(key)
+                coordination.append({
+                    "side": side,
+                    "squares": [sq_name(sq_i), sq_name(hsq)],
+                    "text": f"{side_lbl} mutual guard: {PIECE_EN[p.lower()]} {sq_name(sq_i)} ↔ {PIECE_EN[hp.lower()]} {sq_name(hsq)}",
+                })
+
+    # Pick top 3 strongest & bottom 3 weakest piece evaluations
+    piece_scores_sorted = sorted(piece_scores, key=lambda x: x["posBonus"], reverse=True)
+    notable_pieces = piece_scores_sorted[:3]
+    for item in reversed(piece_scores_sorted[-3:]):
+        if item not in notable_pieces:
+            notable_pieces.append(item)
+
+    defense_candidates.sort(key=lambda x: -x[0])
+
+    return {
+        "breakdown": {
+            "material": round(mat_w - mat_b, 1),
+            "activity": round(act_w - act_b, 1),
+            "kingSafety": round(king_w - king_b, 1),
+            "structure": round(struct_w - struct_b, 1),
+            "center": round(center_w - center_b, 1),
+        },
+        "pieceScores": notable_pieces[:6],
+        "weaknesses": weaknesses[:6],
+        "coordination": coordination[:4],
+        "defenseMap": [d for _, d in defense_candidates[:8]],
+    }
+
+
+def build_deep_scenarios(board, engine, deep_think_ms=5000, max_scenarios=4, horizon_ply=60, rollout_ms=280, progress_cb=None):
+    if not engine.ensure():
+        return None
+    max_scenarios = max(2, min(5, int(max_scenarios)))
+    max_ply = max(8, min(80, int(horizon_ply)))
+
+    if progress_cb:
+        progress_cb("Searching top strategic branches...", 0, max_scenarios + 1)
+
+    root_res = engine.search(board.to_fen(), movetime_ms=deep_think_ms, skill=20, multipv=max_scenarios, max_pv=24)
+    if not root_res or not root_res.get("lines"):
+        return None
+
+    sorted_lines = sorted(root_res["lines"].items(), key=lambda kv: kv[0])[:max_scenarios]
+    # Softmax likelihood probabilities from side-to-move centipawn scores
+    raw_scores = []
+    for _, ln in sorted_lines:
+        if ln["mate"] is not None:
+            sc = 1200 if ln["mate"] > 0 else -1200
+        else:
+            sc = max(-1000, min(1000, ln["cp"] or 0))
+        raw_scores.append(sc)
+    best_sc = max(raw_scores)
+    weights = [math.exp((sc - best_sc) / 110.0) for sc in raw_scores]
+    w_sum = sum(weights) or 1.0
+    probs = [max(1, int(round(100.0 * w / w_sum))) for w in weights]
+    if probs:
+        probs[0] += 100 - sum(probs)
+
+    root_wp, root_lbl, _ = format_eval(root_res["cp"], root_res["mate"], board.turn)
+    mover_side = board.turn
+    scenarios = []
+
+    for idx, (rank, ln) in enumerate(sorted_lines):
+        if progress_cb:
+            progress_cb(f"Simulating scenario {idx + 1}/{len(sorted_lines)} to horizon...", idx + 1, len(sorted_lines) + 1)
+
+        b = board.clone()
+        pos_counts = {b.pos_key(): 1}
+        pv_moves = []
+        captured_by_us = []
+        captured_by_them = []
+        turning_points = []
+        last_uci = ""
+        last_san = ""
+        prev_b_for_last = b.clone()
+
+        def apply_pv_chunk(chunk):
+            nonlocal last_uci, last_san, prev_b_for_last
+            added = 0
+            for u in chunk:
+                if len(pv_moves) >= max_ply:
+                    break
+                fr = name_to_sq(u[:2]) if len(u) >= 4 else -1
+                to = name_to_sq(u[2:4]) if len(u) >= 4 else -1
+                cap_p = b.board[to] if 0 <= to < 64 else ""
+                if not cap_p and fr >= 0 and to == b.ep and b.board[fr].upper() == "P":
+                    cap_p = "p" if b.turn == "w" else "P"
+                side_before = b.turn
+                snap_prev = b.clone()
+                mv = b.push_uci(u)
+                if not mv:
+                    break
+                added += 1
+                prev_b_for_last = snap_prev
+                last_uci = mv["uci"]
+                last_san = mv["san"]
+                pv_moves.append({"uci": mv["uci"], "san": mv["san"], "side": side_before})
+                k = b.pos_key()
+                pos_counts[k] = pos_counts.get(k, 0) + 1
+                ply_num = len(pv_moves)
+                if cap_p:
+                    if side_before == mover_side:
+                        captured_by_us.append(cap_p.lower())
+                    else:
+                        captured_by_them.append(cap_p.lower())
+                if "#" in mv["san"] and len(turning_points) < 4:
+                    turning_points.append(f"Ply {ply_num}: {mv['san']} (Checkmate)")
+                elif "=" in mv["san"] and len(turning_points) < 4:
+                    turning_points.append(f"Ply {ply_num}: {mv['san']} (Promotion)")
+                elif "+" in mv["san"] and len(turning_points) < 4:
+                    turning_points.append(f"Ply {ply_num}: {mv['san']} (Check)")
+                elif cap_p and PIECE_VAL.get(cap_p.lower(), 1) >= 3 and len(turning_points) < 4:
+                    turning_points.append(f"Ply {ply_num}: {mv['san']} (Captures {PIECE_EN[cap_p.lower()]})")
+                if not b.legal_moves() or b.halfmove >= 100 or b.is_insufficient_material() or pos_counts[k] >= 3:
+                    break
+            return added
+
+        apply_pv_chunk(ln.get("pv", []))
+        end_cp, end_mate, end_depth, end_turn = ln["cp"], ln["mate"], ln["depth"], b.turn
+        _, start_lbl, _ = format_eval(ln["cp"], ln["mate"], board.turn)
+
+        # ponytail: extend in multi-ply PV chunks (~8-16 ply per call) instead of 1 call per ply so full-game rollout finishes cleanly.
+        chunks = 0
+        while len(pv_moves) < max_ply and chunks < 10:
+            if not b.legal_moves() or b.halfmove >= 100 or b.is_insufficient_material():
+                break
+            if pos_counts.get(b.pos_key(), 0) >= 3:
+                break
+            ext = engine.search(b.to_fen(), movetime_ms=rollout_ms, skill=20, multipv=1, max_pv=16)
+            if not ext or not ext.get("pv"):
+                break
+            end_cp, end_mate, end_depth, end_turn = ext["cp"], ext["mate"], max(end_depth, ext["depth"]), b.turn
+            if apply_pv_chunk(ext["pv"]) == 0:
+                break
+            chunks += 1
+
+        legal_end = b.legal_moves()
+        if not legal_end:
+            if b.in_check():
+                w_won = (b.turn == "b")
+                end_wp = 100.0 if w_won else 0.0
+                end_lbl = "+M0" if w_won else "-M0"
+                outcome = "Checkmate (White wins)" if w_won else "Checkmate (Black wins)"
+            else:
+                end_wp, end_lbl, outcome = 50.0, "0.0", "Stalemate (Draw)"
+        elif b.halfmove >= 100 or b.is_insufficient_material() or pos_counts.get(b.pos_key(), 0) >= 3:
+            end_wp, end_lbl, outcome = 50.0, "0.0", "Drawn Endgame"
+        else:
+            end_wp, end_lbl, outcome = format_eval(end_cp, end_mate, end_turn)
+
+        end_analysis = evaluate_position_breakdown(b)
+        mat_delta = sum(PIECE_VAL.get(p, 1) for p in captured_by_us) - sum(PIECE_VAL.get(p, 1) for p in captured_by_them)
+
+        gains = []
+        losses = []
+        if "Checkmate" in outcome:
+            winner_is_us = ("White" in outcome and mover_side == "w") or ("Black" in outcome and mover_side == "b")
+            if winner_is_us:
+                gains.append(f"Forces {outcome} in {len(pv_moves)} ply")
+            else:
+                losses.append(f"Allows {outcome} in {len(pv_moves)} ply")
+        if mat_delta > 0:
+            gains.append(f"Gains +{mat_delta} material value ({', '.join(PIECE_EN[p] for p in captured_by_us[:3])})")
+        elif mat_delta < 0:
+            losses.append(f"Concedes {mat_delta} material value ({', '.join(PIECE_EN[p] for p in captured_by_them[:3])})")
+        elif captured_by_us:
+            gains.append(f"Even trade ({len(captured_by_us)} captures)")
+
+        us_before = root_wp if mover_side == "w" else (100.0 - root_wp)
+        us_after = end_wp if mover_side == "w" else (100.0 - end_wp)
+        if us_after - us_before >= 6.0:
+            gains.append(f"Improves winning odds ({round(us_before)}% → {round(us_after)}%)")
+        elif us_before - us_after >= 6.0:
+            losses.append(f"Drops winning odds ({round(us_before)}% → {round(us_after)}%)")
+
+        opp_side = "b" if mover_side == "w" else "w"
+        for wk in end_analysis["weaknesses"]:
+            if wk["side"] == opp_side and len(gains) < 3:
+                gains.append(f"Targets weakness: {wk['text']}")
+            elif wk["side"] == mover_side and len(losses) < 3:
+                losses.append(f"Risk: {wk['text']}")
+
+        if not gains:
+            gains.append(f"Reaches {outcome.lower()} ({end_lbl})")
+        if not losses:
+            losses.append("No major structural concession detected")
+
+        # Build compact SAN text string with move numbers
+        san_parts = []
+        start_num = board.fullmove
+        cur_side = board.turn
+        for i_m, m_obj in enumerate(pv_moves):
+            if cur_side == "w":
+                san_parts.append(f"{start_num}.{m_obj['san']}")
+                cur_side = "b"
+            else:
+                if i_m == 0:
+                    san_parts.append(f"{start_num}...{m_obj['san']}")
+                else:
+                    san_parts.append(m_obj["san"])
+                cur_side = "w"
+                start_num += 1
+
+        # Build up to 3 preview arrows for the MiniBoard thumbnail
+        preview_arrows = []
+        if pv_moves:
+            u0 = pv_moves[0]["uci"]
+            preview_arrows.append({"from": u0[:2], "to": u0[2:4], "kind": "move"})
+        if last_uci:
+            ex_last = explain_move(prev_b_for_last, last_uci, b, last_san, perspective=prev_b_for_last.turn, mode="pruned")
+            if ex_last:
+                for ea in ex_last.get("arrows", [])[:2]:
+                    preview_arrows.append({"from": ea["from"], "to": ea["to"], "kind": ea["kind"]})
+
+        if "Checkmate" in outcome:
+            title = "Forcing Checkmate"
+        elif rank == 1:
+            title = "Main Line"
+        elif abs(mat_delta) >= 2 or len(captured_by_us) >= 3:
+            title = "Sharp Tactical"
+        elif 42.0 <= end_wp <= 58.0:
+            title = "Solid Positional"
+        else:
+            title = "Alternative Plan"
+
+        scenarios.append({
+            "rank": rank,
+            "title": title,
+            "likelihoodPct": probs[idx] if idx < len(probs) else 10,
+            "evalLabel": start_lbl,
+            "endEvalLabel": end_lbl,
+            "winPct": end_wp,
+            "verdict": outcome,
+            "outcome": outcome,
+            "depth": end_depth,
+            "totalPlies": len(pv_moves),
+            "pvMoves": pv_moves,
+            "pvSanText": " ".join(san_parts),
+            "materialDelta": mat_delta,
+            "gains": gains[:3],
+            "losses": losses[:3],
+            "turningPoints": turning_points[:4],
+            "endBoard": b.board[:],
+            "endFen": b.to_fen(),
+            "previewArrows": preview_arrows[:3],
+            "breakdown": end_analysis["breakdown"],
+            "pieceScores": end_analysis["pieceScores"],
+            "weaknesses": end_analysis["weaknesses"],
+            "coordination": end_analysis["coordination"],
+            "defenseMap": end_analysis["defenseMap"],
+        })
+
+    if progress_cb:
+        progress_cb("Finalizing positional breakdown...", len(sorted_lines) + 1, len(sorted_lines) + 1)
+
+    return {
+        "sourceFen": board.to_fen(),
+        "turn": board.turn,
+        "depth": root_res["depth"],
+        "thinkMs": deep_think_ms,
+        "horizonPly": max_ply,
+        "overview": evaluate_position_breakdown(board),
+        "scenarios": scenarios,
+    }
+
+
 class ChessSession:
     def __init__(self, state_path=None):
         cfg_dir = os.path.join(os.path.expanduser("~"), ".config", "paithosh")
@@ -782,7 +1663,13 @@ class ChessSession:
             "thinkTimeMs": 500,
             "boardFlipped": False,
             "autoAnalyze": True,
+            "explainMode": "pruned",
+            "deepThinkMs": 5000,
+            "deepScenarios": 4,
+            "deepHorizonPly": 60,
+            "deepRolloutMs": 280,
         }
+        self._stream_progress = False
         self.last_eval = {
             "cp": 0,
             "mate": None,
@@ -795,9 +1682,34 @@ class ChessSession:
             "candidates": [],
         }
         self._pending_grade = None
+        self.start_fen = START_FEN
+        self.view_ply = -1
+        self.mainline_backup = None
+        self.deep_checkpoint = None
 
-    def _pv_to_san(self, pv_uci):
-        b = self.board.clone()
+    def _emit_progress(self, phase, done, total):
+        if not self._stream_progress:
+            return
+        payload = {
+            "ok": True,
+            "deepProgress": {
+                "phase": phase,
+                "done": done,
+                "total": total,
+                "pct": int(round(100.0 * done / max(1, total))),
+            },
+        }
+        sys.stdout.write(json.dumps(payload) + "\n")
+        sys.stdout.flush()
+
+    def _active_board(self):
+        cur_ply = len(self.history) if self.view_ply < 0 else max(0, min(len(self.history), self.view_ply))
+        if cur_ply < len(self.history):
+            return ChessBoard(self.start_fen if cur_ply == 0 else self.history[cur_ply - 1]["fen"])
+        return self.board
+
+    def _pv_to_san(self, pv_uci, board=None):
+        b = (board or self.board).clone()
         out = []
         for u in pv_uci[:5]:
             mv = b.push_uci(u)
@@ -821,7 +1733,10 @@ class ChessSession:
         return "", ""
 
     def snapshot(self):
-        legal = self.board.legal_moves()
+        cur_ply = len(self.history) if self.view_ply < 0 else max(0, min(len(self.history), self.view_ply))
+        reviewing = (cur_ply < len(self.history))
+        view_board = self._active_board()
+        legal = view_board.legal_moves()
         legal_map = {}
         for fr, to, promo in legal:
             f_name = sq_name(fr)
@@ -830,18 +1745,72 @@ class ChessSession:
             if t_name not in legal_map[f_name]:
                 legal_map[f_name].append(t_name)
 
-        game_over, winner = self._game_status()
-        last_mv = self.history[-1]["uci"] if self.history else ""
+        if reviewing:
+            game_over, winner = "", ""
+            last_mv = self.history[cur_ply - 1]["uci"] if cur_ply > 0 else ""
+        else:
+            game_over, winner = self._game_status()
+            last_mv = self.history[-1]["uci"] if self.history else ""
+
+        move_explain = None
+        if cur_ply > 0 and cur_ply <= len(self.history):
+            prev_fen = self.start_fen if cur_ply == 1 else self.history[cur_ply - 2]["fen"]
+            try:
+                prev_b = ChessBoard(prev_fen)
+                move_explain = explain_move(
+                    prev_b,
+                    self.history[cur_ply - 1]["uci"],
+                    view_board,
+                    self.history[cur_ply - 1].get("san", ""),
+                    perspective=prev_b.turn,
+                    mode=self.prefs.get("explainMode", "pruned"),
+                )
+                # If the move is Average / Mistake / Blunder, show opponent's top punishment moves
+                mv_tier = self.history[cur_ply - 1].get("tier", "")
+                cands = self.last_eval.get("candidates") or []
+                if move_explain and mv_tier in ("Average", "Mistake", "Blunder") and cands:
+                    punish_sans = []
+                    for c in cands[:2]:
+                        u = c.get("uci") or ""
+                        if len(u) < 4:
+                            continue
+                        f_sq = name_to_sq(u[:2])
+                        p_at = view_board.board[f_sq] if f_sq >= 0 else ""
+                        if not p_at:
+                            continue
+                        is_turn_piece = p_at.isupper() if view_board.turn == "w" else p_at.islower()
+                        if not is_turn_piece:
+                            continue
+                        move_explain["arrows"].append({
+                            "from": u[:2],
+                            "to": u[2:4],
+                            "kind": "threat",
+                            "badge": "Punish",
+                        })
+                        if len(punish_sans) == 0:
+                            move_explain["reticles"].append({"sq": u[2:4], "kind": "threat"})
+                        punish_sans.append(f"{c.get('san', u)} ({c.get('evalLabel', '')})")
+                    if punish_sans:
+                        move_explain["tags"].insert(0, {
+                            "kind": "threat",
+                            "text": f"{mv_tier} punishment: opponent can play {', '.join(punish_sans)}",
+                        })
+            except Exception:
+                move_explain = None
+
         return {
-            "fen": self.board.to_fen(),
-            "board": self.board.board,
-            "turn": self.board.turn,
-            "inCheck": self.board.in_check(),
-            "kingSq": sq_name(self.board.king_sq(self.board.turn)) if self.board.king_sq(self.board.turn) >= 0 else "",
+            "fen": view_board.to_fen(),
+            "board": view_board.board,
+            "turn": view_board.turn,
+            "inCheck": view_board.in_check(),
+            "kingSq": sq_name(view_board.king_sq(view_board.turn)) if view_board.king_sq(view_board.turn) >= 0 else "",
             "gameOver": game_over,
             "winner": winner,
             "legalMoves": legal_map,
             "history": self.history,
+            "viewPly": cur_ply,
+            "hasMainlineBackup": bool(self.mainline_backup),
+            "moveExplain": move_explain,
             "lastMove": last_mv,
             "eval": self.last_eval,
             "hasStockfish": bool(self.engine.bin),
@@ -859,6 +1828,7 @@ class ChessSession:
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
         payload = {
             "fen": self.board.to_fen(),
+            "startFen": self.start_fen,
             "history": self.history,
             "prefs": self.prefs,
             "savedSlots": self.saved_slots,
@@ -885,6 +1855,8 @@ class ChessSession:
                 self.saved_slots = data["savedSlots"]
             if isinstance(data.get("fen"), str):
                 self.board.load_fen(data["fen"])
+            if isinstance(data.get("startFen"), str):
+                self.start_fen = data["startFen"]
             if isinstance(data.get("history"), list):
                 self.history = data["history"]
             self.pos_counts = {self.board.pos_key(): 1}
@@ -904,6 +1876,10 @@ class ChessSession:
                 self.board.load_fen(fen)
             except ValueError as e:
                 return {"ok": False, "error": str(e)}
+            self.start_fen = self.board.to_fen()
+            self.view_ply = -1
+            self.mainline_backup = None
+            self.deep_checkpoint = None
             self.history = []
             self.pos_counts = {self.board.pos_key(): 1}
             self.last_eval = {
@@ -914,7 +1890,112 @@ class ChessSession:
             self.save_disk()
             return {"ok": True, **self.snapshot()}
 
+        elif cmd == "load_pgn":
+            raw_pgn = (req.get("pgn") or "").strip()
+            if not raw_pgn:
+                return {"ok": False, "error": "Empty PGN"}
+            headers = {}
+            for m in re.finditer(r'\[(\w+)\s+"([^"]*)"\]', raw_pgn):
+                headers[m.group(1)] = m.group(2)
+            body = re.sub(r'\[[^\]]*\]', ' ', raw_pgn)
+            body = re.sub(r'\{[^}]*\}', ' ', body)
+            body = re.sub(r';[^\n]*', ' ', body)
+            # Strip nested variations (...)
+            while "(" in body:
+                new_body = re.sub(r'\([^()]*\)', ' ', body)
+                if new_body == body:
+                    break
+                body = new_body
+            body = re.sub(r'\$\d+', ' ', body)
+            init_fen = headers.get("FEN", START_FEN)
+            try:
+                b = ChessBoard(init_fen)
+            except ValueError as e:
+                return {"ok": False, "error": f"Invalid PGN FEN: {e}"}
+            tokens = body.split()
+            history = []
+            pos_counts = {b.pos_key(): 1}
+            for tok in tokens:
+                if tok in ("1-0", "0-1", "1/2-1/2", "*"):
+                    break
+                if re.match(r'^\d+\.+$', tok):
+                    continue
+                # Handle attached move number like "1.d4" or "1...d5"
+                tok = re.sub(r'^\d+\.+', '', tok)
+                if not tok:
+                    continue
+                clean_tok = tok.replace("0-0-0", "O-O-O").replace("0-0", "O-O").rstrip("+#!?")
+                legal = b.legal_moves()
+                matched_uci = None
+                for fr, to, promo in legal:
+                    san = b.move_to_san(fr, to, promo, legal)
+                    if san.rstrip("+#") == clean_tok:
+                        matched_uci = sq_name(fr) + sq_name(to) + promo
+                        break
+                if not matched_uci:
+                    return {"ok": False, "error": f"Illegal or unrecognized PGN move: {tok}"}
+                mv = b.push_uci(matched_uci)
+                if not mv:
+                    return {"ok": False, "error": f"Failed to apply PGN move: {tok}"}
+                k = b.pos_key()
+                pos_counts[k] = pos_counts.get(k, 0) + 1
+                history.append({
+                    "uci": mv["uci"],
+                    "san": mv["san"],
+                    "fen": b.to_fen(),
+                    "winPct": 50.0,
+                    "evalLabel": "0.0",
+                    "tier": "",
+                })
+            if not history:
+                return {"ok": False, "error": "No moves found in PGN"}
+            self.board = b
+            self.start_fen = init_fen
+            self.history = history
+            self.pos_counts = pos_counts
+            self.view_ply = 0
+            self.mainline_backup = None
+            self.deep_checkpoint = None
+            self.last_eval = {
+                "cp": 0, "mate": None, "winPct": 50.0,
+                "evalLabel": "0.0", "verdict": "Balanced position",
+                "bestMove": "", "pvSan": "", "depth": 0,
+            }
+            self.save_disk()
+            return {"ok": True, **self.snapshot()}
+
+        elif cmd == "jump_ply":
+            ply = int(req.get("ply", len(self.history)))
+            ply = max(0, min(len(self.history), ply))
+            self.view_ply = -1 if ply >= len(self.history) else ply
+            return {"ok": True, **self.snapshot()}
+
+        elif cmd == "restore_mainline":
+            if not self.mainline_backup:
+                return {"ok": False, "error": "No mainline backup"}
+            bk = self.mainline_backup
+            self.start_fen = bk["start_fen"]
+            self.history = bk["history"]
+            self.board = ChessBoard(bk["end_fen"])
+            self.pos_counts = {self.board.pos_key(): 1}
+            self.view_ply = bk["branch_ply"]
+            self.mainline_backup = None
+            self.save_disk()
+            return {"ok": True, **self.snapshot()}
+
         elif cmd == "make_move":
+            if 0 <= self.view_ply < len(self.history):
+                if not self.mainline_backup:
+                    self.mainline_backup = {
+                        "start_fen": self.start_fen,
+                        "history": list(self.history),
+                        "end_fen": self.board.to_fen(),
+                        "branch_ply": self.view_ply,
+                    }
+                self.board = self._active_board()
+                self.history = self.history[:self.view_ply]
+                self.pos_counts = {self.board.pos_key(): 1}
+            self.view_ply = -1
             uci = req.get("uci", "")
             legal_cnt = len(self.board.legal_moves())
             mover = self.board.turn
@@ -958,18 +2039,31 @@ class ChessSession:
 
         elif cmd == "analyze":
             ms = int(req.get("movetime", 350))
-            res = self.engine.search(self.board.to_fen(), movetime_ms=ms, skill=20, multipv=3)
-            if not res:
-                return {"ok": False, "error": "Stockfish unavailable", **self.snapshot()}
-            win_pct, label, verdict = format_eval(res["cp"], res["mate"], self.board.turn)
+            target_board = self._active_board()
+            cur_ply = len(self.history) if self.view_ply < 0 else max(0, min(len(self.history), self.view_ply))
+            legal_now = target_board.legal_moves()
+            if not legal_now:
+                if target_board.in_check():
+                    w_won = (target_board.turn == "b")
+                    win_pct = 100.0 if w_won else 0.0
+                    label = "+M0" if w_won else "-M0"
+                    verdict = "White checkmated" if w_won else "Black checkmated"
+                else:
+                    win_pct, label, verdict = 50.0, "0.0", "Stalemate"
+                res = {"cp": 0, "mate": None, "bestmove": "", "pv": [], "depth": 0, "lines": {}}
+            else:
+                res = self.engine.search(target_board.to_fen(), movetime_ms=ms, skill=20, multipv=3)
+                if not res:
+                    return {"ok": False, "error": "Stockfish unavailable", **self.snapshot()}
+                win_pct, label, verdict = format_eval(res["cp"], res["mate"], target_board.turn)
             cands = []
             for rank in sorted(res.get("lines", {}).keys()):
                 ln = res["lines"][rank]
                 if ln["pv"]:
                     u = ln["pv"][0]
-                    b_tmp = self.board.clone()
+                    b_tmp = target_board.clone()
                     m_tmp = b_tmp.push_uci(u)
-                    _, c_lbl, _ = format_eval(ln["cp"], ln["mate"], self.board.turn)
+                    _, c_lbl, _ = format_eval(ln["cp"], ln["mate"], target_board.turn)
                     cands.append({
                         "rank": rank,
                         "uci": u,
@@ -983,20 +2077,74 @@ class ChessSession:
                 "evalLabel": label,
                 "verdict": verdict,
                 "bestMove": res["bestmove"],
-                "pvSan": self._pv_to_san(res["pv"]),
+                "pvSan": self._pv_to_san(res["pv"], target_board),
                 "depth": res["depth"],
                 "candidates": cands,
             }
-            if self.history:
-                self.history[-1]["winPct"] = win_pct
-                self.history[-1]["evalLabel"] = label
-                if self._pending_grade:
+            if self.history and cur_ply > 0:
+                self.history[cur_ply - 1]["winPct"] = win_pct
+                self.history[cur_ply - 1]["evalLabel"] = label
+                if cur_ply == len(self.history) and self._pending_grade:
                     pg = self._pending_grade
                     self.history[-1]["tier"] = classify_move(
                         pg["prev_wp"], win_pct, pg["mover"], pg["legal_cnt"], pg["uci"], pg["prev_best"]
                     )
                     self._pending_grade = None
+                elif not self.history[cur_ply - 1].get("tier"):
+                    prev_fen = self.start_fen if cur_ply == 1 else self.history[cur_ply - 2]["fen"]
+                    prev_b = ChessBoard(prev_fen)
+                    legal_cnt = len(prev_b.legal_moves())
+                    played_uci = self.history[cur_ply - 1]["uci"]
+                    if legal_cnt <= 1:
+                        self.history[cur_ply - 1]["tier"] = "Force"
+                    else:
+                        prev_res = self.engine.search(prev_fen, movetime_ms=min(ms, 200), skill=20, multipv=1)
+                        if prev_res:
+                            prev_wp, _, _ = format_eval(prev_res["cp"], prev_res["mate"], prev_b.turn)
+                            self.history[cur_ply - 1]["tier"] = classify_move(
+                                prev_wp, win_pct, prev_b.turn, legal_cnt, played_uci, prev_res.get("bestmove", "")
+                            )
                 self.save_disk()
+            return {"ok": True, **self.snapshot()}
+
+        elif cmd == "grade_game":
+            if not self.engine.bin:
+                return {"ok": False, "error": "Stockfish unavailable", **self.snapshot()}
+            ms = int(req.get("movetime", 120))
+            if not self.history:
+                return {"ok": True, **self.snapshot()}
+            prev_b = ChessBoard(self.start_fen)
+            prev_res = self.engine.search(self.start_fen, movetime_ms=ms, skill=20, multipv=1)
+            prev_wp = 50.0
+            prev_best = ""
+            if prev_res:
+                prev_wp, _, _ = format_eval(prev_res["cp"], prev_res["mate"], prev_b.turn)
+                prev_best = prev_res.get("bestmove", "")
+            for i, item in enumerate(self.history):
+                legal_cnt = len(prev_b.legal_moves())
+                cur_b = ChessBoard(item["fen"])
+                if not cur_b.legal_moves():
+                    if cur_b.in_check():
+                        w_won = (cur_b.turn == "b")
+                        cur_wp = 100.0 if w_won else 0.0
+                        cur_lbl = "+M0" if w_won else "-M0"
+                    else:
+                        cur_wp, cur_lbl = 50.0, "0.0"
+                    cur_best = ""
+                else:
+                    cur_res = self.engine.search(item["fen"], movetime_ms=ms, skill=20, multipv=1)
+                    if cur_res:
+                        cur_wp, cur_lbl, _ = format_eval(cur_res["cp"], cur_res["mate"], cur_b.turn)
+                        cur_best = cur_res.get("bestmove", "")
+                    else:
+                        cur_wp, cur_lbl, cur_best = prev_wp, item.get("evalLabel", "0.0"), ""
+                item["winPct"] = cur_wp
+                item["evalLabel"] = cur_lbl
+                item["tier"] = classify_move(prev_wp, cur_wp, prev_b.turn, legal_cnt, item["uci"], prev_best)
+                prev_b = cur_b
+                prev_wp = cur_wp
+                prev_best = cur_best
+            self.save_disk()
             return {"ok": True, **self.snapshot()}
 
         elif cmd == "ai_move":
@@ -1040,6 +2188,75 @@ class ChessSession:
                 "evalLabel": label,
                 "tier": "Force" if ai_legal_cnt <= 1 else "Best",
             })
+            self.save_disk()
+            return {"ok": True, **self.snapshot()}
+
+        elif cmd == "deep_analyze":
+            if not self.engine.bin:
+                return {"ok": False, "error": "Chess engine unavailable"}
+            cur_ply = len(self.history) if self.view_ply < 0 else max(0, min(len(self.history), self.view_ply))
+            target_board = self._active_board()
+            self.deep_checkpoint = {
+                "start_fen": self.start_fen,
+                "history": list(self.history[:cur_ply]),
+                "fen": target_board.to_fen(),
+                "ply": cur_ply,
+            }
+            deep_ms = int(req.get("thinkMs", self.prefs.get("deepThinkMs", 5000)))
+            scenarios_n = int(req.get("scenarios", self.prefs.get("deepScenarios", 4)))
+            horizon_ply = int(req.get("horizonPly", self.prefs.get("deepHorizonPly", 60)))
+            rollout_ms = int(req.get("rolloutMs", self.prefs.get("deepRolloutMs", 280)))
+            res = build_deep_scenarios(
+                target_board,
+                self.engine,
+                deep_think_ms=deep_ms,
+                max_scenarios=scenarios_n,
+                horizon_ply=horizon_ply,
+                rollout_ms=rollout_ms,
+                progress_cb=self._emit_progress,
+            )
+            if not res:
+                return {"ok": False, "error": "Deep analysis failed to produce scenarios"}
+            return {"ok": True, "deepAnalysis": res}
+
+        elif cmd == "apply_scenario":
+            moves = req.get("moves") or []
+            if not isinstance(moves, list) or not moves:
+                return {"ok": False, "error": "No scenario moves provided"}
+            cur_ply = len(self.history) if self.view_ply < 0 else max(0, min(len(self.history), self.view_ply))
+            if not self.mainline_backup:
+                self.mainline_backup = {
+                    "start_fen": self.start_fen,
+                    "history": list(self.history),
+                    "end_fen": self.board.to_fen(),
+                    "branch_ply": self.deep_checkpoint["ply"] if self.deep_checkpoint else cur_ply,
+                }
+            if self.deep_checkpoint:
+                cp = self.deep_checkpoint
+                self.start_fen = cp["start_fen"]
+                self.history = list(cp["history"])
+                self.board = ChessBoard(cp["fen"])
+                base_ply = cp["ply"]
+            else:
+                self.board = self._active_board()
+                self.history = self.history[:cur_ply]
+                base_ply = cur_ply
+            self.pos_counts = {self.board.pos_key(): 1}
+            for u in moves:
+                mv = self.board.push_uci(u)
+                if not mv:
+                    break
+                k = self.board.pos_key()
+                self.pos_counts[k] = self.pos_counts.get(k, 0) + 1
+                self.history.append({
+                    "uci": mv["uci"],
+                    "san": mv["san"],
+                    "fen": self.board.to_fen(),
+                    "winPct": 50.0,
+                    "evalLabel": "0.0",
+                    "tier": "",
+                })
+            self.view_ply = min(len(self.history), base_ply + 1)
             self.save_disk()
             return {"ok": True, **self.snapshot()}
 
@@ -1233,6 +2450,29 @@ def run_self_test():
         res = s2.handle({"cmd": "init"})
         assert res["ok"] and len(res["savedSlots"]) == 1 and res["history"][0]["san"] == "e4"
 
+    # 5. Positional breakdown & Deep Scenario apply/restore
+    ov = evaluate_position_breakdown(ChessBoard())
+    assert set(ov["breakdown"].keys()) == {"material", "activity", "kingSafety", "structure", "center"}
+    assert isinstance(ov["defenseMap"], list) and len(ov["pieceScores"]) > 0
+    with tempfile.TemporaryDirectory() as td:
+        s = ChessSession(os.path.join(td, "deep_state.json"))
+        s.handle({"cmd": "load_pgn", "pgn": "1. d4 d5 2. c4 e6"})
+        s.handle({"cmd": "jump_ply", "ply": 2})
+        # Save checkpoint as deep_analyze does, then switch between two different scenarios
+        s.deep_checkpoint = {
+            "start_fen": s.start_fen,
+            "history": list(s.history[:2]),
+            "fen": s._active_board().to_fen(),
+            "ply": 2,
+        }
+        r_app1 = s.handle({"cmd": "apply_scenario", "moves": ["e2e4", "d5e4", "b1c3"]})
+        assert r_app1["ok"] and r_app1["hasMainlineBackup"] and r_app1["viewPly"] == 3 and len(r_app1["history"]) == 5
+        s.handle({"cmd": "jump_ply", "ply": 5})
+        r_app2 = s.handle({"cmd": "apply_scenario", "moves": ["g1f3", "g8f6", "e2e3"]})
+        assert r_app2["ok"] and r_app2["viewPly"] == 3 and len(r_app2["history"]) == 5 and r_app2["history"][2]["san"] == "Nf3"
+        r_res = s.handle({"cmd": "restore_mainline"})
+        assert r_res["ok"] and not r_res["hasMainlineBackup"] and len(r_res["history"]) == 4 and r_res["viewPly"] == 2
+
     print("paithosh-chess.py self-test PASSED")
 
 
@@ -1242,6 +2482,7 @@ def main():
         return
 
     session = ChessSession()
+    session._stream_progress = True
     try:
         for raw in sys.stdin:
             raw = raw.strip()

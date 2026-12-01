@@ -28,6 +28,9 @@ Scope {
     property string winner: ""   // "" | "w" | "b"
     property var legalMoves: ({})
     property var history: []
+    property int viewPly: 0
+    property bool hasMainlineBackup: false
+    property var moveExplain: null
     property string lastMove: ""
     property var savedSlots: []
 
@@ -45,7 +48,7 @@ Scope {
     })
     property var evalHistory: [50.0]
     readonly property var candidates: (evalData && evalData.candidates) ? evalData.candidates : []
-    readonly property string lastMoveTier: (history && history.length > 0 && history[history.length - 1].tier) ? history[history.length - 1].tier : ""
+    readonly property string lastMoveTier: (history && viewPly > 0 && viewPly <= history.length && history[viewPly - 1].tier) ? history[viewPly - 1].tier : ""
 
     // Visual Opening Dictionary & Tree Guide State
     property var openingResults: []
@@ -77,6 +80,16 @@ Scope {
     property int thinkTimeMs: 500
     property bool boardFlipped: false
     property bool autoAnalyze: true
+    property string explainMode: "pruned" // "pruned" (Branch & Bound) | "all" (Brute-force)
+
+    // Deep Analysis State & Settings
+    property bool deepBusy: false
+    property var deepProgress: ({ phase: "", done: 0, total: 1, pct: 0 })
+    property var deepData: null
+    property int deepThinkMs: 5000
+    property int deepScenarios: 4
+    property int deepHorizonPly: 60
+    property int deepRolloutMs: 280
 
     property bool _pendingAiAfterMove: false
     property bool _pendingAnalyzeAfterMove: false
@@ -118,9 +131,20 @@ Scope {
     }
 
     function _handleResponse(msg) {
+        if (msg.deepProgress !== undefined) {
+            root.deepProgress = msg.deepProgress;
+            return;
+        }
+        if (msg.deepAnalysis !== undefined) {
+            root.deepBusy = false;
+            root.deepProgress = { phase: "", done: 0, total: 1, pct: 100 };
+            root.deepData = msg.deepAnalysis;
+            return;
+        }
         root.busy = false;
         if (!msg.ok) {
             root.errorMessage = msg.error || "Unknown engine error";
+            if (root.deepBusy) root.deepBusy = false;
         } else {
             root.errorMessage = "";
         }
@@ -142,6 +166,9 @@ Scope {
             }
             root.evalHistory = pts;
         }
+        if (msg.viewPly !== undefined) root.viewPly = msg.viewPly;
+        if (msg.hasMainlineBackup !== undefined) root.hasMainlineBackup = msg.hasMainlineBackup;
+        if (msg.moveExplain !== undefined) root.moveExplain = msg.moveExplain;
         if (msg.lastMove !== undefined) root.lastMove = msg.lastMove;
         if (msg.eval !== undefined) root.evalData = msg.eval;
         if (msg.hasStockfish !== undefined) root.hasStockfish = msg.hasStockfish;
@@ -178,6 +205,11 @@ Scope {
             if (p.thinkTimeMs !== undefined) root.thinkTimeMs = p.thinkTimeMs;
             if (p.boardFlipped !== undefined) root.boardFlipped = p.boardFlipped;
             if (p.autoAnalyze !== undefined) root.autoAnalyze = p.autoAnalyze;
+            if (p.explainMode !== undefined) root.explainMode = p.explainMode;
+            if (p.deepThinkMs !== undefined) root.deepThinkMs = p.deepThinkMs;
+            if (p.deepScenarios !== undefined) root.deepScenarios = p.deepScenarios;
+            if (p.deepHorizonPly !== undefined) root.deepHorizonPly = p.deepHorizonPly;
+            if (p.deepRolloutMs !== undefined) root.deepRolloutMs = p.deepRolloutMs;
         }
 
         root.ready = true;
@@ -198,12 +230,17 @@ Scope {
     }
 
     function newGame(customFen) {
+        if (customFen) {
+            root.stopOpening();
+        }
         root._pendingAiAfterMove = false;
         root._pendingAnalyzeAfterMove = false;
         root.busy = true;
         root._send({ cmd: "new_game", fen: customFen || "" });
         if (root.playMode === "ai" && root.playerColor === "b" && !customFen) {
             root._pendingAiAfterMove = true;
+        } else if (root.autoAnalyze && root.hasStockfish) {
+            root._pendingAnalyzeAfterMove = true;
         }
     }
 
@@ -308,6 +345,14 @@ Scope {
         root._send({ cmd: "analyze", movetime: Math.min(800, root.thinkTimeMs) });
     }
 
+    function gradeGame() {
+        if (!root.hasStockfish || root.busy || root.history.length === 0) return;
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = false;
+        root.busy = true;
+        root._send({ cmd: "grade_game", movetime: 120 });
+    }
+
     function requestAiMove() {
         if (!root.hasStockfish || root.busy || root.gameOver !== "") return;
         root.busy = true;
@@ -347,10 +392,69 @@ Scope {
         }
     }
 
+    function applyDeepPreset(presetId) {
+        if (presetId === "tactical") {
+            updatePrefs({ deepThinkMs: 2500, deepScenarios: 3, deepHorizonPly: 16, deepRolloutMs: 200 });
+        } else if (presetId === "grandmaster") {
+            updatePrefs({ deepThinkMs: 4500, deepScenarios: 4, deepHorizonPly: 32, deepRolloutMs: 280 });
+        } else if (presetId === "fullgame") {
+            updatePrefs({ deepThinkMs: 6000, deepScenarios: 4, deepHorizonPly: 60, deepRolloutMs: 320 });
+        }
+    }
+
+    function requestDeepAnalyze() {
+        if (!root.hasStockfish || root.deepBusy) return;
+        root.deepBusy = true;
+        root.deepProgress = { phase: "Starting deep search...", done: 0, total: root.deepScenarios + 1, pct: 5 };
+        root._send({ cmd: "deep_analyze" });
+    }
+
+    function applyScenario(uciList) {
+        if (!uciList || uciList.length === 0) return;
+        root.stopOpening();
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = (root.autoAnalyze && root.hasStockfish);
+        root.busy = true;
+        root._send({ cmd: "apply_scenario", moves: uciList });
+        root.activeSection = "play";
+    }
+
     function copyFen() {
         if (root.api && root.api.copyToClipboard) {
             root.api.copyToClipboard(root.fen, "FEN copied");
         }
+    }
+
+    function copyPgn() {
+        if (!root.api || !root.api.copyToClipboard) return;
+        const parts = [];
+        for (let i = 0; i < root.history.length; i += 2) {
+            const num = Math.floor(i / 2) + 1;
+            const w = root.history[i] ? root.history[i].san : "";
+            const b = (i + 1 < root.history.length && root.history[i + 1]) ? (" " + root.history[i + 1].san) : "";
+            parts.push(num + ". " + w + b);
+        }
+        root.api.copyToClipboard(parts.join(" "), "PGN copied");
+    }
+
+    function loadPgn(pgnText) {
+        root.stopOpening();
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = false;
+        root.busy = true;
+        root._send({ cmd: "load_pgn", pgn: pgnText || "" });
+    }
+
+    function jumpToPly(ply) {
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = (root.autoAnalyze && root.hasStockfish);
+        root._send({ cmd: "jump_ply", ply: ply });
+    }
+
+    function restoreMainline() {
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = (root.autoAnalyze && root.hasStockfish);
+        root._send({ cmd: "restore_mainline" });
     }
 
     Component.onDestruction: {

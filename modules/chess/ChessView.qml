@@ -27,7 +27,16 @@ FocusScope {
 
     property string selectedSq: ""
     property bool showHint: false
+    property bool showExplain: true
+    property string hoverExplainKind: ""
+    property string hoverExplainText: ""
+    property int expandedScenarioRank: -1
     property bool savedFlash: false
+
+    Connections {
+        target: chess
+        function onDeepDataChanged() { root.expandedScenarioRank = -1; }
+    }
 
     // Right-click arrows & circles
     property var userArrows: []   // [{ from: "e2", to: "e4" }]
@@ -185,12 +194,48 @@ FocusScope {
         return "master";
     }
 
+    function activeDeepPresetId() {
+        if (chess.deepHorizonPly <= 20) return "tactical";
+        if (chess.deepHorizonPly <= 40) return "grandmaster";
+        if (chess.deepHorizonPly >= 50) return "fullgame";
+        return "";
+    }
+
     Keys.onEscapePressed: event => {
         if (root.promoModalOpen) {
             root.promoModalOpen = false;
             event.accepted = true;
         } else if (root.selectedSq !== "") {
             root.selectedSq = "";
+            event.accepted = true;
+        }
+    }
+
+    Keys.onLeftPressed: event => {
+        if (chess.activeSection === "play" && !root.promoModalOpen && chess.history.length > 0 && chess.viewPly > 0) {
+            root.selectedSq = "";
+            chess.jumpToPly(chess.viewPly - 1);
+            event.accepted = true;
+        }
+    }
+
+    Keys.onRightPressed: event => {
+        if (chess.activeSection === "play" && !root.promoModalOpen && chess.history.length > 0 && chess.viewPly < chess.history.length) {
+            root.selectedSq = "";
+            chess.jumpToPly(chess.viewPly + 1);
+            event.accepted = true;
+        }
+    }
+
+    Keys.onPressed: event => {
+        if (chess.activeSection !== "play" || root.promoModalOpen || chess.history.length === 0) return;
+        if (event.key === Qt.Key_Home && chess.viewPly > 0) {
+            root.selectedSq = "";
+            chess.jumpToPly(0);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_End && chess.viewPly < chess.history.length) {
+            root.selectedSq = "";
+            chess.jumpToPly(chess.history.length);
             event.accepted = true;
         }
     }
@@ -684,6 +729,118 @@ FocusScope {
         }
     }
 
+    component MiniBoardThumb: Rectangle {
+        id: miniRoot
+        property var boardArray: []
+        property var arrows: []
+        property bool flipped: false
+        readonly property real sqSize: width / 8.0
+
+        width: 112
+        height: 112
+        radius: 8
+        clip: true
+        color: Theme.surfaceRaised
+        border.width: 1
+        border.color: Theme.borderSubtle
+
+        Grid {
+            anchors.fill: parent
+            columns: 8
+            rows: 8
+
+            Repeater {
+                model: 64
+                delegate: Rectangle {
+                    required property int index
+                    readonly property int vr: Math.floor(index / 8)
+                    readonly property int vc: index % 8
+                    readonly property int br: miniRoot.flipped ? (7 - vr) : vr
+                    readonly property int bc: miniRoot.flipped ? (7 - vc) : vc
+                    readonly property string pCode: (miniRoot.boardArray && miniRoot.boardArray.length === 64) ? (miniRoot.boardArray[br * 8 + bc] || "") : ""
+                    readonly property bool isLight: ((br + bc) % 2) === 0
+
+                    width: miniRoot.sqSize
+                    height: miniRoot.sqSize
+                    color: isLight ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.20) : Theme.surfaceRaised
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: Math.max(8, miniRoot.sqSize * 0.84)
+                        height: width
+                        visible: pCode !== ""
+                        source: root.pieceAsset(pCode)
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        smooth: true
+                    }
+                }
+            }
+        }
+
+        Canvas {
+            id: miniCanvas
+            anchors.fill: parent
+            z: 5
+            property var _d1: miniRoot.arrows
+            property bool _d2: miniRoot.flipped
+            on_D1Changed: requestPaint()
+            on_D2Changed: requestPaint()
+            onWidthChanged: requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.clearRect(0, 0, width, height);
+                const arr = miniRoot.arrows || [];
+                const s = miniRoot.sqSize;
+                if (s <= 0) return;
+
+                for (let i = 0; i < arr.length; i++) {
+                    const a = arr[i];
+                    if (!a || !a.from || !a.to) continue;
+                    const fc = "abcdefgh".indexOf(a.from[0]);
+                    const fr = "87654321".indexOf(a.from[1]);
+                    const tc = "abcdefgh".indexOf(a.to[0]);
+                    const tr = "87654321".indexOf(a.to[1]);
+                    if (fc < 0 || fr < 0 || tc < 0 || tr < 0) continue;
+                    const x1 = ((miniRoot.flipped ? 7 - fc : fc) + 0.5) * s;
+                    const y1 = ((miniRoot.flipped ? 7 - fr : fr) + 0.5) * s;
+                    const x2 = ((miniRoot.flipped ? 7 - tc : tc) + 0.5) * s;
+                    const y2 = ((miniRoot.flipped ? 7 - tr : tr) + 0.5) * s;
+                    const dx = x2 - x1;
+                    const dy = y2 - y1;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 2) continue;
+                    const ux = dx / dist, uy = dy / dist;
+                    const px = -uy, py = ux;
+                    const lw = a.kind === "move" ? 2.8 : 2.2;
+                    const hw = lw * 0.45;
+                    const hl = Math.min(dist * 0.5, 6.2);
+                    const hhw = Math.max(hw * 2.1, hl * 0.58);
+                    const bx = x2 - ux * hl, by = y2 - uy * hl;
+
+                    let col = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.88);
+                    if (a.kind === "attack") col = Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.88);
+                    else if (a.kind === "defend") col = Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.88);
+                    else if (a.kind === "threat") col = Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.88);
+
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(x1 + px * hw, y1 + py * hw);
+                    ctx.lineTo(bx + px * hw, by + py * hw);
+                    ctx.lineTo(bx + px * hhw, by + py * hhw);
+                    ctx.lineTo(x2, y2);
+                    ctx.lineTo(bx - px * hhw, by - py * hhw);
+                    ctx.lineTo(bx - px * hw, by - py * hw);
+                    ctx.lineTo(x1 - px * hw, y1 - py * hw);
+                    ctx.closePath();
+                    ctx.fillStyle = col;
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+        }
+    }
+
     // ─── Main Two-Pane Shell (Unified with SettingsView) ─────────────────────
     RowLayout {
         anchors.fill: parent
@@ -776,6 +933,7 @@ FocusScope {
                     Repeater {
                         model: [
                             { id: "play", label: "Board", icon: "grid" },
+                            { id: "deep", label: "Deep Analyze", icon: "flask" },
                             { id: "openings", label: "Openings", icon: "sparkles" },
                             { id: "saved", label: "Saved States", icon: "archive" },
                             { id: "engine", label: "Engine", icon: "sliders" }
@@ -1110,6 +1268,20 @@ FocusScope {
                             property var _dep6: chess.currentOpeningStepObj
                             property bool _dep7: chess.boardFlipped
                             property color _dep8: Theme.accent
+                            property var _dep9: chess.moveExplain
+                            property bool _dep10: root.showExplain
+                            property string _dep11: root.hoverExplainKind + "|" + root.hoverExplainText
+                            property real bestArrowPulse: 0.92
+
+                            on_Dep11Changed: requestPaint()
+                            onBestArrowPulseChanged: requestPaint()
+
+                            SequentialAnimation on bestArrowPulse {
+                                running: (root.showHint || chess.playMode === "analysis") && chess.candidates && chess.candidates.length > 0 && !Theme.reduceMotion
+                                loops: Animation.Infinite
+                                NumberAnimation { from: 0.92; to: 0.36; duration: 900; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.36; to: 0.92; duration: 900; easing.type: Easing.InOutSine }
+                            }
 
                             on_Dep1Changed: requestPaint()
                             on_Dep2Changed: requestPaint()
@@ -1119,7 +1291,67 @@ FocusScope {
                             on_Dep6Changed: requestPaint()
                             on_Dep7Changed: requestPaint()
                             on_Dep8Changed: requestPaint()
+                            on_Dep9Changed: requestPaint()
+                            on_Dep10Changed: requestPaint()
                             onWidthChanged: requestPaint()
+
+                            function explainColor(kind, alpha) {
+                                const a = alpha !== undefined ? alpha : 0.88;
+                                if (kind === "attack") return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, a);
+                                if (kind === "defend") return Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, a);
+                                if (kind === "threat") return Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, a);
+                                return Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, a);
+                            }
+
+                            function drawArrowBadge(ctx, fromSq, toSq, label, colorStr) {
+                                if (!label) return;
+                                const a = root.sqToVisualRC(fromSq);
+                                const b = root.sqToVisualRC(toSq);
+                                if (!a || !b) return;
+                                const s = boardWrap.sqSize;
+                                const x1 = (a.vc + 0.5) * s;
+                                const y1 = (a.vr + 0.5) * s;
+                                const x2 = (b.vc + 0.5) * s;
+                                const y2 = (b.vr + 0.5) * s;
+                                const mx = x1 + (x2 - x1) * 0.56;
+                                const my = y1 + (y2 - y1) * 0.56;
+
+                                ctx.save();
+                                ctx.font = "600 9px " + Theme.fontSans;
+                                const tw = ctx.measureText(label).width;
+                                const pw = tw + 10;
+                                const ph = 15;
+                                const rx = mx - pw / 2;
+                                const ry = my - ph / 2;
+                                const r = 6;
+
+                                ctx.beginPath();
+                                ctx.moveTo(rx + r, ry);
+                                ctx.lineTo(rx + pw - r, ry);
+                                ctx.quadraticCurveTo(rx + pw, ry, rx + pw, ry + r);
+                                ctx.lineTo(rx + pw, ry + ph - r);
+                                ctx.quadraticCurveTo(rx + pw, ry + ph, rx + pw - r, ry + ph);
+                                ctx.lineTo(rx + r, ry + ph);
+                                ctx.quadraticCurveTo(rx, ry + ph, rx, ry + ph - r);
+                                ctx.lineTo(rx, ry + r);
+                                ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+                                ctx.closePath();
+
+                                ctx.fillStyle = Theme.surface;
+                                ctx.globalAlpha = 0.92;
+                                ctx.fill();
+                                ctx.strokeStyle = colorStr;
+                                ctx.globalAlpha = 0.95;
+                                ctx.lineWidth = 1.2;
+                                ctx.stroke();
+
+                                ctx.fillStyle = Theme.text;
+                                ctx.globalAlpha = 1.0;
+                                ctx.textAlign = "center";
+                                ctx.textBaseline = "middle";
+                                ctx.fillText(label, mx, my + 0.5);
+                                ctx.restore();
+                            }
 
                             function drawArrow(ctx, fromSq, toSq, colorStr, lineW) {
                                 const a = root.sqToVisualRC(fromSq);
@@ -1130,59 +1362,41 @@ FocusScope {
                                 const y1 = (a.vr + 0.5) * s;
                                 const x2 = (b.vc + 0.5) * s;
                                 const y2 = (b.vr + 0.5) * s;
-                                const ang = Math.atan2(y2 - y1, x2 - x1);
-                                const headLen = Math.max(11, s * 0.30);
-                                const ex = x2 - Math.cos(ang) * (headLen * 0.62);
-                                const ey = y2 - Math.sin(ang) * (headLen * 0.62);
+                                const dx = x2 - x1;
+                                const dy = y2 - y1;
+                                const dist = Math.sqrt(dx * dx + dy * dy);
+                                if (dist < 4) return;
+                                const ux = dx / dist;
+                                const uy = dy / dist;
+                                const px = -uy;
+                                const py = ux;
+                                const ang = Math.atan2(dy, dx);
+
+                                const halfW = lineW * 0.44;
+                                const headLen = Math.min(dist * 0.55, Math.max(13, lineW * 2.15));
+                                const headHalfW = Math.max(halfW * 2.0, headLen * 0.56);
+                                const bx = x2 - ux * headLen;
+                                const by = y2 - uy * headLen;
 
                                 ctx.save();
-                                // 1. Soft outer halo
-                                ctx.strokeStyle = colorStr;
-                                ctx.globalAlpha = 0.20;
-                                ctx.lineWidth = lineW + 5;
-                                ctx.lineCap = "round";
                                 ctx.beginPath();
-                                ctx.moveTo(x1, y1);
-                                ctx.lineTo(ex, ey);
-                                ctx.stroke();
-
-                                // 2. Core shaft
-                                ctx.globalAlpha = 0.92;
-                                ctx.lineWidth = lineW;
-                                ctx.beginPath();
-                                ctx.moveTo(x1, y1);
-                                ctx.lineTo(ex, ey);
-                                ctx.stroke();
-
-                                // 3. Subtle dashed inner texture core
-                                ctx.strokeStyle = Theme.accentFg;
-                                ctx.globalAlpha = 0.28;
-                                ctx.lineWidth = Math.max(1.2, lineW * 0.26);
-                                ctx.setLineDash([5, 5]);
-                                ctx.beginPath();
-                                ctx.moveTo(x1, y1);
-                                ctx.lineTo(ex, ey);
-                                ctx.stroke();
-                                ctx.setLineDash([]);
-
-                                // 4. Origin anchor dot
-                                ctx.fillStyle = colorStr;
-                                ctx.globalAlpha = 0.95;
-                                ctx.beginPath();
-                                ctx.arc(x1, y1, lineW * 0.62, 0, Math.PI * 2);
-                                ctx.fill();
-
-                                // 5. Sleek notched chevron arrowhead
-                                const notchX = x2 - Math.cos(ang) * (headLen * 0.52);
-                                const notchY = y2 - Math.sin(ang) * (headLen * 0.52);
-                                ctx.lineJoin = "round";
-                                ctx.beginPath();
-                                ctx.moveTo(x2, y2);
-                                ctx.lineTo(x2 - headLen * Math.cos(ang - Math.PI / 5.5), y2 - headLen * Math.sin(ang - Math.PI / 5.5));
-                                ctx.lineTo(notchX, notchY);
-                                ctx.lineTo(x2 - headLen * Math.cos(ang + Math.PI / 5.5), y2 - headLen * Math.sin(ang + Math.PI / 5.5));
+                                // Single unified path (no overlapping alpha seams at origin or arrowhead)
+                                ctx.arc(x1, y1, halfW, ang + Math.PI / 2, ang - Math.PI / 2, false);
+                                ctx.lineTo(bx - px * halfW, by - py * halfW);
+                                ctx.lineTo(bx - px * headHalfW, by - py * headHalfW);
+                                ctx.lineTo(x2, y2);
+                                ctx.lineTo(bx + px * headHalfW, by + py * headHalfW);
+                                ctx.lineTo(bx + px * halfW, by + py * halfW);
                                 ctx.closePath();
+
+                                ctx.fillStyle = colorStr;
                                 ctx.fill();
+
+                                // Crisp subtle edge outline
+                                ctx.strokeStyle = colorStr;
+                                ctx.lineWidth = 1.0;
+                                ctx.lineJoin = "round";
+                                ctx.stroke();
                                 ctx.restore();
                             }
 
@@ -1251,11 +1465,44 @@ FocusScope {
                                         const c = cands[i];
                                         if (!c.uci || c.uci.length < 4) continue;
                                         const col = (c.rank === 1)
-                                            ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.82)
-                                            : (c.rank === 2 ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.62)
-                                                            : Qt.rgba(Theme.textSub.r, Theme.textSub.g, Theme.textSub.b, 0.45));
-                                        const lw = (c.rank === 1) ? Math.max(5, s * 0.14) : Math.max(3.5, s * 0.10);
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, arrowCanvas.bestArrowPulse)
+                                            : (c.rank === 2 ? Qt.rgba(Theme.textSub.r, Theme.textSub.g, Theme.textSub.b, 0.55)
+                                                            : Qt.rgba(Theme.textSub.r, Theme.textSub.g, Theme.textSub.b, 0.35));
+                                        const lw = (c.rank === 1) ? Math.max(7.5, s * 0.21) : Math.max(5.0, s * 0.14);
                                         drawArrow(ctx, c.uci.slice(0, 2), c.uci.slice(2, 4), col, lw);
+                                    }
+                                }
+
+                                // 2.5 Tactical Move Explanation Arrows & Reticles (Attack / Defend / Threat / Control)
+                                if (root.showExplain && chess.moveExplain) {
+                                    const fKind = root.hoverExplainKind;
+                                    const fText = root.hoverExplainText;
+                                    const allArrows = chess.moveExplain.arrows || [];
+                                    let exArrows = fKind === "" ? allArrows : allArrows.filter(ea => ea.kind === fKind);
+                                    if (fKind !== "" && fText !== "") {
+                                        const exact = exArrows.filter(ea => fText.indexOf(ea.to) >= 0 || fText.indexOf(ea.from) >= 0);
+                                        if (exact.length > 0) exArrows = exact;
+                                    }
+                                    const allRets = chess.moveExplain.reticles || [];
+                                    let rets = fKind === "" ? allRets : allRets.filter(r => r.kind === fKind);
+                                    if (fKind !== "" && fText !== "") {
+                                        const exactRets = rets.filter(r => fText.indexOf(r.sq) >= 0);
+                                        if (exactRets.length > 0) rets = exactRets;
+                                    }
+                                    for (let i = 0; i < rets.length; i++) {
+                                        drawReticle(ctx, rets[i].sq, explainColor(rets[i].kind, 0.92));
+                                    }
+                                    for (let i = 0; i < exArrows.length; i++) {
+                                        const ea = exArrows[i];
+                                        const col = explainColor(ea.kind, ea.kind === "control" ? 0.62 : 0.88);
+                                        const lw = ea.kind === "control" ? Math.max(3.0, s * 0.08) : Math.max(4.2, s * 0.115);
+                                        drawArrow(ctx, ea.from, ea.to, col, lw);
+                                    }
+                                    for (let i = 0; i < exArrows.length; i++) {
+                                        const ea = exArrows[i];
+                                        if (ea.badge) {
+                                            drawArrowBadge(ctx, ea.from, ea.to, ea.badge, explainColor(ea.kind, 0.95));
+                                        }
                                     }
                                 }
 
@@ -1267,12 +1514,12 @@ FocusScope {
                                 // 4. User Right-Click Arrows
                                 for (let i = 0; i < root.userArrows.length; i++) {
                                     const a = root.userArrows[i];
-                                    drawArrow(ctx, a.from, a.to, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.82), Math.max(4.5, s * 0.12));
+                                    drawArrow(ctx, a.from, a.to, Qt.rgba(Theme.accent2.r, Theme.accent2.g, Theme.accent2.b, 0.82), Math.max(4.5, s * 0.12));
                                 }
 
                                 // 5. Live Right-Drag Preview
                                 if (root.rDragFrom && root.rDragTo && root.rDragFrom !== root.rDragTo) {
-                                    drawArrow(ctx, root.rDragFrom, root.rDragTo, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55), Math.max(4.5, s * 0.12));
+                                    drawArrow(ctx, root.rDragFrom, root.rDragTo, Qt.rgba(Theme.accent2.r, Theme.accent2.g, Theme.accent2.b, 0.55), Math.max(4.5, s * 0.12));
                                 }
                             }
                         }
@@ -1640,6 +1887,138 @@ FocusScope {
                         }
                     }
 
+                    // Tactical Move Explanation Card (synced with board arrows)
+                    Rectangle {
+                        visible: root.showExplain && chess.moveExplain && chess.moveExplain.tags && chess.moveExplain.tags.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: explainCol.implicitHeight + 16
+                        radius: 10
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        ColumnLayout {
+                            id: explainCol
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    text: (chess.moveExplain ? ((chess.moveExplain.perspective === "b" ? "Black • " : "White • ") + chess.moveExplain.san) : "")
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                                // Mode toggle: B&B (Branch & Bound) vs All (Brute-force)
+                                CtrlBtn {
+                                    height: 20
+                                    text: chess.explainMode === "all" ? "Brute" : "B&B"
+                                    active: chess.explainMode === "all"
+                                    onClicked: chess.updatePrefs({ explainMode: chess.explainMode === "all" ? "pruned" : "all" })
+                                }
+                                // Compact color legend (hover to filter arrows by kind)
+                                Row {
+                                    spacing: 4
+                                    Repeater {
+                                        model: [
+                                            { kind: "attack", label: "Atk", col: Theme.danger },
+                                            { kind: "defend", label: "Def", col: Theme.ok },
+                                            { kind: "threat", label: "Threat", col: Theme.warn },
+                                            { kind: "control", label: "Ctrl", col: Theme.info }
+                                        ]
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            implicitWidth: legRow.implicitWidth + 6
+                                            height: 16
+                                            radius: 4
+                                            color: legMouse.containsMouse ? Qt.rgba(modelData.col.r, modelData.col.g, modelData.col.b, 0.18) : "transparent"
+                                            Row {
+                                                id: legRow
+                                                anchors.centerIn: parent
+                                                spacing: 3
+                                                Rectangle { width: 6; height: 6; radius: 3; anchors.verticalCenter: parent.verticalCenter; color: modelData.col }
+                                                Text { text: modelData.label; color: legMouse.containsMouse ? Theme.text : Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9 }
+                                            }
+                                            MouseArea {
+                                                id: legMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onEntered: {
+                                                    root.hoverExplainKind = modelData.kind;
+                                                    root.hoverExplainText = "";
+                                                }
+                                                onExited: {
+                                                    if (root.hoverExplainKind === modelData.kind && root.hoverExplainText === "") {
+                                                        root.hoverExplainKind = "";
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Repeater {
+                                model: (chess.moveExplain && chess.moveExplain.tags) ? chess.moveExplain.tags : []
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: tagRow.implicitHeight + 4
+                                    radius: 5
+                                    color: tagMouse.containsMouse ? Theme.cardHover : "transparent"
+                                    RowLayout {
+                                        id: tagRow
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 4
+                                        anchors.rightMargin: 4
+                                        anchors.topMargin: 2
+                                        anchors.bottomMargin: 2
+                                        spacing: 6
+                                        Rectangle {
+                                            width: 6; height: 6; radius: 3
+                                            color: modelData.kind === "attack" ? Theme.danger
+                                                 : (modelData.kind === "defend" ? Theme.ok
+                                                 : (modelData.kind === "threat" ? Theme.warn : Theme.info))
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: modelData.text || ""
+                                            color: tagMouse.containsMouse ? Theme.text : Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 10
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: tagMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onEntered: {
+                                            root.hoverExplainKind = modelData.kind;
+                                            root.hoverExplainText = modelData.text || "";
+                                        }
+                                        onExited: {
+                                            if (root.hoverExplainText === (modelData.text || "")) {
+                                                root.hoverExplainKind = "";
+                                                root.hoverExplainText = "";
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     SectionLabel { text: "Move History" }
 
                     // Move History Card (Settings SettingGroup card)
@@ -1679,6 +2058,19 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
                                 CtrlBtn {
+                                    text: "Why"
+                                    height: 24
+                                    active: root.showExplain
+                                    onClicked: root.showExplain = !root.showExplain
+                                }
+                                CtrlBtn {
+                                    text: "PGN"
+                                    iconName: "copy"
+                                    height: 24
+                                    visible: chess.history.length > 0
+                                    onClicked: chess.copyPgn()
+                                }
+                                CtrlBtn {
                                     text: "FEN"
                                     iconName: "copy"
                                     height: 24
@@ -1703,8 +2095,10 @@ FocusScope {
                                 delegate: RowLayout {
                                     required property int index
                                     width: movesList.width
-                                    spacing: 8
+                                    spacing: 6
 
+                                    readonly property int wPly: index * 2 + 1
+                                    readonly property int bPly: index * 2 + 2
                                     readonly property var wMove: chess.history[index * 2]
                                     readonly property var bMove: (index * 2 + 1 < chess.history.length) ? chess.history[index * 2 + 1] : null
 
@@ -1715,23 +2109,150 @@ FocusScope {
                                         font.family: Theme.fontMono
                                         font.pixelSize: 11
                                     }
-                                    Text {
+                                    Rectangle {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: wMove ? wMove.san : ""
-                                        color: Theme.text
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
+                                        height: 22
+                                        radius: 5
+                                        color: chess.viewPly === wPly ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) : (wMouse.containsMouse && wMove ? Theme.cardHover : "transparent")
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 5
+                                            anchors.rightMargin: 5
+                                            spacing: 4
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: wMove ? wMove.san : ""
+                                                color: chess.viewPly === wPly ? Theme.accent : Theme.text
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 12
+                                                font.weight: chess.viewPly === wPly ? Font.DemiBold : Font.Normal
+                                                elide: Text.ElideRight
+                                            }
+                                            Rectangle {
+                                                visible: !!(wMove && wMove.tier)
+                                                width: 6; height: 6; radius: 3
+                                                color: root.tierColor(wMove ? wMove.tier : "")
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: wMouse
+                                            anchors.fill: parent
+                                            enabled: !!wMove
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: chess.jumpToPly(wPly)
+                                        }
                                     }
-                                    Text {
+                                    Rectangle {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: bMove ? bMove.san : ""
-                                        color: Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
+                                        height: 22
+                                        radius: 5
+                                        color: chess.viewPly === bPly ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) : (bMouse.containsMouse && bMove ? Theme.cardHover : "transparent")
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 5
+                                            anchors.rightMargin: 5
+                                            spacing: 4
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: bMove ? bMove.san : ""
+                                                color: chess.viewPly === bPly ? Theme.accent : Theme.textSub
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 12
+                                                font.weight: chess.viewPly === bPly ? Font.DemiBold : Font.Normal
+                                                elide: Text.ElideRight
+                                            }
+                                            Rectangle {
+                                                visible: !!(bMove && bMove.tier)
+                                                width: 6; height: 6; radius: 3
+                                                color: root.tierColor(bMove ? bMove.tier : "")
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: bMouse
+                                            anchors.fill: parent
+                                            enabled: !!bMove
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: chess.jumpToPly(bPly)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: chess.history.length > 0
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                visible: chess.history.length > 0
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                Layout.topMargin: 6
+                                Layout.bottomMargin: 6
+                                spacing: 4
+
+                                CtrlBtn {
+                                    fillWidth: true
+                                    height: 24
+                                    text: "|<"
+                                    enabled: chess.viewPly > 0
+                                    onClicked: chess.jumpToPly(0)
+                                }
+                                CtrlBtn {
+                                    fillWidth: true
+                                    height: 24
+                                    text: "<"
+                                    enabled: chess.viewPly > 0
+                                    onClicked: chess.jumpToPly(chess.viewPly - 1)
+                                }
+                                Text {
+                                    Layout.preferredWidth: 46
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: chess.viewPly + "/" + chess.history.length
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                                CtrlBtn {
+                                    fillWidth: true
+                                    height: 24
+                                    text: ">"
+                                    enabled: chess.viewPly < chess.history.length
+                                    onClicked: chess.jumpToPly(chess.viewPly + 1)
+                                }
+                                CtrlBtn {
+                                    fillWidth: true
+                                    height: 24
+                                    text: ">|"
+                                    enabled: chess.viewPly < chess.history.length
+                                    onClicked: chess.jumpToPly(chess.history.length)
+                                }
+                                CtrlBtn {
+                                    visible: chess.hasStockfish && chess.history.length > 0
+                                    height: 24
+                                    text: "Grade"
+                                    enabled: !chess.busy
+                                    onClicked: chess.gradeGame()
+                                }
+                                CtrlBtn {
+                                    visible: chess.hasMainlineBackup
+                                    height: 24
+                                    text: "PGN"
+                                    iconName: "undo"
+                                    ghost: false
+                                    onClicked: {
+                                        root.selectedSq = "";
+                                        root.showHint = false;
+                                        chess.restoreMainline();
                                     }
                                 }
                             }
@@ -1784,15 +2305,825 @@ FocusScope {
                             onClicked: chess.updatePrefs({ boardFlipped: !chess.boardFlipped })
                         }
                         CtrlBtn {
-                            Layout.columnSpan: 2
                             fillWidth: true
-                            text: root.savedFlash ? "State Saved" : "Save State"
+                            text: root.savedFlash ? "Saved" : "Save"
                             iconName: root.savedFlash ? "check" : "download"
                             active: root.savedFlash
                             onClicked: {
                                 chess.saveSlot("");
                                 root.savedFlash = true;
                                 savedFlashTimer.restart();
+                            }
+                        }
+                        CtrlBtn {
+                            fillWidth: true
+                            text: chess.deepBusy ? "Thinking" : "Deep"
+                            iconName: "flask"
+                            active: chess.deepBusy
+                            enabled: chess.hasStockfish && !chess.deepBusy
+                            onClicked: {
+                                chess.activeSection = "deep";
+                                chess.requestDeepAnalyze();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ═══ PAGE 1.25: DEEP ANALYSIS (Multi-Scenario Rollouts & Positional Breakdown) ═
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: 18
+                contentHeight: deepCol.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                visible: chess.activeSection === "deep"
+                opacity: visible ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                ColumnLayout {
+                    id: deepCol
+                    width: parent.width
+                    spacing: 10
+
+                    // Header Row
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            Text {
+                                text: "Deep Analysis"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 20
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Full-horizon tactical rollouts, weakness detection, coordination & square valuation."
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                        }
+                        CtrlBtn {
+                            text: "Settings"
+                            iconName: "sliders"
+                            onClicked: chess.activeSection = "engine"
+                        }
+                        CtrlBtn {
+                            text: chess.deepBusy ? "Thinking..." : "Run Deep Think"
+                            iconName: "flask"
+                            ghost: false
+                            enabled: chess.hasStockfish && !chess.deepBusy
+                            onClicked: chess.requestDeepAnalyze()
+                        }
+                    }
+
+                    // Stale Board Warning Banner (animated height)
+                    Rectangle {
+                        readonly property bool isStale: !!(chess.deepData && chess.deepData.sourceFen !== chess.fen && !chess.deepBusy && !chess.hasMainlineBackup)
+                        Layout.fillWidth: true
+                        implicitHeight: isStale ? 40 : 0
+                        opacity: isStale ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        radius: 10
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40)
+                        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 10
+                            spacing: 8
+                            SvgIcon { sourceName: "alert-triangle"; iconSize: 14; color: Theme.warn }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: "Board position has changed since the last deep scan."
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                            CtrlBtn {
+                                height: 24
+                                text: "Re-analyze"
+                                iconName: "refresh"
+                                enabled: chess.hasStockfish && !chess.deepBusy
+                                onClicked: chess.requestDeepAnalyze()
+                            }
+                        }
+                    }
+
+                    // Animated Deep Thinking Progress Card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: chess.deepBusy ? 72 : 0
+                        opacity: chess.deepBusy ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        radius: 12
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.accent
+                        Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                SvgIcon {
+                                    sourceName: "cpu"
+                                    iconSize: 15
+                                    color: Theme.accent
+                                    SequentialAnimation on opacity {
+                                        running: chess.deepBusy && !Theme.reduceMotion
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: 1.0; to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 0.35; to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: (chess.deepProgress && chess.deepProgress.phase) ? chess.deepProgress.phase : "Calculating deep continuations..."
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: (chess.deepProgress && chess.deepProgress.pct !== undefined ? chess.deepProgress.pct : 0) + "%"
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 6
+                                radius: 3
+                                clip: true
+                                color: Theme.surfaceRaised
+                                Rectangle {
+                                    height: parent.height
+                                    radius: 3
+                                    color: Theme.accent
+                                    width: Math.max(12, parent.width * Math.min(1.0, Math.max(0.05, (chess.deepProgress ? chess.deepProgress.pct : 5) / 100.0)))
+                                    Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                    }
+
+                    // Position Overview Breakdown Card
+                    Rectangle {
+                        visible: !!(chess.deepData && chess.deepData.overview)
+                        Layout.fillWidth: true
+                        implicitHeight: ovCol.implicitHeight + 24
+                        radius: 12
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        ColumnLayout {
+                            id: ovCol
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                SvgIcon { sourceName: "activity"; iconSize: 14; color: Theme.accent }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: "Current Position Breakdown"
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: chess.deepData ? ("Depth " + (chess.deepData.depth || 0) + " • Up to " + (chess.deepData.horizonPly || 60) + " ply") : ""
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            // 5 Positional Dimension Bars
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 5
+                                columnSpacing: 8
+
+                                Repeater {
+                                    model: {
+                                        const bd = (chess.deepData && chess.deepData.overview && chess.deepData.overview.breakdown) ? chess.deepData.overview.breakdown : null;
+                                        if (!bd) return [];
+                                        return [
+                                            { label: "Material", val: bd.material || 0 },
+                                            { label: "Activity", val: bd.activity || 0 },
+                                            { label: "King Safety", val: bd.kingSafety || 0 },
+                                            { label: "Structure", val: bd.structure || 0 },
+                                            { label: "Center", val: bd.center || 0 }
+                                        ];
+                                    }
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        height: 48
+                                        radius: 8
+                                        clip: true
+                                        color: Theme.surfaceRaised
+                                        border.width: 1
+                                        border.color: Theme.borderSubtle
+
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 6
+                                            spacing: 3
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.label
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                readonly property real v: modelData.val
+                                                text: (v > 0 ? "+" : "") + v.toFixed(1)
+                                                color: v > 0.2 ? Theme.ok : (v < -0.2 ? Theme.dangerText : Theme.text)
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Weaknesses & Coordination summary
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                visible: (chess.deepData && chess.deepData.overview) ? ((chess.deepData.overview.weaknesses || []).length > 0 || (chess.deepData.overview.coordination || []).length > 0) : false
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: 3
+                                    Text { text: "KEY WEAKNESSES"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                    Repeater {
+                                        model: (chess.deepData && chess.deepData.overview && chess.deepData.overview.weaknesses) ? chess.deepData.overview.weaknesses.slice(0, 3) : []
+                                        delegate: Text {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "• " + (modelData.text || "")
+                                            color: modelData.kind === "hanging" ? Theme.dangerText : Theme.warn
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: 3
+                                    Text { text: "PIECE COORDINATION"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                    Repeater {
+                                        model: (chess.deepData && chess.deepData.overview && chess.deepData.overview.coordination) ? chess.deepData.overview.coordination.slice(0, 3) : []
+                                        delegate: Text {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "• " + (modelData.text || "")
+                                            color: Theme.info
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SectionLabel {
+                        visible: !!(chess.deepData && chess.deepData.scenarios && chess.deepData.scenarios.length > 0)
+                        text: "Forecasted Scenarios (" + ((chess.deepData && chess.deepData.scenarios) ? chess.deepData.scenarios.length : 0) + ")"
+                    }
+
+                    // Scenario Cards List
+                    Repeater {
+                        model: (chess.deepData && chess.deepData.scenarios) ? chess.deepData.scenarios : []
+                        delegate: Rectangle {
+                            id: scenCard
+                            required property int index
+                            required property var modelData
+                            readonly property bool isExpanded: root.expandedScenarioRank === modelData.rank
+
+                            Layout.fillWidth: true
+                            implicitHeight: scenMainCol.implicitHeight + 24
+                            radius: 12
+                            clip: true
+                            color: scenHover.containsMouse ? Theme.cardHover : Theme.cardBg
+                            border.width: isExpanded ? 1.5 : 1
+                            border.color: isExpanded ? Theme.accent : (scenHover.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
+                            scale: scenHover.pressed ? 0.988 : 1.0
+
+                            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                            MouseArea {
+                                id: scenHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+
+                            ColumnLayout {
+                                id: scenMainCol
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 10
+
+                                // Card Top Summary Row: MiniBoard + Forecast Details
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    MiniBoardThumb {
+                                        Layout.alignment: Qt.AlignTop
+                                        boardArray: modelData.endBoard || []
+                                        arrows: modelData.previewArrows || []
+                                        flipped: chess.boardFlipped
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 5
+
+                                        // Title & Metric Pills
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: "#" + modelData.rank + " " + (modelData.title || "Scenario")
+                                                color: Theme.text
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 14
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+
+                                            // Likelihood Pill
+                                            Rectangle {
+                                                implicitWidth: lkLbl.implicitWidth + 10
+                                                height: 20
+                                                radius: 5
+                                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                                border.width: 1
+                                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                                                Text {
+                                                    id: lkLbl
+                                                    anchors.centerIn: parent
+                                                    text: (modelData.likelihoodPct || 0) + "% likely"
+                                                    color: Theme.accent
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+
+                                            // Eval Transition Pill
+                                            Rectangle {
+                                                implicitWidth: evLbl.implicitWidth + 10
+                                                height: 20
+                                                radius: 5
+                                                color: Theme.surfaceRaised
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+                                                Text {
+                                                    id: evLbl
+                                                    anchors.centerIn: parent
+                                                    text: (modelData.evalLabel || "0.0") + " → " + (modelData.endEvalLabel || "0.0")
+                                                    color: Theme.text
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.DemiBold
+                                                }
+                                            }
+
+                                            // Horizon Pill
+                                            Rectangle {
+                                                implicitWidth: plLbl.implicitWidth + 10
+                                                height: 20
+                                                radius: 5
+                                                color: Theme.surfaceRaised
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+                                                Text {
+                                                    id: plLbl
+                                                    anchors.centerIn: parent
+                                                    text: (modelData.totalPlies || 0) + " ply • d" + (modelData.depth || 0)
+                                                    color: Theme.textSub
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 10
+                                                }
+                                            }
+                                        }
+
+                                        // Outcome & Move Line Preview
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: (modelData.outcome || "") + (modelData.materialDelta !== 0 ? (" • Material " + (modelData.materialDelta > 0 ? "+" : "") + modelData.materialDelta) : "")
+                                            color: (modelData.outcome || "").indexOf("Checkmate") >= 0 ? Theme.accent : Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: modelData.pvSanText || ""
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                            maximumLineCount: 2
+                                            wrapMode: Text.WordWrap
+                                            elide: Text.ElideRight
+                                        }
+
+                                        // Trade-offs (Gain vs Loss)
+                                        Text {
+                                            visible: (modelData.gains || []).length > 0
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "Gain: " + ((modelData.gains || [])[0] || "")
+                                            color: Theme.ok
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            visible: (modelData.losses || []).length > 0
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "Risk: " + ((modelData.losses || [])[0] || "")
+                                            color: Theme.warn
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+
+                                        // Action Buttons Row
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.topMargin: 2
+                                            spacing: 8
+
+                                            CtrlBtn {
+                                                height: 28
+                                                text: scenCard.isExpanded ? "Hide Details" : "Inspect Details"
+                                                iconName: "chevron-right"
+                                                active: scenCard.isExpanded
+                                                onClicked: root.expandedScenarioRank = (scenCard.isExpanded ? -1 : modelData.rank)
+                                            }
+                                            CtrlBtn {
+                                                height: 28
+                                                text: "Simulate on Board"
+                                                iconName: "play"
+                                                ghost: false
+                                                onClicked: {
+                                                    const ucis = (modelData.pvMoves || []).map(m => m.uci);
+                                                    root.selectedSq = "";
+                                                    root.showHint = false;
+                                                    chess.applyScenario(ucis);
+                                                }
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                        }
+                                    }
+                                }
+
+                                // Expandable Tactical & Positional Drawer (Zero Dead Animations + Strict Containment)
+                                Item {
+                                    Layout.fillWidth: true
+                                    implicitHeight: scenCard.isExpanded ? detailCol.implicitHeight + 12 : 0
+                                    opacity: scenCard.isExpanded ? 1.0 : 0.0
+                                    visible: opacity > 0.01
+                                    clip: true
+                                    Behavior on implicitHeight { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+                                    ColumnLayout {
+                                        id: detailCol
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        spacing: 10
+
+                                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                                        // Full Move Sequence + Turning Points
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text { text: "FULL CONTINUATION"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: modelData.pvSanText || ""
+                                                color: Theme.textSub
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WordWrap
+                                            }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                visible: (modelData.turningPoints || []).length > 0
+                                                spacing: 6
+                                                Repeater {
+                                                    model: modelData.turningPoints || []
+                                                    delegate: Rectangle {
+                                                        required property string modelData
+                                                        implicitWidth: tpLbl.implicitWidth + 10
+                                                        height: 20
+                                                        radius: 5
+                                                        color: Theme.surfaceRaised
+                                                        border.width: 1
+                                                        border.color: Theme.borderSubtle
+                                                        Text {
+                                                            id: tpLbl
+                                                            anchors.centerIn: parent
+                                                            text: modelData
+                                                            color: Theme.text
+                                                            font.family: Theme.fontMono
+                                                            font.pixelSize: 10
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Piece & Square Valuation + Defense Map
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 12
+
+                                            // Piece Valuation Column
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.alignment: Qt.AlignTop
+                                                spacing: 4
+                                                Text { text: "PIECE & SQUARE SCORES"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                                Repeater {
+                                                    model: modelData.pieceScores || []
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        height: 24
+                                                        radius: 6
+                                                        clip: true
+                                                        color: Theme.surfaceRaised
+                                                        RowLayout {
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            spacing: 6
+                                                            Text {
+                                                                text: (modelData.side === "w" ? "W " : "B ") + modelData.piece + " " + modelData.sq
+                                                                color: Theme.text
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                                font.weight: Font.DemiBold
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: modelData.note || ""
+                                                                color: Theme.textSub
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 10
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
+                                                                readonly property real pb: modelData.posBonus || 0
+                                                                text: modelData.total.toFixed(1) + " (" + (pb >= 0 ? "+" : "") + pb.toFixed(2) + ")"
+                                                                color: pb >= 0.2 ? Theme.ok : (pb <= -0.15 ? Theme.dangerText : Theme.textSub)
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Defense & Attack Map Column
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.alignment: Qt.AlignTop
+                                                spacing: 4
+                                                Text { text: "DEFENSE & ATTACK MAP"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                                Repeater {
+                                                    model: modelData.defenseMap || []
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        height: 24
+                                                        radius: 6
+                                                        clip: true
+                                                        color: Theme.surfaceRaised
+                                                        RowLayout {
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            spacing: 6
+                                                            Text {
+                                                                text: modelData.piece + " " + modelData.sq
+                                                                color: modelData.status === "danger" ? Theme.dangerText : (modelData.status === "contested" ? Theme.warn : Theme.text)
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                                font.weight: Font.DemiBold
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: "Def: " + ((modelData.defenders || []).length > 0 ? modelData.defenders.join(", ") : "None") +
+                                                                      ((modelData.attackers || []).length > 0 ? (" • Atk: " + modelData.attackers.join(", ")) : "")
+                                                                color: Theme.textSub
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 10
+                                                                elide: Text.ElideRight
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Gains, Losses & Coordination
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 12
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.alignment: Qt.AlignTop
+                                                spacing: 2
+                                                Text { text: "GAINS & COORDINATION"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                                Repeater {
+                                                    model: modelData.gains || []
+                                                    delegate: Text {
+                                                        required property string modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "+ " + modelData
+                                                        color: Theme.ok
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+                                                Repeater {
+                                                    model: modelData.coordination || []
+                                                    delegate: Text {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "• " + (modelData.text || "")
+                                                        color: Theme.info
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.alignment: Qt.AlignTop
+                                                spacing: 2
+                                                Text { text: "RISKS & END WEAKNESSES"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                                                Repeater {
+                                                    model: modelData.losses || []
+                                                    delegate: Text {
+                                                        required property string modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "- " + modelData
+                                                        color: Theme.warn
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+                                                Repeater {
+                                                    model: modelData.weaknesses || []
+                                                    delegate: Text {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "• " + (modelData.text || "")
+                                                        color: modelData.kind === "hanging" ? Theme.dangerText : Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Empty State
+                    Rectangle {
+                        visible: !chess.deepData && !chess.deepBusy
+                        Layout.fillWidth: true
+                        implicitHeight: 220
+                        radius: 12
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(420, parent.width - 48)
+                            spacing: 10
+
+                            SvgIcon {
+                                Layout.alignment: Qt.AlignHCenter
+                                sourceName: "flask"
+                                iconSize: 28
+                                color: Theme.textSub
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "No deep analysis run yet"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: "Run a multi-scenario search up to the endgame to inspect likely continuations, weaknesses, piece coordination, and defense maps."
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                            }
+                            CtrlBtn {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "Start Deep Analysis"
+                                iconName: "flask"
+                                ghost: false
+                                enabled: chess.hasStockfish && !chess.deepBusy
+                                onClicked: chess.requestDeepAnalyze()
                             }
                         }
                     }
@@ -1847,6 +3178,8 @@ FocusScope {
                                 id: openingSearchInput
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
+                                verticalAlignment: TextInput.AlignVCenter
+                                selectByMouse: true
                                 textColor: Theme.text
                                 font.family: Theme.fontSans
                                 font.pixelSize: 12
@@ -2078,6 +3411,7 @@ FocusScope {
 
                             Rectangle {
                                 Layout.preferredWidth: 190
+                                Layout.preferredHeight: 30
                                 height: 30; radius: 8; clip: true
                                 color: Theme.surfaceRaised
                                 border.width: 1
@@ -2089,6 +3423,8 @@ FocusScope {
                                     anchors.fill: parent
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 10
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    selectByMouse: true
                                     textColor: Theme.text
                                     font.family: Theme.fontSans
                                     font.pixelSize: 12
@@ -2123,10 +3459,11 @@ FocusScope {
                         SettingRow {
                             iconName: "code"
                             title: "Load FEN position"
-                            subtitle: "Paste a standard FEN string to simulate any board"
+                            subtitle: chess.errorMessage !== "" ? chess.errorMessage : "Paste a standard FEN string to simulate any board"
 
                             Rectangle {
                                 Layout.preferredWidth: 190
+                                Layout.preferredHeight: 30
                                 height: 30; radius: 8; clip: true
                                 color: Theme.surfaceRaised
                                 border.width: 1
@@ -2138,13 +3475,20 @@ FocusScope {
                                     anchors.fill: parent
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 10
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    selectByMouse: true
                                     textColor: Theme.text
                                     font.family: Theme.fontMono
                                     font.pixelSize: 11
                                     clip: true
                                     onAccepted: {
-                                        if (fenInput.text.trim().length > 0) {
-                                            chess.newGame(fenInput.text.trim());
+                                        const cleaned = fenInput.text.trim();
+                                        if (cleaned.length > 0) {
+                                            root.selectedSq = "";
+                                            root.userArrows = [];
+                                            root.userCircles = [];
+                                            root.showHint = false;
+                                            chess.newGame(cleaned);
                                             fenInput.text = "";
                                             chess.activeSection = "play";
                                         }
@@ -2165,9 +3509,77 @@ FocusScope {
                                 text: "Load"
                                 iconName: "upload"
                                 onClicked: {
-                                    if (fenInput.text.trim().length > 0) {
-                                        chess.newGame(fenInput.text.trim());
+                                    const cleaned = fenInput.text.trim();
+                                    if (cleaned.length > 0) {
+                                        root.selectedSq = "";
+                                        root.userArrows = [];
+                                        root.userCircles = [];
+                                        root.showHint = false;
+                                        chess.newGame(cleaned);
                                         fenInput.text = "";
+                                        chess.activeSection = "play";
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "file-text"
+                            title: "Load PGN game"
+                            subtitle: "Paste a full Chess.com / Lichess PGN to replay every move"
+
+                            Rectangle {
+                                Layout.preferredWidth: 220
+                                Layout.preferredHeight: 62
+                                height: 62; radius: 8; clip: true
+                                color: Theme.surfaceRaised
+                                border.width: 1
+                                border.color: pgnInput.activeFocus ? Theme.accent : Theme.borderSubtle
+                                Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                                Flickable {
+                                    id: pgnFlick
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    contentWidth: width
+                                    contentHeight: Math.max(height, pgnInput.contentHeight)
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    TextEdit {
+                                        id: pgnInput
+                                        width: pgnFlick.width
+                                        height: Math.max(pgnFlick.height, contentHeight)
+                                        wrapMode: TextEdit.Wrap
+                                        selectByMouse: true
+                                        color: Theme.text
+                                        selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.32)
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        Text {
+                                            anchors.fill: parent
+                                            text: "Paste PGN..."
+                                            color: Theme.textMuted
+                                            font: pgnInput.font
+                                            visible: pgnInput.text.length === 0
+                                        }
+                                    }
+                                }
+                            }
+
+                            CtrlBtn {
+                                text: "Load"
+                                iconName: "upload"
+                                ghost: false
+                                onClicked: {
+                                    const cleaned = pgnInput.text.trim();
+                                    if (cleaned.length > 0) {
+                                        root.selectedSq = "";
+                                        root.userArrows = [];
+                                        root.userCircles = [];
+                                        root.showHint = false;
+                                        chess.loadPgn(cleaned);
+                                        pgnInput.text = "";
                                         chess.activeSection = "play";
                                     }
                                 }
@@ -2281,6 +3693,37 @@ FocusScope {
                         }
                     }
 
+                    SectionLabel { text: "Deep Thinking Presets" }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        rowSpacing: 8
+                        columnSpacing: 8
+
+                        PresetCard {
+                            title: "Tactical Deep"
+                            subtitle: "2.5s • 3 lines • 16 ply"
+                            iconName: "bolt"
+                            active: root.activeDeepPresetId() === "tactical"
+                            onTriggered: chess.applyDeepPreset("tactical")
+                        }
+                        PresetCard {
+                            title: "Grandmaster"
+                            subtitle: "4.5s • 4 lines • 32 ply"
+                            iconName: "sparkles"
+                            active: root.activeDeepPresetId() === "grandmaster"
+                            onTriggered: chess.applyDeepPreset("grandmaster")
+                        }
+                        PresetCard {
+                            title: "Full Game"
+                            subtitle: "6.0s • 4 lines • To end (60 ply)"
+                            iconName: "flask"
+                            active: root.activeDeepPresetId() === "fullgame"
+                            onTriggered: chess.applyDeepPreset("fullgame")
+                        }
+                    }
+
                     SectionLabel { text: "General" }
 
                     SettingGroup {
@@ -2356,6 +3799,66 @@ FocusScope {
                                 value: chess.thinkTimeMs
                                 unit: " ms"
                                 onMoved: v => chess.updatePrefs({ thinkTimeMs: v })
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "flask"
+                            title: "Deep Root Search Time"
+                            subtitle: "Initial deep MultiPV search duration before rolling out scenarios"
+
+                            CtrlSlider {
+                                from: 1000
+                                to: 12000
+                                stepSize: 500
+                                value: chess.deepThinkMs
+                                unit: " ms"
+                                onMoved: v => chess.updatePrefs({ deepThinkMs: v })
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "layers"
+                            title: "Deep Scenario Branches"
+                            subtitle: "Number of highest-likelihood continuations to forecast"
+
+                            CtrlSlider {
+                                from: 2
+                                to: 5
+                                stepSize: 1
+                                value: chess.deepScenarios
+                                unit: " lines"
+                                onMoved: v => chess.updatePrefs({ deepScenarios: v })
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "activity"
+                            title: "Deep Rollout Horizon"
+                            subtitle: "Maximum plies simulated forward per scenario (up to endgame)"
+
+                            CtrlSlider {
+                                from: 8
+                                to: 80
+                                stepSize: 4
+                                value: chess.deepHorizonPly
+                                unit: " ply"
+                                onMoved: v => chess.updatePrefs({ deepHorizonPly: v })
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "clock"
+                            title: "Deep Rollout Chunk Time"
+                            subtitle: "Engine budget per continuation chunk during full-game rollout"
+
+                            CtrlSlider {
+                                from: 150
+                                to: 800
+                                stepSize: 50
+                                value: chess.deepRolloutMs
+                                unit: " ms"
+                                onMoved: v => chess.updatePrefs({ deepRolloutMs: v })
                             }
                         }
                     }
