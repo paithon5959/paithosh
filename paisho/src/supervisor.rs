@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -79,6 +80,95 @@ struct RunningShell {
     logs: LogBuffer,
 }
 
+const SESSION_ENV_KEYS: &[&str] = &[
+    "DISPLAY",
+    "QT_IM_MODULE",
+    "XMODIFIERS",
+    "SDL_IM_MODULE",
+    "QT_QPA_PLATFORMTHEME",
+    "HYPRCURSOR_THEME",
+    "HYPRCURSOR_SIZE",
+    "XCURSOR_THEME",
+    "XCURSOR_SIZE",
+    "XDPH_SHARE_PICKER",
+    "MOZ_ENABLE_WAYLAND",
+    "_JAVA_AWT_WM_NONREPARENTING",
+    "XDG_BACKEND",
+];
+
+pub fn parse_systemd_session_env(raw: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        if v.is_empty() || !SESSION_ENV_KEYS.contains(&k) {
+            continue;
+        }
+        out.push((k.to_string(), v.to_string()));
+    }
+    out
+}
+
+fn read_systemd_user_env() -> Vec<(String, String)> {
+    let Ok(out) = Command::new("systemctl")
+        .args(["--user", "show-environment"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_systemd_session_env(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn detect_user_x11_display() -> Option<String> {
+    let uid = fs::metadata("/proc/self").ok()?.uid();
+    let mut candidates: Vec<u32> = Vec::new();
+    for entry in fs::read_dir("/tmp/.X11-unix").ok()?.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.uid() != uid {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(s) = name.to_str() else { continue };
+        if let Some(rest) = s.strip_prefix('X')
+            && let Ok(num) = rest.parse::<u32>()
+        {
+            candidates.push(num);
+        }
+    }
+    candidates.sort_unstable();
+    candidates.last().map(|n| format!(":{n}"))
+}
+
+fn collect_session_env(hypr_sig: Option<&str>, wait_for_display: Duration) -> Vec<(String, String)> {
+    let deadline = Instant::now() + wait_for_display;
+    let mut pairs = read_systemd_user_env();
+
+    if hypr_sig.is_some() {
+        while !pairs.iter().any(|(k, _)| k == "DISPLAY") && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(150));
+            pairs = read_systemd_user_env();
+        }
+    }
+
+    if !pairs.iter().any(|(k, _)| k == "DISPLAY") {
+        if let Ok(d) = env::var("DISPLAY")
+            && !d.is_empty()
+        {
+            pairs.push(("DISPLAY".to_string(), d));
+        } else if let Some(d) = detect_user_x11_display() {
+            pairs.push(("DISPLAY".to_string(), d));
+        }
+    }
+
+    pairs
+}
+
 fn launch_and_verify_shell(
     qs_bin: &Path,
     shell_dir: &Path,
@@ -87,7 +177,11 @@ fn launch_and_verify_shell(
     hypr_sig: Option<&str>,
     log_file: &Path,
 ) -> Result<RunningShell, String> {
+    let session_env = collect_session_env(hypr_sig, Duration::from_secs(4));
     let mut cmd = Command::new(qs_bin);
+    for (k, v) in &session_env {
+        cmd.env(k, v);
+    }
     cmd.arg("-p")
         .arg(shell_dir)
         .env("QS_NO_RELOAD_POPUP", "1")
@@ -887,5 +981,33 @@ mod tests {
         assert!(has_fatal_qs_error("FATAL: QML root missing"));
         assert!(!has_fatal_qs_error("INFO: Quickshell initialized normally"));
         assert!(!has_fatal_qs_error("qt.qpa.wayland: harmless notice"));
+    }
+
+    #[test]
+    fn test_parse_systemd_session_env_extracts_allowlisted_vars() {
+        let sample = "\
+HOME=/home/paithon
+DISPLAY=:1
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+SDL_IM_MODULE=fcitx
+QT_QPA_PLATFORMTHEME=qt6ct
+HYPRCURSOR_THEME=paithosh-wedge
+EMPTY_VAR=
+DISPLAY=
+UNRELATED=foo=bar
+";
+        let parsed = parse_systemd_session_env(sample);
+        assert_eq!(
+            parsed,
+            vec![
+                ("DISPLAY".to_string(), ":1".to_string()),
+                ("QT_IM_MODULE".to_string(), "fcitx".to_string()),
+                ("XMODIFIERS".to_string(), "@im=fcitx".to_string()),
+                ("SDL_IM_MODULE".to_string(), "fcitx".to_string()),
+                ("QT_QPA_PLATFORMTHEME".to_string(), "qt6ct".to_string()),
+                ("HYPRCURSOR_THEME".to_string(), "paithosh-wedge".to_string()),
+            ]
+        );
     }
 }
