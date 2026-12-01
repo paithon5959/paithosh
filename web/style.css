@@ -823,3 +823,207 @@ a {
     text-align: center;
   }
 }
+
+/* Hero Install + Apps Bar */
+.hero-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+  width: 100%;
+  max-width: 720px;
+}
+
+.cmd-hero {
+  flex: 1 1 360px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px 6px 14px;
+  border-radius: 14px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  transition: border-color 160ms var(--smooth), background-color 160ms var(--smooth);
+}
+
+.cmd-hero:hover {
+  border-color: var(--border-hover, rgba(255, 255, 255, 0.24));
+}
+
+.cmd-hero .cmd-pre {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* Modules / Apps Grid */
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--card-bg, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  min-width: 0;
+  transition:
+    background-color 160ms var(--smooth),
+    border-color 160ms var(--smooth),
+    transform 180ms var(--spring);
+}
+
+.module-card:hover {
+  background: var(--card-hover, rgba(255, 255, 255, 0.09));
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.module-card:active {
+  transform: scale(0.985);
+}
+
+.module-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.module-icon-well {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 10px;
+  background: var(--surface-raised, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+
+.module-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.module-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.module-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-sub);
+  background: var(--surface-raised, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-subtle);
+}
+
+.module-ver {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-sub);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.module-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.module-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-raised, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+  flex: 0 0 auto;
+  transition:
+    background-color 140ms var(--smooth),
+    border-color 140ms var(--smooth),
+    transform 160ms var(--spring);
+}
+
+.module-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.module-link:active {
+  transform: scale(0.95);
+}
+
+.module-link .icon {
+  width: 13px;
+  height: 13px;
+}

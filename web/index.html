@@ -21,7 +21,7 @@
       </a>
       <div class="island-links">
         <a class="island-link" href="#showcase">Showcase</a>
-        <a class="island-link" href="#install">Install</a>
+        <a class="island-link" href="#apps">Apps</a>
         <a class="island-link" href="#about">About</a>
         <a class="island-link island-ext" href="https://github.com/paithon5959/paithosh" target="_blank" rel="noopener noreferrer" aria-label="Paithosh on GitHub">
           <span>GitHub</span>
@@ -35,10 +35,26 @@
     <section class="hero" aria-labelledby="hero-title">
       <h1 id="hero-title">Paithosh</h1>
       <p class="lead">A monochrome desktop shell built around one floating island. Quiet at rest, concentric in shape, and built for daily tinkering.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="#install">
-          <span>Install</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+      <div class="hero-bar">
+        <div class="cmd-card cmd-hero">
+          <pre class="cmd-pre" tabindex="0"><code id="hero-install-cmd">curl -fsSL https://paithosh.vercel.app/install.sh | bash</code></pre>
+          <span class="copy-wrap">
+            <button
+              type="button"
+              class="copy-btn"
+              command="--copy"
+              commandfor="hero-install-cmd"
+              aria-label="Copy install command"
+            >
+              <svg class="icon icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" ry="2"/><path d="M 5 15 L 4 15 C 2.9 15 2 14.1 2 13 L 2 4 C 2 2.9 2.9 2 4 2 L 13 2 C 14.1 2 15 2.9 15 4 L 15 5"/></svg>
+              <svg class="icon icon-check" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            </button>
+            <span class="copy-tip" role="status"></span>
+          </span>
+        </div>
+        <a class="btn btn-primary" href="#apps">
+          <span>Apps</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         </a>
         <a class="btn btn-ghost" href="https://github.com/paithon5959/paithosh" target="_blank" rel="noopener noreferrer">
           <span>Source</span>
@@ -68,6 +84,38 @@
           </div>
         </figcaption>
       </figure>
+    </section>
+
+    <section id="apps" class="section" aria-labelledby="apps-title">
+      <div class="section-head">
+        <h2 id="apps-title">Apps</h2>
+        <span class="meta" id="apps-count">1 module</span>
+      </div>
+      <div class="modules-grid" id="modules-grid">
+        <article class="module-card">
+          <div class="module-head">
+            <div class="module-icon-well" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M 9 18 L 9 5 L 21 3 L 21 16"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            </div>
+            <div class="module-title-wrap">
+              <div class="module-title-row">
+                <h3 class="module-name">Music</h3>
+                <span class="module-badge">Media</span>
+              </div>
+              <span class="module-ver">v1.0.0 • modules/music</span>
+            </div>
+          </div>
+          <p class="module-desc">Mixcloud radio streaming, live DSP/EQ, sidechain audio ducking, and Progressive Audio Mix.</p>
+          <div class="module-foot">
+            <span class="module-meta">920×626 • Island</span>
+            <a class="module-link" href="https://github.com/paithon5959/paithosh/tree/main/modules/music" target="_blank" rel="noopener noreferrer">
+              <span>Source</span>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M 18 13 L 18 19 C 18 20.1 17.1 21 16 21 L 5 21 C 3.9 21 3 20.1 3 19 L 3 8 C 3 6.9 3.9 6 5 6 L 11 6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
+        </article>
+      </div>
+      <p class="hint">Modules live in <code>modules/</code> and attach directly to the Dynamic Island.</p>
     </section>
 
     <section id="install" class="section" aria-labelledby="install-title">
