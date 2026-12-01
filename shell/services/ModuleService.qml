@@ -14,6 +14,7 @@ Singleton {
     property string lastError: ""
     property int revision: 0
     property int serviceRevision: 0
+    property var hotRevisions: ({})
     property var _services: ({})
     property var _pendingCallbacks: []
 
@@ -35,13 +36,24 @@ Singleton {
         }
     }
 
+    function hotRev(id) {
+        const target = String(id || "").trim();
+        return Number(hotRevisions[target] || 0);
+    }
+
+    function _withRev(url, id) {
+        if (!url || url === "") return "";
+        const r = hotRev(id);
+        return r > 0 ? (url + "?rev=" + r) : url;
+    }
+
     function _syncServiceModel(installedList) {
         const wantById = {};
         const wantOrder = [];
         for (let i = 0; i < installedList.length; ++i) {
             const m = installedList[i];
             if (!m || !m.entryService || m.entryService === "") continue;
-            const url = "file://" + m.installDir + "/" + m.entryService;
+            const url = _withRev("file://" + m.installDir + "/" + m.entryService, m.id);
             wantById[m.id] = {
                 moduleId: m.id,
                 installDir: m.installDir,
@@ -140,13 +152,48 @@ Singleton {
     function resolveViewUrl(id) {
         const mod = getModule(id);
         if (!mod || !mod.installDir || !mod.entryView) return "";
-        return "file://" + mod.installDir + "/" + mod.entryView;
+        return _withRev("file://" + mod.installDir + "/" + mod.entryView, mod.id);
     }
 
     function resolveServiceUrl(id) {
         const mod = getModule(id);
         if (!mod || !mod.installDir || !mod.entryService) return "";
-        return "file://" + mod.installDir + "/" + mod.entryService;
+        return _withRev("file://" + mod.installDir + "/" + mod.entryService, mod.id);
+    }
+
+    function handleHotReloadEvent(ev) {
+        if (!ev || ev.event !== "reloaded") return;
+        const id = String(ev.moduleId || "").trim();
+        if (id === "") return;
+        const mod = getModule(id);
+        if (!mod) return;
+
+        const next = Object.assign({}, hotRevisions);
+        next[id] = Number(next[id] || 0) + 1;
+        hotRevisions = next;
+
+        const displayName = (mod.name && String(mod.name).trim() !== "") ? String(mod.name).trim() : id;
+        const kind = String(ev.kind || "view");
+        if (kind === "service" || kind === "manifest") {
+            refresh(function(ok) {
+                if (ok) {
+                    ModuleApi.setStatus("__hotreload", {
+                        icon: "refresh",
+                        text: "Reloaded " + displayName,
+                        tone: "ok",
+                        autoHideMs: 1800
+                    });
+                }
+            });
+        } else {
+            revision += 1;
+            ModuleApi.setStatus("__hotreload", {
+                icon: "refresh",
+                text: "Reloaded " + displayName,
+                tone: "ok",
+                autoHideMs: 1800
+            });
+        }
     }
 
     function onModuleUninstalled(id, shellState) {
@@ -205,6 +252,21 @@ Singleton {
             for (let i = 0; i < cbs.length; ++i) {
                 try {
                     cbs[i](code === 0);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: watchProc
+        running: BackendService.ready && BackendService.available && BackendService.repoRoot !== "" && root.installedModules.length > 0
+        command: BackendService.cmd("module-watch", ["--repo", BackendService.repoRoot])
+        stdout: SplitParser {
+            onRead: function(line) {
+                const raw = String(line || "").trim();
+                if (raw === "") return;
+                try {
+                    root.handleHotReloadEvent(JSON.parse(raw));
                 } catch (e) {}
             }
         }

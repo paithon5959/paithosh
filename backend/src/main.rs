@@ -5,6 +5,7 @@ mod drives;
 mod hypr_diff;
 mod input_indicator;
 mod macro_clip;
+mod module_watch;
 mod mouse_ctl;
 mod paish;
 mod pak;
@@ -34,6 +35,7 @@ fn print_help() {
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
+           module-watch      Watch repo modules/ and hot-sync installed modules\n\
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
            hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
            mouse-ctl         Virtual pointer injector via /dev/uinput\n\
@@ -74,6 +76,7 @@ fn main() {
         "theme-sync" => theme_sync::run(rest),
         "discord-rpc" => discord_rpc::run(rest),
         "input-indicator" => input_indicator::run(rest),
+        "module-watch" => module_watch::run(rest),
         "cursor-daemon" => cursor_daemon::run(rest),
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),

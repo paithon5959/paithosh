@@ -503,7 +503,7 @@ pub fn detect_repo_root(explicit: Option<&str>) -> PathBuf {
     util::data_home().join("paithosh")
 }
 
-fn catalog_modules_dir(repo_root: &Path) -> PathBuf {
+pub fn catalog_modules_dir(repo_root: &Path) -> PathBuf {
     repo_root.join("modules")
 }
 
@@ -1983,7 +1983,14 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == "__pycache__" {
+        let name_str = name.to_string_lossy();
+        if name_str == "__pycache__"
+            || name_str == ".git"
+            || name_str.ends_with(".swp")
+            || name_str.ends_with(".tmp")
+            || name_str.ends_with('~')
+            || name_str.starts_with(".#")
+        {
             continue;
         }
         let s_path = entry.path();

@@ -808,5 +808,81 @@ class Test05SoftwareAndModules(unittest.TestCase):
                 self.assertIn("FP:uninstall -y --noninteractive org.videolan.VLC", log_txt)
 
 
+class TestModuleWatch(unittest.TestCase):
+    def test_module_watch_syncs_installed_module(self) -> None:
+        import select
+        import time
+
+        with tempfile.TemporaryDirectory(prefix="paithosh_mw_") as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            cat_inst = repo / "modules" / "demo"
+            cat_uninst = repo / "modules" / "uninst"
+            cat_inst.mkdir(parents=True)
+            cat_uninst.mkdir(parents=True)
+
+            manifest = {
+                "id": "demo",
+                "name": "Demo",
+                "version": "1.0.0",
+                "entryView": "DemoView.qml",
+                "entryService": "DemoService.qml",
+            }
+            (cat_inst / "module.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (cat_inst / "DemoView.qml").write_text("// view v1\n", encoding="utf-8")
+            (cat_inst / "DemoService.qml").write_text("// svc v1\n", encoding="utf-8")
+            (cat_uninst / "module.json").write_text(json.dumps({"id": "uninst", "name": "Uninst"}), encoding="utf-8")
+            (cat_uninst / "UninstView.qml").write_text("// v1\n", encoding="utf-8")
+
+            xdg_data = tmp_path / "xdg_data"
+            runtime_demo = xdg_data / "paithosh" / "modules" / "demo"
+            runtime_demo.mkdir(parents=True)
+            (runtime_demo / "DemoView.qml").write_text("// view v1\n", encoding="utf-8")
+
+            env = dict(os.environ)
+            env["XDG_DATA_HOME"] = str(xdg_data)
+
+            proc = subprocess.Popen(
+                [str(RUST_BIN), "module-watch", "--repo", str(repo)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                time.sleep(0.15)
+                # Edit uninstalled module: should not sync or emit
+                (cat_uninst / "UninstView.qml").write_text("// v2\n", encoding="utf-8")
+                time.sleep(0.45)
+                self.assertFalse((xdg_data / "paithosh" / "modules" / "uninst").exists())
+
+                # Edit installed module view: should sync & emit kind == "view"
+                (cat_inst / "DemoView.qml").write_text("// view v2\n", encoding="utf-8")
+                assert proc.stdout is not None
+                rlist, _, _ = select.select([proc.stdout], [], [], 3.0)
+                self.assertTrue(rlist, "Timed out waiting for module-watch view event")
+                ev1 = json.loads(proc.stdout.readline())
+                self.assertEqual(ev1["event"], "reloaded")
+                self.assertEqual(ev1["moduleId"], "demo")
+                self.assertEqual(ev1["kind"], "view")
+                self.assertEqual((runtime_demo / "DemoView.qml").read_text(encoding="utf-8"), "// view v2\n")
+
+                # Edit installed module service: should sync & emit kind == "service"
+                (cat_inst / "DemoService.qml").write_text("// svc v2\n", encoding="utf-8")
+                rlist, _, _ = select.select([proc.stdout], [], [], 3.0)
+                self.assertTrue(rlist, "Timed out waiting for module-watch service event")
+                ev2 = json.loads(proc.stdout.readline())
+                self.assertEqual(ev2["moduleId"], "demo")
+                self.assertEqual(ev2["kind"], "service")
+                self.assertEqual((runtime_demo / "DemoService.qml").read_text(encoding="utf-8"), "// svc v2\n")
+            finally:
+                proc.terminate()
+                proc.wait(timeout=3)
+                if proc.stdout:
+                    proc.stdout.close()
+                if proc.stderr:
+                    proc.stderr.close()
+
+
 if __name__ == "__main__":
     unittest.main()

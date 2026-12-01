@@ -211,6 +211,7 @@ FloatingWindow {
                         }
                         if (_targetUrl === "") return;
                         if (source.toString() !== _targetUrl) {
+                            if (source.toString() !== "") source = "";
                             setSource(_targetUrl, {
                                 shellState: root.shellState,
                                 api: ModuleApi,
