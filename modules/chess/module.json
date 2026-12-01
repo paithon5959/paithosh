@@ -1,0 +1,33 @@
+{
+  "id": "chess",
+  "name": "Chess",
+  "version": "1.0.0",
+  "description": "Playable chess simulator with Stockfish analysis, human-readable evaluation, and saved board states.",
+  "category": "Games",
+  "icon": "chess",
+  "keywords": "chess stockfish engine board game analysis fen evaluation",
+  "entryView": "ChessView.qml",
+  "entryService": "ChessService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [
+    {
+      "id": "stockfish",
+      "label": "Stockfish Chess Engine",
+      "probe": "bin:stockfish",
+      "required": true,
+      "packages": {
+        "fedora": "stockfish",
+        "arch": "stockfish",
+        "debian": "stockfish"
+      }
+    }
+  ],
+  "configFiles": [
+    "chess-state.json"
+  ]
+}

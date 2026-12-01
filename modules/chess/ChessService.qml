@@ -1,0 +1,365 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: root
+
+    required property var api
+    required property string moduleId
+    required property string moduleDir
+
+    readonly property string _scriptPath: root.moduleDir + "/scripts/paithosh-chess.py"
+
+    property bool ready: false
+    property bool busy: false
+    property bool hasStockfish: false
+    property string engineName: ""
+    property string errorMessage: ""
+    property string activeSection: "play" // "play" | "saved" | "engine"
+
+    // Board & Game State
+    property var board: []
+    property string turn: "w"
+    property string fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    property bool inCheck: false
+    property string kingSq: "e1"
+    property string gameOver: "" // "" | "checkmate" | "stalemate" | "draw"
+    property string winner: ""   // "" | "w" | "b"
+    property var legalMoves: ({})
+    property var history: []
+    property string lastMove: ""
+    property var savedSlots: []
+
+    // Evaluation State
+    property var evalData: ({
+        cp: 0,
+        mate: null,
+        winPct: 50.0,
+        evalLabel: "0.0",
+        verdict: "Balanced position",
+        bestMove: "",
+        pvSan: "",
+        depth: 0,
+        candidates: []
+    })
+    property var evalHistory: [50.0]
+    readonly property var candidates: (evalData && evalData.candidates) ? evalData.candidates : []
+    readonly property string lastMoveTier: (history && history.length > 0 && history[history.length - 1].tier) ? history[history.length - 1].tier : ""
+
+    // Visual Opening Dictionary & Tree Guide State
+    property var openingResults: []
+    property int openingTotal: 0
+    property var openingMeta: ({ source: "lichess-org/chess-openings (CC0)", sourceUrl: "https://github.com/lichess-org/chess-openings", count: 0, familyCount: 0 })
+    property string openingQuery: ""
+    property string openingLevel: "all" // "all" | "beginner" | "ordinary" | "advanced"
+    property string openingSort: "popular" // "popular" | "level" | "eco"
+    property var activeOpening: null      // { family, currentName, currentEco, side, path, branches, totalBranches }
+    property var openingPath: []
+    property string openingFeedback: ""
+    readonly property var openingBranches: (activeOpening && activeOpening.branches) ? activeOpening.branches : []
+    readonly property var currentOpeningStepObj: (openingBranches.length > 0) ? openingBranches[0] : null
+
+    Timer {
+        id: openingAutoReplyTimer
+        interval: 400
+        onTriggered: {
+            if (!root.activeOpening || root.openingBranches.length === 0 || root.busy) return;
+            const mainBr = root.openingBranches[0];
+            root.playOpeningMove(mainBr.uci);
+        }
+    }
+
+    // Preferences
+    property string playMode: "ai" // "ai" | "local" | "analysis"
+    property string playerColor: "w"
+    property int skillLevel: 10
+    property int thinkTimeMs: 500
+    property bool boardFlipped: false
+    property bool autoAnalyze: true
+
+    property bool _pendingAiAfterMove: false
+    property bool _pendingAnalyzeAfterMove: false
+
+    Process {
+        id: daemonProc
+        command: ["python3", "-u", root._scriptPath]
+        stdinEnabled: true
+        running: true
+
+        stdout: SplitParser {
+            onRead: line => {
+                const trimmed = line.trim();
+                if (!trimmed) return;
+                try {
+                    const msg = JSON.parse(trimmed);
+                    root._handleResponse(msg);
+                } catch (e) {
+                    root.errorMessage = "Engine parse error";
+                    root.busy = false;
+                }
+            }
+        }
+
+        onRunningChanged: {
+            if (running) {
+                root._send({ cmd: "init" });
+                root._send({ cmd: "search_openings", query: "", level: "all", sort: "popular", limit: 80 });
+            } else {
+                root.ready = false;
+                root.busy = false;
+            }
+        }
+    }
+
+    function _send(payload) {
+        if (!daemonProc.running) daemonProc.running = true;
+        daemonProc.write(JSON.stringify(payload) + "\n");
+    }
+
+    function _handleResponse(msg) {
+        root.busy = false;
+        if (!msg.ok) {
+            root.errorMessage = msg.error || "Unknown engine error";
+        } else {
+            root.errorMessage = "";
+        }
+
+        if (msg.board !== undefined) root.board = msg.board;
+        if (msg.turn !== undefined) root.turn = msg.turn;
+        if (msg.fen !== undefined) root.fen = msg.fen;
+        if (msg.inCheck !== undefined) root.inCheck = msg.inCheck;
+        if (msg.kingSq !== undefined) root.kingSq = msg.kingSq;
+        if (msg.gameOver !== undefined) root.gameOver = msg.gameOver;
+        if (msg.winner !== undefined) root.winner = msg.winner;
+        if (msg.legalMoves !== undefined) root.legalMoves = msg.legalMoves;
+        if (msg.history !== undefined) {
+            root.history = msg.history;
+            const pts = [50.0];
+            for (let i = 0; i < msg.history.length; i++) {
+                const v = msg.history[i].winPct;
+                pts.push(typeof v === "number" ? v : 50.0);
+            }
+            root.evalHistory = pts;
+        }
+        if (msg.lastMove !== undefined) root.lastMove = msg.lastMove;
+        if (msg.eval !== undefined) root.evalData = msg.eval;
+        if (msg.hasStockfish !== undefined) root.hasStockfish = msg.hasStockfish;
+        if (msg.engineName !== undefined) root.engineName = msg.engineName;
+        if (msg.savedSlots !== undefined) root.savedSlots = msg.savedSlots;
+        if (msg.openingMeta !== undefined) root.openingMeta = msg.openingMeta;
+        if (msg.openingResults !== undefined) root.openingResults = msg.openingResults;
+        if (msg.openingTotal !== undefined) root.openingTotal = msg.openingTotal;
+        if (msg.openingTree !== undefined) {
+            const tree = msg.openingTree;
+            const firstOpen = (root.activeOpening === null || root.activeOpening.family !== tree.family);
+            root.activeOpening = tree;
+            root.openingPath = tree.path || [];
+            root.openingFeedback = (tree.branches && tree.branches.length === 0) ? "End of variation — use Back to explore other branches!" : "";
+            if (firstOpen) {
+                root.activeSection = "play";
+                root.updatePrefs({ boardFlipped: tree.side === "b" });
+                root.newGame("");
+            }
+            if (tree.branches && tree.branches.length > 0) {
+                const nextTurn = (root.openingPath.length % 2 === 0) ? "w" : "b";
+                if (nextTurn !== tree.side) {
+                    openingAutoReplyTimer.restart();
+                }
+            }
+            return;
+        }
+
+        if (msg.prefs !== undefined) {
+            const p = msg.prefs;
+            if (p.playMode !== undefined) root.playMode = p.playMode;
+            if (p.playerColor !== undefined) root.playerColor = p.playerColor;
+            if (p.skillLevel !== undefined) root.skillLevel = p.skillLevel;
+            if (p.thinkTimeMs !== undefined) root.thinkTimeMs = p.thinkTimeMs;
+            if (p.boardFlipped !== undefined) root.boardFlipped = p.boardFlipped;
+            if (p.autoAnalyze !== undefined) root.autoAnalyze = p.autoAnalyze;
+        }
+
+        root.ready = true;
+
+        if (root._pendingAiAfterMove) {
+            root._pendingAiAfterMove = false;
+            if (root.gameOver === "" && root.hasStockfish && root.playMode === "ai" && root.turn !== root.playerColor) {
+                root.requestAiMove();
+                return;
+            }
+        }
+        if (root._pendingAnalyzeAfterMove) {
+            root._pendingAnalyzeAfterMove = false;
+            if (root.gameOver === "" && root.hasStockfish && root.autoAnalyze) {
+                root.requestAnalyze();
+            }
+        }
+    }
+
+    function newGame(customFen) {
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = false;
+        root.busy = true;
+        root._send({ cmd: "new_game", fen: customFen || "" });
+        if (root.playMode === "ai" && root.playerColor === "b" && !customFen) {
+            root._pendingAiAfterMove = true;
+        }
+    }
+
+    function makeMove(fromSq, toSq, promo) {
+        if (root.busy || root.gameOver !== "") return false;
+        const uci = fromSq + toSq + (promo || "");
+        const targets = root.legalMoves[fromSq] || [];
+        const valid = targets.indexOf(toSq + (promo || "")) >= 0 || targets.indexOf(toSq + "q") >= 0;
+        if (!valid) return false;
+
+        // Opening Tree validation & branch navigation
+        if (root.activeOpening && root.openingBranches.length > 0) {
+            let matched = null;
+            for (let i = 0; i < root.openingBranches.length; i++) {
+                if (root.openingBranches[i].uci === uci) { matched = root.openingBranches[i]; break; }
+            }
+            if (!matched) {
+                const hintNames = root.openingBranches.slice(0, 3).map(b => b.san).join(", ");
+                root.openingFeedback = "Off-tree move. Try: " + hintNames;
+                return false;
+            }
+            root.playOpeningMove(uci);
+            return true;
+        }
+
+        root.busy = true;
+        if (root.playMode === "ai" && root.hasStockfish) {
+            root._pendingAiAfterMove = true;
+        } else if (root.autoAnalyze && root.hasStockfish) {
+            root._pendingAnalyzeAfterMove = true;
+        }
+        root._send({ cmd: "make_move", uci: uci });
+        return true;
+    }
+
+    function searchOpenings(query, level, sortBy) {
+        root.openingQuery = query !== undefined ? query : root.openingQuery;
+        root.openingLevel = level !== undefined ? level : root.openingLevel;
+        root.openingSort = sortBy !== undefined ? sortBy : root.openingSort;
+        root._send({ cmd: "search_openings", query: root.openingQuery, level: root.openingLevel, sort: root.openingSort, limit: 80 });
+    }
+
+    function startOpening(familyName) {
+        openingAutoReplyTimer.stop();
+        root.activeOpening = null;
+        root.openingPath = [];
+        root.openingFeedback = "";
+        root._send({ cmd: "tree_state", family: familyName, path: [] });
+    }
+
+    function playOpeningMove(uci) {
+        if (!root.activeOpening || root.busy) return;
+        openingAutoReplyTimer.stop();
+        const nextPath = root.openingPath.slice();
+        nextPath.push(uci);
+        root.openingPath = nextPath;
+        root.openingFeedback = "";
+        root.busy = true;
+        root._send({ cmd: "make_move", uci: uci });
+        root._send({ cmd: "tree_state", family: root.activeOpening.family, path: nextPath });
+    }
+
+    function rewindOpeningStep() {
+        if (!root.activeOpening || root.openingPath.length === 0 || root.busy) return;
+        openingAutoReplyTimer.stop();
+        const steps = (root.openingPath.length >= 2 && (root.openingPath.length % 2 === 0) === (root.activeOpening.side === "w")) ? 2 : 1;
+        const nextPath = root.openingPath.slice(0, Math.max(0, root.openingPath.length - steps));
+        root.openingPath = nextPath;
+        root.openingFeedback = "";
+        root.busy = true;
+        root._send({ cmd: "undo", steps: steps });
+        root._send({ cmd: "tree_state", family: root.activeOpening.family, path: nextPath });
+    }
+
+    function stopOpening() {
+        openingAutoReplyTimer.stop();
+        root.activeOpening = null;
+        root.openingPath = [];
+        root.openingFeedback = "";
+    }
+
+    function stepOpeningForward() {
+        if (!root.activeOpening || root.openingBranches.length === 0 || root.busy) return;
+        root.playOpeningMove(root.openingBranches[0].uci);
+    }
+
+    function undoMove() {
+        if (root.busy || root.history.length === 0) return;
+        root._pendingAiAfterMove = false;
+        root._pendingAnalyzeAfterMove = false;
+        const steps = (root.playMode === "ai" && root.turn === root.playerColor && root.history.length >= 2) ? 2 : 1;
+        root.busy = true;
+        if (root.autoAnalyze && root.hasStockfish) {
+            root._pendingAnalyzeAfterMove = true;
+        }
+        root._send({ cmd: "undo", steps: steps });
+    }
+
+    function requestAnalyze() {
+        if (!root.hasStockfish || root.busy) return;
+        root.busy = true;
+        root._send({ cmd: "analyze", movetime: Math.min(800, root.thinkTimeMs) });
+    }
+
+    function requestAiMove() {
+        if (!root.hasStockfish || root.busy || root.gameOver !== "") return;
+        root.busy = true;
+        root._send({ cmd: "ai_move", skill: root.skillLevel, movetime: root.thinkTimeMs });
+    }
+
+    function saveSlot(name) {
+        root._send({ cmd: "save_slot", name: name || "" });
+    }
+
+    function loadSlot(slotId) {
+        root._pendingAiAfterMove = false;
+        root.busy = true;
+        if (root.autoAnalyze && root.hasStockfish) {
+            root._pendingAnalyzeAfterMove = true;
+        }
+        root._send({ cmd: "load_slot", id: slotId });
+    }
+
+    function deleteSlot(slotId) {
+        root._send({ cmd: "delete_slot", id: slotId });
+    }
+
+    function updatePrefs(patch) {
+        root._send({ cmd: "update_prefs", prefs: patch });
+    }
+
+    function applyPreset(presetId) {
+        if (presetId === "casual") {
+            updatePrefs({ playMode: "ai", skillLevel: 3, thinkTimeMs: 300, autoAnalyze: true });
+        } else if (presetId === "club") {
+            updatePrefs({ playMode: "ai", skillLevel: 10, thinkTimeMs: 500, autoAnalyze: true });
+        } else if (presetId === "master") {
+            updatePrefs({ playMode: "ai", skillLevel: 17, thinkTimeMs: 900, autoAnalyze: true });
+        } else if (presetId === "analysis") {
+            updatePrefs({ playMode: "analysis", skillLevel: 20, thinkTimeMs: 800, autoAnalyze: true });
+        }
+    }
+
+    function copyFen() {
+        if (root.api && root.api.copyToClipboard) {
+            root.api.copyToClipboard(root.fen, "FEN copied");
+        }
+    }
+
+    Component.onDestruction: {
+        if (daemonProc.running) {
+            daemonProc.running = false;
+        }
+        if (root.api) {
+            root.api.offAll(root.moduleId);
+            root.api.clearStatus(root.moduleId);
+        }
+    }
+}
