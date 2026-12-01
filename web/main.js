@@ -1,14 +1,27 @@
 // Island live clock (24h HH:MM)
-const clockEl = document.getElementById('island-clock');
-if (clockEl) {
+const clockEls = [document.getElementById('island-clock'), document.getElementById('stage-clock')].filter(Boolean);
+if (clockEls.length) {
   const fmt = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const tick = () => {
     const now = new Date();
-    clockEl.textContent = fmt.format(now);
-    clockEl.dateTime = now.toISOString();
+    const text = fmt.format(now);
+    const iso = now.toISOString();
+    clockEls.forEach((el) => {
+      el.textContent = text;
+      el.dateTime = iso;
+    });
   };
   tick();
   setInterval(tick, 15_000);
+}
+
+// Live stage Dynamic Island toggle
+const stageIsland = document.getElementById('stage-island');
+if (stageIsland) {
+  stageIsland.addEventListener('click', () => {
+    const pressed = stageIsland.getAttribute('aria-pressed') === 'true';
+    stageIsland.setAttribute('aria-pressed', String(!pressed));
+  });
 }
 
 // Theme preset switcher (OLED Pure / Nord Frost / Mica / Dark / Adaptive)

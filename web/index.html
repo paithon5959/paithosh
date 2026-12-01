@@ -33,7 +33,6 @@
 
   <main id="top" class="page">
     <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">Hyprland • Quickshell • Rust</p>
       <h1 id="hero-title">Paithosh</h1>
       <p class="lead">A monochrome desktop shell built around one floating island. Quiet at rest, concentric in shape, and built for daily tinkering.</p>
       <div class="actions">
@@ -50,14 +49,17 @@
 
     <section id="showcase" class="showcase" aria-label="Desktop showcase">
       <figure class="showcase-frame">
-        <img
-          class="showcase-img"
-          src="screenshot.jpg"
-          alt="Paithosh desktop showing the floating monochrome Dynamic Island at the top center above a dark minimal wallpaper"
-          width="1280"
-          height="720"
-          fetchpriority="high"
-        >
+        <div class="desktop-stage" id="desktop-stage" role="img" aria-label="Live Paithosh desktop preview with floating Dynamic Island and crescent emblem">
+          <button type="button" class="stage-island" id="stage-island" aria-label="Toggle Dynamic Island preview state" aria-pressed="false">
+            <span class="stage-island-left">18°C</span>
+            <span class="stage-island-mid" aria-hidden="true">Workspace 1</span>
+            <time class="stage-island-right" id="stage-clock">18:17</time>
+          </button>
+          <div class="stage-orb" aria-hidden="true">
+            <span class="stage-orb-crescent"></span>
+            <span class="stage-orb-dot"></span>
+          </div>
+        </div>
         <figcaption class="showcase-bar">
           <span class="meta" id="preset-meta">OLED Pure • Floating Nucleus</span>
           <div class="preset-group" role="group" aria-label="Preview shell theme preset">
