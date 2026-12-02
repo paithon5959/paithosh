@@ -32,6 +32,16 @@ FocusScope {
     property string hoverExplainText: ""
     property int expandedScenarioRank: -1
     property bool savedFlash: false
+    property bool sidebarCollapsed: true
+
+    Timer {
+        id: sidebarCollapseDelay
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (!sidebarHover.hovered) root.sidebarCollapsed = true;
+        }
+    }
 
     Connections {
         target: chess
@@ -846,14 +856,31 @@ FocusScope {
         anchors.fill: parent
         spacing: 0
 
-        // Left Sidebar (Theme.pillBg + concentric Island/Detached corners)
+        // Left Sidebar (Collapsible Nested Rail: 58px icon rail <-> 212px expanded)
         Rectangle {
-            Layout.preferredWidth: 212
+            id: leftSidebar
+            Layout.preferredWidth: root.sidebarCollapsed ? 58 : 212
             Layout.fillHeight: true
             color: Theme.pillBg
             bottomLeftRadius: root.isDetached ? 13 : (root.isIslandTop ? 17 : 0)
             topLeftRadius: root.isIslandBottom ? 17 : 0
             clip: true
+
+            Behavior on Layout.preferredWidth {
+                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+            }
+
+            HoverHandler {
+                id: sidebarHover
+                onHoveredChanged: {
+                    if (hovered) {
+                        sidebarCollapseDelay.stop();
+                        root.sidebarCollapsed = false;
+                    } else {
+                        sidebarCollapseDelay.restart();
+                    }
+                }
+            }
 
             ThemeGradientFill {
                 anchors.fill: parent
@@ -874,16 +901,30 @@ FocusScope {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
+                anchors.leftMargin: root.sidebarCollapsed ? 10 : 12
+                anchors.rightMargin: root.sidebarCollapsed ? 10 : 12
+                anchors.topMargin: 12
+                anchors.bottomMargin: 12
                 spacing: 10
 
-                // Settings-style Identity Header
+                Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                Behavior on anchors.rightMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                // Settings-style Identity Header (click logo to toggle sidebar)
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: root.sidebarCollapsed ? 0 : 10
+
                     Rectangle {
-                        width: 34; height: 34; radius: 17
+                        id: logoBtn
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                        radius: 17
                         color: Theme.accent
+                        scale: logoMouse.pressed ? 0.92 : (logoMouse.containsMouse ? 1.04 : 1.0)
+                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
                         ThemeGradientFill {
                             anchors.fill: parent
                             enabled: Theme.accentGradientEnabled
@@ -898,13 +939,26 @@ FocusScope {
                             iconSize: 17
                             color: Theme.accentFg
                         }
+                        MouseArea {
+                            id: logoMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.sidebarCollapsed = !root.sidebarCollapsed
+                        }
                     }
+
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 1
+                        opacity: root.sidebarCollapsed ? 0.0 : 1.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: "Chess"
                             font.family: Theme.fontSans
                             font.pixelSize: 13
@@ -914,6 +968,7 @@ FocusScope {
                         }
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: (chess.playMode === "ai" ? "vs Engine" : (chess.playMode === "local" ? "Local 2P" : "Analysis")) + " • " + chess.history.length + " ply"
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -925,7 +980,7 @@ FocusScope {
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
-                // Navigation List (matching Settings nav rows)
+                // Navigation List (nested icon rail <-> full nav rows)
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
@@ -949,10 +1004,10 @@ FocusScope {
                             radius: 8
                             clip: true
                             color: isActive ? Theme.cardBg : (navMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05) : "transparent")
-                            scale: navMouse.pressed ? 0.97 : 1.0
+                            scale: navMouse.pressed ? 0.95 : 1.0
 
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                             Rectangle {
                                 anchors.left: parent.left
@@ -969,11 +1024,13 @@ FocusScope {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 10
-                                spacing: 10
+                                anchors.leftMargin: root.sidebarCollapsed ? 0 : 12
+                                anchors.rightMargin: root.sidebarCollapsed ? 0 : 10
+                                spacing: root.sidebarCollapsed ? 0 : 10
 
                                 SvgIcon {
+                                    Layout.alignment: Qt.AlignVCenter | (root.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+                                    Layout.fillWidth: root.sidebarCollapsed
                                     sourceName: navItem.modelData.icon
                                     iconSize: 15
                                     color: navItem.isActive ? Theme.accent : Theme.textSub
@@ -988,9 +1045,15 @@ FocusScope {
                                     font.pixelSize: 13
                                     font.weight: navItem.isActive ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideRight
+                                    opacity: root.sidebarCollapsed ? 0.0 : 1.0
+                                    visible: opacity > 0.01
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                 }
                                 Rectangle {
-                                    visible: navItem.modelData.id === "saved" && chess.savedSlots.length > 0
+                                    readonly property bool shouldShow: !root.sidebarCollapsed && navItem.modelData.id === "saved" && chess.savedSlots.length > 0
+                                    opacity: shouldShow ? 1.0 : 0.0
+                                    visible: opacity > 0.01
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                     implicitWidth: cntLbl.implicitWidth + 10
                                     height: 18
                                     radius: 9
@@ -1033,11 +1096,13 @@ FocusScope {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
+                        anchors.leftMargin: root.sidebarCollapsed ? 0 : 10
+                        anchors.rightMargin: root.sidebarCollapsed ? 0 : 10
+                        spacing: root.sidebarCollapsed ? 0 : 8
 
                         SvgIcon {
+                            Layout.alignment: Qt.AlignVCenter | (root.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+                            Layout.fillWidth: root.sidebarCollapsed
                             sourceName: chess.hasStockfish ? "cpu" : "alert-triangle"
                             iconSize: 14
                             color: chess.hasStockfish ? Theme.textSub : Theme.warn
@@ -1050,6 +1115,9 @@ FocusScope {
                             font.family: Theme.fontSans
                             font.pixelSize: 11
                             elide: Text.ElideRight
+                            opacity: root.sidebarCollapsed ? 0.0 : 1.0
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
                     }
                 }
@@ -1077,8 +1145,8 @@ FocusScope {
             // ═══ PAGE 1: BOARD ═══════════════════════════════════════════════
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 12
+                anchors.margins: 10
+                spacing: 10
                 visible: chess.activeSection === "play"
                 opacity: visible ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -1086,8 +1154,8 @@ FocusScope {
                 // Vertical Evaluation Gauge
                 ColumnLayout {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 26
-                    spacing: 5
+                    Layout.preferredWidth: 24
+                    spacing: 4
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
