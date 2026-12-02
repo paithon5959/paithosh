@@ -93,6 +93,38 @@ Scope {
 
     property bool _pendingAiAfterMove: false
     property bool _pendingAnalyzeAfterMove: false
+    property bool _pendingGradeAfterImport: false
+    property string _pendingSaveNameAfterImport: ""
+
+    // Chess.com Auto-Import State
+    property string chessComUsername: ""
+    property bool chessComAutoImport: false
+    property bool chessComOpenBoard: true
+    property string chessComStatus: ""
+    property string chessComError: ""
+    property bool chessComPolling: false
+    property double _chessComPollStartedAt: 0
+    property int _chessComBgTicks: 0
+
+    Timer {
+        id: chessComPollTimer
+        repeat: true
+        interval: 2500
+        running: root.ready && root.chessComAutoImport && root.chessComUsername.trim() !== ""
+        onTriggered: {
+            if (root.chessComPolling && (Date.now() - root._chessComPollStartedAt) > 15000) {
+                root.chessComPolling = false;
+            }
+            if (root.busy || root.deepBusy || root.chessComPolling) return;
+            const hasChessWin = Boolean(root.api && root.api.hasWindowTitle && root.api.hasWindowTitle("chess.com"));
+            if (!hasChessWin) {
+                root._chessComBgTicks += 1;
+                if (root._chessComBgTicks < 24) return;
+            }
+            root._chessComBgTicks = 0;
+            root.pollChessCom(false);
+        }
+    }
 
     Process {
         id: daemonProc
@@ -110,6 +142,7 @@ Scope {
                 } catch (e) {
                     root.errorMessage = "Engine parse error";
                     root.busy = false;
+                    root.chessComPolling = false;
                 }
             }
         }
@@ -121,6 +154,7 @@ Scope {
             } else {
                 root.ready = false;
                 root.busy = false;
+                root.chessComPolling = false;
             }
         }
     }
@@ -139,6 +173,44 @@ Scope {
             root.deepBusy = false;
             root.deepProgress = { phase: "", done: 0, total: 1, pct: 100 };
             root.deepData = msg.deepAnalysis;
+            return;
+        }
+        if (msg.chessComPoll !== undefined) {
+            root.chessComPolling = false;
+            const cp = msg.chessComPoll;
+            if (cp.status === "error") {
+                root.chessComError = cp.message || "Unable to reach Chess.com";
+                root.chessComStatus = "";
+            } else if (cp.status === "empty" || cp.status === "idle" || cp.status === "syncing") {
+                root.chessComError = "";
+                root.chessComStatus = cp.message || "";
+            } else if (cp.status === "seeded") {
+                root.chessComError = "";
+                root.chessComStatus = "Watching for finished games";
+            } else if (cp.status === "imported" && cp.game) {
+                const g = cp.game;
+                const summary = "vs " + g.opponent + " (" + g.result + ")";
+                root.chessComError = "";
+                root.chessComStatus = "Imported " + summary;
+                if (root.api) {
+                    if (root.api.playSound) root.api.playSound("done");
+                    root.api.setStatus(root.moduleId, {
+                        icon: "chess",
+                        text: "Imported " + summary,
+                        tone: "ok",
+                        autoHideMs: 6500,
+                        onClick: function() { root.api.openModule(root.moduleId, { source: "chesscom" }); }
+                    });
+                    if (root.chessComOpenBoard) {
+                        root.api.openModule(root.moduleId, { source: "chesscom" });
+                    }
+                }
+                root.activeSection = "play";
+                root.updatePrefs({ playMode: "analysis", boardFlipped: g.playerColor === "b" });
+                root._pendingSaveNameAfterImport = root.chessComAutoImport ? ("Chess.com • " + summary) : "";
+                root._pendingGradeAfterImport = true;
+                root.loadPgn(g.pgn);
+            }
             return;
         }
         root.busy = false;
@@ -210,9 +282,31 @@ Scope {
             if (p.deepScenarios !== undefined) root.deepScenarios = p.deepScenarios;
             if (p.deepHorizonPly !== undefined) root.deepHorizonPly = p.deepHorizonPly;
             if (p.deepRolloutMs !== undefined) root.deepRolloutMs = p.deepRolloutMs;
+            if (p.chessComUsername !== undefined) root.chessComUsername = String(p.chessComUsername || "");
+            if (p.chessComAutoImport !== undefined) root.chessComAutoImport = Boolean(p.chessComAutoImport);
+            if (p.chessComOpenBoard !== undefined) root.chessComOpenBoard = Boolean(p.chessComOpenBoard);
         }
 
         root.ready = true;
+
+        if (root._pendingGradeAfterImport && msg.history !== undefined) {
+            root._pendingGradeAfterImport = false;
+            if (root.hasStockfish && root.history.length > 0) {
+                root.gradeGame(50);
+                return;
+            }
+            if (root._pendingSaveNameAfterImport !== "") {
+                const saveName = root._pendingSaveNameAfterImport;
+                root._pendingSaveNameAfterImport = "";
+                root.saveSlot(saveName);
+            }
+        } else if (root._pendingSaveNameAfterImport !== "" && !root._pendingGradeAfterImport && (msg.history !== undefined || !msg.ok)) {
+            const saveName = root._pendingSaveNameAfterImport;
+            root._pendingSaveNameAfterImport = "";
+            if (root.history.length > 0) {
+                root.saveSlot(saveName);
+            }
+        }
 
         if (root._pendingAiAfterMove) {
             root._pendingAiAfterMove = false;
@@ -345,12 +439,12 @@ Scope {
         root._send({ cmd: "analyze", movetime: Math.min(800, root.thinkTimeMs) });
     }
 
-    function gradeGame() {
+    function gradeGame(movetimeMs) {
         if (!root.hasStockfish || root.busy || root.history.length === 0) return;
         root._pendingAiAfterMove = false;
         root._pendingAnalyzeAfterMove = false;
         root.busy = true;
-        root._send({ cmd: "grade_game", movetime: 120 });
+        root._send({ cmd: "grade_game", movetime: movetimeMs || 120 });
     }
 
     function requestAiMove() {
@@ -457,7 +551,51 @@ Scope {
         root._send({ cmd: "restore_mainline" });
     }
 
+    function pollChessCom(manual) {
+        const user = root.chessComUsername.trim();
+        if (user === "") {
+            root.chessComError = "Enter a Chess.com username first";
+            return;
+        }
+        root.chessComPolling = true;
+        root._chessComPollStartedAt = Date.now();
+        root.chessComError = "";
+        root._send({ cmd: "chesscom_poll", username: user, manual: Boolean(manual) });
+    }
+
+    function saveChessComConfig(username, autoImport) {
+        const clean = String(username || "").trim();
+        root.chessComUsername = clean;
+        root.chessComAutoImport = Boolean(autoImport);
+        root.chessComError = "";
+        root.chessComStatus = (clean !== "" && root.chessComAutoImport) ? "Watching for finished games" : "";
+        root.updatePrefs({ chessComUsername: clean, chessComAutoImport: root.chessComAutoImport });
+        if (clean !== "" && root.chessComAutoImport) {
+            root.pollChessCom(false);
+        }
+    }
+
+    function copyExtensionPath() {
+        const extDir = root.moduleDir + "/extension";
+        if (root.api && root.api.copyToClipboard) {
+            root.api.copyToClipboard(extDir, "Extension folder copied");
+        }
+        root.chessComError = "";
+        root.chessComStatus = "Copied extension path — load unpacked in brave://extensions";
+    }
+
+    function openExtensionFolder() {
+        const extDir = root.moduleDir + "/extension";
+        if (root.api && root.api.copyToClipboard) {
+            root.api.copyToClipboard(extDir, "Extension folder copied");
+        }
+        Qt.openUrlExternally("file://" + extDir);
+        root.chessComError = "";
+        root.chessComStatus = "Opened extension folder — drag or Load unpacked in brave://extensions";
+    }
+
     Component.onDestruction: {
+        chessComPollTimer.stop();
         if (daemonProc.running) {
             daemonProc.running = false;
         }

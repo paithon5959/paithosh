@@ -3770,6 +3770,113 @@ FocusScope {
                         }
                     }
 
+                    SectionLabel { text: "Chess.com Auto-Import" }
+
+                    SettingGroup {
+                        SettingRow {
+                            showDivider: false
+                            iconName: "globe"
+                            title: "Auto-Import Finished Games"
+                            subtitle: chess.chessComError !== ""
+                                ? chess.chessComError
+                                : (chess.chessComStatus !== ""
+                                    ? chess.chessComStatus
+                                    : "Open Dynamic Island, import PGN, and grade automatically after each game")
+
+                            CtrlSwitch {
+                                checked: chess.chessComAutoImport
+                                onToggled: nextVal => chess.saveChessComConfig(chessComUserInput.text, nextVal)
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "grid"
+                            title: "Show Board After Finishing a Game"
+                            subtitle: "Automatically open the Chess board in Dynamic Island when a game is imported"
+
+                            CtrlSwitch {
+                                checked: chess.chessComOpenBoard
+                                onToggled: nextVal => chess.updatePrefs({ chessComOpenBoard: nextVal })
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "chess"
+                            title: "Chess.com Username"
+                            subtitle: "Public profile username used to watch finished games"
+
+                            Rectangle {
+                                width: 170
+                                height: 30
+                                radius: 8
+                                clip: true
+                                color: Theme.surfaceRaised
+                                border.width: 1
+                                border.color: chessComUserInput.activeFocus
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                    : Theme.borderSubtle
+                                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                AnimatedTextInput {
+                                    id: chessComUserInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 9
+                                    anchors.rightMargin: 9
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    text: chess.chessComUsername
+                                    textColor: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    clip: true
+                                    onAccepted: chess.saveChessComConfig(text, chess.chessComAutoImport)
+
+                                    Text {
+                                        anchors.fill: parent
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "username"
+                                        color: Theme.textMuted
+                                        font: chessComUserInput.font
+                                        visible: chessComUserInput.text.length === 0
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+
+                            CtrlBtn {
+                                text: "Save"
+                                active: chessComUserInput.text.trim() !== chess.chessComUsername
+                                onClicked: chess.saveChessComConfig(chessComUserInput.text, chessComUserInput.text.trim() !== "" ? true : chess.chessComAutoImport)
+                            }
+
+                            CtrlBtn {
+                                text: chess.chessComPolling ? "Syncing..." : "Import Latest"
+                                enabled: !chess.chessComPolling && chessComUserInput.text.trim() !== ""
+                                onClicked: {
+                                    if (chessComUserInput.text.trim() !== chess.chessComUsername) {
+                                        chess.saveChessComConfig(chessComUserInput.text, chess.chessComAutoImport);
+                                    }
+                                    chess.pollChessCom(true);
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            iconName: "layers"
+                            title: "Instant Browser Bridge (Optional)"
+                            subtitle: "Skips Chess.com API cache (<1s import). Open brave://extensions, turn on Developer mode, click Load unpacked, and paste the copied folder path."
+
+                            CtrlBtn {
+                                text: "Copy Path"
+                                onClicked: chess.copyExtensionPath()
+                            }
+
+                            CtrlBtn {
+                                text: "Open Folder"
+                                onClicked: chess.openExtensionFolder()
+                            }
+                        }
+                    }
+
                     AdvancedSection {
                         SettingRow {
                             showDivider: false

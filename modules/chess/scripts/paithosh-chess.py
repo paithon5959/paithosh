@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Paithosh Chess Engine & Simulator backend (pure stdlib + optional Stockfish UCI)."""
 
+import datetime
+import gzip
+import http.server
 import json
 import math
 import os
@@ -9,7 +12,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 FILES = "abcdefgh"
@@ -1668,8 +1675,14 @@ class ChessSession:
             "deepScenarios": 4,
             "deepHorizonPly": 60,
             "deepRolloutMs": 280,
+            "chessComUsername": "",
+            "chessComAutoImport": False,
+            "chessComOpenBoard": True,
+            "chessComLastUrl": "",
         }
+        self._chesscom_etag = ""
         self._stream_progress = False
+        self._lock = threading.Lock()
         self.last_eval = {
             "cp": 0,
             "mate": None,
@@ -2298,9 +2311,19 @@ class ChessSession:
         elif cmd == "update_prefs":
             prefs = req.get("prefs") or {}
             if isinstance(prefs, dict):
+                if "chessComUsername" in prefs and prefs["chessComUsername"] != self.prefs.get("chessComUsername"):
+                    self._chesscom_etag = ""
+                    self.prefs["chessComLastUrl"] = ""
                 self.prefs.update(prefs)
                 self.save_disk()
             return {"ok": True, **self.snapshot()}
+
+        elif cmd == "chesscom_poll":
+            username = (req.get("username") or self.prefs.get("chessComUsername") or "").strip().lower()
+            manual = bool(req.get("manual", False))
+            if not username:
+                return {"ok": True, "chessComPoll": {"status": "idle", "message": "Enter a Chess.com username"}}
+            return {"ok": True, "chessComPoll": self._poll_chesscom(username, manual)}
 
         elif cmd == "search_openings":
             q = (req.get("query") or "").strip().lower()
@@ -2413,6 +2436,285 @@ class ChessSession:
 
         return {"ok": False, "error": f"Unknown cmd: {cmd}"}
 
+    def _poll_chesscom(self, username, manual=False):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        months = [(now.year, now.month)]
+        if manual:
+            prev_y, prev_m = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+            months.append((prev_y, prev_m))
+
+        games = []
+        safe_user = urllib.parse.quote(username, safe="")
+        for idx, (yr, mo) in enumerate(months):
+            url = f"https://api.chess.com/pub/player/{safe_user}/games/{yr:04d}/{mo:02d}"
+            headers = {
+                "User-Agent": "PaithoshChess/1.1 (https://github.com/paithosh)",
+                "Accept-Encoding": "gzip",
+            }
+            if idx == 0 and not manual and self._chesscom_etag:
+                headers["If-None-Match"] = self._chesscom_etag
+            req = urllib.request.Request(url, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    if idx == 0:
+                        etag = resp.headers.get("ETag")
+                        if etag:
+                            self._chesscom_etag = etag
+                    raw_bytes = resp.read()
+                    if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+                        raw_bytes = gzip.decompress(raw_bytes)
+                    data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+                    games = [g for g in (data.get("games") or []) if g.get("pgn")]
+                    if games:
+                        break
+            except urllib.error.HTTPError as e:
+                if e.code == 304:
+                    return {"status": "unchanged"}
+                if e.code == 404:
+                    return {"status": "error", "message": "Chess.com user not found"}
+                return {"status": "error", "message": f"Chess.com HTTP {e.code}"}
+            except Exception:
+                return {"status": "error", "message": "Unable to reach Chess.com"}
+
+        if not games:
+            return {"status": "empty", "message": "No recent Chess.com games found"}
+
+        latest = max(games, key=lambda g: int(g.get("end_time") or 0))
+        latest_url = str(latest.get("url") or "")
+        last_url = str(self.prefs.get("chessComLastUrl") or "")
+
+        if not manual and not last_url:
+            self.prefs["chessComLastUrl"] = latest_url
+            self.save_disk()
+            return {"status": "seeded", "url": latest_url}
+
+        if manual or (latest_url and latest_url != last_url):
+            self.prefs["chessComLastUrl"] = latest_url
+            self.save_disk()
+            return {"status": "imported", "game": parse_chesscom_game(latest, username)}
+
+        return {"status": "unchanged"}
+
+
+def parse_chesscom_game(game_obj, username):
+    u = str(username or "").strip().lower()
+    white = game_obj.get("white") or {}
+    black = game_obj.get("black") or {}
+    w_name = str(white.get("username") or "White")
+    b_name = str(black.get("username") or "Black")
+    is_black = (b_name.lower() == u and w_name.lower() != u)
+    me = black if is_black else white
+    opp_name = w_name if is_black else b_name
+    raw_res = str(me.get("result") or "").lower()
+    if raw_res == "win":
+        result = "Win"
+    elif raw_res in ("agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"):
+        result = "Draw"
+    else:
+        result = "Loss"
+    return {
+        "url": str(game_obj.get("url") or ""),
+        "pgn": str(game_obj.get("pgn") or ""),
+        "opponent": opp_name,
+        "playerColor": "b" if is_black else "w",
+        "result": result,
+        "timeClass": str(game_obj.get("time_class") or ""),
+        "endTime": int(game_obj.get("end_time") or 0),
+    }
+
+
+TCN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$,./&-*++="
+
+
+def decode_tcn(move_list):
+    s = str(move_list or "")
+    ucis = []
+    for k in range(0, len(s) - 1, 2):
+        try:
+            i = TCN_CHARS.index(s[k])
+            j = TCN_CHARS.index(s[k + 1])
+        except ValueError:
+            return []
+        promo = ""
+        if j > 63:
+            promo = "qnrbkp"[(j - 64) // 3]
+            j = i + (-8 if i < 16 else 8) + ((j - 64) % 3) - 1
+        if not (0 <= i < 64 and 0 <= j < 64):
+            return []
+        fr = FILES[i % 8] + str(i // 8 + 1)
+        to = FILES[j % 8] + str(j // 8 + 1)
+        ucis.append(fr + to + promo)
+    return ucis
+
+
+def fetch_chesscom_callback_game(game_id, game_type, username):
+    gid = re.sub(r"[^0-9]", "", str(game_id or ""))
+    if not gid:
+        return None
+    gtype = "daily" if str(game_type or "").lower() == "daily" else "live"
+    url = f"https://www.chess.com/callback/{gtype}/game/{gid}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read()
+            if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+                raw = gzip.decompress(raw)
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+    g = data.get("game") or {}
+    if not g.get("isFinished"):
+        return None
+    ucis = decode_tcn(g.get("moveList") or "")
+    if not ucis:
+        return None
+
+    headers = g.get("pgnHeaders") or {}
+    init_fen = str(headers.get("FEN") or START_FEN)
+    try:
+        b = ChessBoard(init_fen)
+    except ValueError:
+        b = ChessBoard(START_FEN)
+        init_fen = START_FEN
+
+    sans = []
+    for u in ucis:
+        mv = b.push_uci(u)
+        if not mv:
+            return None
+        sans.append(mv["san"])
+
+    pgn_parts = []
+    if init_fen != START_FEN:
+        pgn_parts.append(f'[FEN "{init_fen}"]')
+    for idx in range(0, len(sans), 2):
+        num = idx // 2 + 1
+        if idx + 1 < len(sans):
+            pgn_parts.append(f"{num}. {sans[idx]} {sans[idx + 1]}")
+        else:
+            pgn_parts.append(f"{num}. {sans[idx]}")
+    pgn_text = " ".join(pgn_parts)
+
+    u = str(username or "").strip().lower()
+    w_name = str(headers.get("White") or "White")
+    b_name = str(headers.get("Black") or "Black")
+    is_black = (b_name.lower() == u and w_name.lower() != u)
+    opp_name = w_name if is_black else b_name
+    res_code = str(headers.get("Result") or "")
+    if res_code == "1/2-1/2":
+        result = "Draw"
+    elif (res_code == "1-0" and not is_black) or (res_code == "0-1" and is_black):
+        result = "Win"
+    elif res_code in ("1-0", "0-1"):
+        result = "Loss"
+    else:
+        result = "Finished"
+
+    return {
+        "url": f"https://www.chess.com/game/{gtype}/{gid}",
+        "pgn": pgn_text,
+        "opponent": opp_name,
+        "playerColor": "b" if is_black else "w",
+        "result": result,
+        "timeClass": str(headers.get("TimeControl") or ""),
+        "endTime": int(time.time()),
+    }
+
+
+_STDOUT_LOCK = threading.Lock()
+
+
+def emit_stdout(obj):
+    with _STDOUT_LOCK:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+
+def start_extension_bridge(session, port=47821):
+    class BridgeHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            if self.path != "/game-over":
+                self.send_response(404)
+                self.end_headers()
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(min(length, 262144))
+            try:
+                payload = json.loads(raw.decode("utf-8", errors="replace"))
+            except Exception:
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+
+            threading.Thread(
+                target=_handle_extension_event,
+                args=(session, payload),
+                daemon=True,
+            ).start()
+
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), BridgeHandler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+    except OSError:
+        return None
+
+
+def _handle_extension_event(session, payload):
+    with session._lock:
+        if not session.prefs.get("chessComAutoImport"):
+            return
+        username = (session.prefs.get("chessComUsername") or "").strip().lower()
+        last_url = str(session.prefs.get("chessComLastUrl") or "")
+
+    game_id = str(payload.get("gameId") or "").strip()
+    game_type = str(payload.get("gameType") or "live").strip().lower()
+    url = str(payload.get("url") or (f"https://www.chess.com/game/{game_type}/{game_id}" if game_id else ""))
+    if url and url == last_url:
+        return
+
+    # Fast path: fetch directly from Chess.com callback endpoint (<300ms, zero archive cache)
+    if game_id:
+        for attempt in range(4):
+            if attempt > 0:
+                time.sleep(0.5)
+            game_data = fetch_chesscom_callback_game(game_id, game_type, username)
+            if game_data:
+                with session._lock:
+                    if game_data["url"] == str(session.prefs.get("chessComLastUrl") or ""):
+                        return
+                    session.prefs["chessComLastUrl"] = game_data["url"]
+                    session.save_disk()
+                emit_stdout({
+                    "ok": True,
+                    "chessComPoll": {
+                        "status": "imported",
+                        "source": "extension",
+                        "game": game_data,
+                    },
+                })
+                return
+
+    if not username:
+        return
+    emit_stdout({"ok": True, "chessComPoll": {"status": "syncing", "message": "Game finished — syncing from Chess.com..."}})
+    for _ in range(8):
+        time.sleep(1.5)
+        with session._lock:
+            res = session._poll_chesscom(username, manual=False)
+        if res.get("status") == "imported":
+            emit_stdout({"ok": True, "chessComPoll": res})
+            return
+
 
 def run_self_test():
     # 1. Scholar's Mate
@@ -2473,6 +2775,18 @@ def run_self_test():
         r_res = s.handle({"cmd": "restore_mainline"})
         assert r_res["ok"] and not r_res["hasMainlineBackup"] and len(r_res["history"]) == 4 and r_res["viewPly"] == 2
 
+    # 6. Chess.com game metadata parser & TCN decoder
+    parsed = parse_chesscom_game({
+        "url": "https://www.chess.com/game/live/12345",
+        "pgn": "1. e4 e5 2. Nf3 Nc6",
+        "white": {"username": "OpponentOne", "result": "checkmated"},
+        "black": {"username": "PaithonUser", "result": "win"},
+        "time_class": "blitz",
+        "end_time": 1700000000,
+    }, "paithonuser")
+    assert parsed["playerColor"] == "b" and parsed["opponent"] == "OpponentOne" and parsed["result"] == "Win"
+    assert decode_tcn("mC0K") == ["e2e4", "e7e5"]
+
     print("paithosh-chess.py self-test PASSED")
 
 
@@ -2483,6 +2797,7 @@ def main():
 
     session = ChessSession()
     session._stream_progress = True
+    bridge = start_extension_bridge(session)
     try:
         for raw in sys.stdin:
             raw = raw.strip()
@@ -2490,12 +2805,14 @@ def main():
                 continue
             try:
                 req = json.loads(raw)
-                resp = session.handle(req)
+                with session._lock:
+                    resp = session.handle(req)
             except Exception as e:
                 resp = {"ok": False, "error": str(e)}
-            sys.stdout.write(json.dumps(resp) + "\n")
-            sys.stdout.flush()
+            emit_stdout(resp)
     finally:
+        if bridge:
+            bridge.shutdown()
         session.engine.close()
 
 

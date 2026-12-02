@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -262,6 +263,26 @@ Singleton {
 
     function copyToClipboard(text) {
         FileService.copyToClipboard(String(text || ""));
+    }
+
+    function playSound(kind) {
+        const k = String(kind || "notify").toLowerCase();
+        if (k === "done" || k === "success") {
+            SoundService.playTransferDone();
+        } else {
+            SoundService.playNotify();
+        }
+    }
+
+    function hasWindowTitle(substr) {
+        const needle = String(substr || "").toLowerCase();
+        if (needle === "" || !CompositorService.isHyprland || !Hyprland.toplevels || !Hyprland.toplevels.values) return false;
+        const tls = Hyprland.toplevels.values;
+        for (let i = 0; i < tls.length; ++i) {
+            const tl = tls[i];
+            if (tl && String(tl.title || "").toLowerCase().indexOf(needle) >= 0) return true;
+        }
+        return false;
     }
 
     function cleanupModule(moduleId) {
