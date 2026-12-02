@@ -471,21 +471,17 @@ with open(pkg_path, "w", encoding="utf-8") as f:
 print(f"[paithosh] Saved {pkg_path} (shellUpdateStream={pkg_data['shellUpdateStream']})")
 PY
     if [[ "$UPDATE_STREAM" == "release" ]] && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        if git -C "$REPO_ROOT" diff --quiet && git -C "$REPO_ROOT" diff --cached --quiet; then
-            remote="$(git -C "$REPO_ROOT" remote 2>/dev/null | head -n1 || true)"
-            remote="${remote:-origin}"
-            if [[ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null || echo false)" == "true" ]]; then
-                GIT_TERMINAL_PROMPT=0 timeout 45 git -C "$REPO_ROOT" fetch --unshallow --tags --quiet "$remote" 2>/dev/null || true
-            else
-                GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$REPO_ROOT" fetch --tags --quiet "$remote" 2>/dev/null || true
-            fi
-            LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
-            [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
-            if [[ "$DEFER_RELEASE_CHECKOUT" == "true" && -n "$LATEST_RELEASE_TAG" ]]; then
-                echo "[paithosh] Release tag $LATEST_RELEASE_TAG ready — checkout deferred until installer finishes."
-            fi
+        remote="$(git -C "$REPO_ROOT" remote 2>/dev/null | head -n1 || true)"
+        remote="${remote:-origin}"
+        if [[ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null || echo false)" == "true" ]]; then
+            GIT_TERMINAL_PROMPT=0 timeout 45 git -C "$REPO_ROOT" fetch --unshallow --tags --force --quiet "$remote" 2>/dev/null || true
         else
-            echo "[paithosh] Repo has local modifications; skipping release tag checkout."
+            GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$REPO_ROOT" fetch --tags --force --quiet "$remote" 2>/dev/null || true
+        fi
+        LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+        [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
+        if [[ "$DEFER_RELEASE_CHECKOUT" == "true" && -n "$LATEST_RELEASE_TAG" ]]; then
+            echo "[paithosh] Release tag $LATEST_RELEASE_TAG ready — checkout deferred until installer finishes."
         fi
     fi
 fi
@@ -493,10 +489,19 @@ fi
 {
 # In CLI/non-deferred release mode, check out the release tag BEFORE building binaries and syncing Hyprland config
 if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_CHECKOUT" != "true" && -n "${LATEST_RELEASE_TAG:-}" ]]; then
-    if git -C "$REPO_ROOT" checkout --quiet "$LATEST_RELEASE_TAG" 2>/dev/null; then
+    if [[ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || echo dirty)" ]] && git -C "$REPO_ROOT" checkout --detach --quiet "$LATEST_RELEASE_TAG" 2>/dev/null; then
         echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
     else
-        echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2
+        echo "[paithosh] Resetting local changes to check out release tag $LATEST_RELEASE_TAG..."
+        git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+        git -C "$REPO_ROOT" reset --hard --quiet 2>/dev/null || true
+        if git -C "$REPO_ROOT" checkout --force --detach --quiet "$LATEST_RELEASE_TAG" \
+            && git -C "$REPO_ROOT" reset --hard --quiet "$LATEST_RELEASE_TAG" \
+            && git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null; then
+            echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
+        else
+            echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2
+        fi
     fi
 fi
 

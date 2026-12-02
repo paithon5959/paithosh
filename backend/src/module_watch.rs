@@ -84,6 +84,9 @@ pub fn sync_if_installed(
     runtime_dir: &Path,
     id: &str,
 ) -> Result<bool, String> {
+    if software::paths_overlap(catalog_dir, runtime_dir) {
+        return Ok(false);
+    }
     if !software::is_valid_module_id(id) {
         return Ok(false);
     }
@@ -271,6 +274,14 @@ pub fn run(args: &[String]) -> i32 {
         );
         return 1;
     }
+    if software::paths_overlap(&catalog_dir, &runtime_dir) {
+        eprintln!(
+            "paithosh module-watch: refusing to watch overlapping catalog ({}) and runtime ({}) dirs",
+            catalog_dir.display(),
+            runtime_dir.display()
+        );
+        return 1;
+    }
 
     let mut watcher = match InotifyWatcher::new() {
         Ok(w) => w,
@@ -416,6 +427,18 @@ mod tests {
         let synced = fs::read_to_string(runtime.join("demo").join("DemoView.qml")).unwrap();
         assert_eq!(synced, "// v2");
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_sync_if_installed_refuses_overlapping_dirs() {
+        let root = temp_test_dir("overlap");
+        let catalog = root.join("modules");
+        let cat_mod = catalog.join("demo");
+        fs::create_dir_all(&cat_mod).unwrap();
+        fs::write(cat_mod.join("module.json"), r#"{"id":"demo","name":"Demo","version":"1.0.0"}"#).unwrap();
+
+        assert!(!sync_if_installed(&catalog, &catalog, "demo").unwrap());
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -323,12 +323,22 @@ PanelWindow {
                 "pkill -9 -u \"$uid\" -x qs 2>/dev/null || true; " +
                 "pkill -9 -u \"$uid\" -x quickshell 2>/dev/null || true; " +
                 "if [ \"$update_stream\" = \"release\" ] && [ -n \"$repo_root\" ] && git -C \"$repo_root\" rev-parse --is-inside-work-tree >/dev/null 2>&1; then " +
-                "  if git -C \"$repo_root\" diff --quiet && git -C \"$repo_root\" diff --cached --quiet; then " +
-                "    latest_tag=\"$(git -C \"$repo_root\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)\"; " +
-                "    [ -z \"$latest_tag\" ] && latest_tag=\"$(git -C \"$repo_root\" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)\"; " +
-                "    if [ -n \"$latest_tag\" ]; then " +
-                "      prev_head=\"$(git -C \"$repo_root\" rev-parse HEAD 2>/dev/null || true)\"; " +
-                "      if git -C \"$repo_root\" checkout --quiet \"$latest_tag\" 2>/dev/null; then " +
+                "  latest_tag=\"$(git -C \"$repo_root\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)\"; " +
+                "  [ -z \"$latest_tag\" ] && latest_tag=\"$(git -C \"$repo_root\" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)\"; " +
+                "  if [ -n \"$latest_tag\" ]; then " +
+                "    prev_head=\"$(git -C \"$repo_root\" rev-parse HEAD 2>/dev/null || true)\"; " +
+                "    checked_out=0; " +
+                "    if [ -z \"$(git -C \"$repo_root\" status --porcelain 2>/dev/null || echo dirty)\" ] && git -C \"$repo_root\" checkout --detach --quiet \"$latest_tag\" 2>/dev/null; then " +
+                "      checked_out=1; " +
+                "    else " +
+                "      git -C \"$repo_root\" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true; " +
+                "      git -C \"$repo_root\" reset --hard --quiet 2>/dev/null || true; " +
+                "      if git -C \"$repo_root\" checkout --force --detach --quiet \"$latest_tag\" 2>/dev/null && git -C \"$repo_root\" reset --hard --quiet \"$latest_tag\" 2>/dev/null; then " +
+                "        git -C \"$repo_root\" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true; " +
+                "        checked_out=1; " +
+                "      fi; " +
+                "    fi; " +
+                "    if [ \"$checked_out\" = \"1\" ]; then " +
                 "        cur_head=\"$(git -C \"$repo_root\" rev-parse HEAD 2>/dev/null || true)\"; " +
                 "        if [ -n \"$prev_head\" ] && [ \"$prev_head\" != \"$cur_head\" ] && { [ -f \"$repo_root/backend/Cargo.toml\" ] || [ -f \"$repo_root/paisho/Cargo.toml\" ]; }; then " +
                 "          if ! git -C \"$repo_root\" diff --quiet \"$prev_head\" HEAD -- backend paisho 2>/dev/null; then " +
@@ -366,7 +376,6 @@ PanelWindow {
                 "PY\n" +
                 "          fi; " +
                 "        fi; " +
-                "      fi; " +
                 "    fi; " +
                 "  fi; " +
                 "fi; " +

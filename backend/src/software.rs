@@ -463,13 +463,94 @@ fn read_os_release() -> (String, String, String) {
     (id, id_like, pretty)
 }
 
+fn normalize_path(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()
+            .map(|c| c.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut existing = abs.clone();
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+            break;
+        };
+        tail.push(name);
+        let Some(parent) = existing.parent() else {
+            break;
+        };
+        existing = parent.to_path_buf();
+    }
+    let mut base = fs::canonicalize(&existing).unwrap_or(existing);
+    for comp in tail.into_iter().rev() {
+        if comp == "." {
+            continue;
+        }
+        if comp == ".." {
+            base.pop();
+        } else {
+            base.push(comp);
+        }
+    }
+    let mut cleaned = PathBuf::new();
+    for c in base.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                cleaned.pop();
+            }
+            other => cleaned.push(other.as_os_str()),
+        }
+    }
+    cleaned
+}
+
+pub fn paths_overlap(a: &Path, b: &Path) -> bool {
+    let na = normalize_path(a);
+    let nb = normalize_path(b);
+    na == nb || na.starts_with(&nb) || nb.starts_with(&na)
+}
+
+fn migrate_legacy_runtime_modules_dir_in(data_home: &Path, new_dir: &Path) {
+    if new_dir.exists() {
+        return;
+    }
+    let legacy_parent = data_home.join("paithosh");
+    let legacy = legacy_parent.join("modules");
+    // Only migrate standalone non-repo installs; never touch a git checkout's tracked catalog
+    if !legacy.is_dir()
+        || legacy_parent.join(".git").exists()
+        || legacy_parent.join("shell").join("shell.qml").is_file()
+    {
+        return;
+    }
+    if let Some(parent) = new_dir.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if fs::rename(&legacy, new_dir).is_err() {
+        if copy_dir_recursive(&legacy, new_dir).is_ok() {
+            let _ = fs::remove_dir_all(&legacy);
+        } else {
+            let _ = fs::remove_dir_all(new_dir);
+        }
+    }
+}
+
+pub fn runtime_modules_dir_for(data_home: &Path) -> PathBuf {
+    let new_dir = data_home.join("paithosh-modules");
+    migrate_legacy_runtime_modules_dir_in(data_home, &new_dir);
+    new_dir
+}
+
 pub fn runtime_modules_dir() -> PathBuf {
     if let Ok(over) = env::var("PAITHOSH_MODULES_DIR")
         && !over.trim().is_empty()
     {
         return PathBuf::from(over.trim());
     }
-    util::data_home().join("paithosh").join("modules")
+    runtime_modules_dir_for(&util::data_home())
 }
 
 pub fn detect_repo_root(explicit: Option<&str>) -> PathBuf {
@@ -2017,12 +2098,15 @@ pub fn atomic_install_dir(src: &Path, runtime_dir: &Path, id: &str) -> Result<Pa
     if !src.is_dir() {
         return Err(format!("module catalog directory missing: {}", src.display()));
     }
+    let target = runtime_dir.join(id);
+    if paths_overlap(src, &target) || paths_overlap(src, runtime_dir) {
+        return Err("refusing to install module over its own catalog directory".to_string());
+    }
     fs::create_dir_all(runtime_dir).map_err(|e| format!("failed creating runtime dir: {e}"))?;
 
     let pid = unsafe { libc::getpid() };
     let staging = runtime_dir.join(format!(".staging-{id}-{pid}"));
     let backup = runtime_dir.join(format!(".backup-{id}-{pid}"));
-    let target = runtime_dir.join(id);
 
     let _ = fs::remove_dir_all(&staging);
     let _ = fs::remove_dir_all(&backup);
@@ -2593,7 +2677,7 @@ fn action_install(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 
     }
 }
 
-fn action_remove(args: &[String], runtime_dir: &Path) -> i32 {
+fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let mut source = String::new();
     let mut id = String::new();
     let mut purge_data = false;
@@ -2630,9 +2714,14 @@ fn action_remove(args: &[String], runtime_dir: &Path) -> i32 {
     let res = match source.as_str() {
         "modules" => {
             emit_stage(30, &format!("Removing module {id}..."));
-            safe_remove_module_dir(runtime_dir, &id, purge_data).map(|_| {
-                emit_stage(100, &format!("Module {id} removed"));
-            })
+            let cat_dir = catalog_modules_dir(repo_root);
+            if paths_overlap(&cat_dir, runtime_dir) {
+                Err("refusing to remove module from repository catalog directory".to_string())
+            } else {
+                safe_remove_module_dir(runtime_dir, &id, purge_data).map(|_| {
+                    emit_stage(100, &format!("Module {id} removed"));
+                })
+            }
         }
         "flatpak" => {
             if !is_valid_pkg_name(&id) {
@@ -2745,7 +2834,7 @@ pub fn run(args: &[String]) -> i32 {
         "featured" => action_featured(&forwarded[1..], &repo_root, &runtime_dir),
         "search" => action_search(&forwarded[1..], &repo_root, &runtime_dir),
         "install" => action_install(&forwarded[1..], &repo_root, &runtime_dir),
-        "remove" => action_remove(&forwarded[1..], &runtime_dir),
+        "remove" => action_remove(&forwarded[1..], &repo_root, &runtime_dir),
         other => {
             eprintln!("paithosh software: unknown action '{other}'");
             2
@@ -2945,5 +3034,64 @@ mod tests {
         assert_eq!(by_name[0].name, "Blender");
         assert_eq!(by_name[1].name, "VLC");
         assert_eq!(by_name[2].name, "Zebra");
+    }
+
+    #[test]
+    fn test_paths_overlap_existing_and_nonexisting() {
+        let tmp = temp_dir("overlap");
+        let a = tmp.join("repo").join("modules");
+        let b = tmp.join("repo").join("modules").join("music");
+        let c = tmp.join("paithosh-modules");
+        fs::create_dir_all(&a).unwrap();
+        assert!(paths_overlap(&a, &a));
+        assert!(paths_overlap(&a, &b));
+        assert!(paths_overlap(&b, &a));
+        assert!(paths_overlap(&a.join("..").join("modules"), &a));
+        assert!(!paths_overlap(&a, &c));
+        assert!(!paths_overlap(&b, &c));
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn test_runtime_modules_dir_distinct_from_repo_and_migration_safety() {
+        let tmp = temp_dir("mig");
+
+        // 1. Standalone non-repo install migrates legacy paithosh/modules -> paithosh-modules
+        let standalone_dh = tmp.join("standalone");
+        let legacy_mod = standalone_dh.join("paithosh").join("modules").join("music");
+        fs::create_dir_all(&legacy_mod).unwrap();
+        fs::write(legacy_mod.join("module.json"), "{}").unwrap();
+        let resolved = runtime_modules_dir_for(&standalone_dh);
+        assert_eq!(resolved, standalone_dh.join("paithosh-modules"));
+        assert!(resolved.join("music").join("module.json").is_file());
+        assert!(!standalone_dh.join("paithosh").join("modules").exists());
+
+        // 2. Git repo checkout NEVER has its modules/ moved or touched
+        let repo_dh = tmp.join("repo_dh");
+        let repo_dir = repo_dh.join("paithosh");
+        fs::create_dir_all(repo_dir.join(".git")).unwrap();
+        fs::create_dir_all(repo_dir.join("modules").join("music")).unwrap();
+        fs::write(repo_dir.join("modules").join("music").join("module.json"), "{}").unwrap();
+        let resolved_repo = runtime_modules_dir_for(&repo_dh);
+        assert_eq!(resolved_repo, repo_dh.join("paithosh-modules"));
+        assert!(repo_dir.join("modules").join("music").join("module.json").is_file());
+        assert!(!resolved_repo.exists());
+
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn test_atomic_install_dir_refuses_overlap() {
+        let tmp = temp_dir("refuse_overlap");
+        let cat_dir = tmp.join("repo").join("modules");
+        let cat_mod = cat_dir.join("music");
+        fs::create_dir_all(&cat_mod).unwrap();
+        fs::write(cat_mod.join("module.json"), r#"{"id":"music","name":"Music"}"#).unwrap();
+
+        let err = atomic_install_dir(&cat_mod, &cat_dir, "music").unwrap_err();
+        assert!(err.contains("refusing"), "{err}");
+        let err2 = atomic_install_dir(&cat_mod, &cat_mod, "sub").unwrap_err();
+        assert!(err2.contains("refusing"), "{err2}");
+        let _ = fs::remove_dir_all(tmp);
     }
 }

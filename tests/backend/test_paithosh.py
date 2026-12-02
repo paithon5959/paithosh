@@ -835,7 +835,7 @@ class TestModuleWatch(unittest.TestCase):
             (cat_uninst / "UninstView.qml").write_text("// v1\n", encoding="utf-8")
 
             xdg_data = tmp_path / "xdg_data"
-            runtime_demo = xdg_data / "paithosh" / "modules" / "demo"
+            runtime_demo = xdg_data / "paithosh-modules" / "demo"
             runtime_demo.mkdir(parents=True)
             (runtime_demo / "DemoView.qml").write_text("// view v1\n", encoding="utf-8")
 
@@ -854,7 +854,7 @@ class TestModuleWatch(unittest.TestCase):
                 # Edit uninstalled module: should not sync or emit
                 (cat_uninst / "UninstView.qml").write_text("// v2\n", encoding="utf-8")
                 time.sleep(0.45)
-                self.assertFalse((xdg_data / "paithosh" / "modules" / "uninst").exists())
+                self.assertFalse((xdg_data / "paithosh-modules" / "uninst").exists())
 
                 # Edit installed module view: should sync & emit kind == "view"
                 (cat_inst / "DemoView.qml").write_text("// view v2\n", encoding="utf-8")

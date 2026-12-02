@@ -1418,7 +1418,9 @@ Singleton {
                 "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --force --quiet \"$remote\" 2>/dev/null || true; " +
             "fi; " +
             "if [ \"$stream\" = \"release\" ]; then " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
+                "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
+                "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching releases from $remote\"; exit 1; }; " +
+                "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
                 "latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -n \"$latest_tag\" ] || { echo 'ERR=No release tags found in repository'; exit 1; }; " +
@@ -1445,7 +1447,9 @@ Singleton {
                     "else git -C \"$dir\" tag -l --format='%(contents)' \"$latest_tag\" 2>/dev/null | sed 's/^/CHANGELOG=/' || true; fi; " +
                 "fi; " +
             "else " +
-                "GIT_TERMINAL_PROMPT=0 timeout 30 git -C \"$dir\" fetch --prune --quiet \"$remote\" 2>/dev/null || { echo \"ERR=Failed to fetch from $remote\"; exit 1; }; " +
+                "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
+                "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching from $remote\"; exit 1; }; " +
+                "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch from $remote\"; exit 1; }; " +
                 "target=''; " +
                 "if git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then " +
                     "hr=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || true); " +
@@ -1508,6 +1512,7 @@ Singleton {
                 root._pendingShellReloadAfterUpdate = true;
                 const lines = (outBuf || "").trim().split("\n");
                 let hyprSyncWarn = false;
+                let repoHardReset = false;
                 let needsCargo = false;
                 let backendBuildWarn = false;
                 let backendBuildErr = "";
@@ -1524,6 +1529,7 @@ Singleton {
                     if (k === "BRANCH") root.shellBranch = v;
                     else if (k === "LOCAL") root.shellCommit = v;
                     else if (k === "CUR_TAG") root.shellCurrentTag = v;
+                    else if (k === "REPO_HARD_RESET") repoHardReset = (v === "1");
                     else if (k === "HYPR_SYNC_WARN") hyprSyncWarn = true;
                     else if (k === "NEEDS_CARGO") needsCargo = true;
                     else if (k === "PAITHOSH_BUILD_WARN") backendBuildWarn = true;
@@ -1622,14 +1628,18 @@ Singleton {
                                     "warn"
                                 );
                             } else {
-                                root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                                root._finishShellUpdate(
+                                    true, "", true, 400,
+                                    repoHardReset ? "Paithosh Shell reset & updated — reloading..." : "Paithosh Shell updated — reloading...",
+                                    "ok"
+                                );
                             }
                         }, true);
                     }
                 });
             } else {
                 const parsedErr = root.extractShellError(errBuf);
-                const msg = parsedErr !== "" ? parsedErr : (root.shellUpdateStream === "release" ? "Release checkout failed" : "Fast-forward pull failed");
+                const msg = parsedErr !== "" ? parsedErr : (root.shellUpdateStream === "release" ? "Release checkout failed" : "Shell update failed");
                 root._finishShellUpdate(false, msg, false, 0, "Shell update failed", "danger");
             }
         }

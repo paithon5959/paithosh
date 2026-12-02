@@ -484,7 +484,7 @@ PY
         grep -Fq "config ok" <<<"$v_out"
     fi
 
-    # 7j. PackageService.qml & update-shell.sh must NOT swallow git pull failures on dirty repo
+    # 7j. PackageService.qml & update-shell.sh must recover dirty repos via hard reset + clean (preserving .gitignored build dirs)
     local git_test="$TMP_HOME/git-upd"
     mkdir -p "$git_test"
     git init -q --bare "$git_test/origin.git"
@@ -504,6 +504,7 @@ PY
     git -C "$git_test/work" commit -q -am "v2"
     git -C "$git_test/work" push -q origin master
     echo "dirty" > "$git_test/local/README.md"
+    echo "untracked" > "$git_test/local/stray.txt"
 
     python3 - "$REPO_ROOT/shell/services/PackageService.qml" "$REPO_ROOT/installer/lib/update-shell.sh" "$git_test/local" "$git_test/home" <<'PY'
 import os, subprocess, sys
@@ -512,11 +513,21 @@ assert "update-shell.sh" in qml, "PackageService.qml must invoke update-shell.sh
 os.makedirs(sys.argv[4], exist_ok=True)
 res = subprocess.run(
     ["bash", sys.argv[2], sys.argv[3], "main"],
-    env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": sys.argv[4]},
+    env={
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": sys.argv[4],
+        "PAITHOSH_SYS_BIN_DIR": os.path.join(sys.argv[4], "sys_bin"),
+        "PAITHOSH_SDDM_SYS_DIR": os.path.join(sys.argv[4], "sys_sddm"),
+    },
     capture_output=True, text=True
 )
-assert res.returncode != 0, f"Expected non-zero rc on dirty pull, got {res.returncode}, out={res.stdout}"
-assert "error:" in res.stderr or "fatal:" in res.stderr or "Local modifications" in res.stderr, res.stderr
+assert res.returncode == 0, f"Expected rc=0 via hard-reset recovery, got {res.returncode}, out={res.stdout}, err={res.stderr}"
+assert "REPO_HARD_RESET=1" in res.stdout, res.stdout
+assert "UPDATE_END=1" in res.stdout, res.stdout
+assert open(os.path.join(sys.argv[3], "README.md"), encoding="utf-8").read() == "v2\n"
+assert not os.path.exists(os.path.join(sys.argv[3], "stray.txt"))
+st = subprocess.check_output(["git", "-C", sys.argv[3], "status", "--porcelain"], text=True)
+assert st.strip() == "", f"Expected clean repo after hard reset, got: {st!r}"
 PY
 
     # 7j-b. PackageService.qml shellCheckProc must unshallow --depth 1 clones so old tags are not flagged as BEHIND

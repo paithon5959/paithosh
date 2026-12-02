@@ -94,9 +94,12 @@ main() {
         fi
     }
 
+    local fetch_timeout="${PAITHOSH_GIT_TIMEOUT:-30}"
+    local unshallow_timeout="${PAITHOSH_GIT_UNSHALLOW_TIMEOUT:-${PAITHOSH_GIT_TIMEOUT:-60}}"
+
     printf 'STAGE|10|Checking repository...\n'
     if ! git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        echo "Not a git repository" >&2
+        echo "error: Not a git repository" >&2
         return 1
     fi
 
@@ -115,53 +118,104 @@ main() {
         echo "error: Stale git lock (${git_dir}/index.lock) — previous update was interrupted; remove it to retry" >&2
         return 1
     fi
-    if [[ -f "${git_dir}/MERGE_HEAD" || -d "${git_dir}/rebase-merge" || -d "${git_dir}/rebase-apply" ]]; then
-        echo "error: Unfinished git merge/rebase in repository blocks update" >&2
-        return 1
-    fi
 
-    # Reset historically dirty SDDM file if tracked modifications exist from older versions
-    git -C "$dir" checkout -- sddm/paithosh/theme.conf 2>/dev/null || true
-    if ! git -C "$dir" diff --quiet || ! git -C "$dir" diff --cached --quiet; then
-        echo "error: Local modifications in repository block update" >&2
-        return 1
-    fi
-
-    local branch remote
+    local branch remote=""
     branch="$(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null || true)"
-    remote="$(git -C "$dir" config "branch.${branch}.remote" 2>/dev/null || echo origin)"
-    git -C "$dir" remote get-url "$remote" >/dev/null 2>&1 || remote=origin
+    if [[ -n "$branch" ]]; then
+        remote="$(git -C "$dir" config "branch.${branch}.remote" 2>/dev/null || true)"
+    fi
+    if [[ -z "$remote" ]] || ! git -C "$dir" remote get-url "$remote" >/dev/null 2>&1; then
+        if git -C "$dir" remote get-url origin >/dev/null 2>&1; then
+            remote="origin"
+        else
+            remote="$(git -C "$dir" remote 2>/dev/null | head -n1 || true)"
+        fi
+    fi
+    if [[ -z "$remote" ]] || ! git -C "$dir" remote get-url "$remote" >/dev/null 2>&1; then
+        echo "error: No git remote configured in repository" >&2
+        return 1
+    fi
+
+    run_git_fetch() {
+        local err_file rc=0
+        err_file="$(mktemp /tmp/paithosh-fetch-err.XXXXXX)"
+        GIT_TERMINAL_PROMPT=0 timeout "$fetch_timeout" git -C "$dir" fetch "$@" "$remote" 2>"$err_file" || rc=$?
+        if [[ "$rc" -eq 124 ]]; then
+            rm -f "$err_file"
+            echo "error: Timed out fetching updates from ${remote}" >&2
+            return 1
+        fi
+        if [[ "$rc" -ne 0 ]]; then
+            if [[ -s "$err_file" ]]; then
+                cat "$err_file" >&2 || true
+            else
+                echo "error: Failed to fetch updates from ${remote}" >&2
+            fi
+            rm -f "$err_file"
+            return 1
+        fi
+        rm -f "$err_file"
+        return 0
+    }
+
+    has_in_progress_git_op() {
+        [[ -f "${git_dir}/MERGE_HEAD" \
+            || -d "${git_dir}/rebase-merge" \
+            || -d "${git_dir}/rebase-apply" \
+            || -f "${git_dir}/CHERRY_PICK_HEAD" \
+            || -f "${git_dir}/REVERT_HEAD" \
+            || -f "${git_dir}/BISECT_LOG" ]]
+    }
+
+    abort_in_progress_git_ops() {
+        if [[ -d "${git_dir}/rebase-merge" || -d "${git_dir}/rebase-apply" ]]; then
+            git -C "$dir" rebase --abort >/dev/null 2>&1 || rm -rf "${git_dir}/rebase-merge" "${git_dir}/rebase-apply"
+        fi
+        if [[ -f "${git_dir}/MERGE_HEAD" ]]; then
+            git -C "$dir" merge --abort >/dev/null 2>&1 || rm -f "${git_dir}/MERGE_HEAD" "${git_dir}/MERGE_MSG" "${git_dir}/MERGE_MODE"
+        fi
+        if [[ -f "${git_dir}/CHERRY_PICK_HEAD" ]]; then
+            git -C "$dir" cherry-pick --abort >/dev/null 2>&1 || rm -f "${git_dir}/CHERRY_PICK_HEAD"
+        fi
+        if [[ -f "${git_dir}/REVERT_HEAD" ]]; then
+            git -C "$dir" revert --abort >/dev/null 2>&1 || rm -f "${git_dir}/REVERT_HEAD"
+        fi
+        if [[ -f "${git_dir}/BISECT_LOG" ]]; then
+            git -C "$dir" bisect reset >/dev/null 2>&1 || rm -f "${git_dir}/BISECT_LOG" "${git_dir}/BISECT_START" "${git_dir}/BISECT_NAMES" "${git_dir}/BISECT_RUN" "${git_dir}/BISECT_TERMS" "${git_dir}/BISECT_HEAD" "${git_dir}/BISECT_EXPECTED_REV"
+        fi
+    }
 
     printf 'STAGE|25|Fetching latest changes...\n'
     if [[ "$(git -C "$dir" rev-parse --is-shallow-repository 2>/dev/null || echo false)" == "true" ]]; then
-        GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$dir" fetch --unshallow --tags --force --quiet "$remote" 2>/dev/null || true
+        GIT_TERMINAL_PROMPT=0 timeout "$unshallow_timeout" git -C "$dir" fetch --unshallow --tags --force --quiet "$remote" 2>/dev/null || true
     fi
 
+    local target="" target_branch="" target_commit=""
     if [[ "$stream" == "release" ]]; then
-        GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$dir" fetch --tags --force --prune --quiet "$remote"
+        run_git_fetch --tags --force --prune --quiet || return 1
         local latest_tag
         latest_tag="$(git -C "$dir" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
         [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        if [[ -z "$latest_tag" ]]; then
+        if [[ -z "$latest_tag" ]] || ! git -C "$dir" rev-parse --verify "${latest_tag}^{commit}" >/dev/null 2>&1; then
             echo "error: No release tags found in repository" >&2
             return 1
         fi
-        printf 'STAGE|45|Switching to release %s...\n' "$latest_tag"
-        git -C "$dir" checkout --quiet "$latest_tag"
+        target="$latest_tag"
+        target_commit="$(git -C "$dir" rev-parse "${latest_tag}^{commit}")"
     else
-        GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$dir" fetch --prune --quiet "$remote"
-        local target="" target_branch="" head_ref=""
+        run_git_fetch --prune --quiet || return 1
+        local head_ref=""
         if git -C "$dir" rev-parse --verify "${remote}/HEAD" >/dev/null 2>&1; then
             head_ref="$(git -C "$dir" symbolic-ref --short "refs/remotes/${remote}/HEAD" 2>/dev/null || true)"
-            if [[ -n "$head_ref" ]] && git -C "$dir" rev-parse --verify "$head_ref" >/dev/null 2>&1; then
+            if [[ -n "$head_ref" ]] && git -C "$dir" rev-parse --verify "${head_ref}^{commit}" >/dev/null 2>&1; then
                 target="$head_ref"
                 target_branch="${head_ref#${remote}/}"
             fi
         fi
-        if [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/master" >/dev/null 2>&1; then
+        if [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/master^{commit}" >/dev/null 2>&1; then
             target_branch="master"
             target="${remote}/master"
-        elif [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/main" >/dev/null 2>&1; then
+        elif [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/main^{commit}" >/dev/null 2>&1; then
             target_branch="main"
             target="${remote}/main"
         fi
@@ -169,30 +223,67 @@ main() {
             echo "error: Remote default branch not found on $remote" >&2
             return 1
         fi
+        target_commit="$(git -C "$dir" rev-parse "${target}^{commit}")"
+    fi
 
-        printf 'STAGE|45|Applying updates...\n'
-        if [[ "$branch" != "$target_branch" ]]; then
-            if git -C "$dir" show-ref --verify --quiet "refs/heads/${target_branch}"; then
-                git -C "$dir" checkout --quiet "$target_branch"
-            else
-                git -C "$dir" checkout --quiet -b "$target_branch" "$target"
-            fi
-        fi
-
-        local merge_err_file
-        merge_err_file="$(mktemp /tmp/paithosh-merge-err.XXXXXX)"
-        if ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$dir" merge --ff-only --quiet "$target" 2>"$merge_err_file"; then
-            local merge_err
-            merge_err="$(cat "$merge_err_file" 2>/dev/null || true)"
-            rm -f "$merge_err_file"
-            if grep -Eiq 'would be overwritten by merge|untracked working tree files' <<<"$merge_err"; then
-                printf '%s\n' "$merge_err" >&2
-                return 1
-            fi
+    hard_reset_to_target() {
+        printf 'STAGE|42|Resetting local repository changes...\n'
+        abort_in_progress_git_ops
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+        git -C "$dir" reset --hard --quiet 2>/dev/null || true
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+        if [[ "$stream" == "release" ]]; then
+            git -C "$dir" checkout --force --detach --quiet "$target"
             git -C "$dir" reset --hard --quiet "$target"
         else
-            rm -f "$merge_err_file"
+            git -C "$dir" checkout --force -B "$target_branch" "$target" --quiet
+            git -C "$dir" reset --hard --quiet "$target"
+            git -C "$dir" branch --set-upstream-to="$target" "$target_branch" >/dev/null 2>&1 || true
         fi
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target
+        local cur_head
+        cur_head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
+        if [[ "$cur_head" != "$target_commit" ]] || ! git -C "$dir" diff --quiet || ! git -C "$dir" diff --cached --quiet; then
+            echo "error: Failed to reset repository to ${target}" >&2
+            return 1
+        fi
+        echo "REPO_HARD_RESET=1"
+        return 0
+    }
+
+    local need_reset=0
+    if has_in_progress_git_op; then
+        need_reset=1
+    elif [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null || echo dirty)" ]]; then
+        need_reset=1
+    fi
+
+    if [[ "$need_reset" -eq 0 ]]; then
+        if [[ "$stream" == "release" ]]; then
+            printf 'STAGE|45|Switching to release %s...\n' "$target"
+            git -C "$dir" checkout --detach --quiet "$target" 2>/dev/null || need_reset=1
+        else
+            printf 'STAGE|45|Applying updates...\n'
+            if [[ "$branch" != "$target_branch" ]]; then
+                if git -C "$dir" show-ref --verify --quiet "refs/heads/${target_branch}"; then
+                    git -C "$dir" checkout --quiet "$target_branch" 2>/dev/null || need_reset=1
+                else
+                    git -C "$dir" checkout --quiet -b "$target_branch" "$target" 2>/dev/null || need_reset=1
+                fi
+            fi
+            if [[ "$need_reset" -eq 0 ]]; then
+                GIT_TERMINAL_PROMPT=0 timeout "$fetch_timeout" git -C "$dir" merge --ff-only --quiet "$target" 2>/dev/null || need_reset=1
+            fi
+        fi
+        if [[ "$need_reset" -eq 0 ]]; then
+            local cur_head
+            cur_head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
+            [[ "$cur_head" != "$target_commit" ]] && need_reset=1
+        fi
+    fi
+
+    if [[ "$need_reset" -eq 1 ]]; then
+        hard_reset_to_target || return 1
     fi
 
     printf 'BRANCH=%s\nLOCAL=%s\nCUR_TAG=%s\n' \
@@ -295,6 +386,8 @@ for m in mods:
     inst_dir = str(m.get("installDir") or "")
     missing = m.get("missingPackages") or []
     if not mid or not cat_dir or not inst_dir:
+        continue
+    if os.path.realpath(cat_dir) == os.path.realpath(inst_dir):
         continue
     if missing:
         pending_deps.append(mid)

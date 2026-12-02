@@ -162,20 +162,39 @@ bootstrap_and_reexec() {
     ensure_git
 
     if [[ -d "$target_dir/.git" ]]; then
-        if [[ -z "$(git -C "$target_dir" status --porcelain 2>/dev/null || true)" ]]; then
-            local cur_branch=""
-            cur_branch="$(git -C "$target_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
-            if [[ -z "$cur_branch" ]]; then
-                echo "[paithosh] Existing checkout in $target_dir is on a release tag (detached HEAD); fetching tags..."
-                git -C "$target_dir" fetch --tags --quiet origin 2>/dev/null || true
-            else
-                echo "[paithosh] Updating Paithosh in $target_dir..."
-                if ! git -C "$target_dir" pull --ff-only origin "$repo_branch"; then
-                    echo "[paithosh] Warning: could not fast-forward update $target_dir; using existing checkout." >&2
-                fi
-            fi
+        local cur_branch=""
+        cur_branch="$(git -C "$target_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+        if [[ -z "$cur_branch" && -z "$(git -C "$target_dir" status --porcelain 2>/dev/null || true)" ]]; then
+            echo "[paithosh] Existing checkout in $target_dir is on a release tag (detached HEAD); fetching tags..."
+            git -C "$target_dir" fetch --tags --force --quiet origin 2>/dev/null || true
         else
-            echo "[paithosh] Existing checkout in $target_dir has local modifications; preserving it."
+            echo "[paithosh] Updating Paithosh in $target_dir..."
+            if git -C "$target_dir" fetch --prune --tags --force --quiet origin 2>/dev/null; then
+                local need_reset=0
+                local git_dir=""
+                git_dir="$(git -C "$target_dir" rev-parse --git-dir 2>/dev/null || true)"
+                [[ "$git_dir" != /* ]] && git_dir="${target_dir}/${git_dir}"
+                if [[ -n "$(git -C "$target_dir" status --porcelain 2>/dev/null || echo dirty)" ]]; then
+                    need_reset=1
+                elif ! git -C "$target_dir" merge --ff-only --quiet "origin/$repo_branch" 2>/dev/null; then
+                    need_reset=1
+                elif [[ "$(git -C "$target_dir" rev-parse HEAD 2>/dev/null || true)" != "$(git -C "$target_dir" rev-parse "origin/${repo_branch}^{commit}" 2>/dev/null || true)" ]]; then
+                    need_reset=1
+                fi
+                if [[ "$need_reset" -eq 1 ]] && git -C "$target_dir" rev-parse --verify "origin/${repo_branch}^{commit}" >/dev/null 2>&1; then
+                    echo "[paithosh] Resetting local changes in $target_dir to match origin/$repo_branch..."
+                    [[ -d "${git_dir}/rebase-merge" || -d "${git_dir}/rebase-apply" ]] && { git -C "$target_dir" rebase --abort >/dev/null 2>&1 || rm -rf "${git_dir}/rebase-merge" "${git_dir}/rebase-apply"; }
+                    [[ -f "${git_dir}/MERGE_HEAD" ]] && { git -C "$target_dir" merge --abort >/dev/null 2>&1 || rm -f "${git_dir}/MERGE_HEAD" "${git_dir}/MERGE_MSG" "${git_dir}/MERGE_MODE"; }
+                    [[ -f "${git_dir}/CHERRY_PICK_HEAD" ]] && { git -C "$target_dir" cherry-pick --abort >/dev/null 2>&1 || rm -f "${git_dir}/CHERRY_PICK_HEAD"; }
+                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+                    git -C "$target_dir" reset --hard --quiet 2>/dev/null || true
+                    git -C "$target_dir" checkout --force -B "$repo_branch" "origin/$repo_branch" --quiet
+                    git -C "$target_dir" reset --hard --quiet "origin/$repo_branch"
+                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+                fi
+            else
+                echo "[paithosh] Warning: could not fetch updates for $target_dir; using existing checkout." >&2
+            fi
         fi
     elif [[ -d "$target_dir" ]] && [[ -n "$(ls -A "$target_dir" 2>/dev/null || true)" ]]; then
         if [[ -f "$target_dir/install.sh" && -f "$target_dir/installer/lib/audit.sh" ]]; then
