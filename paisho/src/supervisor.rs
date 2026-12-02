@@ -274,7 +274,7 @@ fn spawn_blackspace(
         cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
     }
     if mode != "preview" {
-        crate::audio::play_speaker_alert_async(&paths.cache_dir);
+        crate::audio::enter_blackspace_audio_async(&paths.cache_dir);
     }
     cmd.spawn()
 }
