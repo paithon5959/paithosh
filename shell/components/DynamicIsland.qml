@@ -136,19 +136,36 @@ PanelWindow {
         return 0;
     }
     readonly property bool hasAlert: alertMode > 0 && !isAppExpandedOnScreen
+    readonly property bool hasMacro: ClipboardService.macroActive && !isAppExpandedOnScreen
 
-    // Balanced auto-placement around mainPill: prefer right side first; if right is occupied, place on left
+    // Balanced auto-placement around mainPill: prefer right side first; balance left & right counts
     property string mediaSide: "right"
     property string alertSide: "right"
-    onHasMediaChanged: {
-        if (hasMedia) {
-            mediaSide = (alertSlotWrap.bgVisible && alertSide === "right") ? "left" : "right";
+    property string macroSide: "right"
+
+    function _pickBalancedSide(excludeSlot) {
+        let leftCount = 0;
+        let rightCount = 0;
+        if (excludeSlot !== "media" && mediaSlotWrap.bgVisible) {
+            if (mediaSide === "left") leftCount++; else rightCount++;
         }
+        if (excludeSlot !== "alert" && alertSlotWrap.bgVisible) {
+            if (alertSide === "left") leftCount++; else rightCount++;
+        }
+        if (excludeSlot !== "macro" && macroSlotWrap.bgVisible) {
+            if (macroSide === "left") leftCount++; else rightCount++;
+        }
+        return (rightCount > leftCount) ? "left" : "right";
+    }
+
+    onHasMediaChanged: {
+        if (hasMedia) mediaSide = _pickBalancedSide("media");
     }
     onHasAlertChanged: {
-        if (hasAlert) {
-            alertSide = (mediaSlotWrap.bgVisible && mediaSide === "right") ? "left" : "right";
-        }
+        if (hasAlert) alertSide = _pickBalancedSide("alert");
+    }
+    onHasMacroChanged: {
+        if (hasMacro) macroSide = _pickBalancedSide("macro");
     }
 
     readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus
@@ -613,6 +630,26 @@ PanelWindow {
                     cornerRadius: alertBg.radius
                 }
             }
+
+            Rectangle {
+                id: macroBg
+                x: Theme.shaderPad + macroSlotWrap.x + macroSlotWrap.bgX
+                y: Theme.shaderPad + macroSlotWrap.y + (Theme.islandHeight - height) / 2
+                width: macroSlotWrap.bgWidth
+                height: Theme.islandHeight
+                radius: Theme.islandRadius
+                color: Theme.pillBg
+                opacity: macroSlotWrap.bgOpacity
+                visible: macroSlotWrap.bgVisible && width > 1 && opacity > 0.01
+                ThemeGradientFill {
+                    anchors.fill: parent
+                    enabled: Theme.shellGradientEnabled && !gooSource.layer.enabled
+                    color1: Theme.pillBg
+                    colorMid: Theme.pillBgMid
+                    color2: Theme.pillBg2
+                    cornerRadius: macroBg.radius
+                }
+            }
         }
 
         // Perimeter Progress Ring (runs clockwise around mainPill for KDE Connect transfers & Package updates)
@@ -722,8 +759,12 @@ PanelWindow {
             id: contentRow
             x: Theme.shaderPad
             y: Theme.shaderPad
-            readonly property real leftWidth: (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0)
-            readonly property real rightWidth: (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0)
+            readonly property real leftWidth: (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0)
+                + (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0)
+                + (macroSlotWrap.side === "left" ? macroSlotWrap.width : 0)
+            readonly property real rightWidth: (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0)
+                + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0)
+                + (macroSlotWrap.side === "right" ? macroSlotWrap.width : 0)
             width: leftWidth + mainPill.width + rightWidth
             height: mainPill.height
 
@@ -1596,116 +1637,6 @@ PanelWindow {
                         }
                     }
 
-                    // 7.6. Inline Macro Clipboard Status Slot (recording / ready / pasting)
-                    IslandSlot {
-                        id: slotMacroClip
-                        open: ClipboardService.macroActive && !root.isSearchOnThisScreen
-                        maxSlotWidth: 184
-
-                        Item {
-                            id: macroBadgeWrap
-                            width: Math.min(184, macroRow.implicitWidth + 20)
-                            height: Theme.islandHeight
-                            clip: true
-                            scale: macroMouse.pressed ? 0.94 : 1.0
-
-                            Behavior on scale {
-                                NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-                            }
-
-                            Row {
-                                id: macroRow
-                                anchors.centerIn: parent
-                                spacing: 7
-
-                                Item {
-                                    width: 22
-                                    height: 22
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    // Subtle pulsing ring only while actively capturing
-                                    Rectangle {
-                                        id: macroPulseRing
-                                        anchors.centerIn: parent
-                                        width: 20
-                                        height: 20
-                                        radius: 10
-                                        visible: ClipboardService.macroPhase === "recording"
-                                        color: "transparent"
-                                        border.width: 1.5
-                                        border.color: Theme.info
-                                        scale: 0.8
-                                        opacity: 0.85
-
-                                        ParallelAnimation {
-                                            running: ClipboardService.macroPhase === "recording" && !Theme.reduceMotion
-                                            loops: Animation.Infinite
-
-                                            NumberAnimation {
-                                                target: macroPulseRing
-                                                property: "scale"
-                                                from: 0.78
-                                                to: 1.28
-                                                duration: 1100
-                                                easing.type: Easing.OutCubic
-                                            }
-                                            NumberAnimation {
-                                                target: macroPulseRing
-                                                property: "opacity"
-                                                from: 0.85
-                                                to: 0.0
-                                                duration: 1100
-                                                easing.type: Easing.OutCubic
-                                            }
-                                        }
-                                    }
-
-                                    SvgIcon {
-                                        anchors.centerIn: parent
-                                        sourceName: "layers"
-                                        iconSize: 15
-                                        color: ClipboardService.macroPhase === "recording" ? Theme.info : Theme.accent
-                                    }
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.min(implicitWidth, 134)
-                                    text: ClipboardService.macroPhase === "recording"
-                                        ? ("Macro • " + ClipboardService.macroCount)
-                                        : (ClipboardService.macroPhase === "ready"
-                                            ? ("Paste " + ClipboardService.macroCount)
-                                            : "Pasting...")
-                                    color: ClipboardService.macroPhase === "recording" ? Theme.text : Theme.accent
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: macroMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: root.hovered = true
-                                onExited: root.hovered = false
-                                onClicked: {
-                                    if (ClipboardService.macroPhase === "recording") {
-                                        ClipboardService.toggleMacro();
-                                    } else if (ClipboardService.macroPhase === "ready") {
-                                        ClipboardService.cancelMacro(false);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     // 7.7. Internal Module Inline Status Slot (populated via ModuleApi.setStatus)
                     IslandSlot {
                         id: slotModuleStatus
@@ -2283,6 +2214,124 @@ PanelWindow {
                         onEntered: root.hovered = true
                         onExited: root.hovered = false
                         onClicked: shellState.cycleAlert()
+                    }
+                }
+            }
+
+            // Liquid Split Pill 3: Macro Clipboard Status (recording / ready / pasting, auto-balanced left/right)
+            LiquidSplitSlot {
+                id: macroSlotWrap
+                z: 0
+                side: root.macroSide
+                x: side === "left"
+                    ? (contentRow.leftWidth - width - (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0) - (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0))
+                    : (mainPill.x + mainPill.width + (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0))
+                y: root.isBottom ? (contentRow.height - height) : 0
+                open: root.hasMacro
+                gooeyActive: gooSource.layer.enabled
+                targetWidth: Math.min(200, Math.max(124, Math.ceil(macroRow.implicitWidth) + 34))
+                fallbackBorderColor: ClipboardService.macroPhase === "recording"
+                    ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.45)
+                    : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+
+                Item {
+                    id: macroBadgeWrap
+                    anchors.fill: parent
+                    scale: macroMouse.pressed ? 0.94 : 1.0
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                    }
+
+                    Row {
+                        id: macroRow
+                        anchors.centerIn: parent
+                        spacing: 7
+
+                        Item {
+                            width: 22
+                            height: 22
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            // Subtle pulsing ring only while actively capturing
+                            Rectangle {
+                                id: macroPulseRing
+                                anchors.centerIn: parent
+                                width: 20
+                                height: 20
+                                radius: 10
+                                visible: ClipboardService.macroPhase === "recording"
+                                color: "transparent"
+                                border.width: 1.5
+                                border.color: Theme.info
+                                scale: 0.8
+                                opacity: 0.85
+
+                                ParallelAnimation {
+                                    running: ClipboardService.macroPhase === "recording" && !Theme.reduceMotion
+                                    loops: Animation.Infinite
+
+                                    NumberAnimation {
+                                        target: macroPulseRing
+                                        property: "scale"
+                                        from: 0.78
+                                        to: 1.28
+                                        duration: 1100
+                                        easing.type: Easing.OutCubic
+                                    }
+                                    NumberAnimation {
+                                        target: macroPulseRing
+                                        property: "opacity"
+                                        from: 0.85
+                                        to: 0.0
+                                        duration: 1100
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                            }
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: "layers"
+                                iconSize: 15
+                                color: ClipboardService.macroPhase === "recording" ? Theme.info : Theme.accent
+                            }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 134)
+                            text: ClipboardService.macroPhase === "recording"
+                                ? ("Macro • " + ClipboardService.macroCount)
+                                : (ClipboardService.macroPhase === "ready"
+                                    ? ("Paste " + ClipboardService.macroCount)
+                                    : "Pasting...")
+                            color: ClipboardService.macroPhase === "recording" ? Theme.text : Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+
+                            Behavior on color {
+                                ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: macroMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onEntered: root.hovered = true
+                        onExited: root.hovered = false
+                        onClicked: {
+                            if (ClipboardService.macroPhase === "recording") {
+                                ClipboardService.toggleMacro();
+                            } else if (ClipboardService.macroPhase === "ready") {
+                                ClipboardService.cancelMacro(false);
+                            }
+                        }
                     }
                 }
             }
