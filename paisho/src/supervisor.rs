@@ -273,6 +273,9 @@ fn spawn_blackspace(
     if let Some(sig) = hypr_sig {
         cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
     }
+    if mode != "preview" {
+        crate::audio::play_speaker_alert_async(&paths.cache_dir);
+    }
     cmd.spawn()
 }
 

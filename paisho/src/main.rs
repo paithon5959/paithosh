@@ -1,3 +1,4 @@
+mod audio;
 mod compositor;
 mod env;
 mod rollback;
@@ -16,7 +17,8 @@ fn print_help() {
            session                  Supervise Hyprland + Paithosh shell (default)\n\
            shell                    Supervise Paithosh shell only on active WAYLAND_DISPLAY\n\
            check                    Run pre-flight environment checks and exit\n\
-           blackspace               Launch standalone Blackspace shell directly\n\n\
+           blackspace               Launch standalone Blackspace shell directly\n\
+           alert                    Play 9-note warning SFX on external speaker\n\n\
          OPTIONS:\n\
            --repo <path>            Explicit path to Paithosh repository root\n\
            --preview                (blackspace) Preview Blackspace inside active session\n\
@@ -116,7 +118,7 @@ fn main() {
                 };
                 incident_override = Some(PathBuf::from(val));
             }
-            "session" | "shell" | "check" | "blackspace" if !subcmd_set => {
+            "session" | "shell" | "check" | "blackspace" | "alert" if !subcmd_set => {
                 subcmd = arg;
                 subcmd_set = true;
             }
@@ -135,6 +137,11 @@ fn main() {
             &bs_mode,
             incident_override.as_deref(),
         ),
+        "alert" => {
+            let paths = env::resolve_paths(repo_override.as_deref());
+            audio::play_speaker_alert_blocking(&paths.cache_dir);
+            0
+        }
         _ => supervisor::run_session(&env::resolve_paths(repo_override.as_deref())),
     };
     process::exit(code);
