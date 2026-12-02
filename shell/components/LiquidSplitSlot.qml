@@ -6,6 +6,7 @@ Item {
     id: root
 
     property bool open: false
+    property string side: "right" // "right" (buds from mainPill right edge) or "left" (buds from mainPill left edge)
     property real targetWidth: 160
     property real pillHeight: Theme.islandHeight
     property real splitGap: Theme.splitGap
@@ -33,6 +34,7 @@ Item {
     property bool _initialized: false
 
     readonly property real bgWidth: Math.max(pillHeight, pillHeight + (_smoothTargetWidth - pillHeight) * expandProgress)
+    readonly property real bgX: side === "left" ? (width - bgWidth - bgOffsetX) : bgOffsetX
     readonly property bool bgVisible: open || bgOffsetX > (-pillHeight + 0.5) || _fallbackOpacity > 0.01
     readonly property real bgOpacity: gooeyActive ? (bgVisible ? 1.0 : 0.0) : _fallbackOpacity
 
@@ -195,7 +197,7 @@ Item {
     // Foreground clipped pill frame (1:1 synced with gooSource background)
     AdaptiveClipRect {
         id: pillFrame
-        x: root.bgOffsetX
+        x: root.bgX
         y: 0
         width: root.bgWidth
         height: root.pillHeight

@@ -430,7 +430,7 @@ Scope {
 
                         Rectangle {
                             id: mediaBg
-                            x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgOffsetX
+                            x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgX
                             y: Theme.shaderPad + (Theme.islandHeight - height) / 2
                             width: mediaSlotWrap.bgWidth
                             height: Theme.islandHeight
@@ -442,7 +442,7 @@ Scope {
 
                         Rectangle {
                             id: alertBg
-                            x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgOffsetX
+                            x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgX
                             y: Theme.shaderPad + (Theme.islandHeight - height) / 2
                             width: alertSlotWrap.bgWidth
                             height: Theme.islandHeight
@@ -453,16 +453,35 @@ Scope {
                         }
                     }
 
-                // Foreground Pill Row
-                Row {
+                // Foreground Pill Row (auto-balanced: secondary pills place right first, then left around mainPill)
+                Item {
                     id: lockPillRow
                     x: Theme.shaderPad
                     y: Theme.shaderPad
-                    spacing: 0
+                    property string mediaSide: "right"
+                    property string alertSide: "right"
+                    readonly property real leftWidth: (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0)
+                    readonly property real rightWidth: (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0)
+                    width: leftWidth + mainPill.width + rightWidth
                     height: Theme.islandHeight
+
+                    Connections {
+                        target: surface
+                        function onHasLockMediaChanged() {
+                            if (surface.hasLockMedia) {
+                                lockPillRow.mediaSide = (alertSlotWrap.bgVisible && lockPillRow.alertSide === "right") ? "left" : "right";
+                            }
+                        }
+                        function onHasLockAlertChanged() {
+                            if (surface.hasLockAlert) {
+                                lockPillRow.alertSide = (mediaSlotWrap.bgVisible && lockPillRow.mediaSide === "right") ? "left" : "right";
+                            }
+                        }
+                    }
 
                 AdaptiveClipRect {
                     id: mainPill
+                    x: lockPillRow.leftWidth
                     z: 2
 
                     readonly property real slotsTargetWidth: slotLockedIcon.targetWidth + slotPassword.targetWidth + slotOsd.targetWidth + slotNotif.targetWidth
@@ -907,10 +926,12 @@ Scope {
                     }
                 }
 
-                // Liquid Split Pill 1: Media Player + Controls
+                // Liquid Split Pill 1: Media Player + Controls (auto-balanced left/right)
                 LiquidSplitSlot {
                     id: mediaSlotWrap
                     z: 1
+                    side: lockPillRow.mediaSide
+                    x: side === "left" ? (lockPillRow.leftWidth - width) : (mainPill.x + mainPill.width)
                     open: surface.hasLockMedia
                     gooeyActive: gooSource.layer.enabled
                     targetWidth: Math.min(280, Math.max(168, Math.ceil(mediaRow.implicitWidth) + 28))
@@ -1025,10 +1046,14 @@ Scope {
                     }
                 }
 
-                // Liquid Split Pill 2: System Alerts (Overheat / Low Battery / Charger)
+                // Liquid Split Pill 2: System Alerts (Overheat / Low Battery / Charger, auto-balanced left/right)
                 LiquidSplitSlot {
                     id: alertSlotWrap
                     z: 0
+                    side: lockPillRow.alertSide
+                    x: side === "left"
+                        ? (lockPillRow.leftWidth - width - (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0))
+                        : (mainPill.x + mainPill.width + (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0))
                     open: surface.hasLockAlert
                     gooeyActive: gooSource.layer.enabled
                     targetWidth: Math.min(248, Math.max(138, Math.ceil(alertRow.implicitWidth) + 34))

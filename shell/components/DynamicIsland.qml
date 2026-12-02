@@ -137,6 +137,20 @@ PanelWindow {
     }
     readonly property bool hasAlert: alertMode > 0 && !isAppExpandedOnScreen
 
+    // Balanced auto-placement around mainPill: prefer right side first; if right is occupied, place on left
+    property string mediaSide: "right"
+    property string alertSide: "right"
+    onHasMediaChanged: {
+        if (hasMedia) {
+            mediaSide = (alertSlotWrap.bgVisible && alertSide === "right") ? "left" : "right";
+        }
+    }
+    onHasAlertChanged: {
+        if (hasAlert) {
+            alertSide = (mediaSlotWrap.bgVisible && mediaSide === "right") ? "left" : "right";
+        }
+    }
+
     readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus
 
     property bool bootEntered: false
@@ -562,7 +576,7 @@ PanelWindow {
 
             Rectangle {
                 id: mediaBg
-                x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgOffsetX
+                x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgX
                 y: Theme.shaderPad + mediaSlotWrap.y + (Theme.islandHeight - height) / 2
                 width: mediaSlotWrap.bgWidth
                 height: Theme.islandHeight
@@ -582,7 +596,7 @@ PanelWindow {
 
             Rectangle {
                 id: alertBg
-                x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgOffsetX
+                x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgX
                 y: Theme.shaderPad + alertSlotWrap.y + (Theme.islandHeight - height) / 2
                 width: alertSlotWrap.bgWidth
                 height: Theme.islandHeight
@@ -703,17 +717,20 @@ PanelWindow {
             }
         }
 
-        // Crisp Foreground Content Layer
-        Row {
+        // Crisp Foreground Content Layer (balanced: secondary pills auto-place right first, then left around mainPill)
+        Item {
             id: contentRow
             x: Theme.shaderPad
             y: Theme.shaderPad
+            readonly property real leftWidth: (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0)
+            readonly property real rightWidth: (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0)
+            width: leftWidth + mainPill.width + rightWidth
             height: mainPill.height
-            spacing: 0
 
             // Main Status Pill (expands smoothly to host Settings / Files / Picker)
             AdaptiveClipRect {
                 id: mainPill
+                x: contentRow.leftWidth
                 z: 2
                 // Uses slots' *target* widths so the frame leads the content instead of chasing it
                 readonly property real slotsTargetWidth: {
@@ -2125,10 +2142,12 @@ PanelWindow {
                 }
             }
 
-            // Liquid Split Pill 1: Media Player (iPhone-style droplet budding -> liquid snap -> pill expand)
+            // Liquid Split Pill 1: Media Player (auto-balanced left/right around mainPill)
             LiquidSplitSlot {
                 id: mediaSlotWrap
                 z: 1
+                side: root.mediaSide
+                x: side === "left" ? (contentRow.leftWidth - width) : (mainPill.x + mainPill.width)
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasMedia
                 gooeyActive: gooSource.layer.enabled
@@ -2210,10 +2229,14 @@ PanelWindow {
                 }
             }
 
-            // Liquid Split Pill 2: Hardware / Thermal / Battery Alert
+            // Liquid Split Pill 2: Hardware / Thermal / Battery Alert (auto-balanced left/right around mainPill)
             LiquidSplitSlot {
                 id: alertSlotWrap
                 z: 0
+                side: root.alertSide
+                x: side === "left"
+                    ? (contentRow.leftWidth - width - (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0))
+                    : (mainPill.x + mainPill.width + (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0))
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasAlert
                 gooeyActive: gooSource.layer.enabled
