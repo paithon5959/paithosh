@@ -195,15 +195,37 @@ fn write_temp_wav(cache_dir: &Path) -> Option<PathBuf> {
     Some(wav_path)
 }
 
+pub fn silence_all_audio() {
+    for proc_name in ["pw-play", "paplay", "aplay"] {
+        let _ = Command::new("pkill").args(["-9", "-x", proc_name]).status();
+    }
+
+    // ponytail: destroys active PipeWire stream nodes directly instead of muting; add process-level kill if apps auto-recreate streams.
+    if let Ok(output) = Command::new("pactl").args(["list", "sink-inputs"]).output() {
+        if output.status.success() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            for line in text.lines() {
+                if let Some(rest) = line.trim().strip_prefix("object.id = ") {
+                    let id = rest.trim().trim_matches('"');
+                    if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+                        let _ = Command::new("pw-cli").args(["destroy", id]).status();
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn play_speaker_alert_blocking(cache_dir: &Path) {
     if let Some(wav_path) = write_temp_wav(cache_dir) {
         play_wav_on_speaker(&wav_path);
     }
 }
 
-pub fn play_speaker_alert_async(cache_dir: &Path) {
+pub fn enter_blackspace_audio_async(cache_dir: &Path) {
     let dir = cache_dir.to_path_buf();
     thread::spawn(move || {
+        silence_all_audio();
         play_speaker_alert_blocking(&dir);
     });
 }
