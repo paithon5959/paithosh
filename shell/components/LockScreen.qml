@@ -407,9 +407,15 @@ Scope {
                         layer.effect: ShaderEffect {
                             fragmentShader: Qt.resolvedUrl("../assets/shaders/gooey.frag.qsb")
                             property size texelSize: Qt.size(1.0 / Math.max(1, gooSource.width), 1.0 / Math.max(1, gooSource.height))
-                            property real threshold: 0.46
-                            property real softness: 0.06
+                            property real threshold: 0.44
+                            property real softness: 0.055
                             property color pillColor: Theme.pillBg
+                            property color pillColorMid: Theme.pillBgMid
+                            property color pillColor2: Theme.pillBg2
+                            property real angleRad: Theme.gradientAngle * Math.PI / 180.0
+                            property real gradEnabled: Theme.effectiveShellGradient ? 1.0 : 0.0
+                            property color borderColor: mainPill.border.color
+                            property real borderWidth: 1.0
                         }
 
                         Rectangle {
@@ -424,28 +430,26 @@ Scope {
 
                         Rectangle {
                             id: mediaBg
-                            x: Theme.shaderPad + mediaSlotWrap.x + mediaPill.x
+                            x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgOffsetX
                             y: Theme.shaderPad + (Theme.islandHeight - height) / 2
-                            width: Math.max(0, Math.min(mediaPill.width, mediaSlotWrap.width - mediaPill.x))
-                            height: mediaPill.height
+                            width: mediaSlotWrap.bgWidth
+                            height: Theme.islandHeight
                             radius: Theme.islandRadius
                             color: Theme.pillBg
-                            scale: mediaPill.scale
-                            opacity: mediaSlotWrap.opacity
-                            visible: width > 1 && opacity > 0.01
+                            opacity: mediaSlotWrap.bgOpacity
+                            visible: mediaSlotWrap.bgVisible && width > 1 && opacity > 0.01
                         }
 
                         Rectangle {
                             id: alertBg
-                            x: Theme.shaderPad + alertSlotWrap.x + alertPill.x
+                            x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgOffsetX
                             y: Theme.shaderPad + (Theme.islandHeight - height) / 2
-                            width: Math.max(0, Math.min(alertPill.width, alertSlotWrap.width - alertPill.x))
-                            height: alertPill.height
+                            width: alertSlotWrap.bgWidth
+                            height: Theme.islandHeight
                             radius: Theme.islandRadius
                             color: Theme.pillBg
-                            scale: alertPill.scale
-                            opacity: alertSlotWrap.opacity
-                            visible: width > 1 && opacity > 0.01
+                            opacity: alertSlotWrap.bgOpacity
+                            visible: alertSlotWrap.bgVisible && width > 1 && opacity > 0.01
                         }
                     }
 
@@ -459,14 +463,15 @@ Scope {
 
                 AdaptiveClipRect {
                     id: mainPill
+                    z: 2
 
                     readonly property real slotsTargetWidth: slotLockedIcon.targetWidth + slotPassword.targetWidth + slotOsd.targetWidth + slotNotif.targetWidth
 
                     height: Theme.islandHeight
                     width: Math.max(260, Math.min(surface.width - 48, Math.ceil(weatherLabel.implicitWidth + slotsTargetWidth + clockLabel.implicitWidth + 84)))
                     radius: Theme.islandRadius
-                    color: Theme.gooeyEnabled ? "transparent" : Theme.pillBg
-                    border.width: 1
+                    color: Theme.effectiveGooey ? "transparent" : Theme.pillBg
+                    border.width: gooSource.layer.enabled ? 0 : 1
                     border.color: {
                         if (LockService.unlockSuccess) return Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.55);
                         if (surface.isActiveScreen && LockService.isError) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.55);
@@ -903,45 +908,19 @@ Scope {
                 }
 
                 // Liquid Split Pill 1: Media Player + Controls
-                Item {
+                LiquidSplitSlot {
                     id: mediaSlotWrap
-                    height: Theme.islandHeight
-                    clip: true
-                    width: surface.hasLockMedia ? (Theme.splitGap + mediaPill.width) : 0
-                    opacity: surface.hasLockMedia ? 1.0 : 0.0
-                    visible: width > 0.5 || opacity > 0.01
+                    z: 1
+                    open: surface.hasLockMedia
+                    gooeyActive: gooSource.layer.enabled
+                    targetWidth: Math.min(280, Math.max(168, Math.ceil(mediaRow.implicitWidth) + 28))
 
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: surface.hasLockMedia ? Theme.springMs : Theme.smoothMs
-                            easing.type: surface.hasLockMedia ? Easing.OutBack : Easing.OutCubic
-                            easing.overshoot: 0.75
-                        }
-                    }
-                    Behavior on opacity {
-                        NumberAnimation { duration: surface.hasLockMedia ? 220 : 160; easing.type: Easing.OutCubic }
-                    }
-
-                    AdaptiveClipRect {
+                    Item {
                         id: mediaPill
-                        x: surface.hasLockMedia ? Theme.splitGap : 0
-                        height: Theme.islandHeight
-                        width: Math.min(280, Math.max(168, Math.ceil(mediaRow.implicitWidth) + 28))
-                        radius: Theme.islandRadius
-                        color: Theme.gooeyEnabled ? "transparent" : Theme.pillBg
-                        border.width: Theme.gooeyEnabled ? 0 : 1
-                        border.color: Theme.borderSubtle
-                        scale: surface.hasLockMedia ? 1.0 : 0.86
+                        anchors.fill: parent
 
                         HoverHandler {
                             onHoveredChanged: surface.pillHovered = hovered
-                        }
-
-                        Behavior on x {
-                            NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-                        }
-                        Behavior on scale {
-                            NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
                         }
 
                         Row {
@@ -1047,35 +1026,17 @@ Scope {
                 }
 
                 // Liquid Split Pill 2: System Alerts (Overheat / Low Battery / Charger)
-                Item {
+                LiquidSplitSlot {
                     id: alertSlotWrap
-                    height: Theme.islandHeight
-                    clip: true
-                    width: surface.hasLockAlert ? (Theme.splitGap + alertPill.width) : 0
-                    opacity: surface.hasLockAlert ? 1.0 : 0.0
-                    visible: width > 0.5 || opacity > 0.01
+                    z: 0
+                    open: surface.hasLockAlert
+                    gooeyActive: gooSource.layer.enabled
+                    targetWidth: Math.min(248, Math.max(138, Math.ceil(alertRow.implicitWidth) + 34))
+                    fallbackBorderColor: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.45)
 
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: surface.hasLockAlert ? Theme.springMs : Theme.smoothMs
-                            easing.type: surface.hasLockAlert ? Easing.OutBack : Easing.OutCubic
-                            easing.overshoot: 0.75
-                        }
-                    }
-                    Behavior on opacity {
-                        NumberAnimation { duration: surface.hasLockAlert ? 220 : 160; easing.type: Easing.OutCubic }
-                    }
-
-                    AdaptiveClipRect {
+                    Item {
                         id: alertPill
-                        x: surface.hasLockAlert ? Theme.splitGap : 0
-                        height: Theme.islandHeight
-                        width: Math.min(248, Math.max(138, Math.ceil(alertRow.implicitWidth) + 34))
-                        radius: Theme.islandRadius
-                        color: Theme.gooeyEnabled ? "transparent" : Theme.pillBg
-                        border.width: Theme.gooeyEnabled ? 0 : 1
-                        border.color: Qt.rgba(alertTint.r, alertTint.g, alertTint.b, 0.45)
-                        scale: surface.hasLockAlert ? 1.0 : 0.86
+                        anchors.fill: parent
 
                         HoverHandler {
                             onHoveredChanged: surface.pillHovered = hovered
@@ -1101,15 +1062,9 @@ Scope {
                             return (PowerService.lowBatteryAlert ? PowerService.batteryPct : 7) + "% Low Battery";
                         }
 
-                        Behavior on x {
-                            NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-                        }
-                        Behavior on scale {
-                            NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-                        }
-
                         Rectangle {
                             anchors.fill: parent
+                            radius: Theme.islandRadius
                             color: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.10)
                         }
 

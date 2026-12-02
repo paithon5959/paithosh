@@ -531,13 +531,15 @@ PanelWindow {
             layer.effect: ShaderEffect {
                 fragmentShader: Qt.resolvedUrl("../assets/shaders/gooey.frag.qsb")
                 property size texelSize: Qt.size(1.0 / Math.max(1, gooSource.width), 1.0 / Math.max(1, gooSource.height))
-                property real threshold: 0.46
-                property real softness: 0.06
+                property real threshold: 0.44
+                property real softness: 0.055
                 property color pillColor: Theme.pillBg
                 property color pillColorMid: Theme.pillBgMid
                 property color pillColor2: Theme.pillBg2
                 property real angleRad: Theme.gradientAngle * Math.PI / 180.0
                 property real gradEnabled: Theme.effectiveShellGradient ? 1.0 : 0.0
+                property color borderColor: Theme.borderSubtle
+                property real borderWidth: 1.0
             }
 
             Rectangle {
@@ -560,15 +562,14 @@ PanelWindow {
 
             Rectangle {
                 id: mediaBg
-                x: Theme.shaderPad + mediaSlotWrap.x + mediaPill.x
+                x: Theme.shaderPad + mediaSlotWrap.x + mediaSlotWrap.bgOffsetX
                 y: Theme.shaderPad + mediaSlotWrap.y + (Theme.islandHeight - height) / 2
-                width: Math.max(0, Math.min(mediaPill.width, mediaSlotWrap.width - mediaPill.x))
-                height: mediaPill.height
+                width: mediaSlotWrap.bgWidth
+                height: Theme.islandHeight
                 radius: Theme.islandRadius
                 color: Theme.pillBg
-                scale: mediaPill.scale
-                opacity: mediaSlotWrap.opacity
-                visible: width > 1 && opacity > 0.01
+                opacity: mediaSlotWrap.bgOpacity
+                visible: mediaSlotWrap.bgVisible && width > 1 && opacity > 0.01
                 ThemeGradientFill {
                     anchors.fill: parent
                     enabled: Theme.shellGradientEnabled && !gooSource.layer.enabled
@@ -581,15 +582,14 @@ PanelWindow {
 
             Rectangle {
                 id: alertBg
-                x: Theme.shaderPad + alertSlotWrap.x + alertPill.x
+                x: Theme.shaderPad + alertSlotWrap.x + alertSlotWrap.bgOffsetX
                 y: Theme.shaderPad + alertSlotWrap.y + (Theme.islandHeight - height) / 2
-                width: Math.max(0, Math.min(alertPill.width, alertSlotWrap.width - alertPill.x))
-                height: alertPill.height
+                width: alertSlotWrap.bgWidth
+                height: Theme.islandHeight
                 radius: Theme.islandRadius
                 color: Theme.pillBg
-                scale: alertPill.scale
-                opacity: alertSlotWrap.opacity
-                visible: width > 1 && opacity > 0.01
+                opacity: alertSlotWrap.bgOpacity
+                visible: alertSlotWrap.bgVisible && width > 1 && opacity > 0.01
                 ThemeGradientFill {
                     anchors.fill: parent
                     enabled: Theme.shellGradientEnabled && !gooSource.layer.enabled
@@ -714,6 +714,7 @@ PanelWindow {
             // Main Status Pill (expands smoothly to host Settings / Files / Picker)
             AdaptiveClipRect {
                 id: mainPill
+                z: 2
                 // Uses slots' *target* widths so the frame leads the content instead of chasing it
                 readonly property real slotsTargetWidth: {
                     let w = 0;
@@ -740,7 +741,7 @@ PanelWindow {
                 width: root.isAppExpandedOnScreen ? Math.min(targetAppWidth, root.width - 48) : compactWidth
                 radius: root.isAppExpandedOnScreen ? 18 : Theme.islandRadius
                 color: "transparent"
-                border.width: root.dropHovered ? 2 : 1
+                border.width: root.dropHovered ? 2 : (gooSource.layer.enabled ? 0 : 1)
                 border.color: root.dropHovered
                     ? (KdeConnectService.hasAnyOnline ? Theme.accent : Theme.warn)
                     : Theme.borderSubtle
@@ -2124,40 +2125,18 @@ PanelWindow {
                 }
             }
 
-            // Liquid Split Pill 1: Media Player
-            Item {
+            // Liquid Split Pill 1: Media Player (iPhone-style droplet budding -> liquid snap -> pill expand)
+            LiquidSplitSlot {
                 id: mediaSlotWrap
+                z: 1
                 y: root.isBottom ? (contentRow.height - height) : 0
-                height: Theme.islandHeight
-                clip: true
-                width: root.hasMedia ? (Theme.splitGap + mediaPill.width) : 0
-                opacity: root.hasMedia ? 1.0 : 0.0
-                visible: width > 0.5 || opacity > 0.01
-
-                Behavior on width {
-                    NumberAnimation {
-                        duration: root.hasMedia ? Theme.springMs : Theme.smoothMs
-                        easing.type: root.hasMedia ? Theme.motionEasing : Easing.OutCubic
-                        easing.overshoot: Theme.reduceMotion ? 0.0 : 0.75
-                    }
-                }
-                Behavior on opacity {
-                    NumberAnimation { duration: Theme.reduceMotion ? Theme.smoothMs : (root.hasMedia ? 220 : 160); easing.type: Easing.OutCubic }
-                }
+                open: root.hasMedia
+                gooeyActive: gooSource.layer.enabled
+                targetWidth: Math.min(260, Math.max(120, Math.ceil(mediaRow.implicitWidth) + 36))
 
                 Item {
                     id: mediaPill
-                    x: root.hasMedia ? Theme.splitGap : 0
-                    height: Theme.islandHeight
-                    width: Math.min(260, Math.max(120, Math.ceil(mediaRow.implicitWidth) + 36))
-                    scale: root.hasMedia ? 1.0 : 0.86
-
-                    Behavior on x {
-                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on scale {
-                        NumberAnimation { duration: Theme.springMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.reduceMotion ? 0.0 : 1.2 }
-                    }
+                    anchors.fill: parent
 
                     Row {
                         id: mediaRow
@@ -2181,7 +2160,7 @@ PanelWindow {
                                     id: bar
                                     height: eq.maxH[index]
                                     y: Math.round((eq.height - height) / 2)
-                                    color: MediaService.isPlaying ? Theme.accent : Qt.rgba(1, 1, 1, 0.45)
+                                    color: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
                                     Behavior on color { ColorAnimation { duration: 220 } }
                                     // Scale only vertically, around the bar's center, so all bars stay on the pill midline
                                     transform: Scale { id: sc; origin.y: bar.height / 2; yScale: 0.3 }
@@ -2200,7 +2179,7 @@ PanelWindow {
                         Text {
                             y: Math.round((mediaRow.height - height) / 2)
                             text: MediaService.trackTitle
-                            color: Qt.rgba(1, 1, 1, 0.92)
+                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.92)
                             font.family: Theme.fontSans
                             font.pixelSize: 14
                             font.weight: Font.Medium
@@ -2232,39 +2211,18 @@ PanelWindow {
             }
 
             // Liquid Split Pill 2: Hardware / Thermal / Battery Alert
-            Item {
+            LiquidSplitSlot {
                 id: alertSlotWrap
+                z: 0
                 y: root.isBottom ? (contentRow.height - height) : 0
-                height: Theme.islandHeight
-                clip: true
-                width: root.hasAlert ? (Theme.splitGap + alertPill.width) : 0
-                opacity: root.hasAlert ? 1.0 : 0.0
-                visible: width > 0.5 || opacity > 0.01
-
-                Behavior on width {
-                    NumberAnimation {
-                        duration: root.hasAlert ? Theme.springMs : Theme.smoothMs
-                        easing.type: root.hasAlert ? Theme.motionEasing : Easing.OutCubic
-                        easing.overshoot: Theme.reduceMotion ? 0.0 : 0.75
-                    }
-                }
-                Behavior on opacity {
-                    NumberAnimation { duration: Theme.reduceMotion ? Theme.smoothMs : (root.hasAlert ? 220 : 160); easing.type: Easing.OutCubic }
-                }
+                open: root.hasAlert
+                gooeyActive: gooSource.layer.enabled
+                targetWidth: Math.min(240, Math.max(140, Math.ceil(alertRow.implicitWidth) + 38))
+                fallbackBorderColor: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.45)
 
                 Item {
                     id: alertPill
-                    x: root.hasAlert ? Theme.splitGap : 0
-                    height: Theme.islandHeight
-                    width: Math.min(240, Math.max(140, Math.ceil(alertRow.implicitWidth) + 38))
-                    scale: root.hasAlert ? 1.0 : 0.86
-
-                    Behavior on x {
-                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on scale {
-                        NumberAnimation { duration: Theme.springMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.reduceMotion ? 0.0 : 1.2 }
-                    }
+                    anchors.fill: parent
 
                     readonly property color alertTint: root.alertMode === 1 ? Theme.dangerText : Theme.warn
                     readonly property string alertMsg: root.alertMode === 1
