@@ -16,6 +16,7 @@ Item {
     property var loadedPages: ({})
     property bool _cursorPagePrimed: false
     property string pendingHyprMode: ""
+    property bool forceUpdateConfirmOpen: false
     property bool _bypassTabletUnsavedGuard: false
     property string _requestedInputTab: ""
     property string searchQuery: ""
@@ -3778,6 +3779,25 @@ Item {
                                     searchKeywords: "paithosh shell git repo pull self update reload release stable main github"
                                     RowLayout {
                                         spacing: 8
+                                        Item {
+                                            readonly property bool shown: PackageService.shellUpdateFailed && !PackageService.shellUpdating && !PackageService.buildingCoreBackends
+                                            implicitWidth: shown ? forceUpdateBtn.implicitWidth : 0
+                                            implicitHeight: forceUpdateBtn.implicitHeight
+                                            opacity: shown ? 1.0 : 0.0
+                                            visible: implicitWidth > 0.5 || opacity > 0.01
+                                            clip: true
+                                            Behavior on implicitWidth { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                            CtrlBtn {
+                                                id: forceUpdateBtn
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "Force Update"
+                                                danger: true
+                                                enabled: parent.shown && !PackageService.shellChecking && !PackageService.installingDeps
+                                                onClicked: root.forceUpdateConfirmOpen = true
+                                            }
+                                        }
                                         CtrlBtn {
                                             visible: PackageService.shellUpdateError !== "" && PackageService.shellUpdateBehind === 0 && !PackageService.shellUpdating && !PackageService.buildingCoreBackends
                                             text: "Reload"
@@ -10661,6 +10681,91 @@ Item {
                             const m = root.pendingHyprMode;
                             root.pendingHyprMode = "";
                             PackageService.syncHyprConfig(m);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Hoisted Force Update Confirmation Dialog (z: 200)
+    Rectangle {
+        id: forceUpdateConfirm
+        property bool open: root.forceUpdateConfirmOpen
+
+        anchors.fill: parent
+        z: 200
+        color: Qt.rgba(0, 0, 0, 0.56)
+        visible: open || opacity > 0.01
+        opacity: open ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+        focus: open
+        Keys.onEscapePressed: root.forceUpdateConfirmOpen = false
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: forceUpdateConfirm.open
+            hoverEnabled: true
+            onClicked: root.forceUpdateConfirmOpen = false
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 44, 420)
+            implicitHeight: forceUpdateConfirmCol.implicitHeight + 40
+            height: implicitHeight
+            radius: 14
+            clip: true
+            color: Theme.surfaceBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+            scale: forceUpdateConfirm.open ? 1.0 : 0.94
+            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: forceUpdateConfirmCol
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 10
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Force update via installer?"
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "This runs install.sh directly to reinstall Paithosh Shell and bypass updater compatibility issues. All existing configuration data will be wiped."
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    spacing: 8
+                    Item { Layout.fillWidth: true }
+                    CtrlBtn {
+                        text: "Cancel"
+                        ghost: true
+                        onClicked: root.forceUpdateConfirmOpen = false
+                    }
+                    CtrlBtn {
+                        text: "Force Update"
+                        danger: true
+                        onClicked: {
+                            root.forceUpdateConfirmOpen = false;
+                            PackageService.forceUpdateShell();
                         }
                     }
                 }

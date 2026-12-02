@@ -59,6 +59,7 @@ Singleton {
         && shellTargetVersion !== ""
     signal shellReloadRequested(bool hard, string reason)
     property string shellUpdateError: ""
+    property bool shellUpdateFailed: false
 
     // Default Hyprland Lua config sync state
     property string hyprSyncState: "" // "synced" | "outdated" | "unmanaged" | "missing" | ""
@@ -940,6 +941,7 @@ Singleton {
             root.shellUpdateProgress = 100;
             root.shellUpdateStage = shouldReload ? "Reloading Paithosh Shell..." : "";
             root.shellUpdateError = "";
+            root.shellUpdateFailed = false;
             if (statusMsg) root.triggerStatusEvent(statusMsg, statusKind || "ok", true);
             if (shouldReload) {
                 root._pendingShellReloadAfterUpdate = false;
@@ -952,6 +954,7 @@ Singleton {
             root.shellUpdateProgress = 0;
             root.shellUpdateStage = "";
             root.shellUpdateError = errMsg || "Shell update failed";
+            root.shellUpdateFailed = true;
             root._restoreWatchFiles();
             root.triggerStatusEvent(statusMsg || "Shell update failed", statusKind || "danger", true);
         }
@@ -964,8 +967,24 @@ Singleton {
         shellReloadTimer.restart();
     }
 
+    function forceUpdateShell() {
+        if (shellChecking || shellUpdating || hyprSyncing || installingDeps || buildingCoreBackends) return;
+        shellUpdateFailed = false;
+        shellUpdateError = "";
+        triggerStatusEvent("Launching Paithosh Installer (Force Update)...", "warn", true);
+        Quickshell.execDetached([
+            "bash", "-c",
+            "export PAITHOSH_NO_TTY_REATTACH=1 PAITHOSH_INSTALL_DIR=\"$1\"; " +
+            "if tmp=\"$(mktemp /tmp/paithosh-install.XXXXXX.sh)\" && curl -fsSL https://raw.githubusercontent.com/paithon5959/paithosh/master/install.sh -o \"$tmp\"; then " +
+            "  bash \"$tmp\" --gui; rc=$?; rm -f \"$tmp\"; exit $rc; " +
+            "else rm -f \"${tmp:-}\"; exec bash \"$1/install.sh\" --gui; fi",
+            "_", root.shellProjectRoot
+        ]);
+    }
+
     function updateShell() {
         if (shellChecking || shellUpdating || hyprSyncing || installingDeps || buildingCoreBackends) return;
+        shellUpdateFailed = false;
 
         // If no git update or release rollback is pending, only check deps / rebuild local Rust binaries
         if (shellUpdateBehind === 0 && !canSwitchToRelease) {
