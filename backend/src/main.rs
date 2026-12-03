@@ -1,3 +1,4 @@
+mod blatant_opt;
 mod cursor_daemon;
 mod dbus_min;
 mod discord_rpc;
@@ -36,6 +37,7 @@ fn print_help() {
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
            module-watch      Watch repo modules/ and hot-sync installed modules\n\
+           blatant-opt       Suspend/restore Quickshell automatically for games & fullscreen apps
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
            hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
            mouse-ctl         Virtual pointer injector via /dev/uinput\n\
@@ -77,6 +79,7 @@ fn main() {
         "discord-rpc" => discord_rpc::run(rest),
         "input-indicator" => input_indicator::run(rest),
         "module-watch" => module_watch::run(rest),
+        "blatant-opt" => blatant_opt::run(rest),
         "cursor-daemon" => cursor_daemon::run(rest),
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),

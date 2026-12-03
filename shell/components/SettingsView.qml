@@ -2422,7 +2422,7 @@ Item {
                                     : "Devices"
                                 onTriggered: root.openPage("input")
                             }
-                            HubCard { iconName: "gauge"; title: "Performance"; subtitle: "Motion tuning & lightweight rendering"; pillText: Theme.reduceMotion ? "Reduced" : "Default"; onTriggered: root.openPage("performance") }
+                            HubCard { iconName: "gauge"; title: "Performance"; subtitle: "Motion tuning & lightweight rendering"; pillText: (root.shellState && root.shellState.blatantOptimization) ? "Blatant" : (Theme.reduceMotion ? "Reduced" : "Default"); onTriggered: root.openPage("performance") }
                             HubCard {
                                 iconName: "package-update"
                                 title: "Updates"
@@ -3608,7 +3608,7 @@ Item {
                             spacing: 10
                             SettingGroup {
                                 SettingRow {
-                                    showDivider: false
+                                    showDivider: true
                                     iconName: "bolt"
                                     title: "Reduce motion~"
                                     subtitle: "hacky way to increase performance"
@@ -3616,6 +3616,104 @@ Item {
                                     CtrlSwitch {
                                         checked: Theme.reduceMotion
                                         onToggled: (v) => root.shellState.setReduceMotion(v)
+                                    }
+                                }
+                                SettingRow {
+                                    showDivider: Boolean(root.shellState && root.shellState.blatantOptimization)
+                                    iconName: "cpu"
+                                    title: "Blatant optimization"
+                                    subtitle: "Suspend Paithosh shell during fullscreen apps or games, then restore automatically"
+                                    searchKeywords: "blatant optimization performance game gaming fullscreen exe suspend kill shell ram cpu fps"
+                                    CtrlSwitch {
+                                        checked: root.shellState ? root.shellState.blatantOptimization : false
+                                        onToggled: (v) => {
+                                            if (root.shellState) root.shellState.blatantOptimization = v;
+                                        }
+                                    }
+                                }
+                                Item {
+                                    readonly property bool blatantOn: Boolean(root.shellState && root.shellState.blatantOptimization)
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: blatantOn ? keepSvcRow.implicitHeight : 0
+                                    opacity: blatantOn ? 1.0 : 0.0
+                                    visible: opacity > 0.01
+                                    clip: true
+
+                                    Behavior on Layout.preferredHeight {
+                                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                                    }
+
+                                    SettingRow {
+                                        id: keepSvcRow
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        showDivider: false
+                                        iconName: "layers"
+                                        title: "Keep service running"
+                                        subtitle: "Hide shell interface only while keeping keybinds and background services active"
+                                        searchKeywords: "keep service running keybind blatant optimization background headless shell ui"
+                                        CtrlSwitch {
+                                            checked: root.shellState ? root.shellState.blatantOptKeepServices : false
+                                            onToggled: (v) => {
+                                                if (root.shellState) root.shellState.blatantOptKeepServices = v;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                id: blatantWarnCard
+                                readonly property bool blatantOn: Boolean(root.shellState && root.shellState.blatantOptimization)
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: blatantOn ? (blatantWarnRow.implicitHeight + 24) : 0
+                                opacity: blatantOn ? 1.0 : 0.0
+                                visible: opacity > 0.01
+                                radius: 12
+                                clip: true
+                                color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.10)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.35)
+
+                                Behavior on Layout.preferredHeight {
+                                    NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on opacity {
+                                    NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                                }
+
+                                RowLayout {
+                                    id: blatantWarnRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 12
+                                    spacing: 10
+
+                                    SvgIcon {
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.topMargin: 2
+                                        sourceName: "alert-triangle"
+                                        iconSize: 14
+                                        color: Theme.warn
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        wrapMode: Text.WordWrap
+                                        text: (root.shellState && root.shellState.blatantOptKeepServices)
+                                            ? "Shell interface will hide while a game or fullscreen app is active, keeping keybinds and background services running."
+                                            : ((root.shellState && !root.shellState.blatantOptSupervisorReady)
+                                                ? "Re-login is required to activate Blatant optimization with the updated session supervisor."
+                                                : "Dynamic Island and shell overlays will temporarily disappear while a game or fullscreen app is active, and restore automatically once it closes.")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        lineHeight: 1.4
                                     }
                                 }
                             }

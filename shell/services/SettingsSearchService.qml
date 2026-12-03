@@ -178,6 +178,24 @@ QtObject {
             keywords: "performance reduce motion fps smooth blur shadow gooey animations potato pc",
             icon: "gauge"
         },
+        {
+            id: "perf-blatant-optimization",
+            page: "performance",
+            pageLabel: "Performance",
+            title: "Blatant optimization",
+            subtitle: "Suspend Paithosh shell during fullscreen apps or games, then restore automatically",
+            keywords: "blatant optimization performance game gaming fullscreen exe suspend shell ram cpu fps",
+            icon: "cpu"
+        },
+        {
+            id: "perf-blatant-keep-services",
+            page: "performance",
+            pageLabel: "Performance",
+            title: "Keep service running",
+            subtitle: "Hide shell interface only while keeping keybinds and background services active",
+            keywords: "keep service running keybind blatant optimization background headless shell ui",
+            icon: "layers"
+        },
 
         // Updates
         {

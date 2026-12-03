@@ -187,6 +187,7 @@ fn launch_and_verify_shell(
         .env("QS_NO_RELOAD_POPUP", "1")
         .env("NO_COLOR", "1")
         .env("PAISHO_MANAGED", "1")
+        .env("PAISHO_SUSPEND_PROTOCOL", "1")
         .env("PAISHO_REPO_ROOT", repo_root)
         .env("WAYLAND_DISPLAY", wayland_display)
         .stdout(Stdio::piped())
@@ -249,6 +250,36 @@ fn take_retry_marker(paths: &Paths) -> bool {
         let _ = fs::remove_file(&marker);
         return true;
     }
+    false
+}
+
+fn suspend_sentinel_path(paths: &Paths) -> PathBuf {
+    paths.runtime_dir.join("paithosh-shell-suspended")
+}
+
+fn is_pid_alive_non_zombie(pid: u32) -> bool {
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let Some(pos) = stat.rfind(')') else {
+        return false;
+    };
+    let rest = stat[pos + 1..].trim_start();
+    !matches!(rest.chars().next(), Some('Z' | 'X') | None)
+}
+
+fn is_shell_suspended(paths: &Paths) -> bool {
+    let sentinel = suspend_sentinel_path(paths);
+    let Ok(raw) = fs::read_to_string(&sentinel) else {
+        return false;
+    };
+    if let Ok(pid) = raw.trim().parse::<u32>()
+        && pid > 0
+        && is_pid_alive_non_zombie(pid)
+    {
+        return true;
+    }
+    let _ = fs::remove_file(&sentinel);
     false
 }
 
@@ -681,6 +712,7 @@ pub fn run_session(paths: &Paths) -> i32 {
                 HyprShellLoopOutcome::Exit(code) => return code,
             };
         let mut shell_replaced = false;
+        let mut shell_suspended = false;
 
         // Runtime supervision loop
         let mut last_ipc_check = Instant::now();
@@ -716,6 +748,12 @@ pub fn run_session(paths: &Paths) -> i32 {
 
             if let Some(ref mut s) = active_shell {
                 if let Ok(Some(status)) = s.child.try_wait() {
+                    if is_shell_suspended(paths) {
+                        active_shell = None;
+                        shell_replaced = false;
+                        shell_suspended = true;
+                        continue;
+                    }
                     if check_shell_replaced(
                         &qs_bin,
                         &paths.shell_dir,
@@ -765,6 +803,10 @@ pub fn run_session(paths: &Paths) -> i32 {
                     hypr.hypr_sig.as_deref(),
                 ) {
                     shell_replaced = false;
+                    if is_shell_suspended(paths) {
+                        shell_suspended = true;
+                        continue;
+                    }
                     if let Some(mut n) = notice_child.take() {
                         let _ = n.kill();
                         let _ = n.wait();
@@ -779,6 +821,37 @@ pub fn run_session(paths: &Paths) -> i32 {
                         HyprShellLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
+                        }
+                        HyprShellLoopOutcome::RetrySession => break,
+                        HyprShellLoopOutcome::Exit(code) => return code,
+                    }
+                }
+            } else if shell_suspended && !is_shell_suspended(paths) {
+                shell_suspended = false;
+                if check_shell_ipc_ready(
+                    &qs_bin,
+                    &paths.shell_dir,
+                    &hypr.wayland_display,
+                    hypr.hypr_sig.as_deref(),
+                ) {
+                    shell_replaced = true;
+                    last_ipc_check = Instant::now();
+                } else {
+                    if let Some(mut n) = notice_child.take() {
+                        let _ = n.kill();
+                        let _ = n.wait();
+                    }
+                    match ensure_shell_on_hypr(
+                        paths,
+                        &qs_bin,
+                        &mut hypr,
+                        &shell_log_path,
+                        None,
+                    ) {
+                        HyprShellLoopOutcome::Active { shell, notice } => {
+                            active_shell = shell;
+                            notice_child = notice;
+                            shell_replaced = false;
                         }
                         HyprShellLoopOutcome::RetrySession => break,
                         HyprShellLoopOutcome::Exit(code) => return code,
@@ -862,6 +935,13 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
             Ok(s) => s,
             Err(_) => return 1,
         };
+
+        if is_shell_suspended(paths) {
+            while is_shell_suspended(paths) {
+                thread::sleep(Duration::from_millis(150));
+            }
+            continue;
+        }
 
         match classify_exit(status) {
             ExitKind::Clean => return 0,
@@ -1037,5 +1117,51 @@ UNRELATED=foo=bar
                 ("HYPRCURSOR_THEME".to_string(), "paithosh-wedge".to_string()),
             ]
         );
+    }
+
+    fn temp_supervisor_paths(name: &str) -> Paths {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!("paisho-sup-test-{name}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        Paths {
+            repo_root: dir.clone(),
+            shell_dir: dir.join("shell"),
+            blackspace_dir: dir.join("paisho/blackspace"),
+            cache_dir: dir.join("cache"),
+            runtime_dir: dir.join("runtime"),
+        }
+    }
+
+    #[test]
+    fn test_is_shell_suspended_missing_file() {
+        let paths = temp_supervisor_paths("missing");
+        fs::create_dir_all(&paths.runtime_dir).unwrap();
+        assert!(!is_shell_suspended(&paths));
+        let _ = fs::remove_dir_all(&paths.repo_root);
+    }
+
+    #[test]
+    fn test_is_shell_suspended_live_pid() {
+        let paths = temp_supervisor_paths("live");
+        fs::create_dir_all(&paths.runtime_dir).unwrap();
+        let sentinel = suspend_sentinel_path(&paths);
+        fs::write(&sentinel, format!("{}\n", std::process::id())).unwrap();
+        assert!(is_shell_suspended(&paths));
+        assert!(sentinel.exists());
+        let _ = fs::remove_dir_all(&paths.repo_root);
+    }
+
+    #[test]
+    fn test_is_shell_suspended_dead_pid_cleans_stale_file() {
+        let paths = temp_supervisor_paths("dead");
+        fs::create_dir_all(&paths.runtime_dir).unwrap();
+        let sentinel = suspend_sentinel_path(&paths);
+        fs::write(&sentinel, "999999999\n").unwrap();
+        assert!(!is_shell_suspended(&paths));
+        assert!(!sentinel.exists());
+        let _ = fs::remove_dir_all(&paths.repo_root);
     }
 }

@@ -884,5 +884,30 @@ class TestModuleWatch(unittest.TestCase):
                     proc.stderr.close()
 
 
+class TestBlatantOpt(unittest.TestCase):
+    def test_blatant_opt_status_and_stop(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="paithosh_bo_") as tmp:
+            env = dict(os.environ)
+            env["XDG_RUNTIME_DIR"] = tmp
+            env.pop("PAISHO_MANAGED", None)
+            env.pop("PAISHO_SUSPEND_PROTOCOL", None)
+
+            st = run_rust("blatant-opt", ["status"], env=env)
+            self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+            data = json.loads(st.stdout)
+            self.assertFalse(data["running"])
+            self.assertFalse(data["suspended"])
+            self.assertTrue(data["supervisorReady"])
+            self.assertIsInstance(data["keepServices"], bool)
+
+            env["PAISHO_MANAGED"] = "1"
+            st_old = run_rust("blatant-opt", ["status"], env=env)
+            self.assertEqual(st_old.returncode, 0)
+            self.assertFalse(json.loads(st_old.stdout)["supervisorReady"])
+
+            stop_res = run_rust("blatant-opt", ["stop"], env=env)
+            self.assertEqual(stop_res.returncode, 0, stop_res.stdout + stop_res.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

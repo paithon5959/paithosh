@@ -78,6 +78,7 @@ ShellRoot {
 
     BackgroundLayer {
         id: bgLayer
+        visible: !stateObj.blatantUiSuspended
         initialWallpaperPath: reloadState.lastWallpaperPath
         initialVeilOpacity: reloadState.pendingBgReveal ? 1.0 : 0.0
         targetVeilOpacity: (stateObj.sessionPhase === "fading" || stateObj.sessionPhase === "executing")
@@ -176,6 +177,8 @@ ShellRoot {
                     if (typeof obj.shadowRange === "number") Theme.shadowRange = obj.shadowRange;
                     if (typeof obj.gooeyEnabled === "boolean") Theme.gooeyEnabled = obj.gooeyEnabled;
                     if (typeof obj.reduceMotion === "boolean") Theme.reduceMotion = obj.reduceMotion;
+                    if (typeof obj.blatantOptimization === "boolean") stateObj.blatantOptimization = obj.blatantOptimization;
+                    if (typeof obj.blatantOptKeepServices === "boolean") stateObj.blatantOptKeepServices = obj.blatantOptKeepServices;
                     reloadState.lastReduceMotion = Theme.reduceMotion;
                     if (typeof obj.speedMultiplier === "number" && obj.speedMultiplier >= 0.5 && obj.speedMultiplier <= 2.5) Theme.speedMultiplier = obj.speedMultiplier;
                     if (typeof obj.transitionMode === "string") bgLayer.transitionMode = obj.transitionMode;
@@ -234,6 +237,7 @@ ShellRoot {
                     stateObj.syncWallpaperColors(false, false);
                 }
                 cursorBootApplyTimer.restart();
+                stateObj.syncBlatantOptWatcher();
             });
         }
         onLoadFailed: {
@@ -247,7 +251,38 @@ ShellRoot {
                 stateObj.refreshProfiles();
                 stateObj.loadProfile("default", true);
                 cursorBootApplyTimer.restart();
+                stateObj.syncBlatantOptWatcher();
             });
+        }
+    }
+
+    Process {
+        id: blatantOptStopProc
+        property bool restartAfterStop: false
+        running: false
+        onExited: {
+            if (restartAfterStop) {
+                restartAfterStop = false;
+                if (stateObj.blatantOptimization) stateObj.syncBlatantOptWatcher();
+            }
+        }
+    }
+
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready && stateObj.settingsLoaded) stateObj.syncBlatantOptWatcher();
+        }
+        function onBackendUpdated() {
+            if (!BackendService.available || !stateObj.settingsLoaded) return;
+            if (stateObj.blatantOptimization) {
+                if (blatantOptStopProc.running) blatantOptStopProc.running = false;
+                blatantOptStopProc.restartAfterStop = true;
+                blatantOptStopProc.command = BackendService.cmd("blatant-opt", ["stop"]);
+                blatantOptStopProc.running = true;
+            } else {
+                stateObj.syncBlatantOptWatcher();
+            }
         }
     }
 
@@ -943,6 +978,44 @@ ShellRoot {
         property bool capsLockIndicatorEnabled: true
         property bool fcitxIndicatorEnabled: true
         property bool macroClipboardEnabled: true
+        property bool blatantOptimization: false
+        property bool blatantOptKeepServices: false
+        property bool blatantUiSuspended: false
+        readonly property bool blatantOptSupervisorReady: (Quickshell.env("PAISHO_MANAGED") || "") !== "1" || (Quickshell.env("PAISHO_SUSPEND_PROTOCOL") || "") === "1"
+        onBlatantOptimizationChanged: {
+            if (!blatantOptimization && blatantUiSuspended) setBlatantUiSuspended(false);
+            if (!stateObj._applyingExternalState) saveSettings();
+            syncBlatantOptWatcher();
+        }
+        onBlatantOptKeepServicesChanged: {
+            if (!stateObj._applyingExternalState) saveSettings();
+        }
+        function setBlatantUiSuspended(suspended) {
+            const v = Boolean(suspended);
+            if (blatantUiSuspended === v) return;
+            blatantUiSuspended = v;
+            if (v) {
+                closePopovers();
+                collapseIslandApp();
+                closeModal();
+                detachedApp = "";
+                modalOverlayLoader.active = false;
+                detachedAppLoader.active = false;
+            }
+        }
+        function syncBlatantOptWatcher() {
+            if (!BackendService.ready) return;
+            if (blatantOptimization) {
+                const args = blatantOptKeepServices
+                    ? ["watch", "--shell-dir", Quickshell.shellDir, "--keep-services"]
+                    : ["watch", "--shell-dir", Quickshell.shellDir];
+                Quickshell.execDetached(["setsid", "-f"].concat(BackendService.cmd("blatant-opt", args)));
+            } else {
+                if (blatantOptStopProc.running) blatantOptStopProc.running = false;
+                blatantOptStopProc.command = BackendService.cmd("blatant-opt", ["stop"]);
+                blatantOptStopProc.running = true;
+            }
+        }
         onMacroClipboardEnabledChanged: {
             ClipboardService.macroEnabled = macroClipboardEnabled;
             if (!stateObj._applyingExternalState) saveSettings();
@@ -1327,6 +1400,8 @@ ShellRoot {
                 shadowRange: Theme.shadowRange,
                 gooeyEnabled: Theme.gooeyEnabled,
                 reduceMotion: Theme.reduceMotion,
+                blatantOptimization: blatantOptimization,
+                blatantOptKeepServices: blatantOptKeepServices,
                 speedMultiplier: Theme.speedMultiplier,
                 transitionMode: bgLayer.transitionMode,
                 wallpaperIndex: bgLayer.currentIndex,
@@ -2418,15 +2493,19 @@ ShellRoot {
 
     // Multi-Monitor Dynamic Island Instances
     Variants {
-        model: Quickshell.screens
+        model: stateObj.blatantUiSuspended ? [] : Quickshell.screens
         DynamicIsland {
             shellState: stateObj
         }
     }
 
     // Anchored Popover Host (Launcher / Dashboard / Search Results / Notification Toast)
-    PopoverHost {
-        shellState: stateObj
+    Loader {
+        id: popoverHostLoader
+        active: !stateObj.blatantUiSuspended
+        sourceComponent: PopoverHost {
+            shellState: stateObj
+        }
     }
 
     // Reusable Monochrome Modal Overlay (lazy-loaded on first use)
@@ -2434,6 +2513,7 @@ ShellRoot {
         id: modalOverlayLoader
         active: false
         function open() {
+            if (stateObj.blatantUiSuspended) return;
             active = true;
             if (source.toString() === "") setSource("components/ModalOverlay.qml", { shellState: stateObj });
         }
@@ -2445,6 +2525,7 @@ ShellRoot {
         id: detachedAppLoader
         active: false
         function open() {
+            if (stateObj.blatantUiSuspended) return;
             active = true;
             if (source.toString() === "") setSource("components/DetachedAppWindow.qml", { shellState: stateObj });
         }
@@ -2521,7 +2602,7 @@ ShellRoot {
     Loader {
         id: cursorOverlayLoader
         property bool penOverlayKeepAlive: CursorService.penCursorActive
-        active: ((CursorService.motionBlur && !Theme.reduceMotion) || CursorService.penCursorActive || penOverlayKeepAlive) && CompositorService.isHyprland && !LockService.locked
+        active: ((CursorService.motionBlur && !Theme.reduceMotion) || CursorService.penCursorActive || penOverlayKeepAlive) && CompositorService.isHyprland && !LockService.locked && !stateObj.blatantUiSuspended
         source: "components/CursorMotionOverlay.qml"
     }
 
@@ -2595,6 +2676,10 @@ ShellRoot {
 
         function lock(): void {
             LockService.lock();
+        }
+
+        function setBlatantUiSuspended(suspended: bool): void {
+            stateObj.setBlatantUiSuspended(suspended);
         }
 
         function toggleLauncher(): void {
