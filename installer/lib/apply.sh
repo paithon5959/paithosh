@@ -493,11 +493,11 @@ if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_C
         echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
     else
         echo "[paithosh] Resetting local changes to check out release tag $LATEST_RELEASE_TAG..."
-        git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null || true
+        git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target 2>/dev/null || true
         git -C "$REPO_ROOT" reset --hard --quiet 2>/dev/null || true
         if git -C "$REPO_ROOT" checkout --force --detach --quiet "$LATEST_RELEASE_TAG" \
             && git -C "$REPO_ROOT" reset --hard --quiet "$LATEST_RELEASE_TAG" \
-            && git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null; then
+            && git -C "$REPO_ROOT" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target 2>/dev/null; then
             echo "[paithosh] Checked out release tag $LATEST_RELEASE_TAG"
         else
             echo "[paithosh] Warning: could not check out release tag $LATEST_RELEASE_TAG" >&2

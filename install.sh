@@ -186,11 +186,11 @@ bootstrap_and_reexec() {
                     [[ -d "${git_dir}/rebase-merge" || -d "${git_dir}/rebase-apply" ]] && { git -C "$target_dir" rebase --abort >/dev/null 2>&1 || rm -rf "${git_dir}/rebase-merge" "${git_dir}/rebase-apply"; }
                     [[ -f "${git_dir}/MERGE_HEAD" ]] && { git -C "$target_dir" merge --abort >/dev/null 2>&1 || rm -f "${git_dir}/MERGE_HEAD" "${git_dir}/MERGE_MSG" "${git_dir}/MERGE_MODE"; }
                     [[ -f "${git_dir}/CHERRY_PICK_HEAD" ]] && { git -C "$target_dir" cherry-pick --abort >/dev/null 2>&1 || rm -f "${git_dir}/CHERRY_PICK_HEAD"; }
-                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target 2>/dev/null || true
                     git -C "$target_dir" reset --hard --quiet 2>/dev/null || true
                     git -C "$target_dir" checkout --force -B "$repo_branch" "origin/$repo_branch" --quiet
                     git -C "$target_dir" reset --hard --quiet "origin/$repo_branch"
-                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+                    git -C "$target_dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target 2>/dev/null || true
                 fi
             else
                 echo "[paithosh] Warning: could not fetch updates for $target_dir; using existing checkout." >&2
@@ -232,8 +232,7 @@ bootstrap_and_reexec() {
 }
 
 can_run_gui() {
-    [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 1
-    [[ "${XDG_CURRENT_DESKTOP:-}" != *[Gg][Nn][Oo][Mm][Ee]* ]] || return 1
+    [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]] || return 1
     return 0
 }
 
@@ -268,67 +267,77 @@ ensure_python3() {
     esac
 }
 
-ensure_quickshell() {
-    if command -v qs >/dev/null 2>&1 || command -v quickshell >/dev/null 2>&1; then
+has_c_linker() {
+    local l
+    for l in cc gcc clang; do
+        command -v "$l" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
+rustc_meets_msrv() {
+    command -v rustc >/dev/null 2>&1 || return 1
+    local ver semver maj min
+    ver="$(rustc --version 2>/dev/null | head -n1 || true)"
+    semver="$(printf '%s' "$ver" | grep -oE '[0-9]+\.[0-9]+' | head -n1 || true)"
+    [[ -n "$semver" ]] || return 0
+    maj=$((10#${semver%%.*}))
+    min=$((10#${semver#*.}))
+    [[ "$maj" -gt 1 || ( "$maj" -eq 1 && "$min" -ge 88 ) ]]
+}
+
+ensure_rust_toolchain() {
+    if [[ -n "${HOME:-}" && -d "${HOME}/.cargo/bin" && ":${PATH}:" != *":${HOME}/.cargo/bin:"* ]]; then
+        export PATH="${HOME}/.cargo/bin:${PATH}"
+    fi
+    if command -v cargo >/dev/null 2>&1 && rustc_meets_msrv && has_c_linker; then
         return 0
     fi
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Quickshell (qs) is not installed; skipping package install in dry-run." >&2
+        echo "[dry-run] Rust >= 1.88 (cargo) or C linker is missing; skipping toolchain install in dry-run." >&2
         return 1
     fi
 
-    echo "[paithosh] Quickshell (qs) is needed for the GUI installer."
+    echo "[paithosh] Rust (cargo >= 1.88) and a C linker are needed to build the GUI installer (also required core dependencies)."
     echo "[paithosh] Detected: $PRETTY_NAME ($PKG_MGR)"
-    if ! prompt_yn "Install Quickshell now? [Y/n]: "; then
+    if ! prompt_yn "Install Rust toolchain & C linker now? [Y/n]: "; then
         return 1
     fi
 
     case "$PKG_MGR" in
-        pacman)
-            echo "[paithosh] Trying quickshell via pacman (install paru/yay for quickshell-git if unavailable)..."
-            pacman_install quickshell || return 1
-            ;;
-        paru|yay)
-            if [[ "$EUID" -eq 0 ]]; then
-                echo "[paithosh] Warning: AUR helper '$PKG_MGR' cannot run as root. Install quickshell-git as a non-root user." >&2
-                return 1
-            fi
-            local -a aur_args=(-S --needed --noconfirm --sudoloop)
-            if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null 2>&1; then
-                aur_args=(-Syu --needed --noconfirm --sudoloop)
-            fi
-            local qs_pkg="quickshell-git"
-            if pacman -Si quickshell >/dev/null 2>&1; then
-                qs_pkg="quickshell"
-            fi
-            if [[ ! -t 0 ]] && can_open_tty; then
-                "$PKG_MGR" "${aur_args[@]}" "$qs_pkg" </dev/tty || return 1
-            else
-                "$PKG_MGR" "${aur_args[@]}" "$qs_pkg" || return 1
-            fi
+        pacman|paru|yay)
+            pacman_install rust gcc || return 1
             ;;
         dnf|dnf5)
-            if ! fedora_hypr_copr_enabled; then
-                echo "[paithosh] Enabling Fedora COPR lionheartp/Hyprland..."
-                run_priv sh -c 'mgr="$1"; "$mgr" copr enable -y lionheartp/Hyprland && exec "$mgr" install -y quickshell' _ "$PKG_MGR" || return 1
-            else
-                run_priv "$PKG_MGR" install -y quickshell || return 1
-            fi
+            run_priv "$PKG_MGR" install -y cargo gcc || return 1
             ;;
         apt)
-            echo "[paithosh] Quickshell is not in official Debian/Ubuntu apt repos (see https://quickshell.org)."
-            return 1
+            run_priv env DEBIAN_FRONTEND=noninteractive apt-get update || return 1
+            run_priv env DEBIAN_FRONTEND=noninteractive apt-get install -y cargo build-essential || return 1
             ;;
         *)
-            echo "[paithosh] Unsupported package manager '$PKG_MGR'. Please install Quickshell manually."
+            echo "[paithosh] Unsupported package manager '$PKG_MGR'. Please install Rust (>= 1.88) and cc manually." >&2
             return 1
             ;;
     esac
 
-    if ! command -v qs >/dev/null 2>&1 && ! command -v quickshell >/dev/null 2>&1; then
-        echo "[paithosh] Warning: Quickshell installation completed but 'qs' binary was not found." >&2
+    if ! command -v cargo >/dev/null 2>&1 || ! has_c_linker; then
+        echo "[paithosh] Warning: Rust toolchain or C linker still missing after installation." >&2
         return 1
     fi
+    if ! rustc_meets_msrv; then
+        echo "[paithosh] Warning: Installed rustc is older than 1.88 (required for edition 2024)." >&2
+        return 1
+    fi
+    return 0
+}
+
+ensure_installer_gui() {
+    ensure_rust_toolchain || return 1
+    local gui_bin="$SCRIPT_DIR/installer/gui/target/release/paithosh-installer"
+    echo "[paithosh] Preparing native Rust GUI installer..."
+    bash "$SCRIPT_DIR/installer/lib/build-native.sh" --repo-root "$SCRIPT_DIR" --target installer --quiet-ok || return 1
+    [[ -x "$gui_bin" ]]
 }
 
 main() {
@@ -355,7 +364,7 @@ main() {
 Usage: ./install.sh [--gui|--cli] [--dry-run] [--dir <path>]
   curl -fsSL https://raw.githubusercontent.com/paithon5959/paithosh/master/install.sh | bash
 
-  --gui         Force Quickshell Wayland GUI installer
+  --gui         Force native Rust GUI installer (Wayland / X11)
   --cli         Force TTY CLI installer
   --dry-run     Simulate installation without modifying the system
   --dir <path>  Clone/update Paithosh in <path> instead of ~/.local/share/paithosh
@@ -401,16 +410,16 @@ EOF
     RUN_GUI="false"
     if [[ "$MODE" == "gui" ]]; then
         if ! can_run_gui; then
-            echo "[paithosh] Error: GUI installer requires a wlroots/KDE Wayland session (wlr-layer-shell)." >&2
+            echo "[paithosh] Error: GUI installer requires a Wayland or X11 display session." >&2
             exit 1
         fi
-        if ! ensure_quickshell; then
-            echo "[paithosh] Cannot launch GUI without Quickshell." >&2
+        if ! ensure_installer_gui; then
+            echo "[paithosh] Cannot build/launch native Rust GUI installer." >&2
             exit 1
         fi
         RUN_GUI="true"
     elif [[ "$MODE" == "auto" ]] && can_run_gui; then
-        if ensure_quickshell; then
+        if ensure_installer_gui; then
             RUN_GUI="true"
         else
             echo "[paithosh] Falling back to CLI Installer..."
@@ -418,13 +427,12 @@ EOF
     fi
 
     if [[ "$RUN_GUI" == "true" ]]; then
-        echo "[paithosh] Wayland session detected — launching Paithosh GUI Installer..."
-        local qs_bin="qs"
-        command -v qs >/dev/null 2>&1 || qs_bin="quickshell"
-        GUI_ENV=("QS_DISABLE_FILE_WATCHER=1" "QS_NO_RELOAD_POPUP=1")
-        [[ "$DRY_RUN" == "true" || "${PAITHOSH_INSTALLER_DRY_RUN:-0}" == "1" ]] && GUI_ENV+=("PAITHOSH_INSTALLER_DRY_RUN=1")
+        echo "[paithosh] Display session detected — launching Paithosh Rust GUI Installer..."
+        local gui_bin="$SCRIPT_DIR/installer/gui/target/release/paithosh-installer"
+        local -a GUI_ARGS=("--repo-root" "$SCRIPT_DIR")
+        [[ "$DRY_RUN" == "true" || "${PAITHOSH_INSTALLER_DRY_RUN:-0}" == "1" ]] && GUI_ARGS+=("--dry-run")
         local rc=0
-        env "${GUI_ENV[@]}" "$qs_bin" -p "$SCRIPT_DIR/shell/InstallerWindow.qml" || rc=$?
+        "$gui_bin" "${GUI_ARGS[@]}" || rc=$?
         if [[ "$rc" -eq 0 ]]; then
             exit 0
         fi

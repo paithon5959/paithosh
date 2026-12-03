@@ -29,9 +29,9 @@ while [[ $# -gt 0 ]]; do
         --target)
             require_arg $# "${2:-}" "$1"
             case "$2" in
-                paithosh|paisho|all) TARGET="$2" ;;
+                paithosh|paisho|installer|all) TARGET="$2" ;;
                 *)
-                    echo "[paithosh] Invalid target '$2' (expected: paithosh | paisho | all)" >&2
+                    echo "[paithosh] Invalid target '$2' (expected: paithosh | paisho | installer | all)" >&2
                     exit 2
                     ;;
             esac
@@ -56,7 +56,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             cat <<'EOF'
-Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|all] [--status-json] [--stage-range start:end] [--force] [--quiet-ok]
+Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|installer|all] [--status-json] [--stage-range start:end] [--force] [--quiet-ok]
 EOF
             exit 0
             ;;
@@ -504,6 +504,10 @@ run_cargo_for_crate() {
 ensure_local_symlink() {
     local bin_path="$1"
     local bin_name="$2"
+    if [[ "$bin_name" == "paithosh-installer" ]]; then
+        chmod +x "$bin_path"
+        return 0
+    fi
     local local_bin="${HOME:-/tmp}/.local/bin"
     mkdir -p "$local_bin"
     chmod +x "$bin_path"
@@ -630,6 +634,8 @@ fi
 
 if [[ "$TARGET" == "paithosh" ]]; then
     build_one_crate "backend" "paithosh" "core backend" "$S_PAITHOSH" "$E_PAITHOSH"
+elif [[ "$TARGET" == "installer" ]]; then
+    build_one_crate "installer/gui" "paithosh-installer" "GUI installer" "$S_PAITHOSH" "$E_PAITHOSH"
 elif [[ "$TARGET" == "paisho" ]]; then
     build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
     if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]]; then

@@ -229,9 +229,9 @@ main() {
     hard_reset_to_target() {
         printf 'STAGE|42|Resetting local repository changes...\n'
         abort_in_progress_git_ops
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null || true
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target -e installer/gui/target 2>/dev/null || true
         git -C "$dir" reset --hard --quiet 2>/dev/null || true
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null || true
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target -e installer/gui/target 2>/dev/null || true
         if [[ "$stream" == "release" ]]; then
             git -C "$dir" checkout --force --detach --quiet "$target"
             git -C "$dir" reset --hard --quiet "$target"
@@ -240,7 +240,7 @@ main() {
             git -C "$dir" reset --hard --quiet "$target"
             git -C "$dir" branch --set-upstream-to="$target" "$target_branch" >/dev/null 2>&1 || true
         fi
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target
         local cur_head
         cur_head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
         if [[ "$cur_head" != "$target_commit" ]] || ! git -C "$dir" diff --quiet || ! git -C "$dir" diff --cached --quiet; then

@@ -349,9 +349,10 @@ PY
         bash -s -- --dry-run < "$REPO_ROOT/install.sh")"
     grep -Fq "Installation complete!" <<<"$dryrun_out"
     [[ ! -e "$dryrun_home/.local/share/paithosh" ]]
-    grep -Fq "QS_DISABLE_FILE_WATCHER=1" "$REPO_ROOT/install.sh"
-    grep -Fq "QS_NO_RELOAD_POPUP=1" "$REPO_ROOT/install.sh"
-    echo "  PASS: curl-pipe bootstrap & self-clone verified"
+    diff -u "$REPO_ROOT/install.sh" "$REPO_ROOT/web/install.sh"
+    ! grep -Fq "ensure_quickshell" "$REPO_ROOT/install.sh"
+    bash -c 'source <(sed "/^main \"\$@\"$/d" "$1"); WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=GNOME can_run_gui; WAYLAND_DISPLAY="" DISPLAY=:0 can_run_gui; ! WAYLAND_DISPLAY="" DISPLAY="" can_run_gui' _ "$REPO_ROOT/install.sh"
+    echo "  PASS: curl-pipe bootstrap, self-clone & install.sh startup conditions verified"
 
     echo "[7/7] Checking sync-hypr.sh, --sync-hypr apply, Hyprland Lua config, KeybindService & shell updater..."
     local sync_home="$TMP_HOME/sync-home"
@@ -731,152 +732,11 @@ if shutil.which("luajit") or shutil.which("luac") or shutil.which("lua"):
 PY
     echo "  PASS: sync-hypr.sh, Hyprland Lua verify, KeybindService & shell updater verified"
 
-    echo "[8/8] Checking GUI installer reload suppression & post-install shell launch..."
-    python3 - "$REPO_ROOT/shell/InstallerWindow.qml" "$TMP_HOME" <<'PY'
-import os, re, shutil, stat, subprocess, tempfile, time, sys
-
-qml_path, tmp_home = sys.argv[1:3]
-src = open(qml_path, "r", encoding="utf-8").read()
-
-# 1. Finish button must invoke closeInstaller rather than bare Qt.quit()
-m_finish = re.search(r'text:\s*root\.installExitCode\s*===\s*0[^}]+?onClicked:\s*([^\n]+)', src, re.DOTALL)
-if not m_finish:
-    m_finish = re.search(r'text:\s*"Finish"[^}]+?onClicked:\s*([^\n]+)', src, re.DOTALL)
-assert m_finish, "Could not locate Finish button in InstallerWindow.qml"
-assert "Qt.quit()" not in m_finish.group(1), f"Finish button still calls bare Qt.quit(): {m_finish.group(1)}"
-
-# 2. Must disable Quickshell file watcher & defer release checkout until closeInstaller()
-assert "Quickshell.watchFiles = false" in src, "InstallerWindow.qml must set Quickshell.watchFiles = false"
-assert "--defer-release-checkout" in src, "InstallerWindow.qml must pass --defer-release-checkout to apply.sh"
-
-# 3. Empirical Quickshell file-watcher regression test (if qs binary is installed)
-if shutil.which("qs"):
-    def test_qs_watch(env_extra, qml_extra, expect_reload):
-        td = tempfile.mkdtemp(prefix="qs-watch-check-", dir=tmp_home)
-        target_qml = os.path.join(td, "InstallerWindow.qml")
-        with open(target_qml, "w", encoding="utf-8") as f:
-            f.write(f"""import QtQuick
-import Quickshell
-ShellRoot {{
-    Component.onCompleted: {{
-        {qml_extra}
-    }}
-}}
-""")
-        env = os.environ.copy()
-        env["QT_QPA_PLATFORM"] = "offscreen"
-        env.update(env_extra)
-        proc = subprocess.Popen(
-            ["qs", "--no-color", "-p", target_qml],
-            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-        )
-        time.sleep(0.8)
-        with open(target_qml, "a", encoding="utf-8") as f:
-            f.write("\n// touched during install\n")
-        time.sleep(0.9)
-        proc.terminate()
-        out, _ = proc.communicate(timeout=4)
-        reloaded = "Reloading configuration" in out
-        assert reloaded == expect_reload, f"Unexpected watch reload state (expect={expect_reload}):\n{out}"
-
-    test_qs_watch({}, "", True)
-    test_qs_watch({"QS_DISABLE_FILE_WATCHER": "1"}, "", False)
-    test_qs_watch({}, "Quickshell.watchFiles = false;", False)
-
-# 4. Must define detached post-install launcher guarded by !isDryRun and installExitCode === 0
-m_fn = re.search(r'function\s+closeInstaller\s*\(\s*\)\s*\{.*?\n    \}', src, re.DOTALL)
-assert m_fn, "Missing closeInstaller() helper in InstallerWindow.qml"
-fn_body = m_fn.group(0)
-assert "isDryRun" in fn_body, "closeInstaller() must not launch shell in dry-run mode"
-assert "installDone" in fn_body and "installExitCode === 0" in fn_body, "closeInstaller() must only launch shell on successful install"
-assert "Quickshell.execDetached" in fn_body and "setsid" in fn_body, "closeInstaller() must spawn detached setsid launcher"
-assert ("[I]nstallerWindow" in fn_body or "InstallerWindow" in fn_body), "Launcher must wait for InstallerWindow.qml to exit cleanly before pkill"
-assert "QS_NO_RELOAD_POPUP=1" in fn_body and "qs -d -p" in fn_body, "Launcher must start qs -d -p with QS_NO_RELOAD_POPUP=1"
-assert "hyprctl reload" in fn_body, "Launcher must reload Hyprland when config was synced"
-assert "!root.loadingAudit && root.auditError === \"\"" in src, "InstallerWindow must block Next/Install during audit or audit error"
-assert "_appendPkgTokens" in src and "modelData.id" in src, "InstallerWindow must key selectedPkgs by p.id and split multi-token packages"
-
-# 5. Extract the sh -c payload and execute it with mock binaries
-m_sh = re.search(r'"setsid",\s*"-f",\s*"sh",\s*"-c",\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+),', fn_body, re.DOTALL)
-assert m_sh, "Could not extract sh -c script from closeInstaller()"
-parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m_sh.group(1))
-sh_script = "".join(bytes(p, "utf-8").decode("unicode_escape") for p in parts)
-assert 'pgrep -u "$uid"' in sh_script and 'pkill -u "$uid"' in sh_script, "closeInstaller() must scope pgrep/pkill to current UID"
-
-mock_bin = os.path.join(tmp_home, "mock-launch-bin")
-os.makedirs(mock_bin, exist_ok=True)
-log_file = os.path.join(tmp_home, "launch-trace.log")
-
-def write_stub(name, body):
-    p = os.path.join(mock_bin, name)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write("#!/usr/bin/env bash\n" + body + "\n")
-    os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-write_stub("pgrep", "exit 1")
-write_stub("pkill", f'echo "pkill:$*" >> "{log_file}"; exit 0')
-write_stub("hyprctl", f'echo "hyprctl:$*" >> "{log_file}"')
-write_stub("qs", f'echo "qs:NO_POPUP=${{QS_NO_RELOAD_POPUP:-}}:$*" >> "{log_file}"')
-
-launch_home = os.path.join(tmp_home, "launch-home")
-os.makedirs(os.path.join(launch_home, ".config"), exist_ok=True)
-base_env = os.environ.copy()
-base_env["HOME"] = launch_home
-base_env["XDG_CONFIG_HOME"] = os.path.join(launch_home, ".config")
-base_env["PATH"] = mock_bin + ":" + base_env.get("PATH", "")
-
-# Case A: sync_hypr=1, stream=main in Hyprland session -> pkill then hyprctl reload then qs -d -p
-env_a = base_env.copy()
-env_a["HYPRLAND_INSTANCE_SIGNATURE"] = "test-sig"
-subprocess.run(["sh", "-c", sh_script, "_", "/fake/paithosh/shell", "1", "/fake/paithosh", "main", "1"], env=env_a, check=True)
-trace_a = open(log_file, encoding="utf-8").read().splitlines()
-assert trace_a[-2:] == [
-    "hyprctl:reload",
-    "qs:NO_POPUP=1:-d -p /fake/paithosh/shell",
-], f"Unexpected launch trace with sync_hypr=1: {trace_a}"
-assert any(line.startswith("pkill:") for line in trace_a[:-2]), f"Expected pkill before hyprctl/qs: {trace_a}"
-
-# Case B: sync_hypr=0, stream=main -> pkill then qs -d -p without hyprctl reload
-os.remove(log_file)
-subprocess.run(["sh", "-c", sh_script, "_", "/fake/paithosh/shell", "0", "/fake/paithosh", "main", "1"], env=env_a, check=True)
-trace_b = open(log_file, encoding="utf-8").read().splitlines()
-assert trace_b[-1] == "qs:NO_POPUP=1:-d -p /fake/paithosh/shell", f"Unexpected launch trace with sync_hypr=0: {trace_b}"
-assert not any(line.startswith("hyprctl:") for line in trace_b), f"Unexpected hyprctl reload when sync_hypr=0: {trace_b}"
-assert any(line.startswith("pkill:") for line in trace_b[:-1]), f"Expected pkill before qs: {trace_b}"
-
-# Case C: sync_hypr=1, stream=release -> pkill BEFORE git checkout v1.0, then sync-hypr.sh, then hyprctl reload, then qs -d -p
-os.remove(log_file)
-rel_repo = os.path.join(tmp_home, "case-c-repo")
-os.makedirs(os.path.join(rel_repo, "defaults", "hypr", "config"), exist_ok=True)
-os.makedirs(os.path.join(rel_repo, "installer", "lib"), exist_ok=True)
-os.makedirs(os.path.join(rel_repo, "shell"), exist_ok=True)
-with open(os.path.join(rel_repo, "defaults", "hypr", "test.lua"), "w", encoding="utf-8") as f:
-    f.write("-- v1.0\n")
-with open(os.path.join(rel_repo, "installer", "lib", "sync-hypr.sh"), "w", encoding="utf-8") as f:
-    f.write(f'#!/usr/bin/env bash\necho "sync-hypr:$*" >> "{log_file}"\n')
-subprocess.run(["git", "-C", rel_repo, "init", "-q"], check=True)
-subprocess.run(["git", "-C", rel_repo, "config", "user.email", "test@example.com"], check=True)
-subprocess.run(["git", "-C", rel_repo, "config", "user.name", "Test"], check=True)
-subprocess.run(["git", "-C", rel_repo, "add", "."], check=True)
-subprocess.run(["git", "-C", rel_repo, "commit", "-q", "-m", "v1"], check=True)
-subprocess.run(["git", "-C", rel_repo, "tag", "v1.0"], check=True)
-with open(os.path.join(rel_repo, "defaults", "hypr", "test.lua"), "w", encoding="utf-8") as f:
-    f.write("-- master\n")
-subprocess.run(["git", "-C", rel_repo, "add", "."], check=True)
-subprocess.run(["git", "-C", rel_repo, "commit", "-q", "-m", "master"], check=True)
-
-subprocess.run(["sh", "-c", sh_script, "_", os.path.join(rel_repo, "shell"), "1", rel_repo, "release", "0"], env=env_a, check=True)
-checked_tag = subprocess.check_output(["git", "-C", rel_repo, "describe", "--tags", "--exact-match", "HEAD"], text=True).strip()
-assert checked_tag == "v1.0", f"Expected closeInstaller() to checkout v1.0, got {checked_tag}"
-trace_c = open(log_file, encoding="utf-8").read().splitlines()
-pkill_idxs = [i for i, l in enumerate(trace_c) if l.startswith("pkill:")]
-sync_idxs = [i for i, l in enumerate(trace_c) if l.startswith("sync-hypr:")]
-hypr_idxs = [i for i, l in enumerate(trace_c) if l == "hyprctl:reload"]
-qs_idxs = [i for i, l in enumerate(trace_c) if l == f"qs:NO_POPUP=1:-d -p {os.path.join(rel_repo, 'shell')}"]
-assert pkill_idxs and sync_idxs and hypr_idxs and qs_idxs, f"Missing expected trace steps in Case C: {trace_c}"
-assert max(pkill_idxs) < sync_idxs[0] < hypr_idxs[0] < qs_idxs[0], f"Wrong execution order in Case C: {trace_c}"
-PY
-    echo "  PASS: GUI installer post-install shell launch verified"
+    echo "[8/8] Checking pure-Rust GUI installer unit tests, parity & build cache..."
+    cargo test --manifest-path "$REPO_ROOT/installer/gui/Cargo.toml" >/dev/null
+    bash "$REPO_ROOT/installer/lib/build-native.sh" --repo-root "$REPO_ROOT" --target installer --quiet-ok
+    python3 "$REPO_ROOT/tests/backend/test_installer_parity.py" >/dev/null
+    echo "  PASS: pure-Rust GUI installer tests, parity & build cache verified"
 
     echo "ALL INSTALLER CHECKS PASSED"
 }
@@ -912,6 +772,7 @@ if [[ "$MODE" == "cli" || ( -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ) ]];
     exit 0
 fi
 
-echo "[test] Launching GUI dry-run (os=${MOCK_OS:-real}, no-hypr=$NO_HYPR)..."
+echo "[test] Launching pure-Rust GUI dry-run (os=${MOCK_OS:-real}, no-hypr=$NO_HYPR)..."
 echo "[test] Press Esc or Close anytime to exit."
-exec env "${ENV_ARGS[@]}" qs -p "$REPO_ROOT/shell/InstallerWindow.qml"
+bash "$REPO_ROOT/installer/lib/build-native.sh" --repo-root "$REPO_ROOT" --target installer --quiet-ok
+exec env "${ENV_ARGS[@]}" "$REPO_ROOT/installer/gui/target/release/paithosh-installer" --repo-root "$REPO_ROOT" --dry-run
