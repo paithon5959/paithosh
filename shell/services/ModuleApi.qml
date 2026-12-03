@@ -269,6 +269,8 @@ Singleton {
         const k = String(kind || "notify").toLowerCase();
         if (k === "done" || k === "success") {
             SoundService.playTransferDone();
+        } else if (k === "bell" || k === "alarm" || k === "reminder") {
+            SoundService.playTaskBell();
         } else {
             SoundService.playNotify();
         }

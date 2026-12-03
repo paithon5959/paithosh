@@ -255,7 +255,7 @@ Scope {
                         root.alarmActive = true;
                         alarmTimer.restart();
                         if (typeof root.api.playSound === "function") {
-                            root.api.playSound("notify");
+                            root.api.playSound("bell");
                         }
                         if (typeof root.api.notify === "function") {
                             root.api.notify("Tasks", "Task Reminder", copy.title + " (" + copy.time + ")");
@@ -326,12 +326,12 @@ Scope {
 
     Timer {
         id: alarmTimer
-        interval: 2500
+        interval: 1200
         repeat: true
         running: root.alarmActive
         onTriggered: {
             if (root.api && typeof root.api.playSound === "function") {
-                root.api.playSound("notify");
+                root.api.playSound("bell");
             }
         }
     }

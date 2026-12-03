@@ -796,6 +796,7 @@ Singleton {
     function playRecordStart() { play("record-start.wav", 0.9); }
     function playRecordStop() { play("record-stop.wav", 0.9); }
     function playNotify() { play("notify-gentle.wav", 0.85); }
+    function playTaskBell() { play("task-bell.wav", 0.85, true); }
     function playInstallerSplash() { play("icon-pop.wav", 0.80, false); }
     function playInstallerStep() { play("installer-step.wav", 0.65, false); }
     function playInstallerStart() { play("installer-start.wav", 0.85, false); }
