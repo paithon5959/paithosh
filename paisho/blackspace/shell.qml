@@ -60,9 +60,15 @@ ShellRoot {
         }
     }
 
+    function waylandClientEnv() {
+        return "unset DISPLAY HYPRLAND_INSTANCE_SIGNATURE; " +
+            "export MOZ_ENABLE_WAYLAND=1 OZONE_PLATFORM=wayland ELECTRON_OZONE_PLATFORM_HINT=auto QT_QPA_PLATFORM=wayland GDK_BACKEND=wayland; ";
+    }
+
     function openTerminal() {
         Quickshell.execDetached([
             "sh", "-c",
+            waylandClientEnv() +
             "for t in \"${TERMINAL:-}\" kitty konsole foot alacritty ghostty wezterm xterm; do " +
             "  [ -n \"$t\" ] && command -v \"$t\" >/dev/null 2>&1 && exec \"$t\"; " +
             "done"
@@ -72,10 +78,26 @@ ShellRoot {
     function openBrowser() {
         Quickshell.execDetached([
             "sh", "-c",
-            "if command -v xdg-open >/dev/null 2>&1; then exec xdg-open https://; fi; " +
-            "for b in brave brave-browser firefox zen-browser chromium google-chrome; do " +
-            "  command -v \"$b\" >/dev/null 2>&1 && exec \"$b\"; " +
-            "done"
+            waylandClientEnv() +
+            "for b in firefox zen-browser brave brave-browser chromium google-chrome; do " +
+            "  if command -v \"$b\" >/dev/null 2>&1; then " +
+            "    case \"$b\" in " +
+            "      brave*|chromium|google-chrome) exec \"$b\" --ozone-platform=wayland ;; " +
+            "      *) exec \"$b\" ;; " +
+            "    esac; " +
+            "  fi; " +
+            "done; " +
+            "if command -v flatpak >/dev/null 2>&1; then " +
+            "  for id in com.brave.Browser org.mozilla.firefox app.zen_browser.zen org.chromium.Chromium com.google.Chrome io.gitlab.librewolf-community; do " +
+            "    if flatpak info \"$id\" >/dev/null 2>&1; then " +
+            "      case \"$id\" in " +
+            "        com.brave.Browser|org.chromium.Chromium|com.google.Chrome) exec flatpak run --socket=wayland \"$id\" --ozone-platform=wayland ;; " +
+            "        *) exec flatpak run --socket=wayland \"$id\" ;; " +
+            "      esac; " +
+            "    fi; " +
+            "  done; " +
+            "fi; " +
+            "command -v xdg-open >/dev/null 2>&1 && exec xdg-open https://"
         ]);
     }
 

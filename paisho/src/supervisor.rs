@@ -303,21 +303,55 @@ fn tty_emergency_shell(incident_file: Option<&Path>, title: &str, detail: &str) 
     }
 }
 
+fn run_blackspace_on_builtin_compositor(
+    paths: &Paths,
+    qs_bin: &Path,
+    inc_path: &Path,
+    force_winit: bool,
+) -> Result<bool, String> {
+    let mut comp = start_builtin_blackspace_compositor(paths, force_winit)?;
+    let mut bs_child = match spawn_blackspace(
+        qs_bin,
+        paths,
+        "fallback",
+        inc_path,
+        &comp.wayland_display,
+        None,
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            comp.stop();
+            return Err(format!("Failed to spawn Blackspace Quickshell: {e}"));
+        }
+    };
+
+    loop {
+        if let Ok(Some(_)) = bs_child.try_wait() {
+            comp.stop();
+            break;
+        }
+        if let Ok(Some(_)) = comp.child.try_wait() {
+            let _ = bs_child.kill();
+            let _ = bs_child.wait();
+            break;
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
+
+    Ok(take_retry_marker(paths))
+}
+
 fn enter_blackspace_with_temp_display(
     paths: &Paths,
     qs_bin: &Path,
     mut report: IncidentReport,
 ) -> bool {
-    report.compositor = "Blackspace Compositor (QtWayland)".to_string();
+    report.compositor = "paisho-compositor (Smithay)".to_string();
     let inc_path = write_incident(paths, &report).unwrap_or_else(|_| incident_path(paths));
     clear_retry_marker(paths);
-    crate::audio::enter_blackspace_audio_async(&paths.cache_dir);
 
-    match start_builtin_blackspace_compositor(qs_bin, paths, &inc_path) {
-        Ok(mut comp) => {
-            let _ = comp.child.wait();
-            take_retry_marker(paths)
-        }
+    match run_blackspace_on_builtin_compositor(paths, qs_bin, &inc_path, false) {
+        Ok(retry) => retry,
         Err(builtin_err) => {
             report.log = format!(
                 "{}\n\nBuilt-in Blackspace compositor error:\n{builtin_err}",
@@ -876,25 +910,20 @@ pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&
         .unwrap_or_else(|| incident_path(paths));
 
     if mode == "compositor" {
-        if !preflight.blackspace_compositor_qml_ok {
+        if preflight.blackspace_compositor_bin.is_none() {
             eprintln!(
-                "[paisho] Missing Blackspace compositor entrypoint at {}",
-                paths.blackspace_dir.join("compositor.qml").display()
+                "[paisho] paisho-compositor binary not found (build paisho/compositor or install to PATH)."
             );
             return 1;
         }
         clear_retry_marker(paths);
-        return match start_builtin_blackspace_compositor(&qs_bin, paths, &inc) {
-            Ok(mut comp) => match comp.child.wait() {
-                Ok(status) => {
-                    if take_retry_marker(paths) {
-                        EXIT_RETRY_NORMAL
-                    } else {
-                        status.code().unwrap_or(0)
-                    }
-                }
-                Err(_) => 1,
-            },
+        let has_outer_display = env::var_os("WAYLAND_DISPLAY")
+            .filter(|v| !v.is_empty())
+            .is_some()
+            || env::var_os("DISPLAY").filter(|v| !v.is_empty()).is_some();
+        return match run_blackspace_on_builtin_compositor(paths, &qs_bin, &inc, has_outer_display) {
+            Ok(true) => EXIT_RETRY_NORMAL,
+            Ok(false) => 0,
             Err(e) => {
                 eprintln!("[paisho] Failed to start Blackspace compositor: {e}");
                 1

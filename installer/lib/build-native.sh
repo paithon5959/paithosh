@@ -632,7 +632,13 @@ if [[ "$TARGET" == "paithosh" ]]; then
     build_one_crate "backend" "paithosh" "core backend" "$S_PAITHOSH" "$E_PAITHOSH"
 elif [[ "$TARGET" == "paisho" ]]; then
     build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
+    if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]]; then
+        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$S_PAISHO" "$E_PAISHO"
+    fi
 else
     build_one_crate "backend" "paithosh" "core backend" "$S_PAITHOSH" "$E_PAITHOSH"
     build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
+    if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]]; then
+        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$S_PAISHO" "$E_PAISHO"
+    fi
 fi

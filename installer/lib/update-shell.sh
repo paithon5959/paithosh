@@ -229,9 +229,9 @@ main() {
     hard_reset_to_target() {
         printf 'STAGE|42|Resetting local repository changes...\n'
         abort_in_progress_git_ops
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null || true
         git -C "$dir" reset --hard --quiet 2>/dev/null || true
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target 2>/dev/null || true
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target 2>/dev/null || true
         if [[ "$stream" == "release" ]]; then
             git -C "$dir" checkout --force --detach --quiet "$target"
             git -C "$dir" reset --hard --quiet "$target"
@@ -240,7 +240,7 @@ main() {
             git -C "$dir" reset --hard --quiet "$target"
             git -C "$dir" branch --set-upstream-to="$target" "$target_branch" >/dev/null 2>&1 || true
         fi
-        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target
+        git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target
         local cur_head
         cur_head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
         if [[ "$cur_head" != "$target_commit" ]] || ! git -C "$dir" diff --quiet || ! git -C "$dir" diff --cached --quiet; then
@@ -408,14 +408,16 @@ if pending_deps:
 PY
     fi
 
-    # Combined single privileged sync: SDDM theme + /usr/local/bin/paisho + /usr/local/bin/paithosh symlink
+    # Combined single privileged sync: SDDM theme + /usr/local/bin/{paisho,paisho-compositor} + /usr/local/bin/paithosh symlink
     local sys_bin_dir="${PAITHOSH_SYS_BIN_DIR:-/usr/local/bin}"
     local sddm_dir="${PAITHOSH_SDDM_SYS_DIR:-/usr/share/sddm/themes/paithosh}"
     local pbin="${dir}/paisho/target/release/paisho"
+    local cbin="${dir}/paisho/compositor/target/release/paisho-compositor"
     local sys_paisho="${sys_bin_dir}/paisho"
+    local sys_comp="${sys_bin_dir}/paisho-compositor"
     local sys_paithosh="${sys_bin_dir}/paithosh"
 
-    local need_sddm=0 need_sys_paisho=0 need_sys_paithosh=0
+    local need_sddm=0 need_sys_paisho=0 need_sys_comp=0 need_sys_paithosh=0
     if [[ -d "${dir}/sddm/paithosh" && -d "$sddm_dir" ]]; then
         if ! diff -rq -x PreviewHarness.qml -x theme.conf "${dir}/sddm/paithosh" "$sddm_dir" >/dev/null 2>&1; then
             need_sddm=1
@@ -425,6 +427,9 @@ PY
         if ! cmp -s "$pbin" "$sys_paisho" 2>/dev/null; then
             need_sys_paisho=1
         fi
+    fi
+    if [[ -x "$cbin" ]] && ! cmp -s "$cbin" "$sys_comp" 2>/dev/null; then
+        need_sys_comp=1
     fi
     if [[ -x "$bbin" && ( -e "$sys_paithosh" || -L "$sys_paithosh" ) ]]; then
         if [[ ! -L "$sys_paithosh" ]]; then
@@ -439,12 +444,13 @@ PY
         fi
     fi
 
-    if [[ "$need_sddm" -eq 1 || "$need_sys_paisho" -eq 1 || "$need_sys_paithosh" -eq 1 ]]; then
+    if [[ "$need_sddm" -eq 1 || "$need_sys_paisho" -eq 1 || "$need_sys_comp" -eq 1 || "$need_sys_paithosh" -eq 1 ]]; then
         local sys_script='
 set -eu
 need_sddm="$1"; sddm_src="$2"; sddm_dst="$3"; target_user="$4"
 need_paisho="$5"; pbin="$6"; sys_paisho="$7"
 need_paithosh="$8"; bbin="$9"; sys_paithosh="${10}"
+need_comp="${11}"; cbin="${12}"; sys_comp="${13}"
 if [ "$need_sddm" = "1" ]; then
     cp -r "$sddm_src/." "$sddm_dst/"
     rm -f "$sddm_dst/PreviewHarness.qml"
@@ -458,6 +464,11 @@ if [ "$need_paisho" = "1" ]; then
     install -Dm755 "$pbin" "$sys_paisho"
     if command -v restorecon >/dev/null 2>&1; then restorecon "$sys_paisho" || true; fi
 fi
+if [ "$need_comp" = "1" ]; then
+    rm -f "$sys_comp"
+    install -Dm755 "$cbin" "$sys_comp"
+    if command -v restorecon >/dev/null 2>&1; then restorecon "$sys_comp" || true; fi
+fi
 if [ "$need_paithosh" = "1" ]; then
     mkdir -p "$(dirname "$sys_paithosh")"
     ln -sfn "$bbin" "$sys_paithosh"
@@ -470,17 +481,18 @@ fi
             can_write_directly=1
             [[ "$need_sddm" -eq 1 && ! -w "$sddm_dir" ]] && can_write_directly=0
             [[ "$need_sys_paisho" -eq 1 && ! -w "$sys_bin_dir" ]] && can_write_directly=0
+            [[ "$need_sys_comp" -eq 1 && ! -w "$sys_bin_dir" ]] && can_write_directly=0
             [[ "$need_sys_paithosh" -eq 1 && ! -w "$sys_bin_dir" ]] && can_write_directly=0
         fi
 
         if [[ "$can_write_directly" -eq 1 ]]; then
             printf 'STAGE|93|Syncing system binaries & login theme...\n'
-            if ! sh -c "$sys_script" _ "$need_sddm" "${dir}/sddm/paithosh" "$sddm_dir" "$target_user" "$need_sys_paisho" "$pbin" "$sys_paisho" "$need_sys_paithosh" "$bbin" "$sys_paithosh"; then
+            if ! sh -c "$sys_script" _ "$need_sddm" "${dir}/sddm/paithosh" "$sddm_dir" "$target_user" "$need_sys_paisho" "$pbin" "$sys_paisho" "$need_sys_paithosh" "$bbin" "$sys_paithosh" "$need_sys_comp" "$cbin" "$sys_comp"; then
                 echo "SYS_SYNC_WARN=1"
             fi
         elif command -v pkexec >/dev/null 2>&1 && has_polkit_agent; then
             printf 'STAGE|93|Syncing system binaries & login theme...\n'
-            if ! timeout 45 pkexec sh -c "$sys_script" _ "$need_sddm" "${dir}/sddm/paithosh" "$sddm_dir" "$target_user" "$need_sys_paisho" "$pbin" "$sys_paisho" "$need_sys_paithosh" "$bbin" "$sys_paithosh"; then
+            if ! timeout 45 pkexec sh -c "$sys_script" _ "$need_sddm" "${dir}/sddm/paithosh" "$sddm_dir" "$target_user" "$need_sys_paisho" "$pbin" "$sys_paisho" "$need_sys_paithosh" "$bbin" "$sys_paithosh" "$need_sys_comp" "$cbin" "$sys_comp"; then
                 echo "SYS_SYNC_WARN=1"
             fi
         else

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::env::{Paths, find_in_path};
+use crate::env::{Paths, find_blackspace_compositor, find_in_path};
 
 const MAX_LOG_BYTES: usize = 16 * 1024;
 const F_SETFD: i32 = 2;
@@ -147,6 +147,13 @@ pub struct RunningCompositor {
     pub logs: LogBuffer,
 }
 
+impl RunningCompositor {
+    pub fn stop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 pub fn snapshot_wayland_sockets(runtime_dir: &Path) -> HashSet<String> {
     let mut set = HashSet::new();
     let Ok(entries) = fs::read_dir(runtime_dir) else {
@@ -279,76 +286,84 @@ pub fn start_normal_hyprland(paths: &Paths) -> Result<RunningCompositor, String>
     )
 }
 
-pub fn select_blackspace_qpa(has_wayland: bool, has_x11: bool) -> Option<&'static str> {
-    if !has_wayland && !has_x11 {
-        Some("eglfs")
-    } else {
-        None
+pub fn parse_ready_socket(log: &str) -> Option<String> {
+    for line in log.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("PAISHO_COMPOSITOR_READY=") {
+            let sock = rest.trim();
+            if !sock.is_empty() {
+                return Some(sock.to_string());
+            }
+        }
     }
+    None
 }
 
-pub fn start_builtin_blackspace_compositor(
-    qs_bin: &Path,
+pub fn start_compositor_bin(
+    comp_bin: &Path,
     paths: &Paths,
-    incident_file: &Path,
+    force_winit: bool,
 ) -> Result<RunningCompositor, String> {
-    let comp_qml = paths.blackspace_dir.join("compositor.qml");
-    if !comp_qml.is_file() {
-        return Err(format!(
-            "Built-in Blackspace compositor entrypoint missing at {}",
-            comp_qml.display()
-        ));
-    }
-
     let sock_name = format!("paisho-blackspace-{}", std::process::id());
     let sock_path = paths.runtime_dir.join(&sock_name);
     let _ = fs::remove_file(&sock_path);
 
-    let before_sockets = snapshot_wayland_sockets(&paths.runtime_dir);
     let fallback_log = paths.cache_dir.join("fallback-compositor.log");
-
-    let has_wayland = env::var_os("WAYLAND_DISPLAY")
-        .filter(|v| !v.is_empty())
-        .is_some();
-    let has_x11 = env::var_os("DISPLAY").filter(|v| !v.is_empty()).is_some();
-    let explicit_qpa = env::var_os("QT_QPA_PLATFORM")
-        .filter(|v| !v.is_empty())
-        .is_some();
-
-    let mut cmd = Command::new(qs_bin);
-    cmd.arg("-p")
-        .arg(&comp_qml)
-        .env("PAISHO_MODE", "fallback")
-        .env("PAISHO_INCIDENT_FILE", incident_file)
-        .env("PAISHO_CACHE_DIR", &paths.cache_dir)
-        .env("PAISHO_REPO_ROOT", &paths.repo_root)
-        .env("PAISHO_BS_SOCKET", &sock_name)
-        .env("QS_NO_RELOAD_POPUP", "1")
-        .env("QS_DISABLE_FILE_WATCHER", "1")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    if !explicit_qpa && let Some(qpa) = select_blackspace_qpa(has_wayland, has_x11) {
-        cmd.env("QT_QPA_PLATFORM", qpa)
-            .env("QT_QPA_EGLFS_HIDECURSOR", "0")
-            .env("PAISHO_BS_EGLFS", "1");
+    let mut cmd = Command::new(comp_bin);
+    cmd.args(["--socket", &sock_name]);
+    if force_winit {
+        cmd.arg("--winit");
     }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to spawn Blackspace built-in compositor: {e}"))?;
+        .map_err(|e| format!("Failed to spawn {}: {e}", comp_bin.display()))?;
     let logs = pipe_and_drain(&mut child, Some(&fallback_log));
 
-    wait_for_compositor_socket(
-        "Blackspace Compositor (QtWayland)",
-        child,
-        logs,
-        &paths.runtime_dir,
-        &before_sockets,
-        None,
-        Some(&sock_name),
-        Duration::from_secs(6),
-    )
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        if let Ok(Some(status)) = child.try_wait() {
+            let log_tail = logs.snapshot();
+            return Err(format!(
+                "paisho-compositor exited early ({status})\n{}",
+                log_tail.trim()
+            ));
+        }
+
+        let snap = logs.snapshot();
+        if let Some(ready_sock) = parse_ready_socket(&snap)
+            && paths.runtime_dir.join(&ready_sock).exists()
+        {
+            return Ok(RunningCompositor {
+                name: "paisho-compositor (Smithay)".to_string(),
+                child,
+                wayland_display: ready_sock,
+                hypr_sig: None,
+                logs,
+            });
+        }
+
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let log_tail = logs.snapshot();
+    Err(format!(
+        "paisho-compositor timed out waiting for PAISHO_COMPOSITOR_READY\n{}",
+        log_tail.trim()
+    ))
+}
+
+pub fn start_builtin_blackspace_compositor(
+    paths: &Paths,
+    force_winit: bool,
+) -> Result<RunningCompositor, String> {
+    let comp_bin = find_blackspace_compositor(paths).ok_or_else(|| {
+        "paisho-compositor binary not found in repo target, sibling directory, or PATH".to_string()
+    })?;
+    start_compositor_bin(&comp_bin, paths, force_winit)
 }
 
 pub fn collect_hyprland_crash_log(paths: &Paths, hypr_sig: Option<&str>) -> String {
@@ -469,16 +484,19 @@ mod tests {
     }
 
     #[test]
-    fn test_select_blackspace_qpa_uses_eglfs_only_when_headless() {
-        assert_eq!(select_blackspace_qpa(false, false), Some("eglfs"));
-        assert_eq!(select_blackspace_qpa(true, false), None);
-        assert_eq!(select_blackspace_qpa(false, true), None);
-        assert_eq!(select_blackspace_qpa(true, true), None);
+    fn test_parse_ready_socket_extracts_name_and_ignores_noise() {
+        assert_eq!(parse_ready_socket("loading...\n"), None);
+        assert_eq!(parse_ready_socket("PAISHO_COMPOSITOR_READY=   \n"), None);
+        assert_eq!(
+            parse_ready_socket("warn: minor\nPAISHO_COMPOSITOR_READY=paisho-blackspace-99\n"),
+            Some("paisho-blackspace-99".to_string())
+        );
     }
 
     #[test]
-    fn test_builtin_blackspace_compositor_missing_qml_returns_err() {
+    fn test_builtin_compositor_missing_binary_returns_err() {
         let dir = temp_dir("missing-comp");
+        let non_exist = dir.join("does-not-exist-compositor");
         let paths = Paths {
             repo_root: dir.clone(),
             shell_dir: dir.join("shell"),
@@ -486,14 +504,39 @@ mod tests {
             cache_dir: dir.join("cache"),
             runtime_dir: dir.join("run"),
         };
-        let err = start_builtin_blackspace_compositor(
-            Path::new("/usr/bin/quickshell"),
-            &paths,
-            &dir.join("incident.json"),
+        let err = start_compositor_bin(&non_exist, &paths, false)
+            .err()
+            .expect("expected error when compositor binary is missing");
+        assert!(err.contains("Failed to spawn"), "unexpected error: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_builtin_compositor_early_exit_returns_err_immediately() {
+        let dir = temp_dir("early-exit");
+        let run_dir = dir.join("run");
+        fs::create_dir_all(&run_dir).unwrap();
+        let script = dir.join("fake-compositor.sh");
+        fs::write(
+            &script,
+            "#!/usr/bin/env bash\necho 'DRM Open failed: EACCES' >&2\nexit 1\n",
         )
-        .err()
-        .expect("expected error when compositor.qml is missing");
-        assert!(err.contains("compositor.qml"), "unexpected error: {err}");
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let paths = Paths {
+            repo_root: dir.clone(),
+            shell_dir: dir.join("shell"),
+            blackspace_dir: dir.join("blackspace"),
+            cache_dir: dir.join("cache"),
+            runtime_dir: run_dir,
+        };
+        let err = start_compositor_bin(&script, &paths, false)
+            .err()
+            .expect("expected immediate error on early exit");
+        assert!(err.contains("exited early"), "unexpected error: {err}");
+        assert!(err.contains("DRM Open failed"), "missing stderr log: {err}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

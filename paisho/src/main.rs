@@ -77,8 +77,12 @@ fn run_check(repo_override: Option<PathBuf>) -> i32 {
     );
     println!(
         "  blackspace_comp: [{}] {}",
-        mark(report.blackspace_compositor_qml_ok),
-        paths.blackspace_dir.join("compositor.qml").display()
+        mark(report.blackspace_compositor_bin.is_some()),
+        report
+            .blackspace_compositor_bin
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "missing (paisho-compositor)".to_string())
     );
 
     let all_ok = report.runtime_ok
@@ -87,7 +91,7 @@ fn run_check(repo_override: Option<PathBuf>) -> i32 {
         && report.hypr_config_ok
         && report.shell_qml_ok
         && report.blackspace_qml_ok
-        && report.blackspace_compositor_qml_ok;
+        && report.blackspace_compositor_bin.is_some();
     if all_ok { 0 } else { 1 }
 }
 
