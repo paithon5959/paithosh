@@ -45,7 +45,7 @@ Singleton {
     property bool _reapplyPending: false
     property bool _initialApplied: false
 
-    // Motion blur live cursor telemetry (updated only when motionBlur is active)
+    // Motion blur & tablet pen live cursor telemetry
     property real cursorX: 0
     property real cursorY: 0
     property real cursorVx: 0
@@ -56,6 +56,8 @@ Singleton {
     property real cursorRefreshHz: 60.0
     property int cursorSampleSeq: 0
     property bool cursorMoving: false
+    property bool penCursorActive: false
+    property real penPressure: 0.0
 
     readonly property string styleLabel: {
         for (let i = 0; i < styleCatalog.length; ++i) {
@@ -71,12 +73,8 @@ Singleton {
     }
 
     readonly property bool daemonShouldRun: BackendService.ready
-        && depsReady
         && CompositorService.isHyprland
         && !LockService.locked
-        && (colorMode === "auto" || motionBlur)
-        && activeThemeId !== ""
-        && (colorMode !== "auto" || (lightThemeId !== "" && darkThemeId !== ""))
 
     Connections {
         target: BackendService
@@ -259,10 +257,16 @@ Singleton {
         if (daemonProc.running && daemonProc._activeSig === daemonSignature) return;
         daemonProc.running = false;
         daemonProc._activeSig = daemonSignature;
+        const enableAutoContrast = root.depsReady
+            && root.colorMode === "auto"
+            && root.activeThemeId !== ""
+            && root.lightThemeId !== ""
+            && root.darkThemeId !== "";
         daemonProc.command = BackendService.cursorDaemonCmd([
             "--style", root.style,
-            "--auto-contrast", root.colorMode === "auto" ? "1" : "0",
+            "--auto-contrast", enableAutoContrast ? "1" : "0",
             "--motion-blur", root.motionBlur ? "1" : "0",
+            "--tablet-cursor", "1",
             "--size", String(root.size),
             "--light-theme", root.lightThemeId,
             "--dark-theme", root.darkThemeId,
@@ -407,6 +411,15 @@ Singleton {
                     root.cursorPrevVx = 0;
                     root.cursorPrevVy = 0;
                     root.cursorSpeed = 0;
+                } else if (s.startsWith("SOURCE ")) {
+                    const parts = s.split(" ");
+                    if (parts[1] === "pen") {
+                        root.penCursorActive = true;
+                        root.penPressure = parts.length >= 3 ? Math.max(0.0, Math.min(1.0, parseFloat(parts[2]) || 0.0)) : 0.0;
+                    } else {
+                        root.penCursorActive = false;
+                        root.penPressure = 0.0;
+                    }
                 } else if (s.startsWith("CONTRAST ")) {
                     const parts = s.split(" ");
                     if (parts.length >= 3) {
@@ -423,6 +436,8 @@ Singleton {
         }
         onExited: {
             root.cursorMoving = false;
+            root.penCursorActive = false;
+            root.penPressure = 0.0;
         }
     }
 }

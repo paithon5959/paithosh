@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import ".."
 import "../services"
 
 Variants {
@@ -57,6 +58,64 @@ Variants {
         property real renderBlurOpacity: 0
         property bool activeOnScreen: false
 
+        // Osu tablet pen cursor & trail ring-buffer state
+        readonly property int trailCount: 28
+        readonly property color osuRingColor: Theme.accent.hslSaturation < 0.08 ? Theme.text : Theme.accent
+        property int _trailHead: 0
+        property real _lastTrailX: -1
+        property real _lastTrailY: -1
+        property bool _hasLiveTrail: false
+
+        Component.onCompleted: {
+            if (CursorService.penCursorActive) {
+                const lx = CursorService.cursorX - monX;
+                const ly = CursorService.cursorY - monY;
+                const onScr = lx >= -quadSize && lx <= monW + quadSize
+                    && ly >= -quadSize && ly <= monH + quadSize;
+                activeOnScreen = onScr;
+                if (onScr) {
+                    targetX = lx;
+                    targetY = ly;
+                    renderX = lx;
+                    renderY = ly;
+                    _lastTrailX = lx;
+                    _lastTrailY = ly;
+                }
+            }
+        }
+
+        function _pushTrailPoint(px, py) {
+            const dot = trailRepeater.itemAt(_trailHead);
+            if (dot) {
+                dot.ptX = px;
+                dot.ptY = py;
+                dot.life = 1.0;
+            }
+            _trailHead = (_trailHead + 1) % trailCount;
+            _hasLiveTrail = true;
+        }
+
+        function _emitTrailSegment(nx, ny) {
+            if (Theme.reduceMotion || !CursorService.penCursorActive) return;
+            if (_lastTrailX < 0 || _lastTrailY < 0) {
+                _lastTrailX = nx;
+                _lastTrailY = ny;
+                _pushTrailPoint(nx, ny);
+                return;
+            }
+            const dx = nx - _lastTrailX;
+            const dy = ny - _lastTrailY;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 3.5) return;
+            const steps = Math.min(6, Math.max(1, Math.floor(dist / 5.5)));
+            for (let s = 1; s <= steps; ++s) {
+                const t = s / steps;
+                _pushTrailPoint(_lastTrailX + dx * t, _lastTrailY + dy * t);
+            }
+            _lastTrailX = nx;
+            _lastTrailY = ny;
+        }
+
         function _clampVec(vx, vy, maxLen) {
             const len = Math.hypot(vx, vy);
             if (len <= maxLen || len < 0.0001) return [vx, vy];
@@ -83,10 +142,36 @@ Variants {
                 overlayWin.renderVy = CursorService.cursorVy;
                 overlayWin.renderPrevVx = CursorService.cursorPrevVx;
                 overlayWin.renderPrevVy = CursorService.cursorPrevVy;
+                if (CursorService.penCursorActive) {
+                    overlayWin._emitTrailSegment(lx, ly);
+                }
                 if (!frameAnim.running) frameAnim.running = true;
             }
             function onCursorMovingChanged() {
                 if (CursorService.cursorMoving && overlayWin.activeOnScreen && !frameAnim.running) {
+                    frameAnim.running = true;
+                }
+            }
+            function onPenCursorActiveChanged() {
+                if (CursorService.penCursorActive) {
+                    const lx = CursorService.cursorX - overlayWin.monX;
+                    const ly = CursorService.cursorY - overlayWin.monY;
+                    const onScr = lx >= -overlayWin.quadSize && lx <= overlayWin.monW + overlayWin.quadSize
+                        && ly >= -overlayWin.quadSize && ly <= overlayWin.monH + overlayWin.quadSize;
+                    overlayWin.activeOnScreen = onScr;
+                    if (onScr) {
+                        overlayWin.targetX = lx;
+                        overlayWin.targetY = ly;
+                        overlayWin.renderX = lx;
+                        overlayWin.renderY = ly;
+                        overlayWin._lastTrailX = lx;
+                        overlayWin._lastTrailY = ly;
+                    }
+                } else {
+                    overlayWin._lastTrailX = -1;
+                    overlayWin._lastTrailY = -1;
+                }
+                if (!frameAnim.running && (overlayWin._hasLiveTrail || CursorService.penCursorActive)) {
                     frameAnim.running = true;
                 }
             }
@@ -117,14 +202,29 @@ Variants {
                 const rampSpan = Math.max(450.0, 900.0 * (1.0 - 0.25 * strength));
                 const rawAct = Math.min(1.0, Math.max(0.0, (speedPxPerSec - threshold) / rampSpan));
                 const smoothAct = rawAct * rawAct * (3.0 - 2.0 * rawAct);
-                const targetOp = (CursorService.motionBlur && overlayWin.activeOnScreen)
+                const targetOp = (CursorService.motionBlur && !CursorService.penCursorActive && !Theme.reduceMotion && overlayWin.activeOnScreen)
                     ? smoothAct * (0.40 + 0.55 * strength)
                     : 0.0;
 
                 const opAlpha = 1.0 - Math.exp(-dt * hz * (targetOp > overlayWin.renderBlurOpacity ? 2.2 : 1.55));
                 overlayWin.renderBlurOpacity += (targetOp - overlayWin.renderBlurOpacity) * opAlpha;
 
-                if (!CursorService.cursorMoving && speed < 0.75 && overlayWin.renderBlurOpacity < 0.008) {
+                // Decay Osu cursor trail particles smoothly over time
+                let anyTrail = false;
+                if (overlayWin._hasLiveTrail) {
+                    const decayStep = dt * 6.5;
+                    for (let i = 0; i < overlayWin.trailCount; ++i) {
+                        const dot = trailRepeater.itemAt(i);
+                        if (dot && dot.life > 0.0) {
+                            const nextLife = dot.life - decayStep;
+                            dot.life = nextLife > 0.005 ? nextLife : 0.0;
+                            if (dot.life > 0.0) anyTrail = true;
+                        }
+                    }
+                    overlayWin._hasLiveTrail = anyTrail;
+                }
+
+                if (!CursorService.cursorMoving && speed < 0.75 && overlayWin.renderBlurOpacity < 0.008 && !anyTrail) {
                     overlayWin.renderVx = 0;
                     overlayWin.renderVy = 0;
                     overlayWin.renderPrevVx = 0;
@@ -212,6 +312,80 @@ Variants {
             property real leadFactor: 0.65
 
             fragmentShader: "../assets/shaders/cursor_blur.frag.qsb"
+        }
+
+        // Osu-style cursor trail (GPU-batched ring buffer)
+        Repeater {
+            id: trailRepeater
+            model: overlayWin.trailCount
+
+            Rectangle {
+                property real ptX: 0
+                property real ptY: 0
+                property real life: 0
+
+                readonly property real dotSize: 4 + 10 * life
+                x: ptX - dotSize * 0.5
+                y: ptY - dotSize * 0.5
+                width: dotSize
+                height: dotSize
+                radius: dotSize * 0.5
+                visible: life > 0.005 && !Theme.reduceMotion
+                color: overlayWin.osuRingColor
+                opacity: life * life * 0.48
+            }
+        }
+
+        // Osu-style tablet pen cursor (compact ring + bold solid fill + precision dot + pressure pop)
+        Item {
+            id: osuCursor
+            readonly property bool shown: CursorService.penCursorActive && overlayWin.activeOnScreen
+            readonly property real baseDiameter: Math.max(16, Math.min(22, Math.round(overlayWin.sz * 0.62)))
+            readonly property real pressBoost: CursorService.penPressure > 0.02 ? (0.14 + 0.16 * CursorService.penPressure) : 0.0
+
+            x: overlayWin.renderX - width * 0.5
+            y: overlayWin.renderY - height * 0.5
+            width: baseDiameter + 10
+            height: baseDiameter + 10
+            visible: opacity > 0.005
+            opacity: shown ? 1.0 : 0.0
+            scale: shown ? (1.0 + pressBoost) : 0.65
+
+            Behavior on opacity {
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+            }
+
+            // Soft outer halo
+            Rectangle {
+                anchors.centerIn: parent
+                width: osuCursor.baseDiameter + 6
+                height: width
+                radius: width * 0.5
+                color: Qt.rgba(overlayWin.osuRingColor.r, overlayWin.osuRingColor.g, overlayWin.osuRingColor.b, 0.22)
+            }
+
+            // Compact osu ring with bold inner fill and theme-colored border
+            Rectangle {
+                anchors.centerIn: parent
+                width: osuCursor.baseDiameter
+                height: width
+                radius: width * 0.5
+                color: Qt.rgba(overlayWin.osuRingColor.r, overlayWin.osuRingColor.g, overlayWin.osuRingColor.b, 0.78)
+                border.width: 2
+                border.color: overlayWin.osuRingColor
+            }
+
+            // Center precision dot
+            Rectangle {
+                anchors.centerIn: parent
+                width: 4
+                height: 4
+                radius: 2
+                color: Theme.accentFg
+            }
         }
     }
 }

@@ -2500,9 +2500,28 @@ ShellRoot {
         function onVolumeChanged() { if (!stateObj._applyingExternalState) stateObj.saveSettings(); }
     }
 
-    // Experimental Motion Blur Cursor Overlay (lazy-loaded & completely click-through)
+    // Cursor Overlay: Motion Blur + Auto-Detected Osu Tablet Pen Cursor (lazy-loaded & click-through)
+    Timer {
+        id: penOverlayReleaseTimer
+        interval: 260
+        repeat: false
+        onTriggered: cursorOverlayLoader.penOverlayKeepAlive = false
+    }
+    Connections {
+        target: CursorService
+        function onPenCursorActiveChanged() {
+            if (CursorService.penCursorActive) {
+                penOverlayReleaseTimer.stop();
+                cursorOverlayLoader.penOverlayKeepAlive = true;
+            } else if (cursorOverlayLoader.penOverlayKeepAlive) {
+                penOverlayReleaseTimer.restart();
+            }
+        }
+    }
     Loader {
-        active: CursorService.motionBlur && !Theme.reduceMotion && CompositorService.isHyprland && !LockService.locked
+        id: cursorOverlayLoader
+        property bool penOverlayKeepAlive: CursorService.penCursorActive
+        active: ((CursorService.motionBlur && !Theme.reduceMotion) || CursorService.penCursorActive || penOverlayKeepAlive) && CompositorService.isHyprland && !LockService.locked
         source: "components/CursorMotionOverlay.qml"
     }
 

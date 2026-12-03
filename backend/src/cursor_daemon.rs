@@ -9,13 +9,437 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
 use crate::util::{atomic_write_text, home_dir, install_term_flag, py_round, runtime_dir, which};
 
 const SCHEMA_REV: &str = "v1";
 const STYLES: [&str; 3] = ["sharp", "soft", "wedge"];
+const OTD_DEFAULT_SOCKET: &str = "/tmp/CoreFxPipe_OpenTabletDriver.Daemon";
+const PEN_ACTIVE_WINDOW_SECS: f64 = 0.090;
+const OTD_RECONNECT_SECS: f64 = 2.0;
+
+const BLANK_CURSOR_THEME: &str = "paithosh-blank";
+const BLANK_OVERRIDES: [&str; 22] = [
+    "left_ptr",
+    "arrow",
+    "pointer",
+    "hand2",
+    "text",
+    "xterm",
+    "ibeam",
+    "crosshair",
+    "move",
+    "grab",
+    "grabbing",
+    "not-allowed",
+    "wait",
+    "progress",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
+    "col-resize",
+    "row-resize",
+    "help",
+    "copy",
+];
+
+fn write_blank_xcursor_dir(theme_dir: &PathBuf) {
+    let cursors_dir = theme_dir.join("cursors");
+    if fs::create_dir_all(&cursors_dir).is_err() {
+        return;
+    }
+    // Minimal valid 1x1 transparent Xcursor file (header 16B + toc 12B + image chunk 36B + 4B pixel)
+    let mut xcur = Vec::with_capacity(68);
+    xcur.extend_from_slice(b"Xcur");
+    xcur.extend_from_slice(&16u32.to_le_bytes()); // header size
+    xcur.extend_from_slice(&0x0001_0000u32.to_le_bytes()); // version 1.0
+    xcur.extend_from_slice(&1u32.to_le_bytes()); // ntoc = 1
+    // TOC entry: type=IMAGE (0xfffd0002), subtype=16 (nominal size), position=28
+    xcur.extend_from_slice(&0xfffd_0002u32.to_le_bytes());
+    xcur.extend_from_slice(&16u32.to_le_bytes());
+    xcur.extend_from_slice(&28u32.to_le_bytes());
+    // Image chunk header (36 bytes)
+    xcur.extend_from_slice(&36u32.to_le_bytes()); // chunk header size
+    xcur.extend_from_slice(&0xfffd_0002u32.to_le_bytes()); // type = IMAGE
+    xcur.extend_from_slice(&16u32.to_le_bytes()); // subtype = nominal size
+    xcur.extend_from_slice(&1u32.to_le_bytes()); // version = 1
+    xcur.extend_from_slice(&1u32.to_le_bytes()); // width = 1
+    xcur.extend_from_slice(&1u32.to_le_bytes()); // height = 1
+    xcur.extend_from_slice(&0u32.to_le_bytes()); // xhot = 0
+    xcur.extend_from_slice(&0u32.to_le_bytes()); // yhot = 0
+    xcur.extend_from_slice(&0u32.to_le_bytes()); // delay = 0
+    xcur.extend_from_slice(&0u32.to_le_bytes()); // 1 transparent ARGB pixel
+
+    let def_path = cursors_dir.join("default");
+    if fs::write(&def_path, &xcur).is_ok() {
+        for ov in BLANK_OVERRIDES {
+            let link = cursors_dir.join(ov);
+            let _ = fs::remove_file(&link);
+            let _ = std::os::unix::fs::symlink("default", &link);
+        }
+    }
+}
+
+fn ensure_blank_cursor_theme() -> bool {
+    let icons_dir = home_dir().join(".local").join("share").join("icons");
+    let theme_dir = icons_dir.join(BLANK_CURSOR_THEME);
+    let marker = theme_dir.join(".built-ok");
+    if marker.is_file() {
+        return true;
+    }
+    if which("hyprcursor-util").is_none() {
+        return false;
+    }
+
+    // Build on the same filesystem as icons_dir to avoid EXDEV on fs::rename
+    let tmp_root = icons_dir.join(format!(".paithosh-blank-build-{}", std::process::id()));
+    let raw_dir = tmp_root.join("raw");
+    let def_dir = raw_dir.join("hyprcursors").join("default");
+    let out_parent = tmp_root.join("out");
+    if fs::create_dir_all(&def_dir).is_err() || fs::create_dir_all(&out_parent).is_err() {
+        return false;
+    }
+
+    let manifest = format!(
+        "name = {BLANK_CURSOR_THEME}\ndescription = Paithosh Blank Tablet Cursor\nversion = 1.0\ncursors_directory = hyprcursors\n"
+    );
+    let mut meta = String::from(
+        "resize_algorithm = none\nhotspot_x = 0.5\nhotspot_y = 0.5\ndefine_size = 0, blank.svg\n",
+    );
+    for ov in BLANK_OVERRIDES {
+        meta.push_str(&format!("define_override = {ov}\n"));
+    }
+    let blank_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"/>\n";
+
+    let ok_write = fs::write(raw_dir.join("manifest.hl"), manifest).is_ok()
+        && fs::write(def_dir.join("meta.hl"), meta).is_ok()
+        && fs::write(def_dir.join("blank.svg"), blank_svg).is_ok();
+    if !ok_write {
+        let _ = fs::remove_dir_all(&tmp_root);
+        return false;
+    }
+
+    let status = Command::new("hyprcursor-util")
+        .args(["--create", &raw_dir.to_string_lossy(), "-o", &out_parent.to_string_lossy()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    let built_dir = out_parent.join(format!("theme_{BLANK_CURSOR_THEME}"));
+    let installed = if status.map(|s| s.success()).unwrap_or(false) && built_dir.is_dir() {
+        let _ = fs::remove_dir_all(&theme_dir);
+        if fs::rename(&built_dir, &theme_dir).is_ok() {
+            write_blank_xcursor_dir(&theme_dir);
+            let _ = fs::write(
+                theme_dir.join("index.theme"),
+                format!("[Icon Theme]\nName={BLANK_CURSOR_THEME}\nComment=Paithosh Blank Tablet Cursor\n"),
+            );
+            let _ = fs::write(&marker, "1\n");
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    installed
+}
+
+struct CursorVisibilityGuard {
+    sock_path: PathBuf,
+    invisible: bool,
+    restore_theme: String,
+    restore_size: i64,
+    blank_ready: bool,
+}
+
+impl CursorVisibilityGuard {
+    fn new(sock_path: PathBuf, restore_theme: String, restore_size: i64) -> Self {
+        Self {
+            sock_path,
+            invisible: false,
+            restore_theme,
+            restore_size,
+            blank_ready: false,
+        }
+    }
+
+    fn update_restore(&mut self, theme: &str, size: i64) {
+        if !theme.is_empty() {
+            self.restore_theme = theme.to_string();
+        }
+        self.restore_size = size;
+    }
+
+    fn set_invisible(&mut self, next: bool) {
+        if self.invisible == next {
+            return;
+        }
+        if next {
+            if !self.blank_ready {
+                self.blank_ready = ensure_blank_cursor_theme();
+            }
+            if self.blank_ready {
+                let _ = hypr_query(
+                    &self.sock_path,
+                    format!("setcursor {BLANK_CURSOR_THEME} 16").as_bytes(),
+                );
+                self.invisible = true;
+            }
+        } else {
+            let theme = if self.restore_theme.is_empty() {
+                "default"
+            } else {
+                self.restore_theme.as_str()
+            };
+            let _ = hypr_query(
+                &self.sock_path,
+                format!("setcursor {theme} {}", self.restore_size).as_bytes(),
+            );
+            self.invisible = false;
+        }
+    }
+}
+
+impl Drop for CursorVisibilityGuard {
+    fn drop(&mut self) {
+        if self.invisible {
+            let theme = if self.restore_theme.is_empty() {
+                "default"
+            } else {
+                self.restore_theme.as_str()
+            };
+            let _ = hypr_query(
+                &self.sock_path,
+                format!("setcursor {theme} {}", self.restore_size).as_bytes(),
+            );
+            self.invisible = false;
+        }
+    }
+}
+
+fn find_otd_socket() -> Option<PathBuf> {
+    if let Ok(env_sock) = env::var("OTD_SOCKET_PATH") {
+        let trimmed = env_sock.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+    let def = PathBuf::from(OTD_DEFAULT_SOCKET);
+    if def.exists() {
+        return Some(def);
+    }
+    let rt_cand = runtime_dir().join("CoreFxPipe_OpenTabletDriver.Daemon");
+    if rt_cand.exists() {
+        return Some(rt_cand);
+    }
+    None
+}
+
+fn send_jsonrpc(stream: &mut UnixStream, id: u64, method: &str, params: Value) -> bool {
+    let body = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params,
+    })
+    .to_string();
+    let frame = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
+    stream.write_all(frame.as_bytes()).is_ok() && stream.flush().is_ok()
+}
+
+/// Parse an OpenTabletDriver `DeviceReport` JSON-RPC message.
+/// Returns `Some(pressure_norm)` when the report carries a valid pen position.
+fn parse_otd_device_report(msg: &Value, max_pressure: f64) -> Option<f64> {
+    if msg.get("method").and_then(Value::as_str) != Some("DeviceReport") {
+        return None;
+    }
+    let item = match msg.get("params") {
+        Some(Value::Array(arr)) => arr.first()?,
+        Some(Value::Object(_)) => msg.get("params")?,
+        _ => return None,
+    };
+    let rep = item
+        .get("Data")
+        .filter(|v| v.is_object())
+        .or_else(|| item.get("Report").filter(|v| v.is_object()))
+        .or_else(|| item.get("ReportData").filter(|v| v.is_object()))
+        .unwrap_or(item);
+
+    if let Some(pos) = rep.get("Position").and_then(Value::as_object)
+        && pos.contains_key("X")
+        && pos.contains_key("Y")
+    {
+        let raw_p = rep
+            .get("Pressure")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+            .max(0.0);
+        let denom = max_pressure.max(1.0);
+        return Some((raw_p / denom).clamp(0.0, 1.0));
+    }
+
+    let txt = item
+        .get("DecodedTabletData")
+        .or_else(|| item.get("Formatted"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if txt.contains("Position:") {
+        let mut pressure = 0.0f64;
+        if let Some(idx) = txt.find("Pressure:") {
+            let tail = txt[idx + 9..].trim_start();
+            let num_str: String = tail
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(p) = num_str.parse::<f64>() {
+                pressure = (p / max_pressure.max(1.0)).clamp(0.0, 1.0);
+            }
+        }
+        return Some(pressure);
+    }
+    None
+}
+
+struct OtdPenMonitor {
+    stream: Option<UnixStream>,
+    buf: Vec<u8>,
+    last_connect_try: Option<Instant>,
+    max_pressure: f64,
+}
+
+impl OtdPenMonitor {
+    fn new() -> Self {
+        Self {
+            stream: None,
+            buf: Vec::with_capacity(4096),
+            last_connect_try: None,
+            max_pressure: 8191.0,
+        }
+    }
+
+    fn try_connect(&mut self, now: Instant) {
+        if self.stream.is_some() {
+            return;
+        }
+        if let Some(prev) = self.last_connect_try
+            && now.duration_since(prev).as_secs_f64() < OTD_RECONNECT_SECS
+        {
+            return;
+        }
+        self.last_connect_try = Some(now);
+        let Some(sock_path) = find_otd_socket() else {
+            return;
+        };
+        let Ok(mut stream) = UnixStream::connect(&sock_path) else {
+            return;
+        };
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+        if !send_jsonrpc(&mut stream, 1, "SetTabletDebug", json!([true])) {
+            return;
+        }
+        if stream.set_nonblocking(true).is_err() {
+            return;
+        }
+        self.buf.clear();
+        self.stream = Some(stream);
+    }
+
+    fn disconnect(&mut self) {
+        if let Some(mut s) = self.stream.take() {
+            let _ = s.set_nonblocking(false);
+            let _ = s.set_write_timeout(Some(Duration::from_millis(120)));
+            let _ = send_jsonrpc(&mut s, 2, "SetTabletDebug", json!([false]));
+        }
+        self.buf.clear();
+    }
+
+    /// Non-blocking poll for pen reports. Returns `(received_pen_report, latest_pressure, connected)`.
+    fn poll(&mut self, now: Instant) -> (bool, f64, bool) {
+        self.try_connect(now);
+        let Some(ref mut stream) = self.stream else {
+            return (false, 0.0, false);
+        };
+
+        let mut tmp = [0u8; 4096];
+        let mut disconnected = false;
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => {
+                    disconnected = true;
+                    break;
+                }
+                Ok(n) => {
+                    self.buf.extend_from_slice(&tmp[..n]);
+                    if self.buf.len() > 262_144 {
+                        self.buf.clear();
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+
+        if disconnected {
+            self.stream = None;
+            self.buf.clear();
+            return (false, 0.0, false);
+        }
+
+        let mut got_pen = false;
+        let mut latest_pressure = 0.0f64;
+
+        while let Some(hdr_end) = self.buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let hdr_str = String::from_utf8_lossy(&self.buf[..hdr_end]);
+            let content_len = hdr_str
+                .lines()
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        v.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            let body_start = hdr_end + 4;
+            if content_len == 0 {
+                self.buf.drain(..body_start);
+                continue;
+            }
+            if self.buf.len() < body_start + content_len {
+                break;
+            }
+            let body = &self.buf[body_start..body_start + content_len];
+            if let Ok(val) = serde_json::from_slice::<Value>(body)
+                && let Some(p) = parse_otd_device_report(&val, self.max_pressure)
+            {
+                got_pen = true;
+                latest_pressure = p;
+            }
+            self.buf.drain(..body_start + content_len);
+        }
+
+        (got_pen, latest_pressure, true)
+    }
+}
+
+impl Drop for OtdPenMonitor {
+    fn drop(&mut self) {
+        self.disconnect();
+    }
+}
 
 fn sanitize_style(style: &str) -> &'static str {
     match style.trim().to_lowercase().as_str() {
@@ -256,10 +680,34 @@ fn frame_velocity(dx: f64, dy: f64, dt: f64, refresh_hz: f64) -> (f64, f64) {
     (vx, vy)
 }
 
+/// Suppress the custom tablet pen cursor when the focused window is a true fullscreen
+/// app or a game (e.g. osu!, Steam/Wine/SDL games) that manages its own cursor.
+fn should_suppress_pen_cursor(win: &Value) -> bool {
+    let fs = json_i64(win, "fullscreen", 0);
+    let fs_client = json_i64(win, "fullscreenClient", 0);
+    let content_type = win
+        .get("contentType")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let tearing = win
+        .get("tearingHint")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    fs == 2 || fs_client == 2 || content_type.eq_ignore_ascii_case("game") || tearing
+}
+
+fn query_suppress_pen_cursor(sock1: &PathBuf) -> bool {
+    hypr_query(sock1, b"j/activewindow")
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .map(|v| should_suppress_pen_cursor(&v))
+        .unwrap_or(false)
+}
+
 pub fn run(args: &[String]) -> i32 {
     let mut style = "sharp".to_string();
     let mut auto_contrast = 0i32;
     let mut motion_blur = 0i32;
+    let mut tablet_cursor = 0i32;
     let mut size = 24i64;
     let mut light_theme = String::new();
     let mut dark_theme = String::new();
@@ -278,6 +726,10 @@ pub fn run(args: &[String]) -> i32 {
             }
             "--motion-blur" if i + 1 < args.len() => {
                 motion_blur = args[i + 1].parse().unwrap_or(0);
+                i += 2;
+            }
+            "--tablet-cursor" if i + 1 < args.len() => {
+                tablet_cursor = args[i + 1].parse().unwrap_or(0);
                 i += 2;
             }
             "--size" if i + 1 < args.len() => {
@@ -302,7 +754,8 @@ pub fn run(args: &[String]) -> i32 {
 
     let auto_contrast = auto_contrast != 0;
     let motion_blur = motion_blur != 0;
-    if !auto_contrast && !motion_blur {
+    let tablet_cursor = tablet_cursor != 0;
+    if !auto_contrast && !motion_blur && !tablet_cursor {
         return 0;
     }
 
@@ -328,7 +781,7 @@ pub fn run(args: &[String]) -> i32 {
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
 
-    let mut ev_sock: Option<UnixStream> = if auto_contrast && sock2.exists() {
+    let mut ev_sock: Option<UnixStream> = if (auto_contrast || tablet_cursor) && sock2.exists() {
         UnixStream::connect(&sock2)
             .ok()
             .and_then(|s| s.set_nonblocking(true).ok().map(|()| s))
@@ -351,9 +804,61 @@ pub fn run(args: &[String]) -> i32 {
     let mut prev_vy: f64;
     let mut mon_refresh_ts = Some(last_poll_ts);
     let mut next_tick = last_poll_ts;
+    let initial_restore_theme = if tone == "dark" && !dark_theme.is_empty() {
+        dark_theme.clone()
+    } else if !light_theme.is_empty() {
+        light_theme.clone()
+    } else {
+        dark_theme.clone()
+    };
+    let mut otd_mon = OtdPenMonitor::new();
+    let mut vis_guard = CursorVisibilityGuard::new(sock1.clone(), initial_restore_theme, size);
+    let mut pen_active = false;
+    let mut suppress_pen = if tablet_cursor {
+        query_suppress_pen_cursor(&sock1)
+    } else {
+        false
+    };
+    let mut last_pen_ts: Option<Instant> = None;
+    let mut last_pen_pressure = 0.0f64;
+    let mut last_emitted_pressure = -1.0f64;
 
     while !term.load(Ordering::SeqCst) {
         let now = Instant::now();
+        if tablet_cursor {
+            let (got_pen, pen_p, otd_connected) = otd_mon.poll(now);
+            if suppress_pen {
+                if pen_active {
+                    pen_active = false;
+                    last_pen_pressure = 0.0;
+                    last_emitted_pressure = -1.0;
+                    vis_guard.set_invisible(false);
+                    println!("SOURCE mouse");
+                    let _ = io::stdout().flush();
+                }
+            } else if got_pen {
+                last_pen_ts = Some(now);
+                last_pen_pressure = pen_p;
+                if !pen_active {
+                    pen_active = true;
+                    vis_guard.set_invisible(true);
+                    println!("SOURCE pen {pen_p:.2}");
+                    let _ = io::stdout().flush();
+                    last_emitted_pressure = pen_p;
+                } else if (pen_p - last_emitted_pressure).abs() >= 0.02 {
+                    println!("SOURCE pen {pen_p:.2}");
+                    let _ = io::stdout().flush();
+                    last_emitted_pressure = pen_p;
+                }
+            } else if !otd_connected && pen_active {
+                pen_active = false;
+                last_pen_pressure = 0.0;
+                last_emitted_pressure = -1.0;
+                vis_guard.set_invisible(false);
+                println!("SOURCE mouse");
+                let _ = io::stdout().flush();
+            }
+        }
         let need_mon_refresh = match mon_refresh_ts {
             None => true,
             Some(prev) => now.duration_since(prev).as_secs_f64() > 5.0,
@@ -378,8 +883,22 @@ pub fn run(args: &[String]) -> i32 {
                     if ev_data.contains("activewindow>>")
                         || ev_data.contains("workspacev2>>")
                         || ev_data.contains("focusedmon>>")
+                        || ev_data.contains("fullscreen>>")
                     {
-                        pending_contrast = true;
+                        if auto_contrast {
+                            pending_contrast = true;
+                        }
+                        if tablet_cursor {
+                            suppress_pen = query_suppress_pen_cursor(&sock1);
+                            if suppress_pen && pen_active {
+                                pen_active = false;
+                                last_pen_pressure = 0.0;
+                                last_emitted_pressure = -1.0;
+                                vis_guard.set_invisible(false);
+                                println!("SOURCE mouse");
+                                let _ = io::stdout().flush();
+                            }
+                        }
                         if ev_data.contains("focusedmon>>") {
                             mon_refresh_ts = None;
                         }
@@ -424,7 +943,23 @@ pub fn run(args: &[String]) -> i32 {
         let dy = cy - ly;
         let dist = dx.hypot(dy);
 
+        let stream_pos = motion_blur || pen_active;
+
         if dist >= 0.75 {
+            if tablet_cursor && pen_active {
+                let pen_recent = last_pen_ts
+                    .map(|t| now.duration_since(t).as_secs_f64() <= PEN_ACTIVE_WINDOW_SECS)
+                    .unwrap_or(false);
+                if !pen_recent {
+                    pen_active = false;
+                    last_pen_pressure = 0.0;
+                    last_emitted_pressure = -1.0;
+                    vis_guard.set_invisible(false);
+                    println!("SOURCE mouse");
+                    let _ = io::stdout().flush();
+                }
+            }
+
             let (inst_vx, inst_vy) = frame_velocity(dx, dy, dt, refresh_hz);
             prev_vx = vx;
             prev_vy = vy;
@@ -435,13 +970,13 @@ pub fn run(args: &[String]) -> i32 {
             last_y = Some(cy);
             last_move_ts = now;
             is_moving = true;
-            if motion_blur {
+            if motion_blur || pen_active {
                 println!(
                     "POS {cx:.1} {cy:.1} {vx:.2} {vy:.2} {prev_vx:.2} {prev_vy:.2} {speed:.2} {refresh_hz:.1}"
                 );
                 let _ = io::stdout().flush();
             }
-            if auto_contrast {
+            if auto_contrast && !pen_active {
                 let moved_far = match (last_sample_x, last_sample_y) {
                     (Some(sx), Some(sy)) => (cx - sx).hypot(cy - sy) >= 24.0,
                     _ => true,
@@ -456,14 +991,14 @@ pub fn run(args: &[String]) -> i32 {
                 is_moving = false;
                 vx = 0.0;
                 vy = 0.0;
-                if motion_blur {
+                if stream_pos {
                     println!("IDLE {cx:.1} {cy:.1} {refresh_hz:.1}");
                     let _ = io::stdout().flush();
                 }
             }
         }
 
-        if auto_contrast && !light_theme.is_empty() && !dark_theme.is_empty() {
+        if auto_contrast && !pen_active && !light_theme.is_empty() && !dark_theme.is_empty() {
             let settled = now.duration_since(last_move_ts).as_secs_f64() >= 0.12;
             let cooldown_ok = match last_sample_ts {
                 None => true,
@@ -479,6 +1014,7 @@ pub fn run(args: &[String]) -> i32 {
                     if next_tone != tone {
                         tone = next_tone;
                         let next_theme = if tone == "dark" { &dark_theme } else { &light_theme };
+                        vis_guard.update_restore(next_theme, size);
                         let _ = hypr_query(&sock1, format!("setcursor {next_theme} {size}").as_bytes());
                         if which("gsettings").is_some() {
                             let _ = Command::new("gsettings")
@@ -498,7 +1034,7 @@ pub fn run(args: &[String]) -> i32 {
         }
 
         let idle_for = now.duration_since(last_move_ts).as_secs_f64();
-        let target_dt = if motion_blur {
+        let target_dt = if motion_blur || pen_active {
             if is_moving || idle_for < 0.35 {
                 frame_dt
             } else if idle_for < 2.0 {
@@ -506,6 +1042,8 @@ pub fn run(args: &[String]) -> i32 {
             } else {
                 0.050
             }
+        } else if tablet_cursor {
+            0.032
         } else {
             0.065
         };
@@ -525,5 +1063,57 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
+    let _ = last_pen_pressure;
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_otd_structured_device_report() {
+        let msg = json!({
+            "jsonrpc": "2.0",
+            "method": "DeviceReport",
+            "params": [{
+                "Tablet": "Wacom CTL-472",
+                "Data": {
+                    "Position": { "X": 1200.0, "Y": 800.0 },
+                    "Pressure": 4095.5
+                }
+            }]
+        });
+        let p = parse_otd_device_report(&msg, 8191.0).expect("should parse pen position");
+        assert!((p - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn ignores_out_of_range_and_non_device_reports() {
+        let out_of_range = json!({
+            "jsonrpc": "2.0",
+            "method": "DeviceReport",
+            "params": [{ "Report": { "AuxButtons": [false] } }]
+        });
+        assert!(parse_otd_device_report(&out_of_range, 8191.0).is_none());
+
+        let other = json!({ "jsonrpc": "2.0", "method": "Ping", "params": [] });
+        assert!(parse_otd_device_report(&other, 8191.0).is_none());
+    }
+
+    #[test]
+    fn suppresses_pen_cursor_for_fullscreen_or_game_windows() {
+        assert!(should_suppress_pen_cursor(&json!({ "fullscreen": 2 })));
+        assert!(should_suppress_pen_cursor(&json!({ "fullscreenClient": 2 })));
+        assert!(should_suppress_pen_cursor(&json!({ "contentType": "game" })));
+        assert!(should_suppress_pen_cursor(&json!({ "tearingHint": true })));
+        assert!(!should_suppress_pen_cursor(&json!({
+            "fullscreen": 0,
+            "fullscreenClient": 0,
+            "contentType": "none",
+            "tearingHint": false
+        })));
+        // Maximized-with-bar (fullscreen == 1) should keep tablet cursor active
+        assert!(!should_suppress_pen_cursor(&json!({ "fullscreen": 1 })));
+    }
 }
