@@ -176,6 +176,15 @@ FocusScope {
             color: Theme.pillBg
             clip: true
 
+            ThemeGradientFill {
+                anchors.fill: parent
+                enabled: Theme.effectiveShellGradient
+                color1: Theme.pillBg
+                colorMid: Theme.pillBgMid
+                color2: Theme.pillBg2
+                cornerRadius: 0
+            }
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -459,6 +468,15 @@ FocusScope {
             Layout.fillHeight: true
             color: Theme.surfaceBg
             clip: true
+
+            ThemeGradientFill {
+                anchors.fill: parent
+                enabled: Theme.effectiveSurfaceGradient
+                color1: Theme.surfaceBg
+                colorMid: Theme.surfaceBgMid
+                color2: Theme.surfaceBg2
+                cornerRadius: 0
+            }
 
             ColumnLayout {
                 anchors.fill: parent

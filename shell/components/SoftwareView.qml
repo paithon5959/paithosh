@@ -462,6 +462,15 @@ FocusScope {
             color: Theme.pillBg
             clip: true
 
+            ThemeGradientFill {
+                anchors.fill: parent
+                enabled: Theme.effectiveShellGradient
+                color1: Theme.pillBg
+                colorMid: Theme.pillBgMid
+                color2: Theme.pillBg2
+                cornerRadius: 0
+            }
+
             Rectangle {
                 anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
                 width: 1
@@ -1608,6 +1617,15 @@ FocusScope {
             border.width: 1
             border.color: Theme.borderSubtle
             scale: root.modalOpen ? 1.0 : 0.94
+
+            ThemeGradientFill {
+                anchors.fill: parent
+                enabled: Theme.effectiveSurfaceGradient
+                color1: Theme.surfaceBg
+                colorMid: Theme.surfaceBgMid
+                color2: Theme.surfaceBg2
+                cornerRadius: 14
+            }
 
             Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
