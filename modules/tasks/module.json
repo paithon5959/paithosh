@@ -1,0 +1,21 @@
+{
+  "id": "tasks",
+  "name": "Tasks",
+  "version": "1.0.0",
+  "description": "Quick work list and daily schedule with optional Dynamic Island timed reminders.",
+  "category": "Productivity",
+  "icon": "list",
+  "keywords": "tasks todo work list schedule reminder timer calendar",
+  "entryView": "TasksView.qml",
+  "entryService": "TasksService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [],
+  "configFiles": [
+    "tasks.json"
+  ]
+}
