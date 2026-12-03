@@ -15,6 +15,7 @@ Scope {
     property int revision: 0
     property string statusBanner: ""
     property string statusTone: "" // "ok" | "warn" | ""
+    property bool alarmActive: false
 
     readonly property string todayIso: _formatDateIso(new Date())
     readonly property string tomorrowIso: {
@@ -118,6 +119,14 @@ Scope {
         root.statusTone = "";
     }
 
+    function stopAlarm() {
+        root.alarmActive = false;
+        alarmTimer.stop();
+        if (root.api && typeof root.api.clearStatus === "function") {
+            root.api.clearStatus(root.moduleId);
+        }
+    }
+
     function _save() {
         const payload = JSON.stringify({
             version: 1,
@@ -165,6 +174,7 @@ Scope {
     }
 
     function toggleDone(id) {
+        stopAlarm();
         const next = [];
         for (let i = 0; i < root.tasks.length; ++i) {
             const t = root.tasks[i];
@@ -210,6 +220,7 @@ Scope {
     }
 
     function deleteTask(id) {
+        stopAlarm();
         const next = root.tasks.filter(function(t) { return t && t.id !== id; });
         if (next.length === root.tasks.length) return;
         root.tasks = next;
@@ -241,6 +252,8 @@ Scope {
                     next.push(copy);
                     changed = true;
                     if (root.api) {
+                        root.alarmActive = true;
+                        alarmTimer.restart();
                         if (typeof root.api.playSound === "function") {
                             root.api.playSound("notify");
                         }
@@ -254,6 +267,7 @@ Scope {
                                 tone: "warn",
                                 autoHideMs: 30000,
                                 onClick: function() {
+                                    root.stopAlarm();
                                     if (root.api && typeof root.api.openModule === "function") {
                                         root.api.openModule(root.moduleId);
                                     }
@@ -310,9 +324,22 @@ Scope {
         onTriggered: root.clearBanner()
     }
 
+    Timer {
+        id: alarmTimer
+        interval: 2500
+        repeat: true
+        running: root.alarmActive
+        onTriggered: {
+            if (root.api && typeof root.api.playSound === "function") {
+                root.api.playSound("notify");
+            }
+        }
+    }
+
     Component.onDestruction: {
         reminderTimer.stop();
         bannerTimer.stop();
+        alarmTimer.stop();
         if (root.api && typeof root.api.clearStatus === "function") {
             root.api.clearStatus(root.moduleId);
         }
