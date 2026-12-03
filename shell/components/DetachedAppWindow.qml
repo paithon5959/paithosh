@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import ".."
 import "../services"
@@ -40,7 +41,23 @@ FloatingWindow {
     minimumSize: Qt.size(640, 420)
     color: Theme.surfaceBg
 
+    property bool _draggingWindow: false
+    property real _lastWinX: NaN
+    property real _lastWinY: NaN
+    property double _lastMoveMs: 0
+
+    function _resetDragState() {
+        _draggingWindow = false;
+        _lastWinX = NaN;
+        _lastWinY = NaN;
+        _lastMoveMs = 0;
+        if (shellState && shellState.detachedDragNearIsland) {
+            shellState.detachedDragNearIsland = false;
+        }
+    }
+
     onVisibleChanged: {
+        _resetDragState();
         if (visible) {
             if (appKind === "settings" && settingsLoader.item) {
                 settingsLoader.item.openPage(shellState.settingsPage || "home");
@@ -56,6 +73,82 @@ FloatingWindow {
             }
         } else if (isOpen) {
             shellState.closeDetachedApp();
+        }
+    }
+
+    Timer {
+        id: dragAttachPollTimer
+        interval: 70
+        repeat: true
+        running: root.visible && CompositorService.isHyprland
+        onTriggered: {
+            if (!dragAttachProc.running) dragAttachProc.running = true;
+        }
+    }
+
+    Process {
+        id: dragAttachProc
+        command: ["hyprctl", "--batch", "j/activewindow ; cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!root.visible || root.appKind === "") return;
+                const raw = (text || "").trim();
+                const splitIdx = raw.lastIndexOf("}");
+                if (splitIdx < 0) return;
+
+                let win = null;
+                try {
+                    win = JSON.parse(raw.slice(0, splitIdx + 1));
+                } catch (e) {
+                    return;
+                }
+                if (!win || win.title !== root.title || !Array.isArray(win.at) || win.at.length < 2) {
+                    root._resetDragState();
+                    return;
+                }
+
+                const cursorParts = raw.slice(splitIdx + 1).trim().split(",");
+                if (cursorParts.length < 2) return;
+                const cx = parseFloat(cursorParts[0].trim());
+                const cy = parseFloat(cursorParts[1].trim());
+                if (isNaN(cx) || isNaN(cy)) return;
+
+                const now = Date.now();
+                const wx = Number(win.at[0]);
+                const wy = Number(win.at[1]);
+                if (!isNaN(root._lastWinX) && (Math.abs(wx - root._lastWinX) > 1 || Math.abs(wy - root._lastWinY) > 1)) {
+                    root._draggingWindow = true;
+                    root._lastMoveMs = now;
+                }
+                root._lastWinX = wx;
+                root._lastWinY = wy;
+
+                if (root._draggingWindow && (now - root._lastMoveMs) > 400) {
+                    root._draggingWindow = false;
+                }
+                if (!root._draggingWindow) {
+                    if (root.shellState.detachedDragNearIsland) root.shellState.detachedDragNearIsland = false;
+                    return;
+                }
+
+                const mon = CompositorService.monitorBoundsFor(CompositorService.focusedScreen());
+                const isBottom = root.shellState.barPosition === "bottom";
+                const centerX = mon.x + mon.width * 0.5;
+                const halfBand = Math.max(240, Math.min(420, mon.width * 0.24));
+                const inHoriz = Math.abs(cx - centerX) <= halfBand;
+                const distFromEdge = isBottom ? ((mon.y + mon.height) - cy) : (cy - mon.y);
+                const attachThreshold = Theme.islandHeight + 28;
+                const nearThreshold = 148;
+
+                if (inHoriz && distFromEdge <= attachThreshold && distFromEdge >= -10) {
+                    root._resetDragState();
+                    root.shellState.reattachIslandApp(root.appKind);
+                } else if (inHoriz && distFromEdge <= nearThreshold && distFromEdge >= -10) {
+                    if (!root.shellState.detachedDragNearIsland) root.shellState.detachedDragNearIsland = true;
+                } else {
+                    if (root.shellState.detachedDragNearIsland) root.shellState.detachedDragNearIsland = false;
+                }
+            }
         }
     }
 
@@ -99,16 +192,21 @@ FloatingWindow {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.SizeAllCursor
-                    onPressed: root.startSystemMove()
+                    onPressed: {
+                        root._draggingWindow = true;
+                        root._lastMoveMs = Date.now();
+                        root.startSystemMove();
+                    }
                 }
 
-                RowLayout {
+                Item {
                     anchors.fill: parent
                     anchors.leftMargin: 14
-                    anchors.rightMargin: 10
-                    spacing: 10
+                    anchors.rightMargin: 14
 
                     Text {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
                         text: root.title
                         color: Theme.textSub
                         font.family: Theme.fontSans
@@ -116,33 +214,12 @@ FloatingWindow {
                         font.weight: Font.DemiBold
                     }
 
-                    Item { Layout.fillWidth: true }
-
                     Rectangle {
+                        anchors.centerIn: parent
                         width: 44
                         height: 4
                         radius: 2
                         color: Qt.rgba(1, 1, 1, 0.25)
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    PillButton {
-                        text: root.shellState.barPosition === "bottom" ? "Attach ↓" : "Attach ↑"
-                        fontSize: 11
-                        horizontalPadding: 10
-                        verticalPadding: 4
-                        radius: 8
-                        onClicked: root.shellState.reattachIslandApp(root.appKind)
-                    }
-
-                    PillButton {
-                        iconName: "close"
-                        iconSize: 12
-                        horizontalPadding: 7
-                        verticalPadding: 5
-                        radius: 8
-                        onClicked: root.shellState.closeDetachedApp()
                     }
                 }
             }

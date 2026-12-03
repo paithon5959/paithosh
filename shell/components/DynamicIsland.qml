@@ -59,7 +59,8 @@ PanelWindow {
     readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
     readonly property bool pointerOverIsland: topEdgeHover.hovered
     readonly property bool suppressSuperDrag: !root.isHidden && root.pointerOverIsland && root.shellState.superHeld
-    readonly property bool isHidden: root.isDodged || shellState.blackspacePreviewOpen || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
+    readonly property bool _attachDropTarget: shellState.detachedDragNearIsland && isActiveScreen
+    readonly property bool isHidden: (root.isDodged && !_attachDropTarget) || shellState.blackspacePreviewOpen || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !_attachDropTarget && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
 
     function syncIslandLayoutToState() {
         if (!isPopoverTargetScreen) return;
@@ -799,10 +800,10 @@ PanelWindow {
                 width: root.isAppExpandedOnScreen ? Math.min(targetAppWidth, root.width - 48) : compactWidth
                 radius: root.isAppExpandedOnScreen ? 18 : Theme.islandRadius
                 color: "transparent"
-                border.width: root.dropHovered ? 2 : (gooSource.layer.enabled ? 0 : 1)
+                border.width: (root.dropHovered || root._attachDropTarget) ? 2 : (gooSource.layer.enabled ? 0 : 1)
                 border.color: root.dropHovered
                     ? (KdeConnectService.hasAnyOnline ? Theme.accent : Theme.warn)
-                    : Theme.borderSubtle
+                    : (root._attachDropTarget ? Theme.accent : Theme.borderSubtle)
                 Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
 
                 Behavior on width {
