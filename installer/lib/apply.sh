@@ -23,6 +23,9 @@ THEME_PRESET="OLED Pure"
 BAR_POSITION="top"
 AUTOSTART="true"
 SETUP_PORTALS="true"
+INSTALL_SDDM="true"
+INSTALL_PAISHO="true"
+INSTALL_MODULES=""
 SUDO_STDIN="false"
 DRY_RUN="false"
 PACKAGES_ONLY="false"
@@ -45,6 +48,9 @@ while [[ $# -gt 0 ]]; do
         --bar-position) require_arg $# "$1"; BAR_POSITION="$2"; shift 2 ;;
         --autostart) require_arg $# "$1"; AUTOSTART="$2"; shift 2 ;;
         --setup-portals) require_arg $# "$1"; SETUP_PORTALS="$2"; shift 2 ;;
+        --install-sddm) require_arg $# "$1"; INSTALL_SDDM="$2"; shift 2 ;;
+        --install-paisho) require_arg $# "$1"; INSTALL_PAISHO="$2"; shift 2 ;;
+        --modules) require_arg $# "$1"; INSTALL_MODULES="$2"; shift 2 ;;
         --sudo-stdin) SUDO_STDIN="true"; shift ;;
         --dry-run) DRY_RUN="true"; shift ;;
         --packages-only) PACKAGES_ONLY="true"; shift ;;
@@ -784,7 +790,7 @@ PY
 fi
 
 # 7. Build & install paisho supervisor + Blackspace session entry
-if [[ -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
+if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
     PAISHO_COMP_BIN="${REPO_ROOT}/paisho/compositor/target/release/paisho-compositor"
@@ -847,7 +853,7 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
 fi
 
 # 8. Install Whitespace SDDM theme (if SDDM is present)
-if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
+if [[ "$INSTALL_SDDM" == "true" && -d "${REPO_ROOT}/sddm/paithosh" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "[dry-run] Install Whitespace SDDM theme -> /usr/share/sddm/themes/paithosh (if SDDM is installed)"
     elif command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]; then
@@ -870,6 +876,29 @@ if [[ -d "${REPO_ROOT}/sddm/paithosh" ]]; then
             echo "[paithosh] Warning: could not install SDDM theme (continuing)." >&2
         fi
     fi
+fi
+
+# 9. Install selected Paithosh ecosystem modules (modules/*/module.json)
+if [[ -n "$INSTALL_MODULES" ]]; then
+    MOD_TARGET_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/paithosh/modules"
+    IFS=',' read -ra MOD_LIST <<< "$INSTALL_MODULES"
+    for mod_id in "${MOD_LIST[@]}"; do
+        mod_id="${mod_id// /}"
+        [[ -z "$mod_id" ]] && continue
+        MOD_SRC="${REPO_ROOT}/modules/${mod_id}"
+        if [[ ! -f "${MOD_SRC}/module.json" ]]; then
+            echo "[paithosh] Skipping unknown module: ${mod_id}"
+            continue
+        fi
+        if [[ "$DRY_RUN" == "true" ]]; then
+            echo "[dry-run] Install ecosystem module '${mod_id}' -> ${MOD_TARGET_ROOT}/${mod_id}"
+        else
+            mkdir -p "$MOD_TARGET_ROOT"
+            rm -rf "${MOD_TARGET_ROOT:?}/${mod_id}"
+            cp -a "$MOD_SRC" "${MOD_TARGET_ROOT}/${mod_id}"
+            echo "[paithosh] Installed ecosystem module '${mod_id}'."
+        fi
+    done
 fi
 
     echo "[paithosh] Tip: Select the 'Paithosh (paisho)' session in SDDM for automatic Blackspace recovery."

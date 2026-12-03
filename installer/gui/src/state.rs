@@ -149,9 +149,21 @@ impl BarPosition {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ModuleAddon {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub category: String,
+    pub deps_by_family: HashMap<String, Vec<String>>,
+    pub installed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct InstallerState {
-    pub step: usize, // 0: Welcome, 1: Config, 2: Preferences, 3: Install
+    pub step: usize,           // 0: Welcome, 1: Config, 2: Preferences, 3: Review, 4: Install
+    pub config_substep: usize, // 0: Backup, 1: Stream, 2: Addons, 3: Shell
     pub loading_audit: bool,
     pub audit_error: String,
     pub distro_info: DistroInfo,
@@ -174,6 +186,10 @@ pub struct InstallerState {
     pub active_pkg_preset: PkgPreset,
     pub show_installed_pkgs: bool,
 
+    // Dynamic Paithosh ecosystem modules (modules/*/module.json)
+    pub ecosystem_modules: Vec<ModuleAddon>,
+    pub opt_modules: HashMap<String, bool>,
+
     // User preferences
     pub opt_update_stream: UpdateStream,
     pub opt_backup_hypr: bool,
@@ -182,6 +198,8 @@ pub struct InstallerState {
     pub opt_bar_pos: BarPosition,
     pub opt_autostart: bool,
     pub opt_setup_portals: bool,
+    pub opt_install_sddm: bool,
+    pub opt_install_paisho: bool,
 
     // Install execution state
     pub installing: bool,
@@ -206,6 +224,7 @@ impl InstallerState {
     pub fn new(is_dry_run: bool) -> Self {
         Self {
             step: 0,
+            config_substep: 0,
             loading_audit: true,
             audit_error: String::new(),
             distro_info: DistroInfo {
@@ -230,6 +249,8 @@ impl InstallerState {
             selected_pkgs: HashMap::new(),
             active_pkg_preset: PkgPreset::Rec,
             show_installed_pkgs: false,
+            ecosystem_modules: Vec::new(),
+            opt_modules: HashMap::new(),
             opt_update_stream: UpdateStream::Main,
             opt_backup_hypr: true,
             opt_sync_hypr: true,
@@ -237,6 +258,8 @@ impl InstallerState {
             opt_bar_pos: BarPosition::Top,
             opt_autostart: true,
             opt_setup_portals: true,
+            opt_install_sddm: true,
+            opt_install_paisho: true,
             installing: false,
             install_done: false,
             install_exit_code: -1,
@@ -352,6 +375,92 @@ impl InstallerState {
         self.selected_pkgs = next;
     }
 
+    pub fn load_ecosystem_modules(&mut self, repo_root: &Path) {
+        let mod_dir = repo_root.join("modules");
+        let Ok(entries) = std::fs::read_dir(&mod_dir) else {
+            return;
+        };
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+            });
+        let installed_root = data_home.join("paithosh/modules");
+
+        let mut list = Vec::new();
+        for ent in entries.flatten() {
+            let manifest_path = ent.path().join("module.json");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let id = v.get("id").and_then(|s| s.as_str()).unwrap_or("").trim().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = v.get("name").and_then(|s| s.as_str()).unwrap_or(&id).to_string();
+            let version = v.get("version").and_then(|s| s.as_str()).unwrap_or("1.0.0").to_string();
+            let description = v.get("description").and_then(|s| s.as_str()).unwrap_or("").to_string();
+            let category = v.get("category").and_then(|s| s.as_str()).unwrap_or("App").to_string();
+            let mut deps_by_family: HashMap<String, Vec<String>> = HashMap::new();
+            if let Some(deps) = v.get("dependencies").and_then(|d| d.as_array()) {
+                for dep in deps {
+                    if let Some(pkgs) = dep.get("packages").and_then(|p| p.as_object()) {
+                        for (fam, pval) in pkgs {
+                            if let Some(ps) = pval.as_str() {
+                                deps_by_family
+                                    .entry(fam.clone())
+                                    .or_default()
+                                    .push(ps.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            let installed = installed_root.join(&id).is_dir();
+            list.push(ModuleAddon {
+                id,
+                name,
+                version,
+                description,
+                category,
+                deps_by_family,
+                installed,
+            });
+        }
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        self.ecosystem_modules = list;
+    }
+
+    pub fn toggle_module(&mut self, id: &str) {
+        let cur = self.opt_modules.get(id).copied().unwrap_or(false);
+        self.opt_modules.insert(id.to_string(), !cur);
+    }
+
+    pub fn selected_module_ids(&self) -> Vec<String> {
+        self.ecosystem_modules
+            .iter()
+            .filter(|m| self.opt_modules.get(&m.id).copied().unwrap_or(false))
+            .map(|m| m.id.clone())
+            .collect()
+    }
+
+    pub fn estimated_install_mb(&self) -> u32 {
+        let base_shell_mb = 48u32;
+        let pkgs_mb = self.selected_pkg_list().len() as u32 * 18;
+        let mods_mb = self.selected_module_ids().len() as u32 * 12;
+        let paisho_mb = if self.opt_install_paisho { 14 } else { 0 };
+        let sddm_mb = if self.opt_install_sddm { 4 } else { 0 };
+        base_shell_mb + pkgs_mb + mods_mb + paisho_mb + sddm_mb
+    }
+
     pub fn toggle_extra_pkg(&mut self, id: &str) {
         self.active_pkg_preset = PkgPreset::Custom;
         let cur = self.selected_pkgs.get(id).copied().unwrap_or(false);
@@ -386,6 +495,16 @@ impl InstallerState {
                 Self::append_pkg_tokens(&mut out, &mut seen, &p.pkg);
             }
         }
+        let fam = self.distro_info.family.as_str();
+        for m in &self.ecosystem_modules {
+            if self.opt_modules.get(&m.id).copied().unwrap_or(false)
+                && let Some(pkgs) = m.deps_by_family.get(fam)
+            {
+                for ps in pkgs {
+                    Self::append_pkg_tokens(&mut out, &mut seen, ps);
+                }
+            }
+        }
         out
     }
 
@@ -404,7 +523,7 @@ impl InstallerState {
     }
 
     pub fn can_navigate_to(&self, target_step: usize) -> bool {
-        if self.installing || target_step >= 3 {
+        if self.installing || target_step >= 4 {
             return false;
         }
         target_step < 2 || (!self.loading_audit && self.audit_error.is_empty())
@@ -434,7 +553,16 @@ impl InstallerState {
             if self.opt_autostart { "true" } else { "false" }.to_string(),
             "--setup-portals".to_string(),
             if self.opt_setup_portals { "true" } else { "false" }.to_string(),
+            "--install-sddm".to_string(),
+            if self.opt_install_sddm { "true" } else { "false" }.to_string(),
+            "--install-paisho".to_string(),
+            if self.opt_install_paisho { "true" } else { "false" }.to_string(),
         ];
+        let mods = self.selected_module_ids();
+        if !mods.is_empty() {
+            cmd.push("--modules".to_string());
+            cmd.push(mods.join(","));
+        }
         if has_sudo_pwd {
             cmd.push("--sudo-stdin".to_string());
         }
@@ -445,7 +573,7 @@ impl InstallerState {
     }
 
     pub fn begin_install(&mut self) {
-        self.step = 3;
+        self.step = 4;
         self.installing = true;
         self.install_done = false;
         self.install_exit_code = -1;

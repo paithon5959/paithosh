@@ -36,6 +36,7 @@ pub const WARN: Rgba = Rgba::rgb(0xff, 0x9f, 0x0a);
 #[derive(Debug, Clone, Copy)]
 pub struct ThemePreset {
     pub name: &'static str,
+    pub subtitle: &'static str,
     pub short_desc: &'static str,
     pub surface_theme: &'static str,
     pub preview_bg: Rgba,
@@ -54,6 +55,7 @@ pub struct ThemePreset {
 pub const PRESET_CATALOG: &[ThemePreset] = &[
     ThemePreset {
         name: "OLED Pure",
+        subtitle: "Pure black \u{2022} 18px \u{2022} Blur 6px",
         short_desc: "High Contrast \u{2022} Default",
         surface_theme: "OLED Pure",
         preview_bg: Rgba::rgb(0x05, 0x05, 0x05),
@@ -70,6 +72,7 @@ pub const PRESET_CATALOG: &[ThemePreset] = &[
     },
     ThemePreset {
         name: "Nord Frost",
+        subtitle: "Frost gradient \u{2022} 16px \u{2022} Blur 9px",
         short_desc: "Cool Slate \u{2022} Frost Gradient",
         surface_theme: "Adaptive",
         preview_bg: Rgba::rgb(0x1a, 0x1f, 0x29),
@@ -86,6 +89,7 @@ pub const PRESET_CATALOG: &[ThemePreset] = &[
     },
     ThemePreset {
         name: "Mica Monochrome",
+        subtitle: "Frosted slate \u{2022} 14px \u{2022} Blur 12px",
         short_desc: "Frosted Blur \u{2022} Glass",
         surface_theme: "Mica Dark",
         preview_bg: Rgba::rgb(0x14, 0x14, 0x16),
@@ -102,6 +106,7 @@ pub const PRESET_CATALOG: &[ThemePreset] = &[
     },
     ThemePreset {
         name: "Catppuccin Mocha",
+        subtitle: "Mauve gradient \u{2022} 16px \u{2022} Blur 10px",
         short_desc: "Pastel Mauve \u{2022} Dusk Gradient",
         surface_theme: "Adaptive",
         preview_bg: Rgba::rgb(0x1e, 0x1e, 0x2e),
@@ -118,6 +123,7 @@ pub const PRESET_CATALOG: &[ThemePreset] = &[
     },
     ThemePreset {
         name: "Mica Dark",
+        subtitle: "Soft blue \u{2022} 6px \u{2022} Crisp",
         short_desc: "Soft Blue \u{2022} Minimal",
         surface_theme: "Mica Dark",
         preview_bg: Rgba::rgb(0x14, 0x16, 0x1a),
@@ -134,6 +140,7 @@ pub const PRESET_CATALOG: &[ThemePreset] = &[
     },
     ThemePreset {
         name: "Adaptive",
+        subtitle: "Teal gradient \u{2022} 16px \u{2022} Blur 8px",
         short_desc: "Deep Teal \u{2022} Ocean Gradient",
         surface_theme: "Adaptive",
         preview_bg: Rgba::rgb(0x0d, 0x12, 0x16),

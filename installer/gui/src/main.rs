@@ -401,6 +401,7 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
     let (tx, rx) = mpsc::channel::<WorkerMsg>();
 
     let mut st = InstallerState::new(is_dry_run);
+    st.load_ecosystem_modules(repo_root);
     let mut ui = UiEngine::new(&st.opt_theme, backend.is_standalone_window());
     if backend.is_standalone_window() {
         ui.splash = SplashState::settled();
@@ -547,6 +548,12 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                         play_sound(repo_root, SoundCue::Step);
                                     }
                                 }
+                                HitAction::NavConfigSubstep(sub) => {
+                                    if st.step == 1 && sub <= 3 && st.config_substep != sub {
+                                        st.config_substep = sub;
+                                        play_sound(repo_root, SoundCue::Step);
+                                    }
+                                }
                                 HitAction::Close | HitAction::Finish => {
                                     if !st.installing {
                                         if let Some(cmd) = st.build_post_install_launcher_cmd(repo_root) {
@@ -556,17 +563,38 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                     }
                                 }
                                 HitAction::Back => {
-                                    let prev = st.step;
-                                    st.step = if st.step == 3 { 2 } else { st.step.saturating_sub(1) };
-                                    if st.step != prev {
+                                    let prev_step = st.step;
+                                    let prev_sub = st.config_substep;
+                                    if st.step == 4 {
+                                        st.step = 3;
+                                    } else if st.step == 1 && st.config_substep > 0 {
+                                        st.config_substep -= 1;
+                                    } else if st.step == 2 {
+                                        st.step = 1;
+                                        st.config_substep = 3;
+                                    } else {
+                                        st.step = st.step.saturating_sub(1);
+                                    }
+                                    if st.step != prev_step || st.config_substep != prev_sub {
                                         play_sound(repo_root, SoundCue::Step);
                                     }
                                 }
                                 HitAction::NextOrInstall => {
-                                    if st.step < 2 && st.can_advance_from_current() {
-                                        st.step += 1;
+                                    if st.step == 0 && st.can_advance_from_current() {
+                                        st.step = 1;
+                                        st.config_substep = 0;
                                         play_sound(repo_root, SoundCue::Step);
-                                    } else if st.step == 2 {
+                                    } else if st.step == 1 && st.can_advance_from_current() {
+                                        if st.config_substep < 3 {
+                                            st.config_substep += 1;
+                                        } else {
+                                            st.step = 2;
+                                        }
+                                        play_sound(repo_root, SoundCue::Step);
+                                    } else if st.step == 2 && st.can_advance_from_current() {
+                                        st.step = 3;
+                                        play_sound(repo_root, SoundCue::Step);
+                                    } else if st.step == 3 {
                                         trigger_install(&mut st, &mut ui, repo_root, &tx, &wake);
                                     }
                                 }
@@ -591,6 +619,7 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                 HitAction::ToggleInstalledAccordion => {
                                     st.show_installed_pkgs = !st.show_installed_pkgs;
                                 }
+                                HitAction::ToggleModule(id) => st.toggle_module(&id),
                                 HitAction::SelectTheme(name) => {
                                     st.opt_theme = name.clone();
                                     ui.theme_blender.set_preset(&name, false);
@@ -598,13 +627,15 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                 HitAction::SetBarPos(bp) => st.opt_bar_pos = bp,
                                 HitAction::ToggleAutostart => st.opt_autostart = !st.opt_autostart,
                                 HitAction::TogglePortals => st.opt_setup_portals = !st.opt_setup_portals,
+                                HitAction::ToggleSddm => st.opt_install_sddm = !st.opt_install_sddm,
+                                HitAction::TogglePaisho => st.opt_install_paisho = !st.opt_install_paisho,
                                 HitAction::ToggleShowLog => st.show_full_log = !st.show_full_log,
                                 HitAction::SudoCancel => {
                                     clear_sudo_password(&mut st);
                                     st.sudo_prompt_error.clear();
                                     st.sudo_prompt_open = false;
-                                    if st.step == 3 && !st.installing && !st.install_done {
-                                        st.step = 2;
+                                    if st.step == 4 && !st.installing && !st.install_done {
+                                        st.step = 3;
                                     }
                                 }
                                 HitAction::SudoSubmit => {
@@ -632,8 +663,8 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                 clear_sudo_password(&mut st);
                                 st.sudo_prompt_error.clear();
                                 st.sudo_prompt_open = false;
-                                if st.step == 3 && !st.installing && !st.install_done {
-                                    st.step = 2;
+                                if st.step == 4 && !st.installing && !st.install_done {
+                                    st.step = 3;
                                 }
                             }
                             KeyEventKind::Return => {
