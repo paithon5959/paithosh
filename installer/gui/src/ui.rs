@@ -62,6 +62,9 @@ pub struct UiEngine {
     last_rendered_substep: usize,
     step_slide_from: f32,
     step_slide_elapsed: f32,
+    cached_log_len: usize,
+    cached_log_width: i32,
+    cached_log_lines: Vec<String>,
 }
 
 impl UiEngine {
@@ -85,6 +88,9 @@ impl UiEngine {
             last_rendered_substep: 0,
             step_slide_from: 0.0,
             step_slide_elapsed: 220.0,
+            cached_log_len: usize::MAX,
+            cached_log_width: -1,
+            cached_log_lines: Vec::new(),
         }
     }
 
@@ -1571,8 +1577,14 @@ impl UiEngine {
             c.stroke_rounded_rect(lr, 12.0, 1.0, if state.install_done && state.install_exit_code != 0 { DANGER.with_alpha_f(0.45) } else { t.border_subtle });
 
             let lvp = FRect::new(lr.x + 12.0, lr.y + 12.0, lr.w - 24.0, lr.h - 24.0);
-            let lines = fonts.wrap_lines(&state.install_log, FontFamily::Mono, FontWeight::Regular, 11.0, lvp.w - 6.0);
-            let total_h = lines.len() as f32 * 15.0;
+            let wrap_w = (lvp.w - 6.0).max(16.0);
+            let wrap_w_i = wrap_w.round() as i32;
+            if self.cached_log_len != state.install_log.len() || self.cached_log_width != wrap_w_i {
+                self.cached_log_lines = fonts.wrap_lines(&state.install_log, FontFamily::Mono, FontWeight::Regular, 11.0, wrap_w);
+                self.cached_log_len = state.install_log.len();
+                self.cached_log_width = wrap_w_i;
+            }
+            let total_h = self.cached_log_lines.len() as f32 * 15.0;
             let max_s = (total_h - lvp.h).max(0.0);
             if self.auto_scroll_log {
                 self.scroll_offsets[ScrollRegion::InstallLog as usize] = max_s;
@@ -1587,9 +1599,9 @@ impl UiEngine {
 
             c.push_clip(lvp, 0.0);
             let mut ly = lvp.y - soff;
-            for ln in lines {
+            for ln in &self.cached_log_lines {
                 if ly + 15.0 >= lvp.y && ly <= lvp.y + lvp.h {
-                    c.draw_text(fonts, &ln, lvp.x, ly, FontFamily::Mono, FontWeight::Regular, 11.0, lcol);
+                    c.draw_text(fonts, ln, lvp.x, ly, FontFamily::Mono, FontWeight::Regular, 11.0, lcol);
                 }
                 ly += 15.0;
             }
@@ -1625,11 +1637,15 @@ impl UiEngine {
         self.push_hit(FRect::new(0.0, 0.0, w, h), HitAction::SudoCancel, "sudo_scrim", false);
 
         let mw = (w - 48.0).min(400.0);
-        let msg = format!(
-            "Enter your sudo password to install {} selected package(s) via {}.",
-            state.selected_pkg_list().len(),
-            state.distro_info.pkg_mgr
-        );
+        let pkg_count = state.selected_pkg_list().len();
+        let msg = if pkg_count > 0 {
+            format!(
+                "Enter your sudo password to install {pkg_count} selected package(s) via {} and configure system components.",
+                state.distro_info.pkg_mgr
+            )
+        } else {
+            "Enter your sudo password to install system binaries, Paisho session, and/or SDDM login theme.".to_string()
+        };
         let msg_lines = fonts.wrap_lines(&msg, FontFamily::Sans, FontWeight::Regular, 12.0, mw - 36.0);
         let err_lines = if state.sudo_prompt_error.is_empty() {
             Vec::new()
@@ -1698,29 +1714,33 @@ mod tests {
         let mut fonts = FontEngine::load_system().expect("system font");
         let mut icons = IconCache::new();
         for (w, h) in [(800.0f32, 600.0f32), (1280.0, 720.0), (1920.0, 1080.0)] {
-            for step in 0..4 {
-                let mut st = InstallerState::new(true);
-                st.step = step;
-                st.loading_audit = false;
-                st.hypr_exists = true;
-                st.hypr_files = 12;
-                st.hypr_config_kind = "lua".into();
-                st.missing_core_count = 2;
-                st.distro_info.pretty = "Very Long Distribution Name That Should Elide".into();
-                if step == 3 {
-                    st.installing = true;
-                    st.install_progress = 0.55;
-                    st.current_log_line = "STEP|3/6|Long message...".into();
-                }
-                let mut ui = UiEngine::new("Nord Frost", false);
-                ui.splash = SplashState::settled();
-                let mut canvas = Canvas::new(w as u32, h as u32, 1.0).unwrap();
-                ui.render(&mut canvas, &mut fonts, &mut icons, &st, w, h);
-                for (name, child, parent) in &ui.audit_boxes {
-                    assert!(
-                        child.x >= parent.x - 0.5 && child.x + child.w <= parent.x + parent.w + 0.5,
-                        "Overflow in {name} at {w}x{h} step {step}"
-                    );
+            for step in 0..5 {
+                let substeps: &[usize] = if step == 1 { &[0, 1, 2, 3] } else { &[0] };
+                for &sub in substeps {
+                    let mut st = InstallerState::new(true);
+                    st.step = step;
+                    st.config_substep = sub;
+                    st.loading_audit = false;
+                    st.hypr_exists = true;
+                    st.hypr_files = 12;
+                    st.hypr_config_kind = "lua".into();
+                    st.missing_core_count = 2;
+                    st.distro_info.pretty = "Very Long Distribution Name That Should Elide".into();
+                    if step == 4 {
+                        st.installing = true;
+                        st.install_progress = 0.55;
+                        st.current_log_line = "Building Blackspace compositor (smithay)...".into();
+                    }
+                    let mut ui = UiEngine::new("Nord Frost", false);
+                    ui.splash = SplashState::settled();
+                    let mut canvas = Canvas::new(w as u32, h as u32, 1.0).unwrap();
+                    ui.render(&mut canvas, &mut fonts, &mut icons, &st, w, h);
+                    for (name, child, parent) in &ui.audit_boxes {
+                        assert!(
+                            child.x >= parent.x - 0.5 && child.x + child.w <= parent.x + parent.w + 0.5,
+                            "Overflow in {name} at {w}x{h} step {step}.{sub}"
+                        );
+                    }
                 }
             }
         }

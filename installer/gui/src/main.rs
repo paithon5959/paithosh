@@ -77,6 +77,10 @@ struct EvalInput {
     #[serde(default)]
     setup_portals: Option<bool>,
     #[serde(default)]
+    install_paisho: Option<bool>,
+    #[serde(default)]
+    install_sddm: Option<bool>,
+    #[serde(default)]
     has_sudo_pwd: bool,
     #[serde(default)]
     apply_lines: Vec<String>,
@@ -141,6 +145,12 @@ fn run_eval_state(repo_root: &Path) -> i32 {
     }
     if let Some(v) = inp.setup_portals {
         st.opt_setup_portals = v;
+    }
+    if let Some(v) = inp.install_paisho {
+        st.opt_install_paisho = v;
+    }
+    if let Some(v) = inp.install_sddm {
+        st.opt_install_sddm = v;
     }
 
     let selected_pkgs = st.selected_pkg_list();
@@ -246,30 +256,31 @@ fn run_dump_frame(
             st.show_installed_pkgs = true;
         }
         "2" => st.step = 2,
-        "3" => {
-            st.step = 3;
+        "3" => st.step = 3,
+        "4" => {
+            st.step = 4;
             st.installing = true;
             st.install_progress = 0.55;
             st.current_log_line = "Building paithosh core backend...".to_string();
         }
-        "3-done" => {
-            st.step = 3;
+        "3-done" | "4-done" => {
+            st.step = 4;
             st.install_done = true;
             st.install_exit_code = 0;
             st.install_progress = 1.0;
             st.current_log_line = "Installation complete!".to_string();
         }
-        "3-error" => {
-            st.step = 3;
+        "3-error" | "4-error" => {
+            st.step = 4;
             st.install_done = true;
             st.install_exit_code = 1;
             st.current_log_line = "error: Package installation failed".to_string();
-            st.install_log = "Starting Paithosh installation...\nSTEP|2/6|Installing selected system packages...\nerror: Package installation failed\n".to_string();
+            st.install_log = "Starting Paithosh installation...\nSTEP|2/9|Installing selected system packages...\nerror: Package installation failed\n".to_string();
         }
         _ => {}
     }
     if show_sudo || mode == "sudo" {
-        st.step = 2;
+        st.step = 3;
         st.sudo_prompt_open = true;
         st.sudo_password_input = "secret".to_string();
     }
@@ -654,7 +665,9 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                     }
                 }
                 WindowEvent::Scroll(x, y, dy) => {
-                    ui.scroll_at(x, y, dy);
+                    if !st.sudo_prompt_open {
+                        ui.scroll_at(x, y, dy);
+                    }
                 }
                 WindowEvent::Key(kind) => {
                     if st.sudo_prompt_open {

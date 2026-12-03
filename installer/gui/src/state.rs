@@ -94,7 +94,7 @@ pub struct ReleaseInfo {
 impl Default for ReleaseInfo {
     fn default() -> Self {
         Self {
-            version: "v1.2".to_string(),
+            version: "v1.8".to_string(),
             date: String::new(),
             from_github: false,
             changelogs: vec![
@@ -153,7 +153,6 @@ impl BarPosition {
 pub struct ModuleAddon {
     pub id: String,
     pub name: String,
-    pub version: String,
     pub description: String,
     pub category: String,
     pub deps_by_family: HashMap<String, Vec<String>>,
@@ -375,19 +374,70 @@ impl InstallerState {
         self.selected_pkgs = next;
     }
 
+    pub fn probe_satisfied(probe: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let Some((kind, arg)) = probe.split_once(':') else {
+            return false;
+        };
+        match kind {
+            "bin" => {
+                let path_var = std::env::var_os("PATH").unwrap_or_default();
+                for bin in arg.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    for dir in std::env::split_paths(&path_var) {
+                        let cand = dir.join(bin);
+                        if cand.is_file()
+                            && let Ok(meta) = std::fs::metadata(&cand)
+                            && (meta.permissions().mode() & 0o111) != 0
+                        {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            "glob" => arg.split(';').map(str::trim).filter(|s| !s.is_empty()).any(|pat| {
+                if !pat.contains('*') {
+                    return Path::new(pat).exists();
+                }
+                let p = Path::new(pat);
+                let Some(parent) = p.parent() else {
+                    return false;
+                };
+                let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
+                    return false;
+                };
+                let Ok(entries) = std::fs::read_dir(parent) else {
+                    return false;
+                };
+                let (pref, suff) = fname.split_once('*').unwrap_or((fname, ""));
+                entries.flatten().any(|e| {
+                    e.file_name()
+                        .to_str()
+                        .is_some_and(|n| n.starts_with(pref) && n.ends_with(suff))
+                })
+            }),
+            _ => false,
+        }
+    }
+
     pub fn load_ecosystem_modules(&mut self, repo_root: &Path) {
         let mod_dir = repo_root.join("modules");
         let Ok(entries) = std::fs::read_dir(&mod_dir) else {
             return;
         };
-        let data_home = std::env::var_os("XDG_DATA_HOME")
+        let installed_root = std::env::var_os("PAITHOSH_MODULES_DIR")
+            .filter(|v| !v.is_empty())
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|h| std::path::PathBuf::from(h).join(".local/share"))
-                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+                let data_home = std::env::var_os("XDG_DATA_HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| {
+                        std::env::var_os("HOME")
+                            .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                            .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+                    });
+                data_home.join("paithosh-modules")
             });
-        let installed_root = data_home.join("paithosh/modules");
 
         let mut list = Vec::new();
         for ent in entries.flatten() {
@@ -406,12 +456,19 @@ impl InstallerState {
                 continue;
             }
             let name = v.get("name").and_then(|s| s.as_str()).unwrap_or(&id).to_string();
-            let version = v.get("version").and_then(|s| s.as_str()).unwrap_or("1.0.0").to_string();
             let description = v.get("description").and_then(|s| s.as_str()).unwrap_or("").to_string();
             let category = v.get("category").and_then(|s| s.as_str()).unwrap_or("App").to_string();
             let mut deps_by_family: HashMap<String, Vec<String>> = HashMap::new();
             if let Some(deps) = v.get("dependencies").and_then(|d| d.as_array()) {
                 for dep in deps {
+                    if dep.get("required").and_then(|r| r.as_bool()) == Some(false) {
+                        continue;
+                    }
+                    if let Some(probe) = dep.get("probe").and_then(|p| p.as_str())
+                        && Self::probe_satisfied(probe)
+                    {
+                        continue;
+                    }
                     if let Some(pkgs) = dep.get("packages").and_then(|p| p.as_object()) {
                         for (fam, pval) in pkgs {
                             if let Some(ps) = pval.as_str() {
@@ -428,7 +485,6 @@ impl InstallerState {
             list.push(ModuleAddon {
                 id,
                 name,
-                version,
                 description,
                 category,
                 deps_by_family,
@@ -508,18 +564,15 @@ impl InstallerState {
         out
     }
 
+    pub fn needs_privileged_ops(&self) -> bool {
+        !self.selected_pkg_list().is_empty() || self.opt_install_paisho || self.opt_install_sddm
+    }
+
     pub fn needs_sudo_prompt(&self) -> bool {
-        if self.is_dry_run {
+        if self.is_dry_run || self.sudo_not_required {
             return false;
         }
-        if self.selected_pkg_list().is_empty() {
-            return false;
-        }
-        if self.sudo_not_required {
-            return false;
-        }
-        !self.polkit_agent_active
-            || matches!(self.distro_info.pkg_mgr.as_str(), "paru" | "yay")
+        self.needs_privileged_ops()
     }
 
     pub fn can_navigate_to(&self, target_step: usize) -> bool {
@@ -585,6 +638,29 @@ impl InstallerState {
     }
 
     pub fn parse_apply_stdout_line(&mut self, line: &str) {
+        if let Some(rest) = line.strip_prefix("STAGE|") {
+            let mut parts = rest.splitn(2, '|');
+            if let (Some(pct_s), Some(msg)) = (parts.next(), parts.next()) {
+                if let Ok(pct) = pct_s.trim().parse::<f32>() {
+                    let p = (pct / 100.0).clamp(0.0, 0.99);
+                    if p > self.install_progress {
+                        self.install_progress = p;
+                    }
+                    if p > self.step_ceiling {
+                        self.step_ceiling = p;
+                    }
+                }
+                let msg_t = msg.trim();
+                if !msg_t.is_empty() {
+                    self.current_log_line = msg_t.to_string();
+                    if !msg_t.ends_with(")...") {
+                        self.install_log.push_str(msg_t);
+                        self.install_log.push('\n');
+                    }
+                }
+                return;
+            }
+        }
         if let Some(rest) = line.strip_prefix("STEP|") {
             let mut parts = rest.splitn(2, '|');
             if let (Some(kn), Some(msg)) = (parts.next(), parts.next()) {
@@ -751,7 +827,7 @@ mod tests {
                     for mgr in ["pacman", "paru"] {
                         let mut st = InstallerState::new(dry_run);
                         st.apply_audit_json(&sample_audit_json(mgr, polkit, sudo_nr)).unwrap();
-                        let expected = !dry_run && !sudo_nr && (!polkit || mgr == "paru");
+                        let expected = !dry_run && !sudo_nr;
                         assert_eq!(
                             st.needs_sudo_prompt(),
                             expected,
@@ -761,6 +837,15 @@ mod tests {
                 }
             }
         }
+
+        // Even with 0 packages selected, Paisho or SDDM still require sudo prompt
+        let mut st = InstallerState::new(false);
+        assert!(st.selected_pkg_list().is_empty());
+        assert!(st.needs_sudo_prompt());
+        st.opt_install_paisho = false;
+        assert!(st.needs_sudo_prompt()); // SDDM still true
+        st.opt_install_sddm = false;
+        assert!(!st.needs_sudo_prompt());
     }
 
     #[test]
@@ -770,10 +855,46 @@ mod tests {
         st.parse_apply_stdout_line("STEP|2/6|Installing selected system packages...");
         assert!((st.install_progress - 0.25).abs() < 1e-5);
         assert!((st.step_ceiling - (2.0 / 6.0)).abs() < 1e-5);
+        st.parse_apply_stdout_line("STAGE|74|Building Blackspace compositor (smithay)...");
+        assert!((st.install_progress - 0.74).abs() < 1e-5);
+        assert_eq!(st.current_log_line, "Building Blackspace compositor (smithay)...");
+        st.parse_apply_stdout_line("STAGE|50|Should not regress");
+        assert!((st.install_progress - 0.74).abs() < 1e-5);
         st.handle_apply_exit(42);
         assert!(!st.install_done);
         assert!(st.sudo_prompt_open);
         assert_eq!(st.sudo_prompt_error, "Incorrect sudo password. Please try again.");
+    }
+
+    #[test]
+    fn module_dep_probe_and_optional_filtering() {
+        let tmp = std::env::temp_dir().join(format!("paithosh-mod-probe-{}", std::process::id()));
+        let mod_dir = tmp.join("modules/demo");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::write(
+            mod_dir.join("module.json"),
+            serde_json::json!({
+                "id": "demo",
+                "name": "Demo",
+                "dependencies": [
+                    { "id": "sh", "probe": "bin:sh", "required": true, "packages": { "fedora": "bash" } },
+                    { "id": "opt", "probe": "bin:definitely-missing-opt", "required": false, "packages": { "fedora": "ffmpeg-free" } },
+                    { "id": "req", "probe": "bin:definitely-missing-req", "required": true, "packages": { "fedora": "needed-pkg" } }
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let mut st = InstallerState::new(false);
+        st.distro_info.family = "fedora".to_string();
+        st.load_ecosystem_modules(&tmp);
+        assert_eq!(st.ecosystem_modules.len(), 1);
+        assert_eq!(
+            st.ecosystem_modules[0].deps_by_family.get("fedora"),
+            Some(&vec!["needed-pkg".to_string()])
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

@@ -80,7 +80,11 @@ fi
 echo "${TEST_USER}:123" | chpasswd
 
 echo "[+] Cấp quyền sudo tạm thời cho $TEST_USER..."
-echo "${TEST_USER} ALL=(ALL) NOPASSWD: ALL" > "$SUDOERS_FILE"
+if [[ "$MODE" == "gui" ]]; then
+    echo "${TEST_USER} ALL=(ALL) ALL" > "$SUDOERS_FILE"
+else
+    echo "${TEST_USER} ALL=(ALL) NOPASSWD: ALL" > "$SUDOERS_FILE"
+fi
 chmod 0440 "$SUDOERS_FILE"
 
 if [[ "$MODE" == "gui" ]]; then
@@ -95,6 +99,7 @@ if [[ "$MODE" == "gui" ]]; then
     echo "  4. Mở terminal (mặc định Hyprland: Super + Q nếu có kitty) và tự nhập lệnh test:"
     echo "       curl -fsSL '$INSTALL_URL' | bash"
     echo "     (hoặc ép chế độ GUI: curl -fsSL '$INSTALL_URL' | bash -s -- --gui)"
+    echo "     (Khi dialog sudo hiện lên trong GUI, nhập mật khẩu: 123)"
     echo ""
     echo "Khi test xong và quay lại user chính, chạy lệnh sau để xóa sạch:"
     echo "  ./installer/test_sandbox.sh --clean"

@@ -95,8 +95,21 @@ class TestInstallerParity(unittest.TestCase):
                             ],
                         }
                         r = eval_rust({"auditJson": json.dumps(audit_obj), "dryRun": dry_run, "pkgPreset": "rec"})
-                        expected = (not dry_run) and (not sudo_nr) and ((not polkit) or (mgr == "paru"))
+                        expected = (not dry_run) and (not sudo_nr)
                         self.assertEqual(r["needsSudoPrompt"], expected)
+
+        # Empty package list still needs sudo prompt if installPaisho or installSddm is enabled
+        empty_audit = {
+            "distro": {"id": "fedora", "family": "fedora", "pkgMgr": "dnf5", "pretty": "Fedora"},
+            "configs": {"polkitAgentActive": True, "sudoNotRequired": False},
+            "packages": [],
+        }
+        r_paisho = eval_rust({"auditJson": json.dumps(empty_audit), "installPaisho": True, "installSddm": False})
+        self.assertTrue(r_paisho["needsSudoPrompt"])
+        r_sddm = eval_rust({"auditJson": json.dumps(empty_audit), "installPaisho": False, "installSddm": True})
+        self.assertTrue(r_sddm["needsSudoPrompt"])
+        r_none = eval_rust({"auditJson": json.dumps(empty_audit), "installPaisho": False, "installSddm": False})
+        self.assertFalse(r_none["needsSudoPrompt"])
 
     def test_03_apply_args_and_step_progress_and_exit_42(self) -> None:
         audit_obj = {
@@ -118,7 +131,10 @@ class TestInstallerParity(unittest.TestCase):
             "autostart": False,
             "setupPortals": True,
             "hasSudoPwd": True,
-            "applyLines": ["STEP|3/6|Writing Paithosh settings & directories..."],
+            "applyLines": [
+                "STEP|3/9|Writing Paithosh settings & directories...",
+                "STAGE|75|Building Blackspace compositor (smithay)...",
+            ],
             "applyExitCode": 42,
         })
         args = r["applyArgs"]
@@ -133,7 +149,7 @@ class TestInstallerParity(unittest.TestCase):
         self.assertIn("--sudo-stdin", args)
         self.assertIn("--dry-run", args)
         self.assertNotIn("--defer-release-checkout", args)
-        self.assertAlmostEqual(r["installProgress"], 2.5 / 6.0, places=4)
+        self.assertAlmostEqual(r["installProgress"], 0.75, places=4)
         self.assertFalse(r["installDone"])
         self.assertTrue(r["sudoPromptOpen"])
         self.assertEqual(r["sudoPromptError"], "Incorrect sudo password. Please try again.")
@@ -191,9 +207,10 @@ class TestInstallerParity(unittest.TestCase):
                 ("0", "OLED Pure", 800, 600),
                 ("1", "OLED Pure", 1280, 720),
                 ("2", "Nord Frost", 1280, 720),
-                ("3", "Catppuccin Mocha", 1280, 720),
-                ("3-done", "OLED Pure", 1920, 1080),
-                ("3-error", "OLED Pure", 1280, 720),
+                ("3", "OLED Pure", 1280, 720),
+                ("4", "Catppuccin Mocha", 1280, 720),
+                ("4-done", "OLED Pure", 1920, 1080),
+                ("4-error", "OLED Pure", 1280, 720),
                 ("sudo", "OLED Pure", 1280, 720),
             ]:
                 out_png = Path(tmp) / f"{mode}-{w}x{h}.png"

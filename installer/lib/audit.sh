@@ -144,7 +144,6 @@ audit_json() {
         "core|pillow|py:pillow|Wallpaper Color Engine (Pillow)"
         "core|qt6-svg|glob:/usr/lib*/qt6/plugins/imageformats/libqsvg.so;/usr/lib/*/qt6/plugins/imageformats/libqsvg.so|Qt6 SVG Plugin (Icons)"
         "core|qt6-multimedia|glob:/usr/lib*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so;/usr/lib/*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so|Qt6 Multimedia (Video Viewer)"
-        "core|qt6-wayland-compositor|glob:/usr/lib*/qt6/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so;/usr/lib/*/qt6/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so|Qt6 Wayland Compositor"
         "core|libseat-dev|glob:/usr/lib*/pkgconfig/libseat.pc;/usr/lib/*/pkgconfig/libseat.pc|libseat Dev (Blackspace Compositor)"
         "core|libgbm-dev|glob:/usr/lib*/pkgconfig/gbm.pc;/usr/lib/*/pkgconfig/gbm.pc|GBM Dev (Blackspace Compositor)"
         "core|libdrm-dev|glob:/usr/lib*/pkgconfig/libdrm.pc;/usr/lib/*/pkgconfig/libdrm.pc|libdrm Dev (Blackspace Compositor)"
@@ -161,6 +160,7 @@ audit_json() {
         "core|git|bin:git|Git"
         "core|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
         "core|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
+        "core|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
         "wayland|grim|bin:grim|Grim (Screenshots)"
         "wayland|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|wl-copy|bin:wl-copy|wl-clipboard"
@@ -237,7 +237,6 @@ def pkg_name(fam, mgr, item_id):
         "pillow": {"arch": "python-pillow", "fedora": "python3-pillow", "debian": "python3-pillow"},
         "qt6-svg": {"arch": "qt6-svg", "fedora": "qt6-qtsvg", "debian": "qt6-svg-plugins"},
         "qt6-multimedia": {"arch": "qt6-multimedia qt6-multimedia-ffmpeg", "fedora": "qt6-qtmultimedia", "debian": "qml6-module-qtmultimedia"},
-        "qt6-wayland-compositor": {"arch": "qt6-wayland", "fedora": "qt6-qtwayland", "debian": "qml6-module-qtwayland-compositor"},
         "libseat-dev": {"arch": "seatd", "fedora": "libseat-devel", "debian": "libseat-dev"},
         "libgbm-dev": {"arch": "mesa", "fedora": "mesa-libgbm-devel", "debian": "libgbm-dev"},
         "libdrm-dev": {"arch": "libdrm", "fedora": "libdrm-devel", "debian": "libdrm-dev"},
@@ -253,6 +252,7 @@ def pkg_name(fam, mgr, item_id):
         "git": {"arch": "git", "fedora": "git", "debian": "git"},
         "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
         "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
+        "pkg-config": {"arch": "pkgconf", "fedora": "pkgconf-pkg-config", "debian": "pkg-config"},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},
         "wl-copy": {"arch": "wl-clipboard", "fedora": "wl-clipboard", "debian": "wl-clipboard"},

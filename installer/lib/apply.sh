@@ -30,6 +30,8 @@ SUDO_STDIN="false"
 DRY_RUN="false"
 PACKAGES_ONLY="false"
 DEFER_RELEASE_CHECKOUT="false"
+SKIP_SYS_INSTALL="false"
+[[ "${PAITHOSH_SKIP_SYS_INSTALL:-0}" == "1" ]] && SKIP_SYS_INSTALL="true"
 
 require_arg() {
     if [[ "$1" -lt 2 ]]; then
@@ -55,6 +57,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run) DRY_RUN="true"; shift ;;
         --packages-only) PACKAGES_ONLY="true"; shift ;;
         --defer-release-checkout) DEFER_RELEASE_CHECKOUT="true"; shift ;;
+        --skip-system-install) SKIP_SYS_INSTALL="true"; shift ;;
         *) echo "[paithosh] Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -163,9 +166,18 @@ for raw_tok in ${_RAW_PKGS[@]+"${_RAW_PKGS[@]}"}; do
     fi
 done
 
+NEEDS_PRIV="false"
+if [[ ${#PKG_LIST[@]} -gt 0 ]]; then
+    NEEDS_PRIV="true"
+elif [[ "$PACKAGES_ONLY" != "true" && "$SKIP_SYS_INSTALL" != "true" ]]; then
+    if [[ "$INSTALL_PAISHO" == "true" || "$INSTALL_SDDM" == "true" || -d "${REPO_ROOT}/backend" ]]; then
+        NEEDS_PRIV="true"
+    fi
+fi
+
 if [[ "$SUDO_STDIN" == "true" ]]; then
     IFS= read -r SUDO_PWD || true
-    if [[ ${#PKG_LIST[@]} -gt 0 && "$DRY_RUN" != "true" && "$EUID" -ne 0 ]]; then
+    if [[ "$NEEDS_PRIV" == "true" && "$DRY_RUN" != "true" && "$EUID" -ne 0 ]]; then
         if ! printf '%s\n' "$SUDO_PWD" | sudo -S -k -v -p "" >/dev/null 2>&1; then
             echo "[paithosh] Incorrect sudo password." >&2
             exit 42
@@ -177,7 +189,7 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 # 1. Backup existing ~/.config/hypr if requested
 if [[ "$PACKAGES_ONLY" != "true" ]]; then
-    emit_step "1/6" "Checking Hyprland configuration backup..."
+    emit_step "1/9" "Checking Hyprland configuration backup..."
     HYPR_DIR="${CONFIG_HOME}/hypr"
     DID_BACKUP="false"
     HYPR_HAS_CONTENT="false"
@@ -205,7 +217,7 @@ if [[ "$PACKAGES_ONLY" != "true" ]]; then
 fi
 
 # 2. Install selected missing packages using distro-appropriate package manager
-emit_step "2/6" "Installing selected system packages..."
+emit_step "2/9" "Installing selected system packages..."
 
 install_opentabletdriver_release() {
     local fam="$1" mgr="$2"
@@ -216,6 +228,7 @@ install_opentabletdriver_release() {
     fi
     local tmp_dir pkg_file
     tmp_dir="$(mktemp -d /tmp/paithosh-otd.XXXXXX)"
+    chmod 755 "$tmp_dir"
     if ! pkg_file="$(python3 - "$fam" "$tmp_dir" <<'PY'
 import json, os, platform, sys, urllib.request
 
@@ -417,7 +430,7 @@ if [[ "$PACKAGES_ONLY" == "true" ]]; then
 fi
 
 # 3. Create Paithosh directories & initial settings
-emit_step "3/6" "Writing Paithosh settings & directories..."
+emit_step "3/9" "Writing Paithosh settings & directories..."
 PAITHOSH_DIR="${CONFIG_HOME}/paithosh"
 SHOTS_DIR="${HOME}/Pictures/Screenshots"
 LATEST_RELEASE_TAG=""
@@ -511,7 +524,8 @@ if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_C
     fi
 fi
 
-# Build mandatory paithosh core Rust backend before sync-hypr / theme-sync / SDDM sync
+# 4. Build mandatory paithosh core Rust backend before sync-hypr / theme-sync / SDDM sync
+emit_step "4/9" "Building Paithosh core backend..."
 if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
@@ -521,7 +535,7 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
         echo "[paithosh] Building paithosh core backend..."
         b_rc=0
-        bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paithosh || b_rc=$?
+        bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paithosh --stage-range 32:52 || b_rc=$?
         if [[ "$b_rc" -eq 10 ]]; then
             echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
             exit 1
@@ -546,8 +560,8 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     fi
 fi
 
-# 4. Sync default Hyprland Lua configuration if requested
-emit_step "4/6" "Syncing default Hyprland configuration..."
+# 5. Sync default Hyprland Lua configuration if requested
+emit_step "5/9" "Syncing default Hyprland configuration & theme..."
 if [[ "$SYNC_HYPR" == "true" ]]; then
     SYNC_ARGS=(--repo-root "$REPO_ROOT" --mode replace --no-reload)
     [[ "$DRY_RUN" == "true" ]] && SYNC_ARGS+=(--dry-run)
@@ -567,8 +581,8 @@ if [[ "$DRY_RUN" != "true" ]] && [[ -x "${REPO_ROOT}/backend/target/release/pait
     "${REPO_ROOT}/backend/target/release/paithosh" theme-sync --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
 fi
 
-# 5. Hyprland autostart integration (supports both Hyprland Lua & classic .conf)
-emit_step "5/6" "Configuring Hyprland autostart..."
+# 6. Hyprland autostart integration & XDG Desktop Portals
+emit_step "6/9" "Configuring Hyprland autostart & XDG Portals..."
 AUTOSTART_LUA="${HYPR_DIR}/config/autostart.lua"
 HYPR_LUA="${HYPR_DIR}/hyprland.lua"
 HYPR_CONF="${HYPR_DIR}/hyprland.conf"
@@ -698,9 +712,9 @@ elif [[ "$SYNC_HYPR" == "true" ]]; then
     fi
 fi
 
-# 6. XDG Desktop Portals (Screen Share picker + FileChooser & AppChooser D-Bus service)
-emit_step "6/6" "Registering XDG Desktop Portals..."
+# 6b. XDG Desktop Portals (Screen Share picker + FileChooser & AppChooser D-Bus service)
 if [[ "$SETUP_PORTALS" == "true" ]]; then
+    echo "[paithosh] Registering XDG Desktop Portals..."
     LOCAL_BIN="${HOME}/.local/bin"
     DBUS_DIR="${HOME}/.local/share/dbus-1/services"
     PORTALS_DIR="${HOME}/.local/share/xdg-desktop-portal/portals"
@@ -789,34 +803,18 @@ PY
     fi
 fi
 
-# 7. Build & install paisho supervisor + Blackspace session entry
+# 7. Build paisho supervisor + Blackspace compositor (system install batched in Step 8)
+emit_step "7/9" "Building Paisho supervisor & Blackspace compositor..."
+PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
+PAISHO_COMP_BIN="${REPO_ROOT}/paisho/compositor/target/release/paisho-compositor"
 if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
-    PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
-    PAISHO_COMP_BIN="${REPO_ROOT}/paisho/compositor/target/release/paisho-compositor"
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "[dry-run] Build paisho & paisho-compositor"
         echo "[dry-run] Symlink ${LOCAL_BIN}/paisho -> ${PAISHO_BIN} and ${LOCAL_BIN}/paisho-compositor -> ${PAISHO_COMP_BIN}"
-        echo "[dry-run] Install /usr/local/bin/{paisho,paisho-compositor} and /usr/share/wayland-sessions/paisho.desktop (if privileged)"
     elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
         echo "[paithosh] Building paisho supervisor & Blackspace compositor..."
-        if bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paisho; then
-            run_privileged rm -f /usr/local/bin/paisho >/dev/null 2>&1 || true
-            run_privileged install -Dm755 "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
-            if command -v restorecon >/dev/null 2>&1; then
-                run_privileged restorecon /usr/local/bin/paisho >/dev/null 2>&1 || true
-            fi
-            if [[ -x "$PAISHO_COMP_BIN" ]]; then
-                run_privileged rm -f /usr/local/bin/paisho-compositor >/dev/null 2>&1 || true
-                run_privileged install -Dm755 "$PAISHO_COMP_BIN" /usr/local/bin/paisho-compositor >/dev/null 2>&1 || true
-                if command -v restorecon >/dev/null 2>&1; then
-                    run_privileged restorecon /usr/local/bin/paisho-compositor >/dev/null 2>&1 || true
-                fi
-            fi
-            if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
-                run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
-            fi
-        else
+        if ! bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paisho --stage-range 62:88; then
             echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
         fi
     elif command -v cargo >/dev/null 2>&1; then
@@ -826,14 +824,6 @@ if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; the
             chmod +x "$PAISHO_BIN"
             ln -sf "$PAISHO_BIN" "${LOCAL_BIN}/paisho"
             echo "[paithosh] Installed ${LOCAL_BIN}/paisho"
-            run_privileged rm -f /usr/local/bin/paisho >/dev/null 2>&1 || true
-            run_privileged install -Dm755 "$PAISHO_BIN" /usr/local/bin/paisho >/dev/null 2>&1 || true
-            if command -v restorecon >/dev/null 2>&1; then
-                run_privileged restorecon /usr/local/bin/paisho >/dev/null 2>&1 || true
-            fi
-            if [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]]; then
-                run_privileged install -Dm644 "${REPO_ROOT}/paisho/paisho.desktop" /usr/share/wayland-sessions/paisho.desktop >/dev/null 2>&1 || true
-            fi
         else
             echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
         fi
@@ -842,45 +832,91 @@ if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; the
     fi
 fi
 
-# 7b. Symlink system-wide paithosh binary (if privileged) so rebuilds stay in sync
-if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
-    PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
-    if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Symlink /usr/local/bin/paithosh -> ${PAITHOSH_BIN} (if privileged)"
-    elif [[ -x "$PAITHOSH_BIN" ]]; then
-        run_privileged ln -sfn "$PAITHOSH_BIN" /usr/local/bin/paithosh >/dev/null 2>&1 || true
+# 8. Batched system-wide install: /usr/local/bin/{paisho,paisho-compositor,paithosh}, paisho.desktop & SDDM theme
+emit_step "8/9" "Installing system binaries & SDDM login theme..."
+PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
+if [[ "$SKIP_SYS_INSTALL" == "true" ]]; then
+    echo "[paithosh] Skipping system-wide binary & SDDM installation (--skip-system-install)."
+else
+    do_paisho=0; do_comp=0; do_desktop=0; do_sys_paithosh=0; do_sddm=0
+    if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
+        [[ "$DRY_RUN" == "true" || -x "$PAISHO_BIN" ]] && do_paisho=1
+        if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]] && [[ "$DRY_RUN" == "true" || -x "$PAISHO_COMP_BIN" ]]; then
+            do_comp=1
+        fi
+        [[ -f "${REPO_ROOT}/paisho/paisho.desktop" ]] && do_desktop=1
     fi
-fi
+    if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]] && [[ "$DRY_RUN" == "true" || -x "$PAITHOSH_BIN" ]]; then
+        do_sys_paithosh=1
+    fi
+    if [[ "$INSTALL_SDDM" == "true" && -d "${REPO_ROOT}/sddm/paithosh" ]] && (command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]); then
+        do_sddm=1
+    fi
 
-# 8. Install Whitespace SDDM theme (if SDDM is present)
-if [[ "$INSTALL_SDDM" == "true" && -d "${REPO_ROOT}/sddm/paithosh" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Install Whitespace SDDM theme -> /usr/share/sddm/themes/paithosh (if SDDM is installed)"
-    elif command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]; then
-        echo "[paithosh] Installing Whitespace SDDM theme..."
-        if run_privileged rm -rf /usr/share/sddm/themes/paithosh && \
-           run_privileged cp -r "${REPO_ROOT}/sddm/paithosh" /usr/share/sddm/themes/paithosh; then
-            run_privileged rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml || true
-            run_privileged chmod -R a+rX /usr/share/sddm/themes/paithosh || true
-            run_privileged chown "${TARGET_USER}:" /usr/share/sddm/themes/paithosh/theme.conf /usr/share/sddm/themes/paithosh/assets || true
-            if command -v restorecon >/dev/null 2>&1; then
-                run_privileged restorecon -RF /usr/share/sddm/themes/paithosh || true
+        [[ "$do_paisho" -eq 1 || "$do_comp" -eq 1 ]] && echo "[dry-run] Install /usr/local/bin/{paisho,paisho-compositor} and /usr/share/wayland-sessions/paisho.desktop (if privileged)"
+        [[ "$do_sys_paithosh" -eq 1 ]] && echo "[dry-run] Symlink /usr/local/bin/paithosh -> ${PAITHOSH_BIN} (if privileged)"
+        [[ "$do_sddm" -eq 1 ]] && echo "[dry-run] Install Whitespace SDDM theme -> /usr/share/sddm/themes/paithosh & /etc/sddm.conf.d/paithosh.conf"
+    elif [[ "$do_paisho" -eq 1 || "$do_comp" -eq 1 || "$do_desktop" -eq 1 || "$do_sys_paithosh" -eq 1 || "$do_sddm" -eq 1 ]]; then
+        SYS_INSTALL_SCRIPT='
+set -eu
+do_paisho="$1"; pbin="$2"
+do_comp="$3"; cbin="$4"
+do_desktop="$5"; desktop_src="$6"
+do_sys_paithosh="$7"; bbin="$8"
+do_sddm="$9"; sddm_src="${10}"; target_user="${11}"
+
+if [ "$do_paisho" = "1" ] && [ -x "$pbin" ]; then
+    rm -f /usr/local/bin/paisho
+    install -Dm755 "$pbin" /usr/local/bin/paisho
+    if command -v restorecon >/dev/null 2>&1; then restorecon /usr/local/bin/paisho || true; fi
+fi
+if [ "$do_comp" = "1" ] && [ -x "$cbin" ]; then
+    rm -f /usr/local/bin/paisho-compositor
+    install -Dm755 "$cbin" /usr/local/bin/paisho-compositor
+    if command -v restorecon >/dev/null 2>&1; then restorecon /usr/local/bin/paisho-compositor || true; fi
+fi
+if [ "$do_desktop" = "1" ] && [ -f "$desktop_src" ]; then
+    install -Dm644 "$desktop_src" /usr/share/wayland-sessions/paisho.desktop
+fi
+if [ "$do_sys_paithosh" = "1" ] && [ -x "$bbin" ]; then
+    mkdir -p /usr/local/bin
+    ln -sfn "$bbin" /usr/local/bin/paithosh
+fi
+if [ "$do_sddm" = "1" ] && [ -d "$sddm_src" ]; then
+    rm -rf /usr/share/sddm/themes/paithosh
+    cp -r "$sddm_src" /usr/share/sddm/themes/paithosh
+    rm -f /usr/share/sddm/themes/paithosh/PreviewHarness.qml
+    chmod -R a+rX /usr/share/sddm/themes/paithosh
+    [ -e /usr/share/sddm/themes/paithosh/theme.conf ] && chown "${target_user}:" /usr/share/sddm/themes/paithosh/theme.conf || true
+    [ -e /usr/share/sddm/themes/paithosh/assets ] && chown -R "${target_user}:" /usr/share/sddm/themes/paithosh/assets || true
+    if command -v restorecon >/dev/null 2>&1; then restorecon -RF /usr/share/sddm/themes/paithosh || true; fi
+    mkdir -p /etc/sddm.conf.d
+    printf "[Theme]\nCurrent=paithosh\n" > /etc/sddm.conf.d/paithosh.conf
+fi
+'
+        if run_privileged sh -c "$SYS_INSTALL_SCRIPT" _ \
+            "$do_paisho" "$PAISHO_BIN" \
+            "$do_comp" "$PAISHO_COMP_BIN" \
+            "$do_desktop" "${REPO_ROOT}/paisho/paisho.desktop" \
+            "$do_sys_paithosh" "$PAITHOSH_BIN" \
+            "$do_sddm" "${REPO_ROOT}/sddm/paithosh" "$TARGET_USER"; then
+            if [[ "$do_sddm" -eq 1 ]]; then
+                if [[ -x "$PAITHOSH_BIN" ]]; then
+                    "$PAITHOSH_BIN" sync-sddm || true
+                fi
+                echo "[paithosh] Installed Whitespace SDDM theme (/usr/share/sddm/themes/paithosh)."
             fi
-            run_privileged mkdir -p /etc/sddm.conf.d || true
-            printf '[Theme]\nCurrent=paithosh\n' | run_privileged tee /etc/sddm.conf.d/paithosh.conf >/dev/null || true
-            if [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then
-                "${REPO_ROOT}/backend/target/release/paithosh" sync-sddm || true
-            fi
-            echo "[paithosh] Installed Whitespace SDDM theme (/usr/share/sddm/themes/paithosh)."
         else
-            echo "[paithosh] Warning: could not install SDDM theme (continuing)." >&2
+            echo "[paithosh] Warning: system-wide binary/SDDM installation failed (continuing)." >&2
         fi
     fi
 fi
 
 # 9. Install selected Paithosh ecosystem modules (modules/*/module.json)
+emit_step "9/9" "Installing selected Paithosh ecosystem modules..."
 if [[ -n "$INSTALL_MODULES" ]]; then
-    MOD_TARGET_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/paithosh/modules"
+    MOD_TARGET_ROOT="${PAITHOSH_MODULES_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/paithosh-modules}"
     IFS=',' read -ra MOD_LIST <<< "$INSTALL_MODULES"
     for mod_id in "${MOD_LIST[@]}"; do
         mod_id="${mod_id// /}"
@@ -890,13 +926,22 @@ if [[ -n "$INSTALL_MODULES" ]]; then
             echo "[paithosh] Skipping unknown module: ${mod_id}"
             continue
         fi
+        MOD_DST="${MOD_TARGET_ROOT}/${mod_id}"
+        SRC_REAL="$(readlink -f "$MOD_SRC" 2>/dev/null || echo "$MOD_SRC")"
+        DST_REAL="$(readlink -f "$MOD_DST" 2>/dev/null || echo "$MOD_DST")"
+        if [[ "$SRC_REAL" == "$DST_REAL" ]]; then
+            echo "[paithosh] Warning: refusing to overwrite source module directory ${MOD_SRC}." >&2
+            continue
+        fi
         if [[ "$DRY_RUN" == "true" ]]; then
-            echo "[dry-run] Install ecosystem module '${mod_id}' -> ${MOD_TARGET_ROOT}/${mod_id}"
+            echo "[dry-run] Install ecosystem module '${mod_id}' -> ${MOD_DST}"
         else
             mkdir -p "$MOD_TARGET_ROOT"
-            rm -rf "${MOD_TARGET_ROOT:?}/${mod_id}"
-            cp -a "$MOD_SRC" "${MOD_TARGET_ROOT}/${mod_id}"
-            echo "[paithosh] Installed ecosystem module '${mod_id}'."
+            TMP_MOD="$(mktemp -d "${MOD_TARGET_ROOT}/.${mod_id}.tmp.XXXXXX")"
+            cp -a "${MOD_SRC}/." "$TMP_MOD/"
+            rm -rf "${MOD_DST:?}"
+            mv "$TMP_MOD" "$MOD_DST"
+            echo "[paithosh] Installed ecosystem module '${mod_id}' -> ${MOD_DST}."
         fi
     done
 fi

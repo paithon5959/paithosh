@@ -15,6 +15,7 @@
 # [core] Bat buoc de shell khoi dong va render icon/UI
 quickshell            # hoac `quickshell-git` (AUR qua paru/yay) neu repo extra chua co
 hyprland
+hyprland-guiutils     # Bat buoc cho dialog / GUI utils
 hyprcursor            # Bat buoc cho he thong custom cursor (.hlc)
 python-cairo          # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 librsvg               # Bat buoc de render SVG cursor & icon
@@ -23,6 +24,12 @@ python-pillow         # Bat buoc cho Wallpaper Color Engine
 qt6-svg               # Bat buoc de Qt6 render cac icon .svg trong SvgIcon.qml
 qt6-multimedia        # Bat buoc de phat video trong File Manager (QtMultimedia)
 qt6-multimedia-ffmpeg # Backend FFmpeg cho Qt6 Multimedia tren Arch
+seatd                 # Bat buoc cho Blackspace Compositor (libseat)
+mesa                  # Bat buoc cho Blackspace Compositor (GBM)
+libdrm                # Bat buoc cho Blackspace Compositor (libdrm)
+libinput              # Bat buoc cho Blackspace Compositor (libinput)
+libxkbcommon          # Bat buoc cho Blackspace Compositor (xkbcommon)
+systemd-libs          # Bat buoc cho Blackspace Compositor (libudev)
 qt6ct                 # Bat buoc de dong bo mau Qt6 voi shell
 qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 adw-gtk-theme         # Bat buoc de dong bo mau GTK3/libadwaita
@@ -33,6 +40,7 @@ python
 git
 rust                  # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
+pkgconf               # Bat buoc cho Rust native builds (pkg-config)
 
 # [wayland] Screenshot, clipboard, quay man hinh, XDG Portal
 grim
@@ -75,7 +83,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo pacman -S --needed --noconfirm \
-  quickshell hyprland hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc \
+  quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc pkgconf \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python-dbus python-gobject \
   wireplumber pipewire libpulse brightnessctl networkmanager upower power-profiles-daemon \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kdeconnect
@@ -95,6 +103,7 @@ sudo dnf5 copr enable -y lionheartp/Hyprland
 # [core]
 quickshell            # (COPR lionheartp/Hyprland)
 hyprland              # (COPR lionheartp/Hyprland)
+hyprland-guiutils     # (COPR lionheartp/Hyprland) Bat buoc cho dialog / GUI utils
 hyprcursor            # (COPR lionheartp/Hyprland) Bat buoc cho custom cursor
 python3-cairo         # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 librsvg2              # Bat buoc de render SVG cursor & icon
@@ -102,6 +111,12 @@ python3-gobject       # Bat buoc cho `gi` (Rsvg bindings) & file portal
 python3-pillow        # Bat buoc cho Wallpaper Color Engine
 qt6-qtsvg             # Bat buoc de Qt6 render icon .svg
 qt6-qtmultimedia      # Bat buoc de phat video trong File Manager (QtMultimedia)
+libseat-devel         # Bat buoc cho Blackspace Compositor (libseat)
+mesa-libgbm-devel     # Bat buoc cho Blackspace Compositor (GBM)
+libdrm-devel          # Bat buoc cho Blackspace Compositor (libdrm)
+libinput-devel        # Bat buoc cho Blackspace Compositor (libinput)
+libxkbcommon-devel    # Bat buoc cho Blackspace Compositor (xkbcommon)
+systemd-devel         # Bat buoc cho Blackspace Compositor (libudev)
 qt6ct                 # Bat buoc de dong bo mau Qt6 voi shell
 qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 adw-gtk3-theme        # Bat buoc de dong bo mau GTK3/libadwaita
@@ -112,6 +127,7 @@ python3
 git
 cargo                 # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
+pkgconf-pkg-config    # Bat buoc cho Rust native builds (pkg-config)
 
 # [wayland]
 grim
@@ -153,7 +169,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo dnf5 install -y \
-  quickshell hyprland hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git cargo gcc \
+  quickshell hyprland hyprland-guiutils hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia libseat-devel mesa-libgbm-devel libdrm-devel libinput-devel libxkbcommon-devel systemd-devel qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git cargo gcc pkgconf-pkg-config \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gobject \
   wireplumber pipewire-utils pulseaudio-utils brightnessctl NetworkManager upower tuned-ppd \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kde-connect
@@ -174,6 +190,7 @@ sudo dnf5 install -y \
 # [core]
 # quickshell          # (Build/cai thu cong tu https://quickshell.org)
 hyprland
+hyprland-guiutils     # Bat buoc cho dialog / GUI utils
 hyprcursor-util       # Bat buoc cho custom cursor (.hlc)
 python3-cairo         # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 gir1.2-rsvg-2.0       # Bat buoc de render SVG cursor & icon
@@ -181,6 +198,12 @@ python3-gi            # Bat buoc cho `gi` (Rsvg bindings) & file portal
 python3-pillow        # Bat buoc cho Wallpaper Color Engine
 qt6-svg-plugins       # Bat buoc de Qt6 render icon .svg
 qml6-module-qtmultimedia # Bat buoc de phat video trong File Manager (QtMultimedia)
+libseat-dev           # Bat buoc cho Blackspace Compositor (libseat)
+libgbm-dev            # Bat buoc cho Blackspace Compositor (GBM)
+libdrm-dev            # Bat buoc cho Blackspace Compositor (libdrm)
+libinput-dev          # Bat buoc cho Blackspace Compositor (libinput)
+libxkbcommon-dev      # Bat buoc cho Blackspace Compositor (xkbcommon)
+libudev-dev           # Bat buoc cho Blackspace Compositor (libudev)
 qt6ct                 # Bat buoc de dong bo mau Qt6 voi shell
 qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 xdg-desktop-portal-gtk # Bat buoc de dong bo color-scheme & accent cho app GTK4/Libadwaita
@@ -191,6 +214,7 @@ python3
 git
 cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)
 build-essential       # Bat buoc lam C linker (cc) cho Rust build
+pkg-config            # Bat buoc cho Rust native builds (pkg-config)
 
 # [wayland]
 grim
@@ -231,7 +255,7 @@ libnotify-bin
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo apt-get update && sudo apt-get install -y \
-  hyprland hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git cargo build-essential \
+  hyprland hyprland-guiutils hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia libseat-dev libgbm-dev libdrm-dev libinput-dev libxkbcommon-dev libudev-dev qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git cargo build-essential pkg-config \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gi \
   wireplumber pipewire-bin pulseaudio-utils brightnessctl network-manager upower power-profiles-daemon \
   pkexec polkit-kde-agent-1 xdg-utils unzip pciutils libgtk-3-bin \

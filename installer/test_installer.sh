@@ -36,7 +36,7 @@ run_self_checks() {
     TMP_HOME="$(mktemp -d /tmp/paithosh-installer-check.XXXXXX)"
     unset XDG_CONFIG_HOME || true
 
-    echo "[1/7] Checking shell & Python script syntax..."
+    echo "[1/8] Checking shell & Python script syntax..."
     local sh_files=(
         "$REPO_ROOT/install.sh"
         "$REPO_ROOT/installer/install_cli.sh"
@@ -58,7 +58,7 @@ run_self_checks() {
     python3 "$REPO_ROOT/shell/scripts/test-theme-sync.py" >/dev/null
     echo "  PASS: syntax checks clean"
 
-    echo "[2/7] Checking audit.sh JSON across arch/fedora/debian/ubuntu/unknown & verify-pkgs..."
+    echo "[2/8] Checking audit.sh JSON across arch/fedora/debian/ubuntu/unknown & verify-pkgs..."
     for os in arch fedora debian ubuntu unknown; do
         local json_out
         json_out="$(HOME="$TMP_HOME" PAITHOSH_MOCK_OS="$os" bash "$REPO_ROOT/installer/lib/audit.sh" --json)"
@@ -88,6 +88,8 @@ assert "xdg-portal-gtk" in pkgs and pkgs["xdg-portal-gtk"]["group"] == "core" an
 assert "gsettings-proxy" in pkgs and pkgs["gsettings-proxy"]["group"] == "core" and pkgs["gsettings-proxy"].get("required") is True, pkgs.get("gsettings-proxy")
 assert "cargo" in pkgs and pkgs["cargo"]["group"] == "core" and pkgs["cargo"].get("required") is True, pkgs.get("cargo")
 assert "cc" in pkgs and pkgs["cc"]["group"] == "core" and pkgs["cc"].get("required") is True, pkgs.get("cc")
+assert "pkg-config" in pkgs and pkgs["pkg-config"]["group"] == "core" and pkgs["pkg-config"].get("required") is True, pkgs.get("pkg-config")
+assert "qt6-wayland-compositor" not in pkgs, pkgs.get("qt6-wayland-compositor")
 assert pkgs["wg-quick"]["group"] == "system", pkgs["wg-quick"]
 assert "kdeconnectd" not in all_pkg_strs, all_pkg_strs
 assert "policykit-1" not in all_pkg_strs, all_pkg_strs
@@ -156,7 +158,7 @@ assert deleted["portal-py"] == normal["portal-py"], (deleted["portal-py"], norma
 PY
     echo "  PASS: 4-distro audit mappings, unknown fallback, polkit probe & verify-pkgs verified"
 
-    echo "[3/7] Checking install_cli.sh --dry-run piped flow..."
+    echo "[3/8] Checking install_cli.sh --dry-run piped flow..."
     local cli_home="$TMP_HOME/cli"
     mkdir -p "$cli_home/.config/hypr/config"
     touch "$cli_home/.config/hypr/hyprland.lua" "$cli_home/.config/hypr/config/autostart.lua"
@@ -176,7 +178,7 @@ PY
     grep -q "Registering XDG Desktop Portals" <<<"$cli_out"
     echo "  PASS: CLI dry-run piped execution verified"
 
-    echo "[4/7] Checking apply.sh Lua & .conf idempotency + XDG portals..."
+    echo "[4/8] Checking apply.sh Lua & .conf idempotency + XDG portals..."
     local lua_home="$TMP_HOME/lua"
     mkdir -p "$lua_home/.config/hypr/config"
     cat > "$lua_home/.config/hypr/hyprland.lua" <<'EOF'
@@ -187,21 +189,24 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("fcitx5 -d")
 end)
 EOF
-    HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr true --packages "" --theme "Nord Frost" \
-        --bar-position bottom --autostart true --setup-portals true >/dev/null
-    HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+        --bar-position bottom --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr false --packages "" --theme "Nord Frost" \
-        --bar-position bottom --autostart true --setup-portals true >/dev/null
+        --bar-position bottom --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
 
     compgen -G "$lua_home/.config/hypr.bak.*" >/dev/null
     [[ ! -e "$lua_home/.config/hypr/hyprland.conf" ]]
     [[ "$(grep -c "qs -p " "$lua_home/.config/hypr/config/autostart.lua")" -eq 1 ]]
     # Verify commented-out autostart is re-enabled when apply.sh runs with --autostart true
     sed -i 's/^\([[:space:]]*\)hl\.exec_cmd(.*qs -p/\1-- &/' "$lua_home/.config/hypr/config/autostart.lua"
-    HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$lua_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr false --packages "" --theme "Nord Frost" \
-        --bar-position bottom --autostart true --setup-portals true >/dev/null
+        --bar-position bottom --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
     [[ "$(grep -Ec '^[[:space:]]*hl\.exec_cmd\(.*qs -p ' "$lua_home/.config/hypr/config/autostart.lua")" -eq 1 ]]
     python3 - "$lua_home/.config/paithosh/settings.json" <<'PY'
 import json, sys
@@ -226,12 +231,14 @@ PY
     local conf_home="$TMP_HOME/conf"
     mkdir -p "$conf_home/.config/hypr"
     printf '# classic conf\n' > "$conf_home/.config/hypr/hyprland.conf"
-    HOME="$conf_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$conf_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr true --packages "" --theme "OLED Pure" \
-        --bar-position top --autostart true --setup-portals true >/dev/null
-    HOME="$conf_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+        --bar-position top --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$conf_home" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr false --packages "" --theme "OLED Pure" \
-        --bar-position top --autostart true --setup-portals true >/dev/null
+        --bar-position top --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
     compgen -G "$conf_home/.config/hypr.bak.*" >/dev/null
     [[ "$(grep -c "exec-once = QS_NO_RELOAD_POPUP=1 qs -p " "$conf_home/.config/hypr/hyprland.conf")" -eq 1 ]]
 
@@ -272,27 +279,62 @@ PY
     git -C "$rel_repo" tag "v1.0" "$prev_commit"
     cp "$REPO_ROOT/installer/lib/apply.sh" "$rel_repo/installer/lib/apply.sh"
     git -C "$rel_repo" add installer/lib/apply.sh
-    git -C "$rel_repo" commit -q -m "use updated apply.sh"
+    git -C "$rel_repo" commit --allow-empty -q -m "use updated apply.sh"
     orig_head="$(git -C "$rel_repo" rev-parse HEAD)"
 
     # With --defer-release-checkout (GUI mode): writes shellUpdateStream=release WITHOUT mutating HEAD/QML
     local def_out
-    def_out="$(HOME="$rel_home" bash "$rel_repo/installer/lib/apply.sh" \
+    def_out="$(PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$rel_home" bash "$rel_repo/installer/lib/apply.sh" \
         --update-stream release --defer-release-checkout \
-        --packages "" --sync-hypr false --autostart false --setup-portals false 2>&1)"
+        --packages "" --sync-hypr false --autostart false --setup-portals false \
+        --install-paisho false --install-sddm false 2>&1)"
     [[ "$(git -C "$rel_repo" rev-parse HEAD)" == "$orig_head" ]]
     grep -Fq '"shellUpdateStream": "release"' "$rel_home/.config/paithosh/package-settings.json"
     grep -Fq "checkout deferred until installer finishes" <<<"$def_out"
 
     # Without --defer-release-checkout (CLI mode): checks out release tag cleanly at the end
-    HOME="$rel_home" bash "$rel_repo/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$rel_home" bash "$rel_repo/installer/lib/apply.sh" \
         --update-stream release \
-        --packages "" --sync-hypr false --autostart false --setup-portals false >/dev/null 2>&1
+        --packages "" --sync-hypr false --autostart false --setup-portals false \
+        --install-paisho false --install-sddm false >/dev/null 2>&1
     [[ "$(git -C "$rel_repo" describe --tags --exact-match HEAD 2>/dev/null || true)" == "v1.0" ]]
     [[ "$(git -C "$rel_repo" rev-parse HEAD)" == "$prev_commit" ]]
+
+    # Regression: --modules tasks installs into paithosh-modules (never deletes repo modules/)
+    local mod_data="$TMP_HOME/mod-data"
+    local mod_repo="$mod_data/paithosh"
+    mkdir -p "$mod_repo/installer/lib" "$mod_repo/modules/tasks" "$mod_repo/defaults/hypr"
+    cp -a "$REPO_ROOT/installer/lib/"*.sh "$mod_repo/installer/lib/"
+    cp -a "$REPO_ROOT/modules/tasks/." "$mod_repo/modules/tasks/"
+    cp -a "$REPO_ROOT/defaults/hypr/." "$mod_repo/defaults/hypr/"
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$TMP_HOME/mod-home" XDG_DATA_HOME="$mod_data" bash "$mod_repo/installer/lib/apply.sh" \
+        --packages "" --sync-hypr false --autostart false --setup-portals false \
+        --install-paisho false --install-sddm false --modules tasks >/dev/null
+    [[ -f "$mod_repo/modules/tasks/module.json" ]]
+    [[ -f "$mod_data/paithosh-modules/tasks/module.json" ]]
+
+    # Regression: --sudo-stdin with --packages "" still validates password upfront (exit 42 on wrong password)
+    # and batched root install never pipes via run_privileged tee
+    local sudo_mock_bin="$TMP_HOME/sudo-mock"
+    mkdir -p "$sudo_mock_bin"
+    cat > "$sudo_mock_bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *" -v "* ]]; then
+    IFS= read -r pw || true
+    [[ "$pw" == "good-pw" ]] && exit 0 || exit 1
+fi
+exit 0
+EOF
+    chmod +x "$sudo_mock_bin/sudo"
+    local s42=0
+    printf 'wrong-pw\n' | PATH="$sudo_mock_bin:$PATH" HOME="$TMP_HOME/mod-home" bash "$REPO_ROOT/installer/lib/apply.sh" \
+        --sudo-stdin --packages "" --sync-hypr false --autostart false --setup-portals false \
+        --install-paisho false --install-sddm true >/dev/null 2>&1 || s42=$?
+    [[ "$s42" -eq 42 ]]
+    ! grep -Fq "| run_privileged tee" "$REPO_ROOT/installer/lib/apply.sh"
     echo "  PASS: Lua & classic .conf apply idempotency + XDG portals + packages-only + safety verified"
 
-    echo "[5/7] Checking symlink resolution for xdph-share-picker.sh..."
+    echo "[5/8] Checking symlink resolution for xdph-share-picker.sh..."
     local resolved_qml
     resolved_qml="$(bash -c '
         SCRIPT_REAL="$(readlink -f "$1")"
@@ -302,7 +344,7 @@ PY
     grep -Fq 'readlink -f' "$REPO_ROOT/shell/scripts/xdph-share-picker.sh"
     echo "  PASS: symlink resolution verified"
 
-    echo "[6/7] Checking curl-pipe bootstrap & self-clone flow..."
+    echo "[6/8] Checking curl-pipe bootstrap & self-clone flow..."
     local help_out
     help_out="$(cat "$REPO_ROOT/install.sh" | bash -s -- --help)"
     grep -Fq -- "--dir" <<<"$help_out"
@@ -318,6 +360,7 @@ PY
     boot_out1="$(env \
         HOME="$boot_home" \
         WAYLAND_DISPLAY="" \
+        DISPLAY="" \
         PAITHOSH_NO_TTY_REATTACH=1 \
         PAITHOSH_REPO_URL="file://$REPO_ROOT" \
         PAITHOSH_BRANCH="$current_branch" \
@@ -330,6 +373,7 @@ PY
     boot_out2="$(env \
         HOME="$boot_home" \
         WAYLAND_DISPLAY="" \
+        DISPLAY="" \
         PAITHOSH_NO_TTY_REATTACH=1 \
         PAITHOSH_REPO_URL="file://$REPO_ROOT" \
         PAITHOSH_BRANCH="$current_branch" \
@@ -343,6 +387,7 @@ PY
     dryrun_out="$(env \
         HOME="$dryrun_home" \
         WAYLAND_DISPLAY="" \
+        DISPLAY="" \
         PAITHOSH_NO_TTY_REATTACH=1 \
         PAITHOSH_REPO_URL="file://$REPO_ROOT" \
         PAITHOSH_BRANCH="$current_branch" \
@@ -354,7 +399,7 @@ PY
     bash -c 'source <(sed "/^main \"\$@\"$/d" "$1"); WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=GNOME can_run_gui; WAYLAND_DISPLAY="" DISPLAY=:0 can_run_gui; ! WAYLAND_DISPLAY="" DISPLAY="" can_run_gui' _ "$REPO_ROOT/install.sh"
     echo "  PASS: curl-pipe bootstrap, self-clone & install.sh startup conditions verified"
 
-    echo "[7/7] Checking sync-hypr.sh, --sync-hypr apply, Hyprland Lua config, KeybindService & shell updater..."
+    echo "[7/8] Checking sync-hypr.sh, --sync-hypr apply, Hyprland Lua config, KeybindService & shell updater..."
     local sync_home="$TMP_HOME/sync-home"
     mkdir -p "$sync_home"
 
@@ -447,9 +492,10 @@ default=hyprland;gtk
 [other]
 foo=bar
 EOF
-    HOME="$apply_home" XDG_CONFIG_HOME="$apply_xdg" bash "$REPO_ROOT/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$apply_home" XDG_CONFIG_HOME="$apply_xdg" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr true --sync-hypr true --packages "" --theme "Catppuccin Mocha" \
-        --bar-position top --autostart true --setup-portals true >/dev/null
+        --bar-position top --autostart true --setup-portals true \
+        --install-paisho false --install-sddm false >/dev/null
     local apply_bkp_count
     apply_bkp_count="$(find "$apply_xdg" -maxdepth 1 -name 'hypr.bak.*' | wc -l | tr -d ' ')"
     [[ "$apply_bkp_count" -eq 1 ]]
@@ -469,9 +515,10 @@ assert "org.freedesktop.impl.portal.FileChooser=paithosh" not in other, portal_t
 PY
 
     # 7h. apply.sh --sync-hypr true --autostart false disables qs -p in autostart.lua
-    HOME="$apply_home" XDG_CONFIG_HOME="$apply_xdg" bash "$REPO_ROOT/installer/lib/apply.sh" \
+    PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$apply_home" XDG_CONFIG_HOME="$apply_xdg" bash "$REPO_ROOT/installer/lib/apply.sh" \
         --backup-hypr false --sync-hypr true --packages "" --theme "OLED Pure" \
-        --bar-position top --autostart false --setup-portals false >/dev/null
+        --bar-position top --autostart false --setup-portals false \
+        --install-paisho false --install-sddm false >/dev/null
     grep -Eq '^[[:space:]]*--[[:space:]]*hl\.exec_cmd\(.*qs[[:space:]]+-p' "$apply_xdg/hypr/config/autostart.lua"
 
     # 7i. Hyprland --verify-config (if Hyprland with liblua is installed)

@@ -10,6 +10,7 @@ TARGET="all"
 STATUS_JSON="false"
 FORCE_BUILD="false"
 QUIET_OK="false"
+PROGRESS_TEXT="false"
 STAGE_RANGE=""
 
 require_arg() {
@@ -54,9 +55,13 @@ while [[ $# -gt 0 ]]; do
             QUIET_OK="true"
             shift
             ;;
+        --progress-text)
+            PROGRESS_TEXT="true"
+            shift
+            ;;
         -h|--help)
             cat <<'EOF'
-Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|installer|all] [--status-json] [--stage-range start:end] [--force] [--quiet-ok]
+Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|installer|all] [--status-json] [--stage-range start:end] [--force] [--quiet-ok] [--progress-text]
 EOF
             exit 0
             ;;
@@ -305,6 +310,7 @@ def inspect_crate(crate_rel, bin_name):
 
 b_has, b_ok, b_stale, b_reason, repo_bbin = inspect_crate("backend", "paithosh")
 p_has, p_ok, p_stale, p_reason, repo_pbin = inspect_crate("paisho", "paisho")
+c_has, c_ok, c_stale, c_reason, repo_cbin = inspect_crate("paisho/compositor", "paisho-compositor")
 
 local_bin = os.path.join(home_dir, ".local", "bin", "paithosh")
 sys_bin = "/usr/local/bin/paithosh"
@@ -350,6 +356,18 @@ if p_ok and os.path.lexists(sys_pbin):
         except OSError:
             sys_paisho_stale = True
 
+sys_cbin = "/usr/local/bin/paisho-compositor"
+sys_comp_stale = False
+if c_ok and os.path.lexists(sys_cbin):
+    if not os.path.exists(sys_cbin):
+        sys_comp_stale = True
+    else:
+        try:
+            with open(sys_cbin, "rb") as f1, open(repo_cbin, "rb") as f2:
+                sys_comp_stale = (f1.read() != f2.read())
+        except OSError:
+            sys_comp_stale = True
+
 print(json.dumps({
     "binPath": chosen_bin,
     "available": bool(chosen_bin),
@@ -357,11 +375,14 @@ print(json.dumps({
     "paithoshNeedsRebuild": bool(b_has and b_stale),
     "paithoshStaleReason": b_reason,
     "paithoshOk": b_ok,
-    "paishoNeedsRebuild": bool(p_has and p_stale),
-    "paishoStaleReason": p_reason,
+    "paishoNeedsRebuild": bool((p_has and p_stale) or (c_has and c_stale)),
+    "paishoStaleReason": p_reason if (p_has and p_stale) else c_reason,
     "paishoOk": p_ok,
+    "compositorOk": c_ok,
+    "compositorNeedsRebuild": bool(c_has and c_stale),
     "sysPaithoshStale": sys_paithosh_stale,
-    "sysPaishoStale": sys_paisho_stale,
+    "sysPaishoStale": sys_paisho_stale or sys_comp_stale,
+    "sysCompositorStale": sys_comp_stale,
     "cargoOk": cargo_ok,
     "rustcVersion": rustc_ver,
     "msrvOk": msrv_ok,
@@ -468,11 +489,19 @@ run_cargo_for_crate() {
 
     : > "$log_file"
     local compile_count=0
+    local dl_count=0
+    local phase=""
     local span=0
+    local dl_span=0
     if [[ -n "$STAGE_RANGE" ]]; then
         span=$(( e_pct - s_pct ))
         [[ "$span" -lt 1 ]] && span=1
+        if [[ "$span" -ge 8 ]]; then
+            dl_span=$(( span / 8 ))
+        fi
         printf 'STAGE|%s|Building %s...\n' "$s_pct" "$display_name"
+    elif [[ "$PROGRESS_TEXT" == "true" ]]; then
+        echo "[paithosh] Building ${display_name}..."
     fi
 
     local fifo
@@ -484,14 +513,54 @@ run_cargo_for_crate() {
 
     while IFS= read -r ln || [[ -n "$ln" ]]; do
         printf '%s\n' "$ln" >> "$log_file"
-        if [[ -n "$STAGE_RANGE" && "$ln" =~ ^[[:space:]]*Compiling[[:space:]]+([^[:space:]]+) ]]; then
+        if [[ "$ln" =~ ^[[:space:]]*Updating[[:space:]]+ ]]; then
+            if [[ -n "$STAGE_RANGE" && "$phase" != "updating" ]]; then
+                phase="updating"
+                printf 'STAGE|%s|Updating crate index for %s...\n' "$s_pct" "$display_name"
+            elif [[ "$PROGRESS_TEXT" == "true" && "$phase" != "updating" ]]; then
+                phase="updating"
+                echo "[paithosh] Updating crate index for ${display_name}..."
+            fi
+        elif [[ "$ln" =~ ^[[:space:]]*(Downloading|Downloaded)[[:space:]]+ ]]; then
+            dl_count=$(( dl_count + 1 ))
+            if [[ -n "$STAGE_RANGE" ]]; then
+                if [[ "$phase" != "downloading" || $(( dl_count % 5 )) -eq 1 ]]; then
+                    phase="downloading"
+                    local dl_adv=0
+                    if [[ "$dl_span" -gt 0 ]]; then
+                        dl_adv=$(( dl_span * dl_count / (dl_count + 10) ))
+                    fi
+                    local pct=$(( s_pct + dl_adv ))
+                    [[ "$pct" -ge "$e_pct" ]] && pct=$(( e_pct - 1 ))
+                    printf 'STAGE|%s|Downloading crates for %s...\n' "$pct" "$display_name"
+                fi
+            elif [[ "$PROGRESS_TEXT" == "true" && "$phase" != "downloading" ]]; then
+                phase="downloading"
+                echo "[paithosh] Downloading crates for ${display_name}..."
+            fi
+        elif [[ "$ln" =~ ^[[:space:]]*Compiling[[:space:]]+([^[:space:]]+) ]]; then
             local krate="${BASH_REMATCH[1]}"
             compile_count=$(( compile_count + 1 ))
-            # Smooth asymptotic progress inside [s_pct, e_pct - 1]
-            local adv=$(( (span - 1) * compile_count / (compile_count + 14) ))
-            local pct=$(( s_pct + adv ))
-            [[ "$pct" -ge "$e_pct" ]] && pct=$(( e_pct - 1 ))
-            printf 'STAGE|%s|Building %s (%s)...\n' "$pct" "$display_name" "$krate"
+            phase="compiling"
+            if [[ -n "$STAGE_RANGE" ]]; then
+                local comp_base=$(( s_pct + dl_span ))
+                local comp_span=$(( e_pct - comp_base - 1 ))
+                [[ "$comp_span" -lt 1 ]] && comp_span=1
+                # Smooth asymptotic progress inside [comp_base, e_pct - 1]
+                local adv=$(( comp_span * compile_count / (compile_count + 14) ))
+                local pct=$(( comp_base + adv ))
+                [[ "$pct" -ge "$e_pct" ]] && pct=$(( e_pct - 1 ))
+                printf 'STAGE|%s|Building %s (%s)...\n' "$pct" "$display_name" "$krate"
+            elif [[ "$PROGRESS_TEXT" == "true" && ( "$compile_count" -eq 1 || $(( compile_count % 12 )) -eq 0 ) ]]; then
+                echo "[paithosh] Building ${display_name} (${krate})..."
+            fi
+        elif [[ "$ln" =~ ^[[:space:]]*Finished[[:space:]]+ ]]; then
+            if [[ -n "$STAGE_RANGE" && "$phase" != "finished" ]]; then
+                phase="finished"
+                local fin_pct=$(( e_pct - 1 ))
+                [[ "$fin_pct" -lt "$s_pct" ]] && fin_pct="$e_pct"
+                printf 'STAGE|%s|Finalizing %s...\n' "$fin_pct" "$display_name"
+            fi
         fi
     done < "$fifo"
 
@@ -637,14 +706,34 @@ if [[ "$TARGET" == "paithosh" ]]; then
 elif [[ "$TARGET" == "installer" ]]; then
     build_one_crate "installer/gui" "paithosh-installer" "GUI installer" "$S_PAITHOSH" "$E_PAITHOSH"
 elif [[ "$TARGET" == "paisho" ]]; then
-    build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
     if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]]; then
-        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$S_PAISHO" "$E_PAISHO"
+        PAISHO_SPAN=$(( E_PAISHO - S_PAISHO ))
+        MID_PAISHO="$E_PAISHO"
+        if [[ "$PAISHO_SPAN" -gt 1 ]]; then
+            STEP_P=$(( PAISHO_SPAN / 10 ))
+            [[ "$STEP_P" -lt 1 ]] && STEP_P=1
+            MID_PAISHO=$(( S_PAISHO + STEP_P ))
+            [[ "$MID_PAISHO" -ge "$E_PAISHO" ]] && MID_PAISHO=$(( E_PAISHO - 1 ))
+        fi
+        build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$MID_PAISHO"
+        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$MID_PAISHO" "$E_PAISHO"
+    else
+        build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
     fi
 else
     build_one_crate "backend" "paithosh" "core backend" "$S_PAITHOSH" "$E_PAITHOSH"
-    build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
     if [[ -f "${REPO_ROOT}/paisho/compositor/Cargo.toml" ]]; then
-        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$S_PAISHO" "$E_PAISHO"
+        PAISHO_SPAN=$(( E_PAISHO - S_PAISHO ))
+        MID_PAISHO="$E_PAISHO"
+        if [[ "$PAISHO_SPAN" -gt 1 ]]; then
+            STEP_P=$(( PAISHO_SPAN / 10 ))
+            [[ "$STEP_P" -lt 1 ]] && STEP_P=1
+            MID_PAISHO=$(( S_PAISHO + STEP_P ))
+            [[ "$MID_PAISHO" -ge "$E_PAISHO" ]] && MID_PAISHO=$(( E_PAISHO - 1 ))
+        fi
+        build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$MID_PAISHO"
+        build_one_crate "paisho/compositor" "paisho-compositor" "Blackspace compositor" "$MID_PAISHO" "$E_PAISHO"
+    else
+        build_one_crate "paisho" "paisho" "session supervisor" "$S_PAISHO" "$E_PAISHO"
     fi
 fi

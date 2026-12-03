@@ -336,7 +336,9 @@ ensure_installer_gui() {
     ensure_rust_toolchain || return 1
     local gui_bin="$SCRIPT_DIR/installer/gui/target/release/paithosh-installer"
     echo "[paithosh] Preparing native Rust GUI installer..."
-    bash "$SCRIPT_DIR/installer/lib/build-native.sh" --repo-root "$SCRIPT_DIR" --target installer --quiet-ok || return 1
+    local -a b_args=(--repo-root "$SCRIPT_DIR" --target installer --quiet-ok)
+    [[ -t 1 ]] && b_args+=(--progress-text)
+    bash "$SCRIPT_DIR/installer/lib/build-native.sh" "${b_args[@]}" || return 1
     [[ -x "$gui_bin" ]]
 }
 
