@@ -23,6 +23,7 @@ fn print_help() {
            --repo <path>            Explicit path to Paithosh repository root\n\
            --preview                (blackspace) Preview Blackspace inside active session\n\
            --notice                 (blackspace) Show rollback error notice dialog\n\
+           --compositor             (blackspace) Launch built-in Blackspace Wayland compositor\n\
            --incident <file>        (blackspace) Path to incident JSON file\n\
            -h, --help               Show this help\n\
            -V, --version            Show version",
@@ -74,13 +75,19 @@ fn run_check(repo_override: Option<PathBuf>) -> i32 {
         mark(report.blackspace_qml_ok),
         paths.blackspace_dir.join("shell.qml").display()
     );
+    println!(
+        "  blackspace_comp: [{}] {}",
+        mark(report.blackspace_compositor_qml_ok),
+        paths.blackspace_dir.join("compositor.qml").display()
+    );
 
     let all_ok = report.runtime_ok
         && report.qs_bin.is_some()
         && report.hyprland_bin.is_some()
         && report.hypr_config_ok
         && report.shell_qml_ok
-        && report.blackspace_qml_ok;
+        && report.blackspace_qml_ok
+        && report.blackspace_compositor_qml_ok;
     if all_ok { 0 } else { 1 }
 }
 
@@ -111,6 +118,7 @@ fn main() {
             }
             "--preview" => bs_mode = "preview".to_string(),
             "--notice" => bs_mode = "notice".to_string(),
+            "--compositor" => bs_mode = "compositor".to_string(),
             "--incident" => {
                 let Some(val) = args.next() else {
                     eprintln!("[paisho] --incident requires a file path");

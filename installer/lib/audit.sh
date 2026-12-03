@@ -144,6 +144,7 @@ audit_json() {
         "core|pillow|py:pillow|Wallpaper Color Engine (Pillow)"
         "core|qt6-svg|glob:/usr/lib*/qt6/plugins/imageformats/libqsvg.so;/usr/lib/*/qt6/plugins/imageformats/libqsvg.so|Qt6 SVG Plugin (Icons)"
         "core|qt6-multimedia|glob:/usr/lib*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so;/usr/lib/*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so|Qt6 Multimedia (Video Viewer)"
+        "core|qt6-wayland-compositor|glob:/usr/lib*/qt6/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so;/usr/lib/*/qt6/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so|Qt6 Wayland Compositor (Blackspace Fallback)"
         "core|qt6ct|bin:qt6ct|Qt6CT (Qt6 Theme Sync)"
         "core|qt5ct|bin:qt5ct|Qt5CT (Qt5 Theme Sync)"
         "core|adw-gtk3|glob:/usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css;/usr/local/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css|adw-gtk3 (GTK3 Theme Sync)"
@@ -230,6 +231,7 @@ def pkg_name(fam, mgr, item_id):
         "pillow": {"arch": "python-pillow", "fedora": "python3-pillow", "debian": "python3-pillow"},
         "qt6-svg": {"arch": "qt6-svg", "fedora": "qt6-qtsvg", "debian": "qt6-svg-plugins"},
         "qt6-multimedia": {"arch": "qt6-multimedia qt6-multimedia-ffmpeg", "fedora": "qt6-qtmultimedia", "debian": "qml6-module-qtmultimedia"},
+        "qt6-wayland-compositor": {"arch": "qt6-wayland", "fedora": "qt6-qtwayland", "debian": "qml6-module-qtwayland-compositor"},
         "qt6ct": {"arch": "qt6ct", "fedora": "qt6ct", "debian": "qt6ct"},
         "qt5ct": {"arch": "qt5ct", "fedora": "qt5ct", "debian": "qt5ct"},
         "adw-gtk3": {"arch": "adw-gtk-theme", "fedora": "adw-gtk3-theme"},

@@ -24,6 +24,7 @@ pub struct PreflightReport {
     pub hypr_config_err: String,
     pub shell_qml_ok: bool,
     pub blackspace_qml_ok: bool,
+    pub blackspace_compositor_qml_ok: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -240,6 +241,8 @@ pub fn run_preflight(paths: &Paths, check_hyprland: bool) -> PreflightReport {
 
     let shell_qml_ok = is_nonempty_file(&paths.shell_dir.join("shell.qml"));
     let blackspace_qml_ok = is_nonempty_file(&paths.blackspace_dir.join("shell.qml"));
+    let blackspace_compositor_qml_ok =
+        is_nonempty_file(&paths.blackspace_dir.join("compositor.qml"));
 
     PreflightReport {
         runtime_ok,
@@ -249,6 +252,7 @@ pub fn run_preflight(paths: &Paths, check_hyprland: bool) -> PreflightReport {
         hypr_config_err,
         shell_qml_ok,
         blackspace_qml_ok,
+        blackspace_compositor_qml_ok,
     }
 }
 

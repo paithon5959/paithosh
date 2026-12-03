@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::compositor::{
     LogBuffer, RunningCompositor, collect_hyprland_crash_log, pipe_and_drain,
-    start_fallback_compositor, start_normal_hyprland,
+    start_builtin_blackspace_compositor, start_normal_hyprland,
 };
 use crate::env::{
     IncidentReport, Paths, incident_path, iso_timestamp, run_preflight, write_incident,
@@ -307,59 +307,27 @@ fn enter_blackspace_with_temp_display(
     paths: &Paths,
     qs_bin: &Path,
     mut report: IncidentReport,
-    skip_hyprland_safe: bool,
 ) -> bool {
-    let inc_path = write_incident(paths, &report).ok();
-
-    let mut comp = match start_fallback_compositor(paths, skip_hyprland_safe) {
-        Ok(c) => c,
-        Err(comp_err) => {
-            report.log = format!("{}\n\nFallback compositor errors:\n{comp_err}", report.log);
-            let final_inc = write_incident(paths, &report).ok().or(inc_path);
-            tty_emergency_shell(final_inc.as_deref(), &report.title, &report.log);
-            return false;
-        }
-    };
-
-    report.compositor = comp.name.clone();
-    let final_inc = write_incident(paths, &report)
-        .unwrap_or_else(|_| incident_path(paths));
+    report.compositor = "Blackspace Compositor (QtWayland)".to_string();
+    let inc_path = write_incident(paths, &report).unwrap_or_else(|_| incident_path(paths));
     clear_retry_marker(paths);
+    crate::audio::enter_blackspace_audio_async(&paths.cache_dir);
 
-    let mut bs_child = match spawn_blackspace(
-        qs_bin,
-        paths,
-        "fallback",
-        &final_inc,
-        &comp.wayland_display,
-        comp.hypr_sig.as_deref(),
-    ) {
-        Ok(c) => c,
-        Err(e) => {
-            comp.stop();
-            tty_emergency_shell(
-                Some(&final_inc),
-                "Failed to spawn Blackspace Quickshell",
-                &format!("{e}\n{}", report.log),
+    match start_builtin_blackspace_compositor(qs_bin, paths, &inc_path) {
+        Ok(mut comp) => {
+            let _ = comp.child.wait();
+            take_retry_marker(paths)
+        }
+        Err(builtin_err) => {
+            report.log = format!(
+                "{}\n\nBuilt-in Blackspace compositor error:\n{builtin_err}",
+                report.log
             );
-            return false;
+            let final_inc = write_incident(paths, &report).ok().or(Some(inc_path));
+            tty_emergency_shell(final_inc.as_deref(), &report.title, &report.log);
+            false
         }
-    };
-
-    loop {
-        if let Ok(Some(_)) = bs_child.try_wait() {
-            comp.stop();
-            break;
-        }
-        if let Ok(Some(_)) = comp.child.try_wait() {
-            let _ = bs_child.kill();
-            let _ = bs_child.wait();
-            break;
-        }
-        thread::sleep(Duration::from_millis(150));
     }
-
-    take_retry_marker(paths)
 }
 
 enum ShellRecoveryOutcome {
@@ -544,7 +512,7 @@ fn handle_hypr_crash(
         timestamp: iso_timestamp(),
         log: format!("{}\n\n{crash_extra}", hypr.logs.snapshot()),
     };
-    enter_blackspace_with_temp_display(paths, qs_bin, report, false)
+    enter_blackspace_with_temp_display(paths, qs_bin, report)
 }
 
 fn ensure_shell_on_hypr(
@@ -645,7 +613,7 @@ pub fn run_session(paths: &Paths) -> i32 {
                 timestamp: iso_timestamp(),
                 log: preflight.hypr_config_err,
             };
-            if enter_blackspace_with_temp_display(paths, &qs_bin, report, skip_safe) {
+            if enter_blackspace_with_temp_display(paths, &qs_bin, report) {
                 continue;
             }
             return 1;
@@ -664,7 +632,7 @@ pub fn run_session(paths: &Paths) -> i32 {
                     timestamp: iso_timestamp(),
                     log: err,
                 };
-                if enter_blackspace_with_temp_display(paths, &qs_bin, report, false) {
+                if enter_blackspace_with_temp_display(paths, &qs_bin, report) {
                     continue;
                 }
                 return 1;
@@ -903,6 +871,37 @@ pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&
         eprintln!("[paisho] Quickshell (qs) not found in PATH.");
         return 1;
     };
+    let inc = incident_override
+        .map(PathBuf::from)
+        .unwrap_or_else(|| incident_path(paths));
+
+    if mode == "compositor" {
+        if !preflight.blackspace_compositor_qml_ok {
+            eprintln!(
+                "[paisho] Missing Blackspace compositor entrypoint at {}",
+                paths.blackspace_dir.join("compositor.qml").display()
+            );
+            return 1;
+        }
+        clear_retry_marker(paths);
+        return match start_builtin_blackspace_compositor(&qs_bin, paths, &inc) {
+            Ok(mut comp) => match comp.child.wait() {
+                Ok(status) => {
+                    if take_retry_marker(paths) {
+                        EXIT_RETRY_NORMAL
+                    } else {
+                        status.code().unwrap_or(0)
+                    }
+                }
+                Err(_) => 1,
+            },
+            Err(e) => {
+                eprintln!("[paisho] Failed to start Blackspace compositor: {e}");
+                1
+            }
+        };
+    }
+
     if !preflight.blackspace_qml_ok {
         eprintln!(
             "[paisho] Missing Blackspace entrypoint at {}",
@@ -918,9 +917,6 @@ pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&
     let hypr_sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
         .ok()
         .filter(|s| !s.is_empty());
-    let inc = incident_override
-        .map(PathBuf::from)
-        .unwrap_or_else(|| incident_path(paths));
 
     clear_retry_marker(paths);
     match spawn_blackspace(
