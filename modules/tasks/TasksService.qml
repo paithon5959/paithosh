@@ -241,8 +241,11 @@ Scope {
                     next.push(copy);
                     changed = true;
                     if (root.api) {
+                        if (typeof root.api.playSound === "function") {
+                            root.api.playSound("notify");
+                        }
                         if (typeof root.api.notify === "function") {
-                            root.api.notify("Task Reminder", copy.title + " (" + copy.time + ")", "bell");
+                            root.api.notify("Tasks", "Task Reminder", copy.title + " (" + copy.time + ")");
                         }
                         if (typeof root.api.setStatus === "function") {
                             root.api.setStatus(root.moduleId, {
