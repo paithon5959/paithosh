@@ -1,0 +1,33 @@
+{
+  "id": "visualizer",
+  "name": "Visualizer",
+  "version": "1.0.0",
+  "description": "osu!-style AFK fullscreen audio visualizer with Paithosh logo and live theme sync.",
+  "category": "Media",
+  "icon": "activity",
+  "keywords": "visualizer audio music osu afk screensaver spectrum cava",
+  "entryView": "VisualizerView.qml",
+  "entryService": "VisualizerService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 760,
+    "preferredHeight": 540
+  },
+  "dependencies": [
+    {
+      "id": "cava",
+      "probe": "bin:cava",
+      "required": true,
+      "label": "CAVA Audio Spectrum",
+      "packages": {
+        "arch": "cava",
+        "fedora": "cava",
+        "debian": "cava"
+      }
+    }
+  ],
+  "configFiles": [
+    "visualizer.json"
+  ]
+}
