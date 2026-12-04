@@ -57,7 +57,9 @@ Singleton {
         && shellUpdateBehind === 0
         && shellUpdateAhead > 0
         && shellTargetVersion !== ""
-    signal shellReloadRequested(bool hard, string reason)
+    signal shellReloadRequested(bool hard, string reason, bool reloginRequired)
+    signal reloginPromptRequested()
+    property bool _pendingReloginAfterUpdate: false
     property string shellUpdateError: ""
     property bool shellUpdateFailed: false
 
@@ -949,6 +951,10 @@ Singleton {
                 shellReloadTimer.restart();
             } else {
                 root._restoreWatchFiles();
+                if (root._pendingReloginAfterUpdate) {
+                    root._pendingReloginAfterUpdate = false;
+                    root.reloginPromptRequested();
+                }
             }
         } else {
             root.shellUpdateProgress = 0;
@@ -993,6 +999,7 @@ Singleton {
             shellUpdateStage = "Checking build dependencies...";
             shellUpdateError = "";
             triggerStatusEvent("Building Paithosh backends...", "info", false);
+            const paishoWasStale = BackendService.paishoNeedsRebuild;
             checkRequiredDeps((hasMissing) => {
                 if (hasMissing) {
                     root.shellUpdateProgress = 45;
@@ -1002,6 +1009,7 @@ Singleton {
                             root._finishShellUpdate(false, root.depsError || "Failed to install required dependencies", false, 0, "Required packages failed", "danger");
                             return;
                         }
+                        if (paishoWasStale) root._pendingReloginAfterUpdate = true;
                         const needReload = root._pendingShellReloadAfterUpdate;
                         root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends ready", "ok");
                     });
@@ -1013,6 +1021,7 @@ Singleton {
                             root._finishShellUpdate(false, buildErr || "Failed to build Rust backends", false, 0, "Backend build failed", "danger");
                             return;
                         }
+                        if (paishoWasStale) root._pendingReloginAfterUpdate = true;
                         const needReload = root._pendingShellReloadAfterUpdate;
                         root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends rebuilt", "ok");
                     });
@@ -1354,7 +1363,9 @@ Singleton {
         interval: 400
         repeat: false
         onTriggered: {
-            root.shellReloadRequested(true, "Shell Updated");
+            const needRelogin = root._pendingReloginAfterUpdate;
+            root._pendingReloginAfterUpdate = false;
+            root.shellReloadRequested(true, "Shell Updated", needRelogin);
         }
     }
 
@@ -1537,6 +1548,7 @@ Singleton {
                 let backendBuildErr = "";
                 let paishoBuildWarn = false;
                 let paishoBuildErr = "";
+                let paishoUpdated = false;
                 let sysSyncWarn = false;
                 let sysSyncDeferred = false;
                 let modulesPendingDeps = "";
@@ -1555,10 +1567,12 @@ Singleton {
                     else if (k === "PAITHOSH_BUILD_ERR") backendBuildErr = v;
                     else if (k === "PAISHO_BUILD_WARN") paishoBuildWarn = true;
                     else if (k === "PAISHO_BUILD_ERR") paishoBuildErr = v;
+                    else if (k === "PAISHO_UPDATED") paishoUpdated = (v === "1");
                     else if (k === "SYS_SYNC_WARN") sysSyncWarn = true;
                     else if (k === "SYS_SYNC_DEFERRED") sysSyncDeferred = true;
                     else if (k === "MODULES_PENDING_DEPS") modulesPendingDeps = v;
                 }
+                if (paishoUpdated) root._pendingReloginAfterUpdate = true;
                 root.shellUpdateBehind = 0;
                 root.shellUpdateAhead = 0;
                 root.shellLatestSummary = "";

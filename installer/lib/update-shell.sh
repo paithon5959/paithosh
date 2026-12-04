@@ -291,6 +291,13 @@ main() {
         "$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || echo '')" \
         "$(git -C "$dir" describe --tags --exact-match HEAD 2>/dev/null || echo '')"
 
+    # Snapshot paisho / paisho-compositor hashes before build to detect supervisor changes
+    local pbin="${dir}/paisho/target/release/paisho"
+    local cbin="${dir}/paisho/compositor/target/release/paisho-compositor"
+    local paisho_hash_before="" comp_hash_before=""
+    [[ -f "$pbin" ]] && paisho_hash_before="$(sha256sum "$pbin" 2>/dev/null | awk '{print $1}' || true)"
+    [[ -f "$cbin" ]] && comp_hash_before="$(sha256sum "$cbin" 2>/dev/null | awk '{print $1}' || true)"
+
     # Build Rust binaries BEFORE sync-hypr.sh so hypr-diff uses the updated paithosh binary!
     local need_cargo=0
     local build_script="${dir}/installer/lib/build-native.sh"
@@ -411,8 +418,6 @@ PY
     # Combined single privileged sync: SDDM theme + /usr/local/bin/{paisho,paisho-compositor} + /usr/local/bin/paithosh symlink
     local sys_bin_dir="${PAITHOSH_SYS_BIN_DIR:-/usr/local/bin}"
     local sddm_dir="${PAITHOSH_SDDM_SYS_DIR:-/usr/share/sddm/themes/paithosh}"
-    local pbin="${dir}/paisho/target/release/paisho"
-    local cbin="${dir}/paisho/compositor/target/release/paisho-compositor"
     local sys_paisho="${sys_bin_dir}/paisho"
     local sys_comp="${sys_bin_dir}/paisho-compositor"
     local sys_paithosh="${sys_bin_dir}/paithosh"
@@ -498,6 +503,15 @@ fi
         else
             echo "SYS_SYNC_DEFERRED=1"
         fi
+    fi
+
+    local paisho_hash_after="" comp_hash_after=""
+    [[ -f "$pbin" ]] && paisho_hash_after="$(sha256sum "$pbin" 2>/dev/null | awk '{print $1}' || true)"
+    [[ -f "$cbin" ]] && comp_hash_after="$(sha256sum "$cbin" 2>/dev/null | awk '{print $1}' || true)"
+    if [[ ( -n "$paisho_hash_after" && "$paisho_hash_after" != "$paisho_hash_before" ) \
+       || ( -n "$comp_hash_after" && "$comp_hash_after" != "$comp_hash_before" ) \
+       || "$need_sys_paisho" -eq 1 || "$need_sys_comp" -eq 1 ]]; then
+        echo "PAISHO_UPDATED=1"
     fi
 
     if [[ -d "$sddm_dir" && -x "$bbin" ]]; then

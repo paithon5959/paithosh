@@ -354,6 +354,7 @@ PanelWindow {
                     Layout.fillWidth: true
                     text: {
                         if (root.kind === "confirm") return "Reload Hyprland Config?";
+                        if (root.kind === "relogin") return "Re-login Required";
                         if (root.kind === "multi") return "Select Output Profile";
                         if (root.kind === "monitor") return "Display & XDG Portal";
                         if (root.kind === "progress") return "Updating System Packages";
@@ -370,6 +371,7 @@ PanelWindow {
                     Layout.fillWidth: true
                     text: {
                         if (root.kind === "confirm") return "Unsaved decoration tweaks will be applied immediately across all windows.";
+                        if (root.kind === "relogin") return "The Paisho session supervisor was updated. Log out and sign back in to apply the new session binary.";
                         if (root.kind === "multi") return "Choose a display & power preset for your current session:";
                         if (root.kind === "monitor") return "Configure connected monitors or pick a source to share (Discord / OBS):";
                         if (root.kind === "progress") return "Installing hyprland 0.45.2-1 (18.4 MB)...";
@@ -778,15 +780,16 @@ PanelWindow {
 
                     PillButton {
                         visible: root.kind !== "progress" || root.progressVal < 100
-                        text: "Cancel"
+                        text: root.kind === "relogin" ? "Later" : "Cancel"
                         horizontalPadding: 16
                         verticalPadding: 8
                         onClicked: root.shellState.closeModal()
                     }
 
                     PillButton {
-                        visible: root.kind === "confirm" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
+                        visible: root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
                         text: {
+                            if (root.kind === "relogin") return "Log Out Now";
                             if (root.kind === "monitor") return root.portalTab === "portal" ? "Share Stream" : "Apply";
                             if (root.kind === "progress") return "Done";
                             return "Confirm";
@@ -795,6 +798,11 @@ PanelWindow {
                         horizontalPadding: 16
                         verticalPadding: 8
                         onClicked: {
+                            if (root.kind === "relogin") {
+                                root.shellState.closeModal();
+                                root.shellState.requestSessionAction("logout", false);
+                                return;
+                            }
                             if (root.kind === "confirm" && CompositorService.isHyprland) {
                                 Quickshell.execDetached(["hyprctl", "reload"]);
                             } else if (root.kind === "monitor" && root.portalTab === "display") {

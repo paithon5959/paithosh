@@ -20,6 +20,7 @@ ShellRoot {
         property bool pendingEntrance: false
         property bool pendingBgReveal: false
         property bool pendingOverlayReveal: false
+        property bool pendingReloginDialog: false
         property string reloadReason: ""
         property string lastWallpaperPath: ""
         property bool lastWallpapersDisabled: false
@@ -36,8 +37,10 @@ ShellRoot {
                 ? (reloadReason !== "" ? reloadReason : "Config Reloaded")
                 : "Config Reloaded";
             const showOverlayReveal = pendingOverlayReveal;
+            const showReloginDialog = pendingReloginDialog;
             pendingEntrance = false;
             pendingOverlayReveal = false;
+            pendingReloginDialog = false;
             reloadReason = "";
             if (showOverlayReveal) {
                 stateObj.reloadInstantOpaque = true;
@@ -45,6 +48,7 @@ ShellRoot {
                 reloadRevealHoldTimer.restart();
             }
             reloadPostShowTimer.pendingMessage = msg;
+            reloadPostShowTimer.pendingRelogin = showReloginDialog;
             reloadPostShowTimer.interval = showOverlayReveal ? 820 : 120;
             reloadPostShowTimer.restart();
         }
@@ -1185,6 +1189,7 @@ ShellRoot {
             reloadState.pendingEntrance = true;
             reloadState.pendingBgReveal = true;
             reloadState.pendingOverlayReveal = true;
+            reloadState.pendingReloginDialog = Boolean(cfg.reloginRequired);
             reloadState.reloadReason = _pendingReloadReason;
 
             reloadHideTimer.stop();
@@ -2247,11 +2252,16 @@ ShellRoot {
     Timer {
         id: reloadPostShowTimer
         property string pendingMessage: "Config Reloaded"
+        property bool pendingRelogin: false
         interval: 120
         repeat: false
         onTriggered: {
             reloadState.pendingBgReveal = false;
             stateObj.showReloadResult(true, pendingMessage);
+            if (pendingRelogin) {
+                pendingRelogin = false;
+                stateObj.openModal("relogin");
+            }
         }
     }
 
@@ -2358,12 +2368,16 @@ ShellRoot {
 
     Connections {
         target: PackageService
-        function onShellReloadRequested(hard, reason) {
+        function onShellReloadRequested(hard, reason, reloginRequired) {
             stateObj.requestShellReload({
                 reloadHyprland: false,
                 hard: hard,
-                reason: reason || "Shell Updated"
+                reason: reason || "Shell Updated",
+                reloginRequired: Boolean(reloginRequired)
             });
+        }
+        function onReloginPromptRequested() {
+            stateObj.openModal("relogin");
         }
     }
 
