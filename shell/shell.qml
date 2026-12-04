@@ -429,7 +429,7 @@ ShellRoot {
                 } catch (e) {
                     decoded = null;
                 }
-                if (!decoded || (decoded.version !== 2 && decoded.version !== 3 && decoded.version !== 4)) {
+                if (!decoded || decoded.version < 2 || decoded.version > 5) {
                     if (!paishReader.silentOnMissing) {
                         stateObj.lastProfileStatus = "Invalid .paish format in " + paishReader.profileName + ".paish";
                         stateObj.lastProfileOk = false;
@@ -458,7 +458,7 @@ ShellRoot {
                 } catch (e) {
                     decoded = null;
                 }
-                if (!decoded || (decoded.version !== 2 && decoded.version !== 3 && decoded.version !== 4)) {
+                if (!decoded || decoded.version < 2 || decoded.version > 5) {
                     stateObj.themeCodeImported(false, "Invalid paish: code or format");
                     return;
                 }
