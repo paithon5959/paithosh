@@ -16,6 +16,6 @@
   },
   "dependencies": [],
   "configFiles": [
-    "tasks.json"
+    "appconfig/tasks/tasks.json"
   ]
 }

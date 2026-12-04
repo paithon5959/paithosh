@@ -28,6 +28,6 @@
     }
   ],
   "configFiles": [
-    "visualizer.json"
+    "appconfig/visualizer/visualizer.json"
   ]
 }

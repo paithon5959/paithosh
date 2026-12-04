@@ -10,7 +10,7 @@ Scope {
     required property string moduleId
     required property string moduleDir
 
-    readonly property string dataPath: (Quickshell.env("HOME") || "") + "/.config/paithosh/visualizer.json"
+    readonly property string dataPath: (Quickshell.env("HOME") || "") + "/.config/paithosh/appconfig/visualizer/visualizer.json"
     readonly property string cavaConfigPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-visualizer-cava.conf"
 
     // Persistent settings

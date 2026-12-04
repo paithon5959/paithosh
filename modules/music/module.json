@@ -50,6 +50,6 @@
     }
   ],
   "configFiles": [
-    "mixcloud.json"
+    "appconfig/music/mixcloud.json"
   ]
 }

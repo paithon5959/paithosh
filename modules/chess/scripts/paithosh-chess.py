@@ -1656,7 +1656,8 @@ def build_deep_scenarios(board, engine, deep_think_ms=5000, max_scenarios=4, hor
 
 class ChessSession:
     def __init__(self, state_path=None):
-        cfg_dir = os.path.join(os.path.expanduser("~"), ".config", "paithosh")
+        cfg_dir = os.path.join(os.path.expanduser("~"), ".config", "paithosh", "appconfig", "chess")
+        os.makedirs(cfg_dir, exist_ok=True)
         self.state_path = state_path or os.path.join(cfg_dir, "chess-state.json")
         self.engine = StockfishEngine()
         self.board = ChessBoard()

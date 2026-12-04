@@ -23,7 +23,7 @@ Scope {
     ]
 
     readonly property string configDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
-    readonly property string statePath: configDir + "/mixcloud.json"
+    readonly property string statePath: configDir + "/appconfig/music/mixcloud.json"
     readonly property string backupDir: configDir + "/backups"
     readonly property string _daemonScript: root.moduleDir + "/scripts/paithosh-mixcloud.py"
 

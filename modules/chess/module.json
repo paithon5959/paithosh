@@ -28,6 +28,6 @@
     }
   ],
   "configFiles": [
-    "chess-state.json"
+    "appconfig/chess/chess-state.json"
   ]
 }

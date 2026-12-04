@@ -9,7 +9,7 @@ Scope {
     required property string moduleId
     required property string moduleDir
 
-    readonly property string dataPath: (Quickshell.env("HOME") || "") + "/.config/paithosh/tasks.json"
+    readonly property string dataPath: (Quickshell.env("HOME") || "") + "/.config/paithosh/appconfig/tasks/tasks.json"
 
     property var tasks: []
     property int revision: 0
