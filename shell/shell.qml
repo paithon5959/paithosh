@@ -100,6 +100,7 @@ ShellRoot {
     }
 
     property string profileDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
+    property string paishDir: profileDir + "/paish"
     property string settingsPath: profileDir + "/settings.json"
 
     FileView {
@@ -446,6 +447,26 @@ ShellRoot {
     }
 
     Process {
+        id: paishDeleter
+        property string targetPath: ""
+        property string profileName: "default"
+        command: ["rm", "-f", targetPath]
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                stateObj.lastProfileStatus = "Deleted " + paishDeleter.profileName + ".paish";
+                stateObj.lastProfileOk = true;
+                if (stateObj.activeProfile === paishDeleter.profileName) {
+                    stateObj.activeProfile = "default";
+                }
+            } else {
+                stateObj.lastProfileStatus = "Failed to delete " + paishDeleter.profileName + ".paish";
+                stateObj.lastProfileOk = false;
+            }
+            stateObj.refreshProfiles();
+        }
+    }
+
+    Process {
         id: paishImporter
         property string codeInput: ""
         command: BackendService.cmd("paish", ["decode", codeInput])
@@ -485,7 +506,7 @@ ShellRoot {
 
     Process {
         id: paishListProc
-        command: ["sh", "-c", "ls -1 \"$1\"/*.paish 2>/dev/null | xargs -r -n1 basename | sed 's/\\.paish$//' || true", "sh", root.profileDir]
+        command: ["sh", "-c", "mkdir -p \"$2\" && mv -n \"$1\"/*.paish \"$2\"/ 2>/dev/null || true; ls -1 \"$2\"/*.paish 2>/dev/null | xargs -r -n1 basename | sed 's/\\.paish$//' || true", "sh", root.profileDir, root.paishDir]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = (this.text || "").split("\n").map(s => s.trim()).filter(s => s.length > 0);
@@ -1339,7 +1360,7 @@ ShellRoot {
             activeProfile = prof;
             const payload = Theme.buildPaishState(stateObj, CompositorService, prof, CursorService, LockService);
             paishWriter.profileName = prof;
-            paishWriter.targetPath = root.profileDir + "/" + prof + ".paish";
+            paishWriter.targetPath = root.paishDir + "/" + prof + ".paish";
             paishWriter.jsonPayload = JSON.stringify(payload);
             paishWriter.running = false;
             paishWriter.running = true;
@@ -1352,9 +1373,17 @@ ShellRoot {
             const prof = sanitizeProfileName(name);
             paishReader.profileName = prof;
             paishReader.silentOnMissing = !!silent;
-            paishReader.targetPath = root.profileDir + "/" + prof + ".paish";
+            paishReader.targetPath = root.paishDir + "/" + prof + ".paish";
             paishReader.running = false;
             paishReader.running = true;
+        }
+
+        function deleteProfile(name) {
+            const prof = sanitizeProfileName(name);
+            paishDeleter.profileName = prof;
+            paishDeleter.targetPath = root.paishDir + "/" + prof + ".paish";
+            paishDeleter.running = false;
+            paishDeleter.running = true;
         }
 
         function refreshProfiles() {

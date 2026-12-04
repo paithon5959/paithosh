@@ -7152,7 +7152,7 @@ Item {
                             AdvancedSection {
                                 expanded: true
                                 title: ".paish Profile Files (Local Presets)"
-                                subtitle: "Save or load plain-text profiles at ~/.config/paithosh/<profile>.paish"
+                                subtitle: "Save or load plain-text profiles at ~/.config/paithosh/paish/<profile>.paish"
                                 Item {
                                     Layout.fillWidth: true
                                     implicitHeight: paishCol.implicitHeight + 24
@@ -7190,10 +7190,10 @@ Item {
                                                 }
                                             }
                                             CtrlBtn {
-                                                text: "Load .paish"
+                                                text: "Delete .paish"
                                                 ghost: true
                                                 onClicked: {
-                                                    if (root.shellState) root.shellState.loadProfile(root.profileNameInput, false);
+                                                    if (root.shellState) root.shellState.deleteProfile(root.profileNameInput);
                                                 }
                                             }
                                         }

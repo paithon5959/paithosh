@@ -403,6 +403,7 @@ print(json.dumps(out))
     function classifyType(name, rawType) {
         if (rawType === "d") return "folder";
         const lower = (name || "").toLowerCase();
+        if (lower.endsWith(".paish")) return "paish";
         if (/\.(pak|zip|tar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|7z|rar|zst|osz)$/.test(lower)) return "archive";
         if (/\.(png|jpg|jpeg|webp|gif|svg|bmp|ico|avif|tiff|heic)$/.test(lower)) return "image";
         if (/\.(mp4|mkv|webm|mov|avi|flv|wmv|m4v)$/.test(lower)) return "video";
@@ -414,6 +415,7 @@ print(json.dumps(out))
 
     function iconForType(type) {
         if (type === "folder") return "folder";
+        if (type === "paish") return "paithosh";
         if (type === "archive") return "archive";
         if (type === "image") return "image";
         if (type === "video") return "video";
