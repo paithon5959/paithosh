@@ -12,13 +12,18 @@ Item {
 
     implicitHeight: 44
 
-    onPointsChanged: canvas.requestPaint()
-    onSecondaryPointsChanged: canvas.requestPaint()
-    onLineColorChanged: canvas.requestPaint()
-    onSecondaryLineColorChanged: canvas.requestPaint()
-    onDrawProgressChanged: canvas.requestPaint()
-    onWidthChanged: canvas.requestPaint()
-    onHeightChanged: canvas.requestPaint()
+    function _requestPaint() {
+        if (visible && width > 0 && height > 0) canvas.requestPaint();
+    }
+
+    onVisibleChanged: _requestPaint()
+    onPointsChanged: _requestPaint()
+    onSecondaryPointsChanged: _requestPaint()
+    onLineColorChanged: _requestPaint()
+    onSecondaryLineColorChanged: _requestPaint()
+    onDrawProgressChanged: _requestPaint()
+    onWidthChanged: _requestPaint()
+    onHeightChanged: _requestPaint()
 
     function animateDraw() {
         if (Theme.reduceMotion) {

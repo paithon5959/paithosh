@@ -10,17 +10,16 @@ Singleton {
     property int fallbackInputPct: 50
 
     readonly property var sink: Pipewire.defaultAudioSink
-    readonly property bool hasLiveSink: sink !== null && sink.audio !== null
+    readonly property bool hasLiveSink: Boolean(sink && sink.audio)
 
     readonly property var source: Pipewire.defaultAudioSource
-    readonly property bool hasLiveSource: source !== null && source.audio !== null
+    readonly property bool hasLiveSource: Boolean(source && source.audio)
 
-    readonly property int volumePct: {
-        if (hasLiveSink && !isNaN(sink.audio.volume)) {
-            return Math.max(0, Math.min(100, Math.round(sink.audio.volume * 100)));
-        }
-        return fallbackPct;
+    function _clampPct(v) {
+        return Math.max(0, Math.min(100, Math.round(v)));
     }
+
+    readonly property int volumePct: (hasLiveSink && !isNaN(sink.audio.volume)) ? _clampPct(sink.audio.volume * 100) : fallbackPct
     readonly property bool muted: hasLiveSink ? Boolean(sink.audio.muted) : false
     onMutedChanged: {
         if (hasLiveSink) {
@@ -28,59 +27,19 @@ Singleton {
         }
     }
 
-    readonly property int inputVolumePct: {
-        if (hasLiveSource && !isNaN(source.audio.volume)) {
-            return Math.max(0, Math.min(100, Math.round(source.audio.volume * 100)));
-        }
-        return fallbackInputPct;
-    }
+    readonly property int inputVolumePct: (hasLiveSource && !isNaN(source.audio.volume)) ? _clampPct(source.audio.volume * 100) : fallbackInputPct
     readonly property bool inputMuted: hasLiveSource ? Boolean(source.audio.muted) : false
 
     readonly property var allNodes: Pipewire.nodes && Pipewire.nodes.values ? Pipewire.nodes.values : []
 
-    readonly property var outputDevices: {
-        const list = [];
-        for (let i = 0; i < allNodes.length; i++) {
-            const n = allNodes[i];
-            if (n && n.audio && n.isSink && !n.isStream) {
-                list.push(n);
-            }
-        }
-        return list;
-    }
+    readonly property var outputDevices: allNodes.filter(n => n && n.audio && n.isSink && !n.isStream)
+    readonly property var inputDevices: allNodes.filter(n => n && n.audio && !n.isSink && !n.isStream)
+    readonly property var playbackStreams: allNodes.filter(n => n && n.audio && n.isStream && n.isSink)
 
-    readonly property var inputDevices: {
-        const list = [];
-        for (let i = 0; i < allNodes.length; i++) {
-            const n = allNodes[i];
-            if (n && n.audio && !n.isSink && !n.isStream) {
-                list.push(n);
-            }
-        }
-        return list;
-    }
-
-    readonly property var playbackStreams: {
-        const list = [];
-        for (let i = 0; i < allNodes.length; i++) {
-            const n = allNodes[i];
-            if (n && n.audio && n.isStream && n.isSink) {
-                list.push(n);
-            }
-        }
-        return list;
-    }
-
-    readonly property var appPlaybackStreams: {
-        const list = [];
-        for (let i = 0; i < playbackStreams.length; i++) {
-            const n = playbackStreams[i];
-            const appName = n.properties ? (n.properties["application.name"] || "") : "";
-            if (n.name === "pw-play" || appName === "pw-play" || appName === "paithosh-lock-ambient") continue;
-            list.push(n);
-        }
-        return list;
-    }
+    readonly property var appPlaybackStreams: playbackStreams.filter(n => {
+        const appName = n.properties ? (n.properties["application.name"] || "") : "";
+        return n.name !== "pw-play" && appName !== "pw-play" && appName !== "paithosh-lock-ambient";
+    })
 
     signal osdTriggered(string kind, int value)
 
@@ -90,10 +49,10 @@ Singleton {
             if (root.sink) objs.push(root.sink);
             if (root.source) objs.push(root.source);
             for (let i = 0; i < root.outputDevices.length; i++) {
-                objs.push(root.outputDevices[i]);
+                if (root.outputDevices[i] !== root.sink) objs.push(root.outputDevices[i]);
             }
             for (let i = 0; i < root.inputDevices.length; i++) {
-                objs.push(root.inputDevices[i]);
+                if (root.inputDevices[i] !== root.source) objs.push(root.inputDevices[i]);
             }
             for (let i = 0; i < root.playbackStreams.length; i++) {
                 objs.push(root.playbackStreams[i]);
@@ -136,10 +95,7 @@ Singleton {
     }
 
     function deviceVolumePct(node) {
-        if (node && node.audio && !isNaN(node.audio.volume)) {
-            return Math.max(0, Math.min(100, Math.round(node.audio.volume * 100)));
-        }
-        return 0;
+        return (node && node.audio && !isNaN(node.audio.volume)) ? _clampPct(node.audio.volume * 100) : 0;
     }
 
     function isDeviceMuted(node) {
@@ -147,7 +103,7 @@ Singleton {
     }
 
     function setVolume(pct, emitOsd) {
-        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        const clamped = _clampPct(pct);
         fallbackPct = clamped;
         if (hasLiveSink) {
             sink.audio.volume = clamped / 100.0;
@@ -194,7 +150,7 @@ Singleton {
     }
 
     function setInputVolume(pct) {
-        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        const clamped = _clampPct(pct);
         fallbackInputPct = clamped;
         if (hasLiveSource) {
             source.audio.volume = clamped / 100.0;
@@ -213,7 +169,7 @@ Singleton {
 
     function setDeviceVolume(node, pct) {
         if (!node) return;
-        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        const clamped = _clampPct(pct);
         if (node.audio) {
             node.audio.volume = clamped / 100.0;
         } else {

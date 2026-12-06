@@ -9,9 +9,7 @@ Singleton {
 
     property var catalog: []
     property var installedModules: []
-    property bool ready: false
     property bool loading: false
-    property string lastError: ""
     property int revision: 0
     property int serviceRevision: 0
     property var hotRevisions: ({})
@@ -19,8 +17,6 @@ Singleton {
     property var _pendingCallbacks: []
 
     property ListModel serviceModel: ListModel {}
-
-    signal serviceLoaded(string moduleId)
 
     Component.onCompleted: {
         if (BackendService.ready) refresh(null);
@@ -94,7 +90,6 @@ Singleton {
         if (!BackendService.ready) return;
         if (loading) return;
         loading = true;
-        lastError = "";
         probeProc.outBuf = "";
         probeProc.errBuf = "";
         probeProc.command = BackendService.cmd("software", ["modules", "--repo", BackendService.repoRoot]);
@@ -102,23 +97,17 @@ Singleton {
         probeProc.running = true;
     }
 
-    function getModule(id) {
+    function _findById(list, id) {
         const target = String(id || "").trim();
         if (target === "") return null;
-        for (let i = 0; i < installedModules.length; ++i) {
-            if (installedModules[i] && installedModules[i].id === target) return installedModules[i];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].id === target) return list[i];
         }
         return null;
     }
 
-    function getCatalogModule(id) {
-        const target = String(id || "").trim();
-        if (target === "") return null;
-        for (let i = 0; i < catalog.length; ++i) {
-            if (catalog[i] && catalog[i].id === target) return catalog[i];
-        }
-        return null;
-    }
+    function getModule(id) { return _findById(installedModules, id); }
+    function getCatalogModule(id) { return _findById(catalog, id); }
 
     function isInstalled(id) {
         return getModule(id) !== null;
@@ -137,7 +126,6 @@ Singleton {
         next[target] = obj;
         _services = next;
         serviceRevision += 1;
-        serviceLoaded(target);
     }
 
     function unregisterServiceInstance(id) {
@@ -155,12 +143,6 @@ Singleton {
         return _withRev("file://" + mod.installDir + "/" + mod.entryView, mod.id);
     }
 
-    function resolveServiceUrl(id) {
-        const mod = getModule(id);
-        if (!mod || !mod.installDir || !mod.entryService) return "";
-        return _withRev("file://" + mod.installDir + "/" + mod.entryService, mod.id);
-    }
-
     function handleHotReloadEvent(ev) {
         if (!ev || ev.event !== "reloaded") return;
         const id = String(ev.moduleId || "").trim();
@@ -173,26 +155,18 @@ Singleton {
         hotRevisions = next;
 
         const displayName = (mod.name && String(mod.name).trim() !== "") ? String(mod.name).trim() : id;
+        const notifyReload = () => ModuleApi.setStatus("__hotreload", {
+            icon: "refresh",
+            text: "Reloaded " + displayName,
+            tone: "ok",
+            autoHideMs: 1800
+        });
         const kind = String(ev.kind || "view");
         if (kind === "service" || kind === "manifest") {
-            refresh(function(ok) {
-                if (ok) {
-                    ModuleApi.setStatus("__hotreload", {
-                        icon: "refresh",
-                        text: "Reloaded " + displayName,
-                        tone: "ok",
-                        autoHideMs: 1800
-                    });
-                }
-            });
+            refresh(function(ok) { if (ok) notifyReload(); });
         } else {
             revision += 1;
-            ModuleApi.setStatus("__hotreload", {
-                icon: "refresh",
-                text: "Reloaded " + displayName,
-                tone: "ok",
-                autoHideMs: 1800
-            });
+            notifyReload();
         }
     }
 
@@ -237,14 +211,9 @@ Singleton {
                         const inst = parsed.filter(function(m) { return Boolean(m && m.installed); });
                         root.installedModules = inst;
                         root._syncServiceModel(inst);
-                        root.ready = true;
                         root.revision += 1;
                     }
-                } catch (e) {
-                    root.lastError = "Failed to parse modules catalog: " + e;
-                }
-            } else {
-                root.lastError = (probeProc.errBuf || "Failed to query modules").trim();
+                } catch (e) {}
             }
 
             const cbs = root._pendingCallbacks.slice();

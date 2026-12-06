@@ -16,15 +16,6 @@ Scope {
     readonly property string resolvedWallpaperUrl: lockRoot.wallpaperPath !== ""
         ? (lockRoot.wallpaperPath.startsWith("file://") ? lockRoot.wallpaperPath : ("file://" + lockRoot.wallpaperPath))
         : ""
-    property string sharedClockText: Qt.formatTime(new Date(), "hh:mm")
-
-    Timer {
-        interval: 5000
-        running: LockService.locked || LockService.transitionVisible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: lockRoot.sharedClockText = Qt.formatTime(new Date(), "hh:mm")
-    }
 
     // Smooth pre-lock / post-unlock transition overlay (eliminates 0ms snap when apps are open)
     Variants {
@@ -133,7 +124,7 @@ Scope {
                     anchors.right: parent.right
                     anchors.rightMargin: 24
                     anchors.verticalCenter: parent.verticalCenter
-                    text: lockRoot.sharedClockText
+                    text: lockRoot.shellState.clockText
                     color: Theme.text
                     font.family: Theme.fontSans
                     font.pixelSize: 22
@@ -917,7 +908,7 @@ Scope {
                             anchors.right: parent.right
                             anchors.rightMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
-                            text: lockRoot.sharedClockText
+                            text: lockRoot.shellState.clockText
                             color: Theme.text
                             font.family: Theme.fontSans
                             font.pixelSize: 22
@@ -1155,13 +1146,13 @@ Scope {
                         NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
                     }
                     Behavior on y {
-                        NumberAnimation { duration: showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.75 }
+                        NumberAnimation { duration: lockNotifCard.showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.75 }
                     }
                     Behavior on opacity {
                         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                     }
                     Behavior on scale {
-                        NumberAnimation { duration: showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.85 }
+                        NumberAnimation { duration: lockNotifCard.showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.85 }
                     }
 
                     HoverHandler {

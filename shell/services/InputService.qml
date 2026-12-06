@@ -7,7 +7,6 @@ Singleton {
     id: root
 
     property bool loaded: false
-    property bool busy: false
     property bool fcitxRunning: false
 
     // Keyboard state
@@ -108,35 +107,22 @@ Singleton {
         return code.toUpperCase();
     }
 
+    readonly property var _kbPresets: ({ snappy: [220, 40], balanced: [600, 25], relaxed: [750, 20] })
+    readonly property var _mousePresets: ({ raw: [0.0, "flat"], balanced: [0.0, "adaptive"], precision: [-0.35, "flat"] })
+
     function applyKeyboardPreset(presetId) {
-        if (presetId === "snappy") {
-            repeatDelay = 220;
-            repeatRate = 40;
-        } else if (presetId === "balanced") {
-            repeatDelay = 600;
-            repeatRate = 25;
-        } else if (presetId === "relaxed") {
-            repeatDelay = 750;
-            repeatRate = 20;
-        } else {
-            return;
-        }
+        const p = _kbPresets[presetId];
+        if (!p) return;
+        repeatDelay = p[0];
+        repeatRate = p[1];
         applyAll();
     }
 
     function applyMousePreset(presetId) {
-        if (presetId === "raw") {
-            mouseSensitivity = 0.0;
-            accelProfile = "flat";
-        } else if (presetId === "balanced") {
-            mouseSensitivity = 0.0;
-            accelProfile = "adaptive";
-        } else if (presetId === "precision") {
-            mouseSensitivity = -0.35;
-            accelProfile = "flat";
-        } else {
-            return;
-        }
+        const p = _mousePresets[presetId];
+        if (!p) return;
+        mouseSensitivity = p[0];
+        accelProfile = p[1];
         applyAll();
     }
 

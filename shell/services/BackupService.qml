@@ -64,10 +64,7 @@ Singleton {
     property string statusText: ""
     property string systemError: ""
     property string dataError: ""
-    property string lastError: ""
-    property string lastDataBackupTime: ""
     property string lastSystemBackupTime: ""
-    property string lastPreparedSysId: ""
     property var lastAuditSteps: []
 
     // Inspect / Verify / Rollback Modal State
@@ -182,17 +179,13 @@ Singleton {
         });
     }
 
-    Timer {
-        interval: 2500
-        running: true
-        repeat: false
-        onTriggered: root.loadSettings()
-    }
-
-    function loadSettings() {
-        runCmd(["sh", "-c", 'cat "$1" 2>/dev/null || true', "sh", backupSettingsPath], (ok, out) => {
+    FileView {
+        id: settingsFileView
+        path: root.backupSettingsPath
+        preload: true
+        onLoaded: {
             try {
-                const raw = (out || "").trim();
+                const raw = (text() || "").trim();
                 if (raw !== "") {
                     const parsed = JSON.parse(raw);
                     if (parsed && typeof parsed === "object") {
@@ -206,27 +199,19 @@ Singleton {
                             for (let i = 0; i < parsed.selectedFolders.length; ++i) {
                                 selSet[String(parsed.selectedFolders[i])] = true;
                             }
-                            const next = [];
-                            for (let i = 0; i < root.dataFolders.length; ++i) {
-                                const item = Object.assign({}, root.dataFolders[i]);
-                                item.selected = !!selSet[item.relPath];
-                                next.push(item);
-                            }
-                            root.dataFolders = next;
+                            root.dataFolders = root.dataFolders.map(f => Object.assign({}, f, { selected: !!selSet[f.relPath] }));
                         }
                     }
                 }
             } catch (e) {}
             root._settingsLoaded = true;
-        });
+        }
+        onLoadFailed: root._settingsLoaded = true
     }
 
     function saveSettings() {
         if (!_settingsLoaded) return;
-        const selected = [];
-        for (let i = 0; i < dataFolders.length; ++i) {
-            if (dataFolders[i].selected) selected.push(dataFolders[i].relPath);
-        }
+        const selected = dataFolders.filter(f => f.selected).map(f => f.relPath);
         const payload = JSON.stringify({
             useBtrfsSnapshot: useBtrfsSnapshot,
             excludeHeavyCache: excludeHeavyCache,
@@ -234,9 +219,9 @@ Singleton {
             selectedFolders: selected
         }, null, 2);
         runCmd([
-            "python3", "-c",
-            "import os,sys,tempfile; p=sys.argv[1]; d=os.path.dirname(p); os.makedirs(d, exist_ok=True); fd,tp=tempfile.mkstemp(dir=d); os.write(fd, sys.argv[2].encode()); os.close(fd); os.replace(tp, p)",
-            backupSettingsPath, payload
+            "sh", "-c",
+            'd="$(dirname "$1")" && mkdir -p "$d" && tmp="$(mktemp "$d/.tmp.XXXXXX")" && printf "%s" "$2" > "$tmp" && mv -f "$tmp" "$1"',
+            "sh", backupSettingsPath, payload
         ], null);
     }
 
@@ -263,13 +248,7 @@ Singleton {
         refreshDataBackups();
     }
 
-    function formatBytes(bytes) {
-        if (isNaN(bytes) || bytes < 0) return "";
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB";
-        if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + " MB";
-        return (bytes / 1073741824).toFixed(2) + " GB";
-    }
+    function formatBytes(bytes) { return FileService.formatSize(bytes); }
 
     function extractResultJson(outText) {
         const lines = (outText || "").split("\n");
@@ -400,20 +379,21 @@ Singleton {
             root.stagedRollback = parsed.stagedRollback || null;
             const list = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
             for (let i = 0; i < list.length; ++i) {
-                list[i].sizeText = formatBytes(Number(list[i].sizeBytes || 0));
+                list[i].sizeText = FileService.formatSize(Number(list[i].sizeBytes || 0));
             }
             root.systemBackups = list;
         });
     }
 
     function refreshDataBackups() {
+        if (!BackendService.ready) return;
         runCmd(BackendService.cmd("pak", ["list", "--store-dir", dataBackupDir]), (ok, out) => {
             const parsed = extractResultJson(out);
             if (!parsed || !parsed.ok) return;
             const list = Array.isArray(parsed.items) ? parsed.items : [];
             for (let i = 0; i < list.length; ++i) {
-                list[i].sizeText = formatBytes(Number(list[i].sizeBytes || 0));
-                list[i].uncompressedText = formatBytes(Number(list[i].uncompressedBytes || 0));
+                list[i].sizeText = FileService.formatSize(Number(list[i].sizeBytes || 0));
+                list[i].uncompressedText = FileService.formatSize(Number(list[i].uncompressedBytes || 0));
                 list[i].foldersText = Array.isArray(list[i].folders) ? list[i].folders.join(", ") : "";
             }
             root.dataBackups = list;
@@ -421,39 +401,35 @@ Singleton {
     }
 
     function refreshFolders() {
+        const names = dataFolders.map(f => f.relPath);
         const script = [
-            'HOME_DIR="$1"',
-            'for d in Documents Projects Pictures Desktop .config Music Videos Downloads; do',
+            'HOME_DIR="$1"; shift',
+            'for d in "$@"; do',
             '    p="$HOME_DIR/$d"',
             '    if [ -d "$p" ]; then printf "DIR|%s|1\\n" "$d"; else printf "DIR|%s|0\\n" "$d"; fi',
             'done'
         ].join("\n");
-        runCmd(["sh", "-c", script, "sh", homeDir], (ok, out) => {
+        runCmd(["sh", "-c", script, "sh", homeDir].concat(names), (ok, out) => {
             if (!ok) return;
-            const lines = (out || "").trim().split("\n");
             const existsMap = {};
+            const lines = (out || "").trim().split("\n");
             for (let i = 0; i < lines.length; ++i) {
                 const parts = lines[i].trim().split("|");
                 if (parts[0] === "DIR" && parts.length >= 3) existsMap[parts[1]] = (parts[2] === "1");
             }
-            const next = [];
-            for (let i = 0; i < root.dataFolders.length; ++i) {
-                const item = Object.assign({}, root.dataFolders[i]);
-                if (existsMap[item.relPath] !== undefined) {
-                    item.exists = existsMap[item.relPath];
-                    if (!item.exists) item.selected = false;
-                }
-                next.push(item);
-            }
-            root.dataFolders = next;
+            root.dataFolders = root.dataFolders.map(f => {
+                const ex = existsMap[f.relPath] !== undefined ? existsMap[f.relPath] : f.exists;
+                return Object.assign({}, f, { exists: ex, selected: ex ? f.selected : false });
+            });
         });
         refreshFolderSizes();
     }
 
     function refreshFolderSizes() {
+        const names = dataFolders.map(f => f.relPath);
         const script = [
-            'HOME_DIR="$1"',
-            'for d in Documents Projects Pictures Desktop .config Music Videos Downloads; do',
+            'HOME_DIR="$1"; shift',
+            'for d in "$@"; do',
             '    p="$HOME_DIR/$d"',
             '    if [ -d "$p" ]; then',
             '        sz=$(timeout 2s du -sh "$p" 2>/dev/null | awk "{print \\$1}" || true)',
@@ -461,55 +437,35 @@ Singleton {
             '    fi',
             'done'
         ].join("\n");
-        runCmd(["sh", "-c", script, "sh", homeDir], (ok, out) => {
+        runCmd(["sh", "-c", script, "sh", homeDir].concat(names), (ok, out) => {
             if (!ok) return;
-            const lines = (out || "").trim().split("\n");
             const sizeMap = {};
+            const lines = (out || "").trim().split("\n");
             for (let i = 0; i < lines.length; ++i) {
                 const parts = lines[i].trim().split("|");
                 if (parts[0] === "SZ" && parts.length >= 3) sizeMap[parts[1]] = parts[2];
             }
-            const next = [];
-            for (let i = 0; i < root.dataFolders.length; ++i) {
-                const item = Object.assign({}, root.dataFolders[i]);
-                if (sizeMap[item.relPath] !== undefined) item.sizeText = sizeMap[item.relPath];
-                next.push(item);
-            }
-            root.dataFolders = next;
+            root.dataFolders = root.dataFolders.map(f => sizeMap[f.relPath] !== undefined ? Object.assign({}, f, { sizeText: sizeMap[f.relPath] }) : f);
         });
     }
 
     function toggleDataFolder(idx) {
         if (idx < 0 || idx >= dataFolders.length || busy) return;
         const next = dataFolders.slice();
-        const item = Object.assign({}, next[idx]);
-        item.selected = !item.selected;
-        next[idx] = item;
+        next[idx] = Object.assign({}, next[idx], { selected: !next[idx].selected });
         dataFolders = next;
         saveSettings();
     }
 
     function setAllDataFolders(selected) {
         if (busy) return;
-        const next = [];
-        for (let i = 0; i < dataFolders.length; ++i) {
-            const item = Object.assign({}, dataFolders[i]);
-            if (item.exists) item.selected = !!selected;
-            next.push(item);
-        }
-        dataFolders = next;
+        dataFolders = dataFolders.map(f => f.exists ? Object.assign({}, f, { selected: !!selected }) : f);
         saveSettings();
     }
 
     function selectOnlyFolder(relPath) {
         if (busy) return;
-        const next = [];
-        for (let i = 0; i < dataFolders.length; ++i) {
-            const item = Object.assign({}, dataFolders[i]);
-            item.selected = (item.relPath === relPath && item.exists);
-            next.push(item);
-        }
-        dataFolders = next;
+        dataFolders = dataFolders.map(f => Object.assign({}, f, { selected: f.relPath === relPath && f.exists }));
         saveSettings();
     }
 
@@ -526,7 +482,6 @@ Singleton {
         backingUpData = true;
         backupProgress = 0;
         dataError = "";
-        lastError = "";
         statusText = "Packing .pak... 0%";
 
         const cmd = BackendService.cmd(
@@ -539,9 +494,7 @@ Singleton {
             const parsed = extractResultJson(out);
             if (ok && parsed && parsed.ok) {
                 root.backupProgress = 100;
-                root.lastDataBackupTime = Qt.formatTime(new Date(), "hh:mm");
                 root.dataError = "";
-                root.lastError = "";
                 const skipNote = parsed.skippedCount > 0 ? (" • " + parsed.skippedCount + " special file(s) skipped") : "";
                 root.statusText = "Saved " + parsed.name + " (" + parsed.fileCount + " files, CRC verified" + skipNote + ")";
                 root.statusEventRequested(".pak backup saved (100%)", "ok", true);
@@ -550,7 +503,6 @@ Singleton {
                 root.backupProgress = 0;
                 const msg = cleanErrorMessage(parsed, err, "Failed to create .pak data backup");
                 root.dataError = msg;
-                root.lastError = msg;
                 root.statusText = msg;
                 root.statusEventRequested(".pak backup failed", "danger", true);
             }
@@ -672,7 +624,6 @@ Singleton {
         restoringData = true;
         activeRestorePath = pakPath;
         dataError = "";
-        lastError = "";
         statusText = "Verifying & restoring " + String(pakPath).split("/").pop() + "...";
 
         runCmd(
@@ -686,7 +637,6 @@ Singleton {
             const parsed = extractResultJson(out);
             if (ok && parsed && parsed.ok) {
                 root.dataError = "";
-                root.lastError = "";
                 root.statusText = "Restored " + parsed.restoredCount + " entries to " + parsed.destDir;
                 root.statusEventRequested("Restored .pak backup", "ok", true);
                 if (root.inspectModalOpen && root.inspectKind === "pak") {
@@ -695,7 +645,6 @@ Singleton {
             } else {
                 const msg = cleanErrorMessage(parsed, err, "Failed to restore .pak backup");
                 root.dataError = msg;
-                root.lastError = msg;
                 root.inspectError = msg;
                 root.statusText = msg;
                 root.statusEventRequested("Restore failed", "danger", true);
@@ -717,13 +666,11 @@ Singleton {
                 break;
             }
         }
-        lastPreparedSysId = sysId;
         const withBtrfs = (!skipBtrfs && isBtrfsRoot && useBtrfsSnapshot);
         const stepsAcc = [];
         lastAuditSteps = [];
         backingUpSystem = true;
         systemError = "";
-        lastError = "";
         statusText = withBtrfs ? "Creating verified Btrfs snapshot & system state archive..." : "Creating system state archive...";
 
         const argv = [
@@ -741,7 +688,6 @@ Singleton {
             if (ok && parsed && parsed.ok) {
                 root.lastSystemBackupTime = Qt.formatTime(new Date(), "hh:mm");
                 root.systemError = "";
-                root.lastError = "";
                 if (parsed.btrfsCreated) {
                     root.statusText = "Verified Btrfs snapshot " + sysId + " (" + String(parsed.btrfsUuid || "").slice(0, 8) + "...)";
                     root.statusEventRequested("Btrfs snapshot saved", "ok", true);
@@ -754,7 +700,6 @@ Singleton {
             } else {
                 const msg = cleanErrorMessage(parsed, err, "System backup failed");
                 root.systemError = msg;
-                root.lastError = msg;
                 root.statusText = msg;
                 root.statusEventRequested("System backup failed", "danger", true);
                 root.refreshSystemBackups();

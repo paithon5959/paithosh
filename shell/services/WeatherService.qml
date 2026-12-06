@@ -13,8 +13,8 @@ Singleton {
     property int windKmh: 0
     property int weatherCode: 0
     property bool isDay: true
-    property bool loading: false
     property var dailyForecast: []
+    property bool _geoResolved: false
 
     readonly property var currentMeta: weatherMeta(weatherCode, isDay)
     readonly property string conditionText: currentMeta.label
@@ -62,6 +62,11 @@ Singleton {
                 if (typeof obj.windKmh === "number") root.windKmh = Math.round(obj.windKmh);
                 if (typeof obj.weatherCode === "number") root.weatherCode = obj.weatherCode;
                 if (typeof obj.isDay === "boolean") root.isDay = obj.isDay;
+                if (typeof obj.latitude === "string" && obj.latitude !== "" && typeof obj.longitude === "string" && obj.longitude !== "" && !root.manualLoc) {
+                    root.latitude = obj.latitude;
+                    root.longitude = obj.longitude;
+                    root._geoResolved = true;
+                }
                 if (Array.isArray(obj.dailyForecast)) root.dailyForecast = obj.dailyForecast;
             } catch (e) {}
         }
@@ -81,6 +86,8 @@ Singleton {
             windKmh: root.windKmh,
             weatherCode: root.weatherCode,
             isDay: root.isDay,
+            latitude: root.latitude,
+            longitude: root.longitude,
             dailyForecast: root.dailyForecast,
             updatedAt: Date.now()
         });
@@ -88,8 +95,7 @@ Singleton {
     }
 
     function refresh() {
-        root.loading = true;
-        if (manualLoc) { fetchWeather(); return; }
+        if (manualLoc || _geoResolved) { fetchWeather(); return; }
         const g = new XMLHttpRequest();
         g.open("GET", "https://ipwho.is/");
         g.onreadystatechange = function() {
@@ -99,6 +105,7 @@ Singleton {
                 if (d && d.success !== false && typeof d.latitude === "number") {
                     root.latitude = String(d.latitude);
                     root.longitude = String(d.longitude);
+                    root._geoResolved = true;
                     const loc = d.city || d.region || d.country || "";
                     if (loc !== "") root.locationName = loc;
                 }
@@ -118,7 +125,6 @@ Singleton {
         xhr.open("GET", url);
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            root.loading = false;
             if (xhr.status >= 200 && xhr.status < 300) {
                 try {
                     const data = JSON.parse(xhr.responseText);

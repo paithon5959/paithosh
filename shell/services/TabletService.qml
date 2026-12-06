@@ -7,7 +7,6 @@ Singleton {
     id: root
 
     property bool checked: false
-    property bool busy: false
     property bool otdInstalled: false
     property bool daemonRunning: false
     property string otdVersion: ""
@@ -39,7 +38,6 @@ Singleton {
     property real penNormX: 0.5
     property real penNormY: 0.5
     property real penPressure: 0.0
-    property var penButtons: []
 
     // Analyze Area (in-memory pen trail + 64x40 heatmap; persists across Settings close while recording)
     property bool analyzeRecording: false
@@ -73,16 +71,24 @@ Singleton {
     readonly property string _configDir: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.config")) + "/paithosh"
     readonly property string _runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
 
+    property string _appliedJson: ""
+
     function _clone(obj) {
         return obj ? JSON.parse(JSON.stringify(obj)) : null;
     }
 
+    function _setApplied(obj) {
+        appliedSettings = obj;
+        _appliedJson = obj ? JSON.stringify(obj) : "";
+    }
+
     function _syncDirtyFlag() {
-        if (!draftSettings || !appliedSettings) {
-            hasDraftChanges = false;
-            return;
-        }
-        hasDraftChanges = JSON.stringify(draftSettings) !== JSON.stringify(appliedSettings);
+        hasDraftChanges = Boolean(draftSettings && appliedSettings && JSON.stringify(draftSettings) !== _appliedJson);
+    }
+
+    function _runScript(cmd, onDone) {
+        const p = scriptProcComp.createObject(root, { command: cmd, _onDone: onDone || null });
+        p.running = true;
     }
 
     function activeTablet() {
@@ -158,7 +164,7 @@ Singleton {
             }
         }
         draftSettings = clone;
-        _syncDirtyFlag();
+        hasDraftChanges = Boolean(appliedSettings && after !== _appliedJson);
     }
 
     function mutateActiveProfile(mutatorFn, recordUndo) {
@@ -234,22 +240,18 @@ Singleton {
         confirmTimer.stop();
         awaitingConfirm = false;
         if (!draftSettings) return;
-        appliedSettings = _clone(draftSettings);
+        _setApplied(_clone(draftSettings));
         undoStack = [];
         hasDraftChanges = false;
-        saveProc.command = ["python3", _scriptPath, "otd-save"];
-        saveProc.running = false;
-        saveProc.running = true;
+        Quickshell.execDetached(["python3", _scriptPath, "otd-save"]);
 
         // Also mirror active state inside ~/.config/paithosh/tablet-active.json
         const snap = JSON.stringify(appliedSettings, null, 2);
-        mirrorSaveProc.command = [
+        Quickshell.execDetached([
             "sh", "-c",
             'mkdir -p "$1" && tmp="$1/tablet-active.json.tmp.$$" && printf "%s" "$2" > "$tmp" && mv -f "$tmp" "$1/tablet-active.json"',
             "_", _configDir, snap
-        ];
-        mirrorSaveProc.running = false;
-        mirrorSaveProc.running = true;
+        ]);
     }
 
     function revertPendingApply() {
@@ -258,7 +260,7 @@ Singleton {
         if (!lastAppliedSnapshot) return;
         _runOtdApply(lastAppliedSnapshot, false, (ok, err) => {
             if (ok) {
-                appliedSettings = _clone(lastAppliedSnapshot);
+                _setApplied(_clone(lastAppliedSnapshot));
             } else {
                 root.lastError = err || "Failed to revert tablet settings";
             }
@@ -273,20 +275,21 @@ Singleton {
         applyDraft();
     }
 
+    function _parseErr(errBuf, fallback) {
+        try {
+            const d = JSON.parse((errBuf || "").trim());
+            if (d && d.error) return d.error;
+        } catch (e) {}
+        return fallback;
+    }
+
     function _runOtdApply(settingsObj, persist, cb) {
         const tmpFile = _runtimeDir + "/paithosh-otd-apply.json";
         const payload = JSON.stringify(settingsObj, null, 2);
         const args = ["sh", "-c", 'printf "%s" "$1" > "$2" && exec python3 "$3" otd-apply "$2"' + (persist ? " --persist" : ""), "_", payload, tmpFile, _scriptPath];
-        applyProc._callback = typeof cb === "function" ? cb : null;
-        applyProc.outBuf = "";
-        applyProc.errBuf = "";
-        applyProc._stdoutDone = false;
-        applyProc._stderrDone = false;
-        applyProc._exited = false;
-        applyProc._exitCode = -1;
-        applyProc.command = args;
-        applyProc.running = false;
-        applyProc.running = true;
+        _runScript(args, (code, outBuf, errBuf) => {
+            if (typeof cb === "function") cb(code === 0, code === 0 ? "" : _parseErr(errBuf, "Apply failed"));
+        });
     }
 
     function acquireHotplugWatch() {
@@ -429,7 +432,7 @@ Singleton {
         const dy = last ? (cy - last.y) : 1;
         if (!prevActive || !last || (dx * dx + dy * dy) >= 0.000004) {
             trail.push({ x: cx, y: cy, brk: !prevActive });
-            if (trail.length > 1500) trail.shift();
+            if (trail.length > 1600) analyzeTrail = trail.slice(-1500);
         }
 
         analyzeSampleCount += 1;
@@ -459,29 +462,36 @@ Singleton {
         pluginStatus = "";
         const cmd = ["python3", _scriptPath, "otd-repo-list"];
         if (forceRefresh) cmd.push("--refresh");
-        repoProc.outBuf = "";
-        repoProc.errBuf = "";
-        repoProc._stdoutDone = false;
-        repoProc._stderrDone = false;
-        repoProc._exited = false;
-        repoProc.command = cmd;
-        repoProc.running = false;
-        repoProc.running = true;
+        _runScript(cmd, (code, outBuf) => {
+            root.repoLoading = false;
+            try {
+                const d = JSON.parse((outBuf || "").trim());
+                if (Array.isArray(d.plugins)) root.repoPlugins = d.plugins;
+            } catch (e) {
+                root.pluginStatus = "Could not load plugin repository";
+            }
+        });
+    }
+
+    function _runPluginOp(statusText, cmd) {
+        if (pluginBusy || !daemonRunning) return;
+        pluginBusy = true;
+        pluginStatus = statusText;
+        _runScript(cmd, (code, outBuf, errBuf) => {
+            root.pluginBusy = false;
+            if (code === 0) {
+                root.pluginStatus = "Plugin updated";
+                root.missingImportPlugins = [];
+                root.refreshStatus();
+                if (root.repoPlugins.length > 0) root.loadRepoPlugins(false);
+            } else {
+                root.pluginStatus = root._parseErr(errBuf, "Plugin operation failed");
+            }
+        });
     }
 
     function installPlugin(targetNameOrZip) {
-        if (pluginBusy || !daemonRunning) return;
-        pluginBusy = true;
-        pluginStatus = "Installing plugin...";
-        pluginOpProc.outBuf = "";
-        pluginOpProc.errBuf = "";
-        pluginOpProc._stdoutDone = false;
-        pluginOpProc._stderrDone = false;
-        pluginOpProc._exited = false;
-        pluginOpProc._exitCode = -1;
-        pluginOpProc.command = ["python3", _scriptPath, "otd-plugin-install", String(targetNameOrZip)];
-        pluginOpProc.running = false;
-        pluginOpProc.running = true;
+        _runPluginOp("Installing plugin...", ["python3", _scriptPath, "otd-plugin-install", String(targetNameOrZip)]);
     }
 
     function installLocalPluginZip() {
@@ -492,18 +502,7 @@ Singleton {
     }
 
     function uninstallPlugin(folder) {
-        if (pluginBusy || !daemonRunning) return;
-        pluginBusy = true;
-        pluginStatus = "Removing plugin...";
-        pluginOpProc.outBuf = "";
-        pluginOpProc.errBuf = "";
-        pluginOpProc._stdoutDone = false;
-        pluginOpProc._stderrDone = false;
-        pluginOpProc._exited = false;
-        pluginOpProc._exitCode = -1;
-        pluginOpProc.command = ["python3", _scriptPath, "otd-plugin-uninstall", String(folder)];
-        pluginOpProc.running = false;
-        pluginOpProc.running = true;
+        _runPluginOp("Removing plugin...", ["python3", _scriptPath, "otd-plugin-uninstall", String(folder)]);
     }
 
     function installMissingImportPlugins() {
@@ -520,6 +519,18 @@ Singleton {
         profileListProc.running = true;
     }
 
+    function _runProfileOp(kind, cmd) {
+        _runScript(cmd, (code) => {
+            if (code === 0) {
+                root.profileStatus = kind === "delete" ? "Profile deleted" : "Profile saved";
+                profileStatusClearTimer.restart();
+                root.refreshProfiles();
+            } else {
+                root.profileStatus = "Profile operation failed";
+            }
+        });
+    }
+
     function saveProfile(name) {
         if (!draftSettings) return;
         const clean = String(name || "").trim() || "default";
@@ -527,35 +538,17 @@ Singleton {
         const tab = activeTablet();
         const tname = tab ? tab.name : "";
         const payload = JSON.stringify(draftSettings);
-        profileOpProc._kind = "save";
-        profileOpProc.command = [
+        activeProfileName = clean;
+        _runProfileOp("save", [
             "sh", "-c",
             'printf "%s" "$1" > "$2" && exec python3 "$3" tablet-profile-save "$4" "$2" --tablet "$5"',
             "_", payload, tmpFile, _scriptPath, clean, tname
-        ];
-        profileOpProc.outBuf = "";
-        profileOpProc.errBuf = "";
-        profileOpProc._stdoutDone = false;
-        profileOpProc._stderrDone = false;
-        profileOpProc._exited = false;
-        profileOpProc._exitCode = -1;
-        profileOpProc.running = false;
-        profileOpProc.running = true;
-        activeProfileName = clean;
+        ]);
     }
 
     function deleteProfile(name) {
         if (!name) return;
-        profileOpProc._kind = "delete";
-        profileOpProc.command = ["python3", _scriptPath, "tablet-profile-delete", String(name)];
-        profileOpProc.outBuf = "";
-        profileOpProc.errBuf = "";
-        profileOpProc._stdoutDone = false;
-        profileOpProc._stderrDone = false;
-        profileOpProc._exited = false;
-        profileOpProc._exitCode = -1;
-        profileOpProc.running = false;
-        profileOpProc.running = true;
+        _runProfileOp("delete", ["python3", _scriptPath, "tablet-profile-delete", String(name)]);
     }
 
     function loadProfile(name) {
@@ -600,46 +593,42 @@ Singleton {
         fileDialogProc.running = true;
     }
 
-    function importProfileJson(rawJson) {
+    function _runProfileImport(srcPath, rawJson) {
         const tmpAct = _runtimeDir + "/paithosh-otd-import-act.json";
         const monW = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].width || 1920) : 1920;
         const monH = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].height || 1080) : 1080;
         const tabJson = activeTablet() ? JSON.stringify(activeTablet()) : "{}";
         const actJson = JSON.stringify(draftSettings || appliedSettings || {});
-        importProc.outBuf = "";
-        importProc.errBuf = "";
-        importProc._stdoutDone = false;
-        importProc._stderrDone = false;
-        importProc._exited = false;
-        importProc._exitCode = -1;
-        importProc.command = [
-            "sh", "-c",
-            'printf "%s" "$1" > "$2" && printf "%s" "$3" | exec python3 "$4" tablet-profile-import - --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"',
-            "_", actJson, tmpAct, String(rawJson || ""), _scriptPath, tabJson, String(monW), String(monH)
-        ];
-        importProc.running = false;
-        importProc.running = true;
+        const cmd = srcPath
+            ? ["sh", "-c", 'printf "%s" "$1" > "$2" && exec python3 "$3" tablet-profile-import "$4" --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", actJson, tmpAct, _scriptPath, srcPath, tabJson, String(monW), String(monH)]
+            : ["sh", "-c", 'printf "%s" "$1" > "$2" && printf "%s" "$3" | exec python3 "$4" tablet-profile-import - --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", actJson, tmpAct, String(rawJson || ""), _scriptPath, tabJson, String(monW), String(monH)];
+        _runScript(cmd, (code, outBuf, errBuf) => {
+            if (code === 0) {
+                try {
+                    const d = JSON.parse((outBuf || "").trim());
+                    if (d.adaptedSettings) {
+                        root.pushUndoSnapshot();
+                        root.draftSettings = d.adaptedSettings;
+                        root._syncDirtyFlag();
+                        root.missingImportPlugins = Array.isArray(d.missingPlugins) ? d.missingPlugins : [];
+                        root.profileStatus = d.clamped
+                            ? "Imported & clamped to tablet bounds (Review & Apply)"
+                            : "Config adapted to draft (Review & Apply)";
+                        profileStatusClearTimer.restart();
+                    }
+                    return;
+                } catch (e) {}
+            }
+            root.profileStatus = root._parseErr(errBuf, "Import failed");
+        });
+    }
+
+    function importProfileJson(rawJson) {
+        _runProfileImport("", rawJson);
     }
 
     function _runImportFromPath(srcPath) {
-        const tmpAct = _runtimeDir + "/paithosh-otd-import-act.json";
-        const monW = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].width || 1920) : 1920;
-        const monH = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].height || 1080) : 1080;
-        const tabJson = activeTablet() ? JSON.stringify(activeTablet()) : "{}";
-        const actJson = JSON.stringify(draftSettings || appliedSettings || {});
-        importProc.outBuf = "";
-        importProc.errBuf = "";
-        importProc._stdoutDone = false;
-        importProc._stderrDone = false;
-        importProc._exited = false;
-        importProc._exitCode = -1;
-        importProc.command = [
-            "sh", "-c",
-            'printf "%s" "$1" > "$2" && exec python3 "$3" tablet-profile-import "$4" --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"',
-            "_", actJson, tmpAct, _scriptPath, srcPath, tabJson, String(monW), String(monH)
-        ];
-        importProc.running = false;
-        importProc.running = true;
+        _runProfileImport(srcPath, "");
     }
 
     Timer {
@@ -682,7 +671,7 @@ Singleton {
                     root.installedPlugins = Array.isArray(d.installedPlugins) ? d.installedPlugins : [];
                     root.filterSchemas = d.filterSchemas || ({});
                     if (d.settings && !root.hasDraftChanges && !root.awaitingConfirm) {
-                        root.appliedSettings = d.settings;
+                        root._setApplied(d.settings);
                         root.draftSettings = root._clone(d.settings);
                         root.undoStack = [];
                         root.hasDraftChanges = false;
@@ -736,39 +725,28 @@ Singleton {
         }
     }
 
-    Process {
-        id: applyProc
-        property var _callback: null
-        property string outBuf: ""
-        property string errBuf: ""
-        property bool _stdoutDone: false
-        property bool _stderrDone: false
-        property bool _exited: false
-        property int _exitCode: -1
-
-        function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
-            _exited = false;
-            const cb = _callback;
-            _callback = null;
-            if (_exitCode === 0) {
-                if (cb) cb(true, "");
-            } else {
-                let err = "Apply failed";
-                try {
-                    const parsed = JSON.parse((errBuf || "").trim());
-                    if (parsed && parsed.error) err = parsed.error;
-                } catch (e) {}
-                if (cb) cb(false, err);
+    Component {
+        id: scriptProcComp
+        Process {
+            id: sp
+            property var _onDone: null
+            property string outBuf: ""
+            property string errBuf: ""
+            property bool _stdoutDone: false
+            property bool _stderrDone: false
+            property bool _exited: false
+            property int _exitCode: -1
+            function tryFinish() {
+                if (!_stdoutDone || !_stderrDone || !_exited) return;
+                _exited = false;
+                if (typeof _onDone === "function") _onDone(_exitCode, outBuf, errBuf);
+                sp.destroy();
             }
+            stdout: StdioCollector { onStreamFinished: { sp.outBuf = text || ""; sp._stdoutDone = true; sp.tryFinish(); } }
+            stderr: StdioCollector { onStreamFinished: { sp.errBuf = text || ""; sp._stderrDone = true; sp.tryFinish(); } }
+            onExited: (code) => { sp._exitCode = code; sp._exited = true; sp.tryFinish(); }
         }
-        stdout: StdioCollector { onStreamFinished: { applyProc.outBuf = text || ""; applyProc._stdoutDone = true; applyProc.tryFinish(); } }
-        stderr: StdioCollector { onStreamFinished: { applyProc.errBuf = text || ""; applyProc._stderrDone = true; applyProc.tryFinish(); } }
-        onExited: (code) => { applyProc._exitCode = code; applyProc._exited = true; applyProc.tryFinish(); }
     }
-
-    Process { id: saveProc }
-    Process { id: mirrorSaveProc }
 
     Timer {
         id: hotplugDebounce
@@ -825,7 +803,6 @@ Singleton {
                         root.penNormX = nx;
                         root.penNormY = ny;
                         root.penPressure = Number(ev.pressure || 0);
-                        root.penButtons = Array.isArray(ev.buttons) ? ev.buttons : [];
                         if (root.analyzeRecording) {
                             root._recordPenSample(nx, ny, prevActive);
                         }
@@ -834,60 +811,6 @@ Singleton {
             }
         }
         onExited: root.penActive = false
-    }
-
-    Process {
-        id: repoProc
-        property string outBuf: ""
-        property string errBuf: ""
-        property bool _stdoutDone: false
-        property bool _stderrDone: false
-        property bool _exited: false
-        function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
-            _exited = false;
-            root.repoLoading = false;
-            try {
-                const d = JSON.parse((outBuf || "").trim());
-                if (Array.isArray(d.plugins)) root.repoPlugins = d.plugins;
-            } catch (e) {
-                root.pluginStatus = "Could not load plugin repository";
-            }
-        }
-        stdout: StdioCollector { onStreamFinished: { repoProc.outBuf = text || ""; repoProc._stdoutDone = true; repoProc.tryFinish(); } }
-        stderr: StdioCollector { onStreamFinished: { repoProc.errBuf = text || ""; repoProc._stderrDone = true; repoProc.tryFinish(); } }
-        onExited: { repoProc._exited = true; repoProc.tryFinish(); }
-    }
-
-    Process {
-        id: pluginOpProc
-        property string outBuf: ""
-        property string errBuf: ""
-        property bool _stdoutDone: false
-        property bool _stderrDone: false
-        property bool _exited: false
-        property int _exitCode: -1
-        function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
-            _exited = false;
-            root.pluginBusy = false;
-            if (_exitCode === 0) {
-                root.pluginStatus = "Plugin updated";
-                root.missingImportPlugins = [];
-                root.refreshStatus();
-                if (root.repoPlugins.length > 0) root.loadRepoPlugins(false);
-            } else {
-                let err = "Plugin operation failed";
-                try {
-                    const d = JSON.parse((errBuf || "").trim());
-                    if (d && d.error) err = d.error;
-                } catch (e) {}
-                root.pluginStatus = err;
-            }
-        }
-        stdout: StdioCollector { onStreamFinished: { pluginOpProc.outBuf = text || ""; pluginOpProc._stdoutDone = true; pluginOpProc.tryFinish(); } }
-        stderr: StdioCollector { onStreamFinished: { pluginOpProc.errBuf = text || ""; pluginOpProc._stderrDone = true; pluginOpProc.tryFinish(); } }
-        onExited: (code) => { pluginOpProc._exitCode = code; pluginOpProc._exited = true; pluginOpProc.tryFinish(); }
     }
 
     Process {
@@ -904,70 +827,6 @@ Singleton {
     }
 
     Process {
-        id: profileOpProc
-        property string _kind: ""
-        property string outBuf: ""
-        property string errBuf: ""
-        property bool _stdoutDone: false
-        property bool _stderrDone: false
-        property bool _exited: false
-        property int _exitCode: -1
-        function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
-            _exited = false;
-            if (_exitCode === 0) {
-                root.profileStatus = _kind === "delete" ? "Profile deleted" : "Profile saved";
-                profileStatusClearTimer.restart();
-                root.refreshProfiles();
-            } else {
-                root.profileStatus = "Profile operation failed";
-            }
-        }
-        stdout: StdioCollector { onStreamFinished: { profileOpProc.outBuf = text || ""; profileOpProc._stdoutDone = true; profileOpProc.tryFinish(); } }
-        stderr: StdioCollector { onStreamFinished: { profileOpProc.errBuf = text || ""; profileOpProc._stderrDone = true; profileOpProc.tryFinish(); } }
-        onExited: (code) => { profileOpProc._exitCode = code; profileOpProc._exited = true; profileOpProc.tryFinish(); }
-    }
-
-    Process {
-        id: importProc
-        property string outBuf: ""
-        property string errBuf: ""
-        property bool _stdoutDone: false
-        property bool _stderrDone: false
-        property bool _exited: false
-        property int _exitCode: -1
-        function tryFinish() {
-            if (!_stdoutDone || !_stderrDone || !_exited) return;
-            _exited = false;
-            if (_exitCode === 0) {
-                try {
-                    const d = JSON.parse((outBuf || "").trim());
-                    if (d.adaptedSettings) {
-                        root.pushUndoSnapshot();
-                        root.draftSettings = d.adaptedSettings;
-                        root._syncDirtyFlag();
-                        root.missingImportPlugins = Array.isArray(d.missingPlugins) ? d.missingPlugins : [];
-                        root.profileStatus = d.clamped
-                            ? "Imported & clamped to tablet bounds (Review & Apply)"
-                            : "Config adapted to draft (Review & Apply)";
-                        profileStatusClearTimer.restart();
-                    }
-                    return;
-                } catch (e) {}
-            }
-            let err = "Import failed";
-            try {
-                const pe = JSON.parse((errBuf || "").trim());
-                if (pe && pe.error) err = pe.error;
-            } catch (e) {}
-            root.profileStatus = err;
-        }
-        stdout: StdioCollector { onStreamFinished: { importProc.outBuf = text || ""; importProc._stdoutDone = true; importProc.tryFinish(); } }
-        stderr: StdioCollector { onStreamFinished: { importProc.errBuf = text || ""; importProc._stderrDone = true; importProc.tryFinish(); } }
-        onExited: (code) => { importProc._exitCode = code; importProc._exited = true; importProc.tryFinish(); }
-    }
-
-    Process {
         id: fileDialogProc
         property string _mode: ""
         property string _pendingSrc: ""
@@ -980,22 +839,15 @@ Singleton {
                 } else if (fileDialogProc._mode === "import-profile") {
                     root._runImportFromPath(chosen);
                 } else if (fileDialogProc._mode === "export-profile") {
-                    exportProc.command = ["python3", root._scriptPath, "tablet-profile-export", fileDialogProc._pendingSrc, chosen];
-                    exportProc.running = false;
-                    exportProc.running = true;
+                    root._runScript(["python3", root._scriptPath, "tablet-profile-export", fileDialogProc._pendingSrc, chosen], (code) => {
+                        if (code === 0) {
+                            root.profileStatus = "Config exported";
+                            profileStatusClearTimer.restart();
+                        } else {
+                            root.profileStatus = "Export failed";
+                        }
+                    });
                 }
-            }
-        }
-    }
-
-    Process {
-        id: exportProc
-        onExited: (code) => {
-            if (code === 0) {
-                root.profileStatus = "Config exported";
-                profileStatusClearTimer.restart();
-            } else {
-                root.profileStatus = "Export failed";
             }
         }
     }

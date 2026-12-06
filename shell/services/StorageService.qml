@@ -126,17 +126,13 @@ Singleton {
         return (b / 1073741824).toFixed(1) + " GB";
     }
 
-    Timer {
-        interval: 2500
-        running: true
-        repeat: false
-        onTriggered: root.loadSettings()
-    }
-
-    function loadSettings() {
-        runCmd(["sh", "-c", 'cat "$1" 2>/dev/null || true', "sh", settingsPath], (ok, out) => {
+    FileView {
+        id: settingsFileView
+        path: root.settingsPath
+        preload: true
+        onLoaded: {
             try {
-                const raw = (out || "").trim();
+                const raw = (text() || "").trim();
                 if (raw !== "") {
                     const parsed = JSON.parse(raw);
                     if (parsed && typeof parsed === "object") {
@@ -148,7 +144,8 @@ Singleton {
                 }
             } catch (e) {}
             root._settingsLoaded = true;
-        });
+        }
+        onLoadFailed: root._settingsLoaded = true
     }
 
     function saveSettings() {
@@ -158,9 +155,9 @@ Singleton {
             minSizeMb: root.minSizeMb
         }, null, 2);
         runCmd([
-            "python3", "-c",
-            "import os,sys,tempfile; p=sys.argv[1]; d=os.path.dirname(p); os.makedirs(d, exist_ok=True); fd,tp=tempfile.mkstemp(dir=d); os.write(fd, sys.argv[2].encode()); os.close(fd); os.replace(tp, p)",
-            settingsPath, payload
+            "sh", "-c",
+            'd="$(dirname "$1")" && mkdir -p "$d" && tmp="$(mktemp "$d/.tmp.XXXXXX")" && printf "%s" "$2" > "$tmp" && mv -f "$tmp" "$1"',
+            "sh", settingsPath, payload
         ], null);
     }
 
@@ -188,7 +185,7 @@ Singleton {
     }
 
     function scan(force) {
-        if (scanning) return;
+        if (!BackendService.ready || scanning) return;
         if (!force && hasScanned && (Date.now() - _lastScanMs) < 5000) return;
         scanning = true;
         if (!cleaning) activeOpText = "Scanning storage...";
@@ -231,7 +228,7 @@ Singleton {
     }
 
     function cleanCache(scope) {
-        if (cleaning) return;
+        if (!BackendService.ready || cleaning) return;
         if (scope === "system") {
             _pendingPrivCmd = BackendService.cmd("storage", ["clean-cache", "--scope", "system"]);
             _pendingPrivCallback = (ok, res, err) => {
@@ -314,7 +311,7 @@ Singleton {
     }
 
     function shredFiles(paths, permanent) {
-        if (cleaning || !paths || paths.length === 0) return;
+        if (!BackendService.ready || cleaning || !paths || paths.length === 0) return;
         cleaning = true;
         activeOpText = permanent
             ? ("Shredding " + paths.length + (paths.length === 1 ? " file..." : " files..."))

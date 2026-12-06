@@ -5,7 +5,6 @@ import "../.."
 Rectangle {
     id: root
 
-    property bool contentInsideBorder: true
     default property alias contentData: contentItem.data
     readonly property alias contentItem: contentItem
 
@@ -15,11 +14,11 @@ Rectangle {
         id: maskItem
         anchors.fill: contentItem
         visible: false
-        layer.enabled: !Theme.reduceMotion && root.radius > 0
+        layer.enabled: !Theme.reduceMotion && root.radius > 0 && root.visible
 
         Rectangle {
             anchors.fill: parent
-            radius: Math.max(0, root.radius - (root.contentInsideBorder ? root.border.width : 0))
+            radius: Math.max(0, root.radius - root.border.width)
             color: "#ffffff"
         }
     }
@@ -27,9 +26,9 @@ Rectangle {
     Item {
         id: contentItem
         anchors.fill: parent
-        anchors.margins: root.contentInsideBorder ? root.border.width : 0
+        anchors.margins: root.border.width
         clip: true
-        layer.enabled: !Theme.reduceMotion && root.radius > 0
+        layer.enabled: !Theme.reduceMotion && root.radius > 0 && root.visible
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: maskItem

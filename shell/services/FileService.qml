@@ -9,6 +9,8 @@ Singleton {
     readonly property string homeDir: Quickshell.env("HOME") || "/tmp"
     readonly property string trashDir: homeDir + "/.local/share/Trash/files"
     readonly property string statePath: homeDir + "/.config/paithosh/files-state.json"
+    readonly property string _opsScript: Quickshell.shellDir + "/scripts/paithosh-file-ops.py"
+    property bool _placesLoaded: false
 
     // Shared & Persistent UI/Manager State (synced between Island Files, Detached Files & Picker)
     property var starredPaths: []
@@ -98,9 +100,32 @@ Singleton {
         onExited: driveMonitorRestartTimer.restart()
     }
 
+    FileView {
+        id: stateFileView
+        path: root.statePath
+        preload: true
+        onLoaded: {
+            try {
+                const raw = (text() || "").trim();
+                if (raw !== "") {
+                    const obj = JSON.parse(raw);
+                    if (Array.isArray(obj.starredPaths)) starredPaths = obj.starredPaths.filter(p => typeof p === "string" && p !== "");
+                    if (typeof obj.prefListView === "boolean") prefListView = obj.prefListView;
+                    if (typeof obj.prefShowHidden === "boolean") prefShowHidden = obj.prefShowHidden;
+                    if (typeof obj.prefSortBy === "string") prefSortBy = obj.prefSortBy;
+                    if (typeof obj.prefSortAsc === "boolean") prefSortAsc = obj.prefSortAsc;
+                }
+            } catch (e) {}
+            _stateLoaded = true;
+            stateLoaded();
+        }
+        onLoadFailed: {
+            _stateLoaded = true;
+            stateLoaded();
+        }
+    }
+
     Component.onCompleted: {
-        loadState();
-        probePlaces();
         if (BackendService.ready) refreshDrives();
     }
 
@@ -144,6 +169,7 @@ Singleton {
     }
 
     function refreshDrives() {
+        if (!BackendService.ready) return;
         runCmd(BackendService.cmd("drives", ["list"]), (ok, out) => {
             if (!ok || !out) return;
             try {
@@ -240,30 +266,9 @@ Singleton {
         });
     }
 
-    // ponytail: 8KB head + file(1) mime check, no full-file viewer
-    function readTextPreview(path, cb) {
-        if (!path || !cb) return;
-        runCmd(["sh", "-c", "file -b --mime-encoding \"$1\" 2>/dev/null | grep -qv '^binary$' && head -c 8192 \"$1\" 2>/dev/null || true", "sh", path], (ok, out) => {
-            cb(ok ? (out || "") : "");
-        });
-    }
-
-    function loadState() {
-        runCmd(["sh", "-c", "cat \"$1\" 2>/dev/null || true", "sh", statePath], (ok, out) => {
-            try {
-                const raw = (out || "").trim();
-                if (raw !== "") {
-                    const obj = JSON.parse(raw);
-                    if (Array.isArray(obj.starredPaths)) starredPaths = obj.starredPaths.filter(p => typeof p === "string" && p !== "");
-                    if (typeof obj.prefListView === "boolean") prefListView = obj.prefListView;
-                    if (typeof obj.prefShowHidden === "boolean") prefShowHidden = obj.prefShowHidden;
-                    if (typeof obj.prefSortBy === "string") prefSortBy = obj.prefSortBy;
-                    if (typeof obj.prefSortAsc === "boolean") prefSortAsc = obj.prefSortAsc;
-                }
-            } catch (e) {}
-            _stateLoaded = true;
-            stateLoaded();
-        });
+    function writeTextLine(path, text) {
+        if (!path) return;
+        Quickshell.execDetached(["sh", "-c", 'printf "%s\\n" "$1" > "$2"', "sh", String(text || ""), String(path)]);
     }
 
     function saveState() {
@@ -279,56 +284,17 @@ Singleton {
             prefSortBy: prefSortBy,
             prefSortAsc: prefSortAsc
         }, null, 2);
-        runCmd([
-            "python3", "-c",
-            "import os,sys,tempfile; p=sys.argv[1]; d=os.path.dirname(p); os.makedirs(d, exist_ok=True); fd,tp=tempfile.mkstemp(dir=d); os.write(fd, sys.argv[2].encode()); os.close(fd); os.replace(tp, p)",
-            statePath, data
-        ], null);
+        runCmd(["python3", _opsScript, "write-state", statePath, data], null);
+    }
+
+    function ensurePlacesLoaded() {
+        if (_placesLoaded) return;
+        _placesLoaded = true;
+        probePlaces();
     }
 
     function probePlaces() {
-        const py = `
-import json, os, re
-
-home = os.path.expanduser("~")
-user_dirs = {}
-cfg = os.path.join(home, ".config", "user-dirs.dirs")
-if os.path.isfile(cfg):
-    try:
-        with open(cfg, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                m = re.match(r'^\\s*(XDG_\\w+_DIR)\\s*=\\s*"(.*)"\\s*$', line)
-                if m:
-                    val = m.group(2).replace("$HOME", home)
-                    user_dirs[m.group(1)] = os.path.expanduser(val)
-    except OSError:
-        pass
-
-candidates = [
-    ("Home", "Home", "home", home, True),
-    ("Desktop", "Desktop", "folder", user_dirs.get("XDG_DESKTOP_DIR", os.path.join(home, "Desktop")), False),
-    ("Documents", "Documents", "document", user_dirs.get("XDG_DOCUMENTS_DIR", os.path.join(home, "Documents")), False),
-    ("Downloads", "Downloads", "download", user_dirs.get("XDG_DOWNLOAD_DIR", os.path.join(home, "Downloads")), False),
-    ("Pictures", "Pictures", "image", user_dirs.get("XDG_PICTURES_DIR", os.path.join(home, "Pictures")), False),
-    ("Music", "Music", "music", user_dirs.get("XDG_MUSIC_DIR", os.path.join(home, "Music")), False),
-    ("Videos", "Videos", "video", user_dirs.get("XDG_VIDEOS_DIR", os.path.join(home, "Videos")), False),
-    ("Projects", "Projects", "code", user_dirs.get("XDG_PROJECTS_DIR", os.path.join(home, "Projects")), False),
-    ("Trash", "Trash", "trash", os.path.join(home, ".local", "share", "Trash", "files"), True),
-]
-
-out = []
-seen = set()
-for key, label, icon, path, force in candidates:
-    norm = os.path.normpath(path)
-    if norm in seen and key != "Trash":
-        continue
-    if force or os.path.isdir(norm):
-        seen.add(norm)
-        out.append({"key": key, "label": label, "icon": icon, "path": norm})
-
-print(json.dumps(out))
-`;
-        runCmd(["python3", "-c", py], (ok, out) => {
+        runCmd(["python3", _opsScript, "probe-places"], (ok, out) => {
             if (!ok || !out) return;
             try {
                 const parsed = JSON.parse(out.trim());
@@ -414,15 +380,7 @@ print(json.dumps(out))
     }
 
     function iconForType(type) {
-        if (type === "folder") return "folder";
-        if (type === "paish") return "paithosh";
-        if (type === "archive") return "archive";
-        if (type === "image") return "image";
-        if (type === "video") return "video";
-        if (type === "music") return "music";
-        if (type === "document") return "document";
-        if (type === "code") return "code";
-        return "file";
+        return type === "paish" ? "paithosh" : (type || "file");
     }
 
     function sortItems(items, sortBy, sortAsc) {
@@ -452,22 +410,12 @@ print(json.dumps(out))
 
     function listDir(path, showHidden, cb) {
         const target = path || homeDir;
-        if (target === trashDir) {
-            runCmd([
-                "sh", "-c",
-                "if [ ! -d \"$1\" ]; then exit 0; fi; find -L \"$1\" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\n' 2>/dev/null || true",
-                "sh", target
-            ], (ok, out, err) => {
-                _parseListDirOutput(target, showHidden, true, out, err, cb);
-            });
-            return;
-        }
-        runCmd([
-            "sh", "-c",
-            "if [ ! -d \"$1\" ]; then echo 'Directory not found' >&2; exit 1; fi; if [ ! -r \"$1\" ]; then echo 'Permission denied' >&2; exit 1; fi; find -L \"$1\" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\n' 2>/dev/null || true",
-            "sh", target
-        ], (ok, out, err) => {
-            _parseListDirOutput(target, showHidden, ok, out, err, cb);
+        const isTrash = target === trashDir;
+        const cmd = isTrash
+            ? "if [ ! -d \"$1\" ]; then exit 0; fi; find -L \"$1\" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\n' 2>/dev/null || true"
+            : "if [ ! -d \"$1\" ]; then echo 'Directory not found' >&2; exit 1; fi; if [ ! -r \"$1\" ]; then echo 'Permission denied' >&2; exit 1; fi; find -L \"$1\" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\n' 2>/dev/null || true";
+        runCmd(["sh", "-c", cmd, "sh", target], (ok, out, err) => {
+            _parseListDirOutput(target, showHidden, isTrash ? true : ok, out, err, cb);
         });
     }
 
@@ -738,19 +686,17 @@ print(json.dumps(out))
     }
 
     function dirSize(path, cb) {
-        if (!path) {
-            if (cb) cb(0);
-            return;
-        }
-        runCmd(["sh", "-c", "du -sb -- \"$1\" 2>/dev/null | awk '{print $1+0}'", "sh", path], (ok, out) => {
-            const bytes = parseInt((out || "").trim(), 10);
-            if (cb) cb(isNaN(bytes) ? 0 : bytes);
-        });
+        measureSize(path ? [path] : [], cb);
+    }
+
+    function _validName(name) {
+        const clean = String(name || "").trim();
+        return (!clean || clean === "." || clean === ".." || clean.indexOf("/") !== -1) ? "" : clean;
     }
 
     function createFolder(dirPath, name, cb) {
-        const clean = String(name || "").trim();
-        if (!clean || clean === "." || clean === ".." || clean.indexOf("/") !== -1) {
+        const clean = _validName(name);
+        if (!clean) {
             if (cb) cb(false, "Invalid folder name");
             return;
         }
@@ -765,8 +711,8 @@ print(json.dumps(out))
     }
 
     function renameItem(fullPath, newName, cb) {
-        const clean = String(newName || "").trim();
-        if (!fullPath || !clean || clean === "." || clean === ".." || clean.indexOf("/") !== -1) {
+        const clean = _validName(newName);
+        if (!fullPath || !clean) {
             if (cb) cb(false, "Invalid name");
             return;
         }
@@ -789,99 +735,14 @@ print(json.dumps(out))
 
     function copyItems(paths, destDir, cb) {
         if (!paths || paths.length === 0) return;
-        const py = `
-import os, shutil, sys
-
-dest_dir = os.path.abspath(sys.argv[1])
-srcs = sys.argv[2:]
-
-if not os.path.isdir(dest_dir):
-    sys.stderr.write("Destination directory does not exist\\n")
-    sys.exit(1)
-
-def unique_target(d, name, is_dir):
-    cand = os.path.join(d, name)
-    if not os.path.exists(cand):
-        return cand
-    if is_dir or "." not in name or name.startswith(".") and name.count(".") == 1:
-        stem, ext = name, ""
-    else:
-        stem, ext = os.path.splitext(name)
-    idx = 1
-    while True:
-        suffix = " (copy)" if idx == 1 else f" (copy {idx})"
-        cand = os.path.join(d, f"{stem}{suffix}{ext}")
-        if not os.path.exists(cand):
-            return cand
-        idx += 1
-
-for s in srcs:
-    src = os.path.abspath(s)
-    if not os.path.lexists(src):
-        continue
-    is_dir = os.path.isdir(src) and not os.path.islink(src)
-    if is_dir:
-        real_s = os.path.realpath(src)
-        real_d = os.path.realpath(dest_dir)
-        if real_d == real_s or real_d.startswith(real_s + os.sep):
-            sys.stderr.write(f"Cannot copy '{os.path.basename(src)}' into itself\\n")
-            sys.exit(1)
-    dst = unique_target(dest_dir, os.path.basename(src), is_dir)
-    if is_dir:
-        shutil.copytree(src, dst, symlinks=True)
-    else:
-        shutil.copy2(src, dst, follow_symlinks=False)
-`;
-        runCmd(["python3", "-c", py, destDir].concat(paths), (ok, out, err) => {
+        runCmd(["python3", _opsScript, "copy", destDir].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
 
     function moveItems(paths, destDir, cb) {
         if (!paths || paths.length === 0) return;
-        const py = `
-import os, shutil, sys
-
-dest_dir = os.path.abspath(sys.argv[1])
-srcs = sys.argv[2:]
-
-if not os.path.isdir(dest_dir):
-    sys.stderr.write("Destination directory does not exist\\n")
-    sys.exit(1)
-
-def unique_target(d, name, is_dir):
-    cand = os.path.join(d, name)
-    if not os.path.exists(cand):
-        return cand
-    if is_dir or "." not in name or (name.startswith(".") and name.count(".") == 1):
-        stem, ext = name, ""
-    else:
-        stem, ext = os.path.splitext(name)
-    idx = 1
-    while True:
-        suffix = " (moved)" if idx == 1 else f" (moved {idx})"
-        cand = os.path.join(d, f"{stem}{suffix}{ext}")
-        if not os.path.exists(cand):
-            return cand
-        idx += 1
-
-for s in srcs:
-    src = os.path.abspath(s)
-    if not os.path.lexists(src):
-        continue
-    if os.path.dirname(src) == dest_dir:
-        continue
-    is_dir = os.path.isdir(src) and not os.path.islink(src)
-    if is_dir:
-        real_s = os.path.realpath(src)
-        real_d = os.path.realpath(dest_dir)
-        if real_d == real_s or real_d.startswith(real_s + os.sep):
-            sys.stderr.write(f"Cannot move '{os.path.basename(src)}' into itself\\n")
-            sys.exit(1)
-    dst = unique_target(dest_dir, os.path.basename(src), is_dir)
-    shutil.move(src, dst)
-`;
-        runCmd(["python3", "-c", py, destDir].concat(paths), (ok, out, err) => {
+        runCmd(["python3", _opsScript, "move", destDir].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
@@ -894,119 +755,20 @@ for s in srcs:
             });
             return;
         }
-        const py = `
-import datetime, os, shutil, sys, urllib.parse
-
-trash_base = os.path.expanduser("~/.local/share/Trash")
-files_dir = os.path.join(trash_base, "files")
-info_dir = os.path.join(trash_base, "info")
-os.makedirs(files_dir, exist_ok=True)
-os.makedirs(info_dir, exist_ok=True)
-
-now_str = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-
-for raw in sys.argv[1:]:
-    src = os.path.abspath(raw)
-    if not os.path.lexists(src):
-        continue
-    base = os.path.basename(src)
-    if not base:
-        continue
-    tname = base
-    n = 2
-    while os.path.lexists(os.path.join(files_dir, tname)) or os.path.lexists(os.path.join(info_dir, tname + ".trashinfo")):
-        tname = f"{base}.{n}"
-        n += 1
-    info_path = os.path.join(info_dir, tname + ".trashinfo")
-    quoted = urllib.parse.quote(src, safe="/")
-    with open(info_path, "w", encoding="utf-8") as f:
-        f.write(f"[Trash Info]\\nPath={quoted}\\nDeletionDate={now_str}\\n")
-    shutil.move(src, os.path.join(files_dir, tname))
-`;
-        runCmd(["python3", "-c", py].concat(paths), (ok, out, err) => {
+        runCmd(["python3", _opsScript, "trash"].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
 
     function restoreFromTrash(paths, cb) {
         if (!paths || paths.length === 0) return;
-        const py = `
-import os, shutil, sys, urllib.parse
-
-trash_base = os.path.expanduser("~/.local/share/Trash")
-files_dir = os.path.join(trash_base, "files")
-info_dir = os.path.join(trash_base, "info")
-
-def unique_dest(path):
-    if not os.path.lexists(path):
-        return path
-    d = os.path.dirname(path)
-    name = os.path.basename(path)
-    if os.path.isdir(path) or "." not in name:
-        stem, ext = name, ""
-    else:
-        stem, ext = os.path.splitext(name)
-    i = 1
-    while True:
-        sfx = " (restored)" if i == 1 else f" (restored {i})"
-        cand = os.path.join(d, f"{stem}{sfx}{ext}")
-        if not os.path.lexists(cand):
-            return cand
-        i += 1
-
-for p in sys.argv[1:]:
-    base = os.path.basename(p.rstrip("/"))
-    src = os.path.join(files_dir, base)
-    info = os.path.join(info_dir, base + ".trashinfo")
-    if not os.path.lexists(src):
-        continue
-    orig = None
-    if os.path.isfile(info):
-        with open(info, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.startswith("Path="):
-                    orig = urllib.parse.unquote(line[5:].strip())
-                    break
-    if not orig:
-        orig = os.path.join(os.path.expanduser("~"), base)
-    if not os.path.isabs(orig):
-        orig = os.path.join(os.path.expanduser("~"), orig)
-    os.makedirs(os.path.dirname(orig), exist_ok=True)
-    dst = unique_dest(orig)
-    shutil.move(src, dst)
-    if os.path.exists(info):
-        os.remove(info)
-`;
-        runCmd(["python3", "-c", py].concat(paths), (ok, out, err) => {
+        runCmd(["python3", _opsScript, "restore"].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
 
     function emptyTrash(cb) {
-        const py = `
-import os, shutil
-
-trash_base = os.path.expanduser("~/.local/share/Trash")
-for sub in ("files", "info"):
-    d = os.path.join(trash_base, sub)
-    if os.path.isdir(d):
-        for entry in os.listdir(d):
-            fp = os.path.join(d, entry)
-            if os.path.isdir(fp) and not os.path.islink(fp):
-                shutil.rmtree(fp, ignore_errors=True)
-            else:
-                try:
-                    os.unlink(fp)
-                except OSError:
-                    pass
-ds = os.path.join(trash_base, "directorysizes")
-if os.path.isfile(ds):
-    try:
-        os.unlink(ds)
-    except OSError:
-        pass
-`;
-        runCmd(["python3", "-c", py], (ok, out, err) => {
+        runCmd(["python3", _opsScript, "empty-trash"], (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }
@@ -1048,30 +810,7 @@ if os.path.isfile(ds):
         const cleanName = String(zipName || "Archive.zip").trim();
         const finalName = cleanName.toLowerCase().endsWith(".zip") ? cleanName : (cleanName + ".zip");
         const outPath = (destDir === "/" ? "" : destDir) + "/" + finalName;
-        const py = `
-import os, sys, zipfile
-
-out_zip = sys.argv[1]
-srcs = sys.argv[2:]
-
-with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-    for raw in srcs:
-        s = os.path.abspath(raw)
-        if not os.path.lexists(s):
-            continue
-        base_parent = os.path.dirname(s)
-        if os.path.isdir(s) and not os.path.islink(s):
-            for root_dir, dirs, files in os.walk(s):
-                rel_dir = os.path.relpath(root_dir, base_parent)
-                if not dirs and not files:
-                    zf.write(root_dir, rel_dir)
-                for fn in files:
-                    fp = os.path.join(root_dir, fn)
-                    zf.write(fp, os.path.relpath(fp, base_parent))
-        else:
-            zf.write(s, os.path.basename(s))
-`;
-        runCmd(["python3", "-c", py, outPath].concat(paths), (ok, out, err) => {
+        runCmd(["python3", _opsScript, "create-zip", outPath].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }

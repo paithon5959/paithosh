@@ -25,6 +25,7 @@ FocusScope {
     property string filterType: "all" // "all" | "image" | "document" | "code" | "archive" | "media" | "portal"
     property int activePortalFilterIdx: -1
     property var selectedPaths: []
+    property var _selectedSet: ({})
     property bool previewDismissed: false
     property int _previewSeq: 0
     property var _previewDisplayItem: null
@@ -58,6 +59,9 @@ FocusScope {
     readonly property bool showPreviewPanel: !archiverActive && activePreviewHandler !== null && !previewDismissed
 
     onSelectedPathsChanged: {
+        const m = {};
+        for (let i = 0; i < selectedPaths.length; ++i) m[selectedPaths[i]] = true;
+        _selectedSet = m;
         previewDismissed = false;
     }
 
@@ -639,14 +643,22 @@ FocusScope {
             }
         }
 
-        // 2. Insert new items & reorder existing items (triggers add + move + displaced slide-down)
+        // 2. Insert new items & reorder existing items (O(N) fast-path + index map)
+        const idxByPath = {};
+        for (let k = 0; k < viewModel.count; ++k) idxByPath[viewModel.get(k).path] = k;
         for (let i = 0; i < nextList.length; ++i) {
             const target = nextList[i];
             let foundIdx = -1;
-            for (let j = i; j < viewModel.count; ++j) {
-                if (viewModel.get(j).path === target.path) {
-                    foundIdx = j;
-                    break;
+            if (i < viewModel.count && viewModel.get(i).path === target.path) {
+                foundIdx = i;
+            } else {
+                const candidate = idxByPath[target.path];
+                if (candidate !== undefined && candidate >= i) {
+                    foundIdx = candidate;
+                } else {
+                    for (let j = i; j < viewModel.count; ++j) {
+                        if (viewModel.get(j).path === target.path) { foundIdx = j; break; }
+                    }
                 }
             }
             if (foundIdx === -1) {
@@ -714,14 +726,14 @@ FocusScope {
     }
 
     function isPathSelected(path) {
-        return selectedPaths.indexOf(path) !== -1;
+        return Boolean(_selectedSet[path]);
     }
 
     function getSelectedItems() {
         const list = visibleItems || [];
         const out = [];
         for (let i = 0; i < list.length; ++i) {
-            if (selectedPaths.indexOf(list[i].path) !== -1) out.push(list[i]);
+            if (_selectedSet[list[i].path]) out.push(list[i]);
         }
         return out;
     }
@@ -729,7 +741,7 @@ FocusScope {
     function getPrimarySelectedItem() {
         const list = visibleItems || [];
         for (let i = 0; i < list.length; ++i) {
-            if (selectedPaths.indexOf(list[i].path) !== -1) return list[i];
+            if (_selectedSet[list[i].path]) return list[i];
         }
         return null;
     }
@@ -1076,7 +1088,7 @@ FocusScope {
                 confirmLabel = "\"" + targetName + "\" already exists in " + displayPath(currentPath) + ".";
                 confirmSub = "Saving will overwrite its current contents.";
                 confirmOpen = true;
-                confirmOverlay.forceActiveFocus();
+                if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
                 return;
             }
         }
@@ -1385,7 +1397,7 @@ FocusScope {
         }
         confirmSub = permanent ? "This action cannot be undone." : "You can restore items later from Trash.";
         confirmOpen = true;
-        confirmOverlay.forceActiveFocus();
+        if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
     }
 
     function requestEmptyTrash() {
@@ -1395,7 +1407,7 @@ FocusScope {
         confirmLabel = "Permanently delete all items in Trash?";
         confirmSub = "This action cannot be undone.";
         confirmOpen = true;
-        confirmOverlay.forceActiveFocus();
+        if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
     }
 
     function executeConfirm() {
@@ -1464,7 +1476,7 @@ FocusScope {
         propsPath = item.path;
         propsData = null;
         propsOpen = true;
-        propsOverlay.forceActiveFocus();
+        if (propsLoader.item) propsLoader.item.forceActiveFocus();
         FileService.getProperties(item.path, (ok, data) => {
             if (root && ok) propsData = data;
         });
@@ -1756,6 +1768,7 @@ FocusScope {
     Component.onCompleted: {
         libraryOpen = !isPicker;
         applyServicePrefs(false);
+        FileService.ensurePlacesLoaded();
         FileService.refreshDrives();
         if (!isPicker) {
             initTabs();
@@ -3183,15 +3196,20 @@ FocusScope {
                         }
                     }
 
-                    // Full-Viewport Archive Browser
-                    Item {
-                        id: archiveViewport
+                    // Full-Viewport Archive Browser (lazy-loaded)
+                    Loader {
+                        id: archiveLoader
                         anchors.fill: parent
-                        clip: true
                         z: 4
-                        opacity: root.archiverActive ? 1.0 : 0.0
-                        visible: opacity > 0.01
-                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        active: root.archiverActive || Boolean(item && item.opacity > 0.01)
+                        sourceComponent: Item {
+                            id: archiveViewport
+                            anchors.fill: parent
+                            clip: true
+                            opacity: 0.0
+                            visible: opacity > 0.01
+                            Component.onCompleted: opacity = Qt.binding(() => root.archiverActive ? 1.0 : 0.0)
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                         transform: Translate {
                             y: root.archiverActive ? 0 : 8
@@ -3369,6 +3387,7 @@ FocusScope {
                                 }
                             }
                         }
+                    }
                     }
 
                     // Rubber-band Marquee Selection Box
@@ -4829,19 +4848,25 @@ FocusScope {
         }
     }
 
-    // 3. Confirm Delete / Empty Trash / Overwrite Modal
-    Rectangle {
-        id: confirmOverlay
-        visible: root.confirmOpen || opacity > 0.01
+    // 3. Confirm Delete / Empty Trash / Overwrite Modal (lazy-loaded)
+    Loader {
+        id: confirmLoader
         anchors.fill: parent
-        bottomLeftRadius: root._appBottomRadius
-        bottomRightRadius: root._appBottomRadius
-        topLeftRadius: root._appTopRadius
-        topRightRadius: root._appTopRadius
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.confirmOpen ? 1.0 : 0.0
         z: 82
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        active: root.confirmOpen || Boolean(item && item.opacity > 0.01)
+        onLoaded: if (root.confirmOpen && item) item.forceActiveFocus()
+        sourceComponent: Rectangle {
+            id: confirmOverlay
+            visible: opacity > 0.01
+            anchors.fill: parent
+            bottomLeftRadius: root._appBottomRadius
+            bottomRightRadius: root._appBottomRadius
+            topLeftRadius: root._appTopRadius
+            topRightRadius: root._appTopRadius
+            color: Qt.rgba(0, 0, 0, 0.58)
+            opacity: 0.0
+            Component.onCompleted: opacity = Qt.binding(() => root.confirmOpen ? 1.0 : 0.0)
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         Keys.onPressed: (event) => {
             if (!root.confirmOpen) return;
@@ -4906,21 +4931,28 @@ FocusScope {
                 }
             }
         }
+        }
     }
 
-    // 4. Properties Modal
-    Rectangle {
-        id: propsOverlay
-        visible: root.propsOpen || opacity > 0.01
+    // 4. Properties Modal (lazy-loaded)
+    Loader {
+        id: propsLoader
         anchors.fill: parent
-        bottomLeftRadius: root._appBottomRadius
-        bottomRightRadius: root._appBottomRadius
-        topLeftRadius: root._appTopRadius
-        topRightRadius: root._appTopRadius
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.propsOpen ? 1.0 : 0.0
         z: 83
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        active: root.propsOpen || Boolean(item && item.opacity > 0.01)
+        onLoaded: if (root.propsOpen && item) item.forceActiveFocus()
+        sourceComponent: Rectangle {
+            id: propsOverlay
+            visible: opacity > 0.01
+            anchors.fill: parent
+            bottomLeftRadius: root._appBottomRadius
+            bottomRightRadius: root._appBottomRadius
+            topLeftRadius: root._appTopRadius
+            topRightRadius: root._appTopRadius
+            color: Qt.rgba(0, 0, 0, 0.58)
+            opacity: 0.0
+            Component.onCompleted: opacity = Qt.binding(() => root.propsOpen ? 1.0 : 0.0)
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         property bool pathCopied: false
         property bool permBusy: false
@@ -5223,6 +5255,7 @@ FocusScope {
                     }
                 }
             }
+        }
         }
     }
 

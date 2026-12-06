@@ -14,39 +14,42 @@ Singleton {
     property string binPath: ""
     property bool ready: false
     readonly property bool available: binPath !== ""
-    readonly property bool usingRust: available
 
     property bool needsRebuild: false
     property string staleReason: ""
     property bool paishoNeedsRebuild: false
     property string paishoStaleReason: ""
     property bool sysBinOutdated: false
-    property bool usingFallback: false
     property bool cargoAvailable: true
     property bool msrvOk: true
     property bool linkerOk: true
     property string rustcVersion: ""
-    property int generation: 0
 
     signal backendUpdated()
 
     Component.onCompleted: refresh()
+
+    function _resetStatus(bin, missing) {
+        binPath = bin;
+        needsRebuild = missing;
+        staleReason = missing ? "missing" : "";
+        paishoNeedsRebuild = false;
+        paishoStaleReason = "";
+        sysBinOutdated = false;
+        cargoAvailable = true;
+        msrvOk = true;
+        linkerOk = true;
+        rustcVersion = "";
+    }
 
     function refresh(onDone, forceNotify) {
         const cb = typeof onDone === "function" ? onDone : null;
         if (_envBin !== "") {
             const wasReady = root.ready;
             const changed = root.binPath !== _envBin || Boolean(forceNotify);
-            binPath = _envBin;
-            needsRebuild = false;
-            staleReason = "";
-            paishoNeedsRebuild = false;
-            paishoStaleReason = "";
-            sysBinOutdated = false;
-            usingFallback = false;
+            _resetStatus(_envBin, false);
             ready = true;
             if (wasReady && changed) {
-                generation += 1;
                 backendUpdated();
             }
             if (cb) cb(true);
@@ -109,7 +112,6 @@ Singleton {
                 try {
                     const d = JSON.parse(raw);
                     root.binPath = String(d.binPath || "");
-                    root.usingFallback = Boolean(d.usingFallback);
                     root.needsRebuild = Boolean(d.paithoshNeedsRebuild);
                     root.staleReason = String(d.paithoshStaleReason || "");
                     root.paishoNeedsRebuild = Boolean(d.paishoNeedsRebuild);
@@ -123,22 +125,11 @@ Singleton {
                     root.binPath = "";
                 }
             } else {
-                root.binPath = raw;
-                root.usingFallback = false;
-                root.needsRebuild = (raw === "");
-                root.staleReason = (raw === "") ? "missing" : "";
-                root.paishoNeedsRebuild = false;
-                root.paishoStaleReason = "";
-                root.sysBinOutdated = false;
-                root.cargoAvailable = true;
-                root.msrvOk = true;
-                root.linkerOk = true;
-                root.rustcVersion = "";
+                _resetStatus(raw, raw === "");
             }
 
             root.ready = true;
             if (wasReady && root.binPath !== "" && (force || root.binPath !== prevBin || root.needsRebuild !== prevNeedsRebuild)) {
-                root.generation += 1;
                 root.backendUpdated();
             }
 

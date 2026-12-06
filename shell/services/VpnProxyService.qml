@@ -25,7 +25,6 @@ Singleton {
     }
     readonly property string vpnEndpoint: currentTunnelObj && currentTunnelObj.endpoint ? currentTunnelObj.endpoint : "—"
     readonly property string vpnDns: currentTunnelObj && currentTunnelObj.dns ? currentTunnelObj.dns : "—"
-    readonly property string vpnAddress: currentTunnelObj && currentTunnelObj.address ? currentTunnelObj.address : "—"
 
     // Proxy state
     property bool proxyEnabled: false
@@ -43,10 +42,7 @@ Singleton {
         interval: 1800
         running: true
         repeat: false
-        onTriggered: {
-            root.refresh();
-            root.loadProxySettings();
-        }
+        onTriggered: root.refresh()
     }
 
     function refresh() {
@@ -166,13 +162,7 @@ Singleton {
 
     function deleteConfig(name) {
         if (busy) return;
-        let target = null;
-        for (let i = 0; i < tunnels.length; ++i) {
-            if (tunnels[i].name === name) {
-                target = tunnels[i];
-                break;
-            }
-        }
+        const target = tunnels.find(t => t.name === name);
         if (!target || !target.userOwned) return;
         if (target.active) {
             lastError = "Disconnect tunnel before deleting.";
@@ -325,26 +315,27 @@ Singleton {
                 if (!picked) return;
                 filePickerProc.pickedFile = true;
                 const base = picked.split("/").pop().replace(/\.conf$/i, "");
-                const clean = root.sanitizeName(base) || "wg0";
-                const dest = root.userWgDir + "/" + clean + ".conf";
-                copyImportProc.command = [
-                    "python3", "-c",
-                    "import os, re, sys\ndir_, src, dst = sys.argv[1:4]\nos.makedirs(dir_, exist_ok=True)\nwith open(src, 'r', encoding='utf-8', errors='replace') as f: txt = f.read()\nlines = []\nfor line in txt.splitlines():\n    m = re.match(r'^(\\s*(?:Address|DNS|AllowedIPs)\\s*=\\s*)(.+)$', line, re.I)\n    if m:\n        v4 = [p.strip() for p in m.group(2).split(',') if p.strip() and ':' not in p]\n        if v4: line = m.group(1) + ', '.join(v4)\n    lines.append(line)\nout = '\\n'.join(lines) + '\\n'\nif not re.search(r'^\\s*MTU\\s*=', out, re.I | re.M):\n    out = re.sub(r'(\\[Interface\\][^\\n]*\\n?)', r'\\1MTU = 1280\\n', out, count=1, flags=re.I)\nwith open(dst, 'w', encoding='utf-8') as f: f.write(out)\nos.chmod(dst, 0o600)\n",
-                    root.userWgDir, picked, dest
-                ];
-                copyImportProc.running = true;
+                filePickerProc.pendingName = root.sanitizeName(base) || "wg0";
+                importReadProc.command = ["cat", picked];
+                importReadProc.running = true;
             }
         }
+        property string pendingName: "wg0"
         onExited: () => {
             if (!pickedFile) root.importCompleted();
         }
     }
 
     Process {
-        id: copyImportProc
+        id: importReadProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: importReadProc._buf = text || ""
+        }
         onExited: (exitCode) => {
-            if (exitCode !== 0) root.lastError = "Failed to import config file.";
-            root.refresh();
+            if (exitCode !== 0 || !root.saveConfigText(filePickerProc.pendingName, importReadProc._buf)) {
+                if (root.lastError === "") root.lastError = "Failed to import config file.";
+            }
             root.importCompleted();
         }
     }

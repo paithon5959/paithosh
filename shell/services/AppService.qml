@@ -129,13 +129,6 @@ Singleton {
         });
     }
 
-    function searchAllApps(query, limit) {
-        const q = String(query || "").trim();
-        const max = limit || 4;
-        if (q === "") return allApps("All", false).slice(0, max);
-        return islandAppHits.slice(0, max);
-    }
-
     function openApp(appItem, shellState) {
         if (!appItem) return;
         if (appItem.islandApp && shellState) {
@@ -151,35 +144,13 @@ Singleton {
     }
 
     function searchApps(query, category) {
-        const q = String(query || "").trim().toLowerCase();
-        const catalog = allApps(category, false);
-        if (q === "") return catalog.slice(0, 24);
-        const out = [];
-        for (let i = 0; i < catalog.length; ++i) {
-            const e = catalog[i];
-            const hay = (e.name + " " + (e.genericName || "") + " " + (e.comment || "") + " " + e.category).toLowerCase();
-            if (hay.indexOf(q) !== -1) {
-                out.push(e);
-                if (out.length >= 24) break;
-            }
-        }
-        return out;
+        return allApps(category, false).slice(0, 24);
     }
 
     function launchApp(appItem) {
         if (!appItem) return;
         if (appItem.entry && typeof appItem.entry.execute === "function") {
             appItem.entry.execute();
-        } else if (appItem.cmd) {
-            launchCommand(appItem.cmd);
-        }
-    }
-
-    function launchCommand(cmdArray) {
-        if (Array.isArray(cmdArray)) {
-            Quickshell.execDetached(cmdArray);
-        } else if (typeof cmdArray === "string" && cmdArray !== "") {
-            Quickshell.execDetached(["sh", "-c", cmdArray]);
         }
     }
 

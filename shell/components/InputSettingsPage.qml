@@ -1022,20 +1022,21 @@ ColumnLayout {
                         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                     }
 
-                    // Motion trail ring buffer
+                    // Motion trail ring buffer (fixed 14 pre-allocated dots)
                     Repeater {
-                        model: root.mouseTrail
+                        model: 14
                         delegate: Rectangle {
                             required property int index
-                            required property var modelData
+                            readonly property var pt: index < root.mouseTrail.length ? root.mouseTrail[index] : null
                             readonly property real frac: (index + 1) / Math.max(1, root.mouseTrail.length)
-                            x: modelData.x - width / 2
-                            y: modelData.y - height / 2
+                            visible: pt !== null
+                            x: pt ? (pt.x - width / 2) : 0
+                            y: pt ? (pt.y - height / 2) : 0
                             width: 4 + frac * 6
                             height: width
                             radius: width / 2
                             color: Theme.accent
-                            opacity: frac * 0.72
+                            opacity: pt ? (frac * 0.72) : 0.0
                         }
                     }
 

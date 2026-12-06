@@ -70,15 +70,33 @@ Singleton {
         infoProc.running = true;
     }
 
+    property var _listProcs: ({})
+
+    function _abortListProc(kind) {
+        const p = _listProcs[kind];
+        if (p) {
+            if (p.running) p.running = false;
+            p.destroy();
+            delete _listProcs[kind];
+        }
+    }
+
+    function _runListQuery(kind, seq, args) {
+        _abortListProc(kind);
+        const p = jsonListProcComp.createObject(root, {
+            kind: kind,
+            seq: seq,
+            command: BackendService.cmd("software", args)
+        });
+        _listProcs[kind] = p;
+        p.running = true;
+    }
+
     function refreshInstalled(source) {
         if (!BackendService.ready) return;
         const src = source || "all";
         loadingInstalled = true;
-        listProc.outBuf = "";
-        listProc.errBuf = "";
-        listProc.command = BackendService.cmd("software", ["list", "--source", src, "--repo", BackendService.repoRoot]);
-        listProc.running = false;
-        listProc.running = true;
+        _runListQuery("list", 0, ["list", "--source", src, "--repo", BackendService.repoRoot]);
     }
 
     function refreshFeatured(source, sort, limit) {
@@ -89,26 +107,21 @@ Singleton {
         _featuredSeq += 1;
         discoverSort = srt;
         loadingFeatured = true;
-        featuredProc.seq = _featuredSeq;
-        featuredProc.outBuf = "";
-        featuredProc.errBuf = "";
-        featuredProc.command = BackendService.cmd("software", [
+        _runListQuery("featured", _featuredSeq, [
             "featured",
             "--source", src,
             "--sort", srt,
             "--limit", lim,
             "--repo", BackendService.repoRoot
         ]);
-        featuredProc.running = false;
-        featuredProc.running = true;
     }
 
     function releaseViewCaches() {
         _searchSeq += 1;
         _featuredSeq += 1;
-        if (searchProc.running) searchProc.running = false;
-        if (featuredProc.running) featuredProc.running = false;
-        if (listProc.running) listProc.running = false;
+        _abortListProc("search");
+        _abortListProc("featured");
+        _abortListProc("list");
         searching = false;
         loadingFeatured = false;
         loadingInstalled = false;
@@ -122,7 +135,7 @@ Singleton {
 
     function clearSearch() {
         _searchSeq += 1;
-        if (searchProc.running) searchProc.running = false;
+        _abortListProc("search");
         searching = false;
         lastQuery = "";
         searchResults = [];
@@ -141,17 +154,12 @@ Singleton {
         searching = true;
         lastQuery = q;
         lastError = "";
-        searchProc.seq = _searchSeq;
-        searchProc.outBuf = "";
-        searchProc.errBuf = "";
-        searchProc.command = BackendService.cmd("software", [
+        _runListQuery("search", _searchSeq, [
             "search", q,
             "--source", src,
             "--limit", lim,
             "--repo", BackendService.repoRoot
         ]);
-        searchProc.running = false;
-        searchProc.running = true;
     }
 
     function _runOp(action, source, id, extraArgs, onDone, opts) {
@@ -294,84 +302,41 @@ Singleton {
         }
     }
 
-    Process {
-        id: listProc
-        property string outBuf: ""
-        property string errBuf: ""
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: listProc.outBuf = text || ""
-        }
-        stderr: StdioCollector {
-            onStreamFinished: listProc.errBuf = text || ""
-        }
-        onExited: function(code) {
-            root.loadingInstalled = false;
-            if (code === 0) {
-                try {
-                    const parsed = JSON.parse((listProc.outBuf || "").trim() || "[]");
-                    if (Array.isArray(parsed)) root.installedItems = parsed;
-                } catch (e) {
-                    root.lastError = "Failed parsing installed list: " + e;
+    Component {
+        id: jsonListProcComp
+        Process {
+            id: qp
+            property string kind: ""
+            property int seq: 0
+            property string outBuf: ""
+            property string errBuf: ""
+            stdout: StdioCollector { onStreamFinished: qp.outBuf = text || "" }
+            stderr: StdioCollector { onStreamFinished: qp.errBuf = text || "" }
+            onExited: function(code) {
+                if (root._listProcs[qp.kind] === qp) delete root._listProcs[qp.kind];
+                if (qp.kind === "list") root.loadingInstalled = false;
+                else if (qp.kind === "search") {
+                    if (qp.seq !== root._searchSeq) { qp.destroy(); return; }
+                    root.searching = false;
+                } else if (qp.kind === "featured") {
+                    if (qp.seq !== root._featuredSeq) { qp.destroy(); return; }
+                    root.loadingFeatured = false;
                 }
-            } else if (listProc.errBuf.trim() !== "") {
-                root.lastError = listProc.errBuf.trim();
-            }
-        }
-    }
-
-    Process {
-        id: searchProc
-        property int seq: 0
-        property string outBuf: ""
-        property string errBuf: ""
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: searchProc.outBuf = text || ""
-        }
-        stderr: StdioCollector {
-            onStreamFinished: searchProc.errBuf = text || ""
-        }
-        onExited: function(code) {
-            if (searchProc.seq !== root._searchSeq) return;
-            root.searching = false;
-            if (code === 0) {
-                try {
-                    const parsed = JSON.parse((searchProc.outBuf || "").trim() || "[]");
-                    if (Array.isArray(parsed)) root.searchResults = parsed;
-                } catch (e) {
-                    root.lastError = "Failed parsing search results: " + e;
+                if (code === 0) {
+                    try {
+                        const parsed = JSON.parse((qp.outBuf || "").trim() || "[]");
+                        if (Array.isArray(parsed)) {
+                            if (qp.kind === "list") root.installedItems = parsed;
+                            else if (qp.kind === "search") root.searchResults = parsed;
+                            else root.featuredItems = parsed;
+                        }
+                    } catch (e) {
+                        root.lastError = "Failed parsing " + qp.kind + ": " + e;
+                    }
+                } else if (qp.errBuf.trim() !== "") {
+                    root.lastError = qp.errBuf.trim();
                 }
-            } else if (searchProc.errBuf.trim() !== "") {
-                root.lastError = searchProc.errBuf.trim();
-            }
-        }
-    }
-
-    Process {
-        id: featuredProc
-        property int seq: 0
-        property string outBuf: ""
-        property string errBuf: ""
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: featuredProc.outBuf = text || ""
-        }
-        stderr: StdioCollector {
-            onStreamFinished: featuredProc.errBuf = text || ""
-        }
-        onExited: function(code) {
-            if (featuredProc.seq !== root._featuredSeq) return;
-            root.loadingFeatured = false;
-            if (code === 0) {
-                try {
-                    const parsed = JSON.parse((featuredProc.outBuf || "").trim() || "[]");
-                    if (Array.isArray(parsed)) root.featuredItems = parsed;
-                } catch (e) {
-                    root.lastError = "Failed parsing featured apps: " + e;
-                }
-            } else if (featuredProc.errBuf.trim() !== "") {
-                root.lastError = featuredProc.errBuf.trim();
+                qp.destroy();
             }
         }
     }

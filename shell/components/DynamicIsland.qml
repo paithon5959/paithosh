@@ -180,7 +180,6 @@ PanelWindow {
     property bool _dropHoverIsland: false
     property bool _dropHoverHeader: false
     readonly property bool dropHovered: _dropHoverIsland || _dropHoverHeader
-    property string clockText: Qt.formatTime(new Date(), "hh:mm")
 
     function extractDropTargets(drop) {
         if (!drop) return [];
@@ -234,13 +233,6 @@ PanelWindow {
         interval: 60
         repeat: false
         onTriggered: searchInput.forceActiveFocus()
-    }
-
-    Timer {
-        interval: 15000
-        running: true
-        repeat: true
-        onTriggered: root.clockText = Qt.formatTime(new Date(), "hh:mm")
     }
 
     property bool _cachedSettings: false
@@ -361,11 +353,7 @@ PanelWindow {
             vpnTransientTimer.restart();
         }
         function onImportCompleted() {
-            if (root.shellState) {
-                root.shellState.settingsPage = "vpn";
-                root.shellState.islandApp = "settings";
-                root.shellState.islandExpanded = true;
-            }
+            if (root.shellState) root.shellState.openSettingsPage("vpn");
             if (settingsLoader.item) {
                 settingsLoader.item.openPage("vpn");
             }
@@ -957,9 +945,7 @@ PanelWindow {
                                     if (VpnProxyService.activeTunnel !== "") {
                                         VpnProxyService.toggleTunnel(VpnProxyService.activeTunnel);
                                     } else if (root.shellState) {
-                                        root.shellState.settingsPage = "vpn";
-                                        root.shellState.islandApp = "settings";
-                                        root.shellState.islandExpanded = true;
+                                        root.shellState.openSettingsPage("vpn");
                                     }
                                 }
                             }
@@ -1080,7 +1066,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             sourceName: shellState.osdKind === "bri" ? "sun" : "volume"
                             iconSize: 20
-                            color: shellState.osdKind === "mute" ? Theme.red : Theme.text
+                            color: shellState.osdKind === "mute" ? Theme.danger : Theme.text
                         }
 
                         Item { width: 10; height: 1 }
@@ -1761,7 +1747,7 @@ PanelWindow {
                         anchors.right: parent.right
                         anchors.rightMargin: 24
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.clockText
+                        text: root.shellState.clockText
                         color: Theme.text
                         font.family: Theme.fontSans
                         font.pixelSize: 22

@@ -38,7 +38,7 @@ Singleton {
                 timeText: "now",
                 notifObj: notif
             };
-            root.historyList = [entry].concat(root.historyList).slice(0, 30);
+            root._enqueueEntry(entry, false);
             const appLower = (entry.appName + " " + entry.desktopEntry).toLowerCase();
             if (!notif.lastGeneration && appLower.indexOf("kde") !== -1 && appLower.indexOf("connect") !== -1) {
                 const combined = (entry.summary + " " + entry.body).toLowerCase();
@@ -178,9 +178,22 @@ Singleton {
         return app !== "" ? tryPath(app) : "";
     }
 
+    function _enqueueEntry(entry, showToast, sfxKind) {
+        historyList = [entry].concat(historyList).slice(0, 30);
+        if (!showToast || dnd) return;
+        activeToast = entry;
+        toastExpireTimer.interval = 4500;
+        toastExpireTimer.restart();
+        if (sfxKind !== undefined && !(LockService.locked && LockService.silentMode)) {
+            if (sfxKind === "usb-plug") SoundService.playUsbPlug();
+            else if (sfxKind === "usb-unplug") SoundService.playUsbUnplug();
+            else SoundService.playNotify();
+        }
+    }
+
     function pushSystemNotification(appName, summary, body, svgIcon, sfxKind) {
         nextPreviewId += 1;
-        const entry = {
+        _enqueueEntry({
             id: "sys-" + nextPreviewId + "-" + Date.now(),
             appName: appName || "System",
             desktopEntry: "",
@@ -191,18 +204,7 @@ Singleton {
             body: body || "",
             timeText: "now",
             notifObj: null
-        };
-        historyList = [entry].concat(historyList).slice(0, 30);
-        if (!dnd) {
-            activeToast = entry;
-            toastExpireTimer.interval = 4500;
-            toastExpireTimer.restart();
-            if (!(LockService.locked && LockService.silentMode)) {
-                if (sfxKind === "usb-plug") SoundService.playUsbPlug();
-                else if (sfxKind === "usb-unplug") SoundService.playUsbUnplug();
-                else SoundService.playNotify();
-            }
-        }
+        }, true, sfxKind || "");
     }
 
     function _cleanUdevName(raw) {
@@ -336,7 +338,7 @@ Singleton {
 
     function pushPreviewNotification(appName, summary, body) {
         nextPreviewId += 1;
-        const entry = {
+        _enqueueEntry({
             id: "preview-" + nextPreviewId,
             appName: appName || "Hyprland",
             appIcon: root.resolveAppIcon("", "", appName),
@@ -344,13 +346,7 @@ Singleton {
             body: body || "~/Pictures/Screenshots/2026-11-18.png",
             timeText: "now",
             notifObj: null
-        };
-        historyList = [entry].concat(historyList).slice(0, 30);
-        if (!dnd) {
-            activeToast = entry;
-            toastExpireTimer.interval = 4500;
-            toastExpireTimer.restart();
-        }
+        }, true);
     }
 
     function togglePreviewNotif() {

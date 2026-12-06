@@ -8,17 +8,14 @@ Singleton {
 
     property string phase: "idle"           // "idle" | "recording" | "stopping" | "finishing"
     readonly property bool recording: phase === "recording"
-    readonly property bool stopping: phase === "stopping"
     property int elapsedSeconds: 0
     property string currentTempPath: ""
-    property string lastOutputPath: ""
     property bool recordAudio: true
     property bool recordMic: false
     property string preset: "standard"      // "standard" | "low" | "high" | "custom"
     property string resolution: "native"    // "native" | "1080p" | "720p" | "480p"
     property int fps: 30
     property string codec: "auto"           // "auto" | "h264_vaapi" | "hevc_vaapi" | "h264_nvenc" | "hevc_nvenc" | "libx264" | "libx265"
-    readonly property bool isSoftwareCodec: codec === "libx264" || codec === "libx265"
     property var availableCodecs: ["auto"]
     property bool codecsLoaded: false
     property string saveDir: ""
@@ -40,11 +37,8 @@ Singleton {
 
     readonly property string _scriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/screen-record.sh").toString().replace(/^file:\/\//, ""))
 
-    Component.onCompleted: refreshCodecs()
-
     function refreshCodecs() {
         if (codecProbeProc.running) return;
-        codecProbeProc.buffer = "";
         codecProbeProc.command = [_scriptPath, "codecs"];
         codecProbeProc.running = true;
     }
@@ -165,14 +159,13 @@ Singleton {
 
     Process {
         id: finishProc
-        property string buffer: ""
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => { finishProc.buffer += data; }
+        property string _out: ""
+        stdout: StdioCollector {
+            onStreamFinished: finishProc._out = (text || "").trim()
         }
         onExited: (code, status) => {
             root.phase = "idle";
-            const line = finishProc.buffer.trim();
+            const line = finishProc._out;
             if (!line) {
                 root.failed("Recording failed");
                 return;
@@ -182,7 +175,6 @@ Singleton {
             const path = parts[1] || "";
             const sizeText = parts[2] || "";
             if (action === "SAVED" || action === "COPIED") {
-                root.lastOutputPath = path;
                 root.finished(action, path, sizeText);
             } else {
                 root.failed("Recording empty");
@@ -192,13 +184,12 @@ Singleton {
 
     Process {
         id: codecProbeProc
-        property string buffer: ""
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => { codecProbeProc.buffer += data; }
+        property string _out: ""
+        stdout: StdioCollector {
+            onStreamFinished: codecProbeProc._out = (text || "").trim()
         }
         onExited: (code, status) => {
-            const raw = codecProbeProc.buffer.trim();
+            const raw = codecProbeProc._out;
             const found = [];
             if (raw !== "") {
                 const lines = raw.split(/\r?\n/);

@@ -179,16 +179,112 @@ def run_upgrade(tool, upgrade_all, use_beta, pkgs, cache_dir=None):
     return pass2.returncode
 
 
+def run_check(tool, use_beta, is_manual):
+    cmd = [tool, "check-upgrade", "-q"]
+    if use_beta:
+        cmd.append("--enablerepo=updates-testing")
+    if is_manual:
+        cmd.append("--refresh")
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode == 0:
+        return 0
+    if res.returncode != 100:
+        errs = [ln.strip() for ln in (res.stderr or res.stdout or "").splitlines() if ln.strip()]
+        print("ERR|" + (errs[-1] if errs else "Unable to check for updates"))
+        return 1
+
+    def evr_key(evr):
+        epoch = 0
+        if ":" in evr:
+            ep, evr = evr.split(":", 1)
+            try:
+                epoch = int(ep)
+            except ValueError:
+                epoch = 0
+
+        def segs(s):
+            out = []
+            for x in re.findall(r"\d+|[A-Za-z]+|~", s):
+                if x == "~":
+                    out.append((-1, ""))
+                elif x.isdigit():
+                    out.append((1, int(x)))
+                else:
+                    out.append((0, x))
+            return out
+
+        ver, _, rel = evr.partition("-")
+        return (epoch, segs(ver), segs(rel))
+
+    rpm_out = subprocess.check_output(
+        ["rpm", "-qa", "--qf", "%{NAME}.%{ARCH}\t%{NAME}\t%{EPOCH}\t%{VERSION}-%{RELEASE}\n"],
+        text=True,
+    )
+    by_id, by_name = {}, {}
+    for ln in rpm_out.splitlines():
+        ps = ln.split("\t")
+        if len(ps) != 4:
+            continue
+        pid, nm, ep, vr = ps
+        evr = f"{ep}:{vr}" if (ep and ep != "(none)") else vr
+        k = evr_key(evr)
+        if pid not in by_id or k > by_id[pid][0]:
+            by_id[pid] = (k, evr)
+        if nm not in by_name or k > by_name[nm][0]:
+            by_name[nm] = (k, evr)
+
+    entries, pending_id = [], None
+    for raw in res.stdout.splitlines():
+        s = raw.strip()
+        if not s:
+            pending_id = None
+            continue
+        low = s.lower()
+        if low.startswith("obsoleting"):
+            break
+        if low in ("upgrades", "security:", "bugfix:", "enhancement:") or low.startswith("last metadata"):
+            pending_id = None
+            continue
+        parts = s.split()
+        if raw[0].isspace():
+            if pending_id and len(parts) >= 2 and not parts[1].startswith("@"):
+                entries.append((pending_id, parts[0]))
+            pending_id = None
+            continue
+        if len(parts) == 1 and "." in parts[0]:
+            pending_id = parts[0]
+            continue
+        pending_id = None
+        if len(parts) >= 3 and "." in parts[0] and not parts[2].startswith("@"):
+            entries.append((parts[0], parts[1]))
+        elif len(parts) == 2 and "." in parts[0]:
+            entries.append((parts[0], parts[1]))
+
+    for pkg_id, new_ver in entries:
+        name = pkg_id.rsplit(".", 1)[0]
+        old_ver = (by_id.get(pkg_id) or by_name.get(name) or (None, ""))[1]
+        print(f"PKG|{name}|{old_ver}|{new_ver}|{pkg_id}")
+    return 0
+
+
 def main(argv):
     tool = ""
     upgrade_all = True
     use_beta = False
+    check_mode = False
+    is_manual = False
     pkgs = []
 
     i = 0
     while i < len(argv):
         arg = argv[i]
-        if arg == "--tool" and i + 1 < len(argv):
+        if arg == "--check":
+            check_mode = True
+            i += 1
+        elif arg == "--manual" and i + 1 < len(argv):
+            is_manual = argv[i + 1] == "1"
+            i += 2
+        elif arg == "--tool" and i + 1 < len(argv):
             tool = argv[i + 1]
             i += 2
         elif arg == "--all" and i + 1 < len(argv):
@@ -204,6 +300,8 @@ def main(argv):
             print(f"Unknown argument: {arg}", file=sys.stderr)
             return 2
 
+    if check_mode:
+        return run_check(tool, use_beta, is_manual)
     return run_upgrade(tool, upgrade_all, use_beta, pkgs)
 
 

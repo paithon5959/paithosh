@@ -1878,6 +1878,9 @@ def main() -> int:
     p_pim.add_argument("--monitor-w", type=float, default=0.0)
     p_pim.add_argument("--monitor-h", type=float, default=0.0)
 
+    p_oac = sub.add_parser("otd-addon-check")
+    p_oac.add_argument("--remote", action="store_true")
+
     args = parser.parse_args()
     try:
         if args.cmd == "xkb-layouts":
@@ -1918,6 +1921,51 @@ def main() -> int:
             act = json.loads(Path(args.active_settings).read_text(encoding="utf-8")) if args.active_settings else None
             tinfo = json.loads(args.tablet_json) if args.tablet_json else None
             out = tablet_profile_import(src_raw, act, tinfo, args.monitor_w, args.monitor_h)
+        elif args.cmd == "otd-addon-check":
+            import urllib.request
+            installed = shutil.which("otd-daemon") is not None
+            cur_ver = ""
+            if installed:
+                for cmd in (
+                    ["rpm", "-q", "--qf", "%{VERSION}", "opentabletdriver"],
+                    ["pacman", "-Q", "opentabletdriver"],
+                    ["dpkg-query", "-W", "-f=${Version}", "opentabletdriver"],
+                ):
+                    if shutil.which(cmd[0]):
+                        r = subprocess.run(cmd, capture_output=True, text=True)
+                        if r.returncode == 0 and r.stdout.strip():
+                            s = r.stdout.strip()
+                            cur_ver = s.split()[1].split("-")[0] if cmd[0] == "pacman" and len(s.split()) >= 2 else s.split("-")[0]
+                            break
+            fam, mgr = "", ""
+            if os.path.isfile("/etc/os-release"):
+                txt = open("/etc/os-release", encoding="utf-8", errors="ignore").read().lower()
+                if any(k in txt for k in ("arch", "cachyos", "endeavouros", "manjaro")):
+                    fam = "arch"
+                    mgr = "paru" if shutil.which("paru") else ("yay" if shutil.which("yay") else "pacman")
+                elif "fedora" in txt:
+                    fam = "fedora"
+                elif any(k in txt for k in ("debian", "ubuntu", "mint", "pop")):
+                    fam = "debian"
+            note = "An AUR helper is required on Arch Linux to install or update OpenTabletDriver." if fam == "arch" and mgr == "pacman" else ""
+            latest, err = "", ""
+            if args.remote or installed:
+                try:
+                    if fam == "arch":
+                        req = urllib.request.Request("https://aur.archlinux.org/rpc/v5/info?arg[]=opentabletdriver", headers={"User-Agent": "paithosh-updater"})
+                        with urllib.request.urlopen(req, timeout=8) as resp:
+                            results = json.loads(resp.read().decode("utf-8")).get("results") or []
+                            if results:
+                                latest = str(results[0].get("Version") or "").split("-")[0]
+                    else:
+                        req = urllib.request.Request("https://api.github.com/repos/OpenTabletDriver/OpenTabletDriver/releases/latest", headers={"Accept": "application/vnd.github+json", "User-Agent": "paithosh-updater"})
+                        with urllib.request.urlopen(req, timeout=8) as resp:
+                            latest = str(json.loads(resp.read().decode("utf-8")).get("tag_name") or "").lstrip("vV")
+                except Exception as exc:
+                    err = str(exc)
+            vtuple = lambda v: tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+            upd = bool(installed and cur_ver and latest and vtuple(latest) > vtuple(cur_ver))
+            out = {"installed": installed, "currentVersion": cur_ver, "latestVersion": latest, "updateAvailable": upd, "note": note, "error": err}
         else:
             return 2
         print(json.dumps(out, ensure_ascii=False))

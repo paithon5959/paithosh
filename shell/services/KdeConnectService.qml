@@ -13,12 +13,10 @@ Singleton {
     property bool daemonReady: true
     property bool scanning: false
     property bool sending: false
-    property bool busy: false
     property bool transferActive: false
     property bool _externalJobActive: false
     property real transferProgress: 0.0
     property string transferSpeedText: ""
-    readonly property int transferPct: Math.max(0, Math.min(100, Math.round(transferProgress)))
     property string localDeviceId: ""
     property string lastActionText: ""
     property string lastError: ""
@@ -459,7 +457,7 @@ Singleton {
         root.devices = updated;
     }
 
-    function _refreshListAndBackends() {
+    function _refreshListAndBackends(includeBackends) {
         if (!root._listBusy) {
             root._listBusy = true;
             root._runCli(["-l"], function(ok, out, err, code) {
@@ -474,7 +472,7 @@ Singleton {
                 }
             });
         }
-        if (!root._backendBusy) {
+        if (includeBackends && !root._backendBusy) {
             root._backendBusy = true;
             root._runCli(["-b"], function(ok, out, _err, _code) {
                 root._backendBusy = false;
@@ -502,7 +500,7 @@ Singleton {
                 scanFollowupTimer.restart();
             });
         } else {
-            root._refreshListAndBackends();
+            root._refreshListAndBackends(true);
         }
     }
 
@@ -537,24 +535,22 @@ Singleton {
         root.transferProgress = 8.0;
         root.dropStatusChanged(true, "Checking phone connection...", "info");
 
+        function _failOffline(errMsg) {
+            root.sending = false;
+            root.transferActive = false;
+            root.transferProgress = 0.0;
+            root.lastError = errMsg;
+            root.dropStatusChanged(true, "No phone connected", "warn");
+            dropHideTimer.restart();
+            if (root.dropOpenOnOffline) root.openKdeTabRequested();
+        }
+
         // Fresh live pre-flight connection check before ever invoking --share
-        root._runCli(["--list-available", "--id-name-only"], function(ok, out, err, code) {
-            root.cliChecked = true;
-            const fault = root._detectServiceFault(ok, out, err, code);
+        root.refreshAvailable(function(ok, avail, fault) {
             if (!ok) {
-                root.sending = false;
-                root.transferActive = false;
-                root.transferProgress = 0.0;
-                root.lastError = fault || "KDE Connect service unavailable";
-                root.dropStatusChanged(true, "No phone connected", "warn");
-                dropHideTimer.restart();
-                if (root.dropOpenOnOffline) root.openKdeTabRequested();
+                _failOffline(fault || "KDE Connect service unavailable");
                 return;
             }
-
-            const avail = root.parseAvailableList(out);
-            root._syncOnlineFromAvailable(avail);
-
             let target = null;
             if (root.preferredDeviceId !== "") {
                 for (let i = 0; i < avail.length; ++i) {
@@ -567,13 +563,7 @@ Singleton {
             if (!target && avail.length > 0) target = avail[0];
 
             if (!target) {
-                root.sending = false;
-                root.transferActive = false;
-                root.transferProgress = 0.0;
-                root.lastError = "No connected phone found";
-                root.dropStatusChanged(true, "No phone connected", "warn");
-                dropHideTimer.restart();
-                if (root.dropOpenOnOffline) root.openKdeTabRequested();
+                _failOffline("No connected phone found");
                 return;
             }
 
@@ -750,11 +740,9 @@ Singleton {
     function _pumpActionQueue() {
         if (root._actionQueue.length === 0) {
             root._actionBusy = false;
-            root.busy = false;
             return;
         }
         root._actionBusy = true;
-        root.busy = true;
         const job = root._actionQueue.shift();
         root._runCli(job.args, function(ok, out, err, code) {
             const errTrim = String(err || "").trim();
@@ -773,23 +761,29 @@ Singleton {
         });
     }
 
-    function ping(targetId, customMsg) {
+    function _requireTargetId(targetId) {
         const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        if (!id) root.lastError = "No connected device selected";
+        return id;
+    }
+
+    function ping(targetId, customMsg) {
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         const msg = String(customMsg || "").trim();
         const args = msg !== "" ? ["-d", id, "--ping-msg", msg] : ["-d", id, "--ping"];
         _enqueueAction(args, msg !== "" ? ("Pinged " + root.deviceName + ": " + msg) : ("Pinged " + root.deviceName));
     }
 
     function ring(targetId) {
-        const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         _enqueueAction(["-d", id, "--ring"], "Ringing " + root.deviceName + "...");
     }
 
     function sendClipboard(targetId) {
-        const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         _enqueueAction(["-d", id, "--send-clipboard"], "Sent clipboard to " + root.deviceName);
     }
 
@@ -801,14 +795,14 @@ Singleton {
     }
 
     function lockDevice(targetId) {
-        const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         _enqueueAction(["-d", id, "--lock"], "Locked " + root.deviceName);
     }
 
     function unlockDevice(targetId) {
-        const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         _enqueueAction(["-d", id, "--unlock"], "Unlocked " + root.deviceName);
     }
 
@@ -838,8 +832,8 @@ Singleton {
     }
 
     function browseFiles(targetId) {
-        const id = _resolveTargetId(targetId);
-        if (!id) { root.lastError = "No connected device selected"; return; }
+        const id = _requireTargetId(targetId);
+        if (!id) return;
         _enqueueAction(["-d", id, "--mount"], "", function(mounted, _out, err) {
             if (!mounted) {
                 const e = String(err || "").toLowerCase();
@@ -1012,10 +1006,10 @@ Singleton {
     Timer {
         id: pollTimer
         interval: Math.max(5, Math.min(60, root.pollIntervalSec)) * 1000
-        running: root.cliAvailable
+        running: root.cliAvailable && !LockService.locked
         repeat: true
         onTriggered: {
-            if (!root._listBusy && !root.scanning) root.refresh(false);
+            if (!root._listBusy && !root.scanning) root._refreshListAndBackends(false);
         }
     }
 
@@ -1032,7 +1026,7 @@ Singleton {
         property bool expectShareUrl: false
         property string pendingDeviceId: ""
         command: ["stdbuf", "-oL", "dbus-monitor", "--session", "type='signal',interface='org.kde.kdeconnect.device.share',member='shareReceived'"]
-        running: true
+        running: root.cliAvailable
         stdout: SplitParser {
             onRead: function(line) {
                 const s = String(line || "");
@@ -1060,7 +1054,7 @@ Singleton {
             }
         }
         onExited: function() {
-            shareMonitorRestartTimer.restart();
+            if (root.cliAvailable) shareMonitorRestartTimer.restart();
         }
     }
 
@@ -1069,7 +1063,7 @@ Singleton {
         interval: 5000
         repeat: false
         onTriggered: {
-            if (!shareMonitorProc.running) shareMonitorProc.running = true;
+            if (root.cliAvailable && !shareMonitorProc.running) shareMonitorProc.running = true;
         }
     }
 }

@@ -13,7 +13,6 @@ Item {
 
     property var shellState: null
     property string currentPage: ""
-    property var loadedPages: ({})
     property bool _cursorPagePrimed: false
     property string pendingHyprMode: ""
     property bool forceUpdateConfirmOpen: false
@@ -25,19 +24,12 @@ Item {
     property bool networkOpen: false
     property bool personalizationOpen: false
 
-    // Shared UI state matching settings.html
-    property int quickVolume: 72
-    property bool nightLight: false
-    property string powerMode: "Balanced"
-    property bool dndEnabled: false
-
     // Display (live applied state)
     property string activeMonitorName: "eDP-1"
     property string displayScale: "100%"
     property string displayRes: "1920 × 1080"
     property string displayRefreshRate: "60 Hz"
     property string displayOrient: "Landscape"
-    property bool rotationLock: true
 
     // Display (staged draft state for preview before Apply)
     property string draftDisplayScale: "100%"
@@ -412,46 +404,27 @@ Item {
         CompositorService.applyDisplaySettings(activeMonitorName, mode, scale, transform);
     }
 
-    // Sound
-    property bool soundMute: true
-
-    // Network / Wi-Fi / VPN
+    // Network / Wi-Fi
     property bool wifiShowPrompt: false
     property bool wifiPromptHidden: false
     property string wifiPromptSsid: ""
     property string wifiPromptPassword: ""
-    property bool airplaneMode: false
-    property string dnsProvider: "Cloudflare (1.1.1.1)"
-    property bool meteredConn: false
-    property bool vpnActive: false
-    property string vpnEndpoint: "wg.paithon.dev:51820"
-    property string vpnDns: "1.1.1.1"
-    property bool vpnAutostart: true
-    property bool vpnKillSwitch: false
 
-    // Personalization / Island / Hyprland / Layouts / Decoration / Fonts / Animations
+    // Personalization / Layout preview bindings
     property bool islandAutoHide: false
-    property bool kawaseBlur: true
     property string globalSurfaceTheme: "OLED Pure"
     property bool activeBorderHighlight: true
     property string islandCornerRadius: "26px (Default)"
     property string barPosition: "top"
     property bool topEdgeOffset: true
     property bool hideBarFullscreen: false
-    property string windowGapsPreset: "Balanced (6 / 12)"
-    property bool blurBezierGlobal: true
-    property string activeLayout: "dwindle"
+
+    // Layout / Decoration
     property int masterRatio: 55
     property bool preserveSplit: true
     property int cornerRounding: 14
     property int borderSize: 2
-    property int activeOpacity: 100
     property int shadowRange: 24
-    property string activeBorderHex: "#e8e8e8"
-    property bool dropShadow: true
-    property bool dimInactive: false
-    property bool blurBehindIsland: true
-    property bool zeroDeadAnims: true
 
     // Colors & Fonts
     property string accentMode: "Solid"
@@ -575,11 +548,6 @@ Item {
         }
         if (resolved !== "lockscreen") SoundService.stopPreviewAmbient();
         if (resolved !== "display" && hasPendingDisplayChanges) resetDisplayDraft();
-        if (!root.loadedPages[resolved]) {
-            const next = Object.assign({}, root.loadedPages);
-            next[resolved] = true;
-            root.loadedPages = next;
-        }
         if (resolved === "updates") {
             if (!PackageService.shellCheckedOnce) PackageService.checkShellUpdate();
             PackageService.checkHyprSyncStatus();
@@ -1680,74 +1648,16 @@ Item {
         }
     }
 
-    component CtrlBtn: Rectangle {
-        id: cBtn
-        property string text: ""
-        property string iconName: ""
+    component CtrlBtn: PillButton {
         property bool ghost: false
-        property bool danger: false
-        signal clicked()
-
-        height: 30
-        implicitWidth: Math.max(30, btnRow.implicitWidth + (cBtn.text !== "" ? 22 : 14))
+        subtle: false
+        bgOverride: danger
+            ? (ghost ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10) : "transparent")
+            : (ghost ? Theme.surfaceRaised : "transparent")
+        active: !ghost
+        fixedHeight: 30
         radius: 8
-        clip: true
-        color: danger
-            ? (ghost
-                ? (bMouse.containsMouse && cBtn.enabled ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.20) : Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10))
-                : Theme.danger)
-            : (ghost ? (bMouse.containsMouse && cBtn.enabled ? Theme.cardHover : Theme.surfaceRaised) : Theme.accent)
-        border.width: 1
-        border.color: danger
-            ? (ghost ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, (bMouse.containsMouse && cBtn.enabled) ? 0.70 : 0.40) : Theme.danger)
-            : (ghost ? (bMouse.containsMouse && cBtn.enabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle) : Theme.accent)
-        opacity: !cBtn.enabled ? 0.45 : (bMouse.containsMouse && !ghost ? 0.88 : 1.0)
-        scale: (bMouse.pressed && cBtn.enabled) ? 0.96 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: !cBtn.ghost && !cBtn.danger && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: 7
-        }
-
-        RowLayout {
-            id: btnRow
-            anchors.centerIn: parent
-            spacing: 6
-            SvgIcon {
-                visible: cBtn.iconName !== ""
-                sourceName: cBtn.iconName
-                iconSize: 13
-                color: cBtn.danger ? (cBtn.ghost ? Theme.dangerText : "#ffffff") : (cBtn.ghost ? Theme.text : Theme.accentFg)
-            }
-            Text {
-                id: btnLbl
-                visible: cBtn.text !== ""
-                text: cBtn.text
-                color: cBtn.danger ? (cBtn.ghost ? Theme.dangerText : "#ffffff") : (cBtn.ghost ? Theme.text : Theme.accentFg)
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-            }
-        }
-
-        MouseArea {
-            id: bMouse
-            anchors.fill: parent
-            enabled: cBtn.enabled
-            hoverEnabled: true
-            cursorShape: cBtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: cBtn.clicked()
-        }
+        iconSize: 13
     }
 
     RowLayout {
@@ -2083,7 +1993,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "home"
-                            active: Boolean(root.loadedPages["home"])
+                            active: root.currentPage === "home"
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
@@ -2407,7 +2317,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "system"
-                            active: Boolean(root.loadedPages["system"])
+                            active: root.currentPage === "system"
                             sourceComponent: ColumnLayout {
                             spacing: 10
                             SectionLabel { text: "System options" }
@@ -2467,11 +2377,7 @@ Item {
                             SectionLabel { text: "Nearby settings" }
                             SettingGroup {
                                 SettingRow {
-                                    showDivider: false; iconName: "moon"; title: "Night Light"; subtitle: "Shift display to warmer colors after sunset"
-                                    CtrlSwitch { checked: root.nightLight; onToggled: (v) => root.nightLight = v }
-                                }
-                                SettingRow {
-                                    iconName: "volume"; title: "Master Volume"; subtitle: "Quick output level for default PipeWire sink"
+                                    showDivider: false; iconName: "volume"; title: "Master Volume"; subtitle: "Quick output level for default PipeWire sink"
                                     CtrlSlider { from: 0; to: 100; value: AudioService.volumePct; unit: "%"; onMoved: (v) => AudioService.setVolume(v, false) }
                                 }
                                 SettingRow {
@@ -2515,7 +2421,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "accessibility"
-                            active: Boolean(root.loadedPages["accessibility"])
+                            active: root.currentPage === "accessibility"
                             sourceComponent: ColumnLayout {
                             id: accessibilityPage
                             spacing: 12
@@ -3012,7 +2918,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "display"
-                            active: Boolean(root.loadedPages["display"])
+                            active: root.currentPage === "display"
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
@@ -3302,10 +3208,6 @@ Item {
                                     iconName: "monitor"; title: "Display orientation"; subtitle: "Rotate screen layout for Wayland output"
                                     CtrlSelect { options: ["Landscape", "Portrait"]; currentText: root.draftDisplayOrient; onSelected: (v) => { root.draftDisplayOrient = v; } }
                                 }
-                                SettingRow {
-                                    iconName: "lock"; title: "Rotation lock"; subtitle: "Prevent automatic orientation changes"
-                                    CtrlSwitch { checked: root.rotationLock; onToggled: (v) => root.rotationLock = v }
-                                }
                             }
                         }
                         }
@@ -3315,7 +3217,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "sound"
-                            active: Boolean(root.loadedPages["sound"])
+                            active: root.currentPage === "sound"
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
@@ -3572,7 +3474,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "input"
-                            active: Boolean(root.loadedPages["input"])
+                            active: root.currentPage === "input" || TabletService.hasDraftChanges
                             function ensureSource() {
                                 if (active && source.toString() === "") {
                                     setSource("InputSettingsPage.qml", {
@@ -3603,7 +3505,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "performance"
-                            active: Boolean(root.loadedPages["performance"])
+                            active: root.currentPage === "performance"
                             sourceComponent: ColumnLayout {
                             spacing: 10
                             SettingGroup {
@@ -3812,7 +3714,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "updates"
-                            active: Boolean(root.loadedPages["updates"])
+                            active: root.currentPage === "updates"
                             sourceComponent: ColumnLayout {
                             spacing: 10
                             SettingGroup {
@@ -4584,11 +4486,17 @@ Item {
                             }
                             SettingGroup {
                                 visible: PackageService.updateCount > 0
-                                Repeater {
+                                ListView {
+                                    id: pkgListView
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(360, count * 56)
+                                    clip: true
+                                    reuseItems: true
                                     model: PackageService.packages
                                     delegate: SettingRow {
                                         required property var modelData
                                         required property int index
+                                        width: pkgListView.width
                                         showDivider: index > 0
                                         title: modelData.name
                                         subtitle: (modelData.oldVersion !== "" ? modelData.oldVersion + " → " : "") + modelData.newVersion
@@ -4657,7 +4565,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "backup"
-                            active: Boolean(root.loadedPages["backup"])
+                            active: root.currentPage === "backup"
                             sourceComponent: ColumnLayout {
                             spacing: 10
 
@@ -5121,7 +5029,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "network"
-                            active: Boolean(root.loadedPages["network"])
+                            active: root.currentPage === "network"
                             sourceComponent: ColumnLayout {
                             spacing: 10
                             SectionLabel { text: "Network options" }
@@ -5134,7 +5042,6 @@ Item {
                                 pillText: !DiscordRpcService.enabled ? "Off" : (DiscordRpcService.connected ? "Connected" : (DiscordRpcService.yielding ? "Yielding" : "Discord Offline"))
                                 onTriggered: root.openPage("discord_rpc")
                             }
-                            HubCard { iconName: "globe"; title: "DNS & Routing"; subtitle: "Encrypted DoH & split-horizon"; pillText: "1.1.1.1 • DoH Active"; onTriggered: {} }
                             HubCard {
                                 iconName: "smartphone"
                                 title: "KDE Connect & Share"
@@ -5148,20 +5055,12 @@ Item {
                             SectionLabel { text: "Nearby settings" }
                             SettingGroup {
                                 SettingRow {
-                                    showDivider: false; iconName: "wifi"; title: "Wi-Fi Radio (wlan0)"; subtitle: "Connected to Paithon_5G • 5 GHz WPA3"
+                                    showDivider: false; iconName: "wifi"
+                                    title: "Wi-Fi Radio (" + NetworkService.wifiDevice + ")"
+                                    subtitle: NetworkService.wifiEnabled
+                                        ? (NetworkService.activeSsid !== "Disconnected" ? ("Connected to " + NetworkService.activeSsid) : "Not connected")
+                                        : "Wi-Fi is turned off"
                                     CtrlSwitch { checked: NetworkService.wifiEnabled; onToggled: (v) => NetworkService.setWifiEnabled(v) }
-                                }
-                                SettingRow {
-                                    iconName: "plane"; title: "Airplane mode"; subtitle: "Stop all wireless communication"
-                                    CtrlSwitch { checked: root.airplaneMode; onToggled: (v) => root.airplaneMode = v }
-                                }
-                                SettingRow {
-                                    iconName: "globe"; title: "DNS Provider"; subtitle: "Resolver used for all system queries"
-                                    CtrlSelect { options: ["Cloudflare (1.1.1.1)", "Quad9 (9.9.9.9)", "System Auto (DHCP)"]; currentText: root.dnsProvider; onSelected: (v) => root.dnsProvider = v }
-                                }
-                                SettingRow {
-                                    iconName: "gauge"; title: "Metered connection"; subtitle: "Pause automatic background package sync"
-                                    CtrlSwitch { checked: root.meteredConn; onToggled: (v) => root.meteredConn = v }
                                 }
                             }
                         }
@@ -5172,7 +5071,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "wifi"
-                            active: Boolean(root.loadedPages["wifi"])
+                            active: root.currentPage === "wifi"
                             sourceComponent: ColumnLayout {
                             spacing: 10
                             SettingGroup {
@@ -5355,7 +5254,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "vpn"
-                            active: Boolean(root.loadedPages["vpn"])
+                            active: root.currentPage === "vpn"
                             sourceComponent: ColumnLayout {
                             id: vpnPage
                             spacing: 12
@@ -5590,7 +5489,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "discord_rpc"
-                            active: Boolean(root.loadedPages["discord_rpc"])
+                            active: root.currentPage === "discord_rpc"
                             sourceComponent: ColumnLayout {
                                 id: rpcPage
                                 spacing: 12
@@ -5999,7 +5898,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "kde_connect"
-                            active: Boolean(root.loadedPages["kde_connect"])
+                            active: root.currentPage === "kde_connect"
                             sourceComponent: ColumnLayout {
                                 id: kdePage
                                 spacing: 12
@@ -6802,7 +6701,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "personalization"
-                            active: Boolean(root.loadedPages["personalization"])
+                            active: root.currentPage === "personalization"
                             sourceComponent: ColumnLayout {
                             spacing: 14
 
@@ -7290,7 +7189,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "appearance"
-                            active: Boolean(root.loadedPages["appearance"])
+                            active: root.currentPage === "appearance"
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
@@ -8321,7 +8220,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "cursor"
-                            active: Boolean(root.loadedPages["cursor"])
+                            active: root.currentPage === "cursor"
                             sourceComponent: ColumnLayout {
                                 id: cursorPageCol
                                 spacing: 12
@@ -8974,7 +8873,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "layout"
-                            active: Boolean(root.loadedPages["layout"])
+                            active: root.currentPage === "layout"
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
@@ -9019,7 +8918,7 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: { root.activeLayout = modelData.id; CompositorService.setLayout(modelData.id); }
+                                            onClicked: { CompositorService.setLayout(modelData.id); }
                                         }
                                     }
                                 }
@@ -9269,7 +9168,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "keybind"
-                            active: Boolean(root.loadedPages["keybind"])
+                            active: root.currentPage === "keybind"
                             function ensureSource() {
                                 if (active && source.toString() === "") setSource("KeybindSettingsPage.qml");
                             }
@@ -9288,7 +9187,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "lockscreen"
-                            active: Boolean(root.loadedPages["lockscreen"])
+                            active: root.currentPage === "lockscreen"
                             sourceComponent: ColumnLayout {
                                 id: lockScreenPage
                                 spacing: 14
@@ -10001,7 +9900,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "storage"
-                            active: Boolean(root.loadedPages["storage"])
+                            active: root.currentPage === "storage"
                             function ensureSource() {
                                 if (active && source.toString() === "") setSource("StorageSettingsPage.qml", { shellState: root.shellState });
                             }
@@ -10021,7 +9920,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "about"
-                            active: Boolean(root.loadedPages["about"])
+                            active: root.currentPage === "about"
                             function ensureSource() {
                                 if (active && source.toString() === "") setSource("AboutSettingsPage.qml", { shellState: root.shellState });
                             }

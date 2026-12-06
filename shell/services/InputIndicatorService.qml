@@ -22,14 +22,19 @@ Singleton {
     onSuppressFcitxPopupChanged: fcitxPopupSyncTimer.restart()
 
     Component.onCompleted: {
-        syncWatcher();
-        fcitxPopupSyncTimer.restart();
+        if (BackendService.ready) {
+            syncWatcher();
+            fcitxPopupSyncTimer.restart();
+        }
     }
 
     Connections {
         target: BackendService
         function onReadyChanged() {
-            if (BackendService.ready) root.syncWatcher();
+            if (BackendService.ready) {
+                root.syncWatcher();
+                fcitxPopupSyncTimer.restart();
+            }
         }
         function onBackendUpdated() {
             if (!BackendService.available) return;
@@ -73,16 +78,11 @@ Singleton {
         interval: 250
         repeat: false
         onTriggered: {
-            if (!BackendService.ready) {
-                fcitxPopupSyncTimer.restart();
-                return;
-            }
-            if (fcitxPopupProc.running) fcitxPopupProc.running = false;
-            fcitxPopupProc.command = BackendService.cmd(
+            if (!BackendService.ready) return;
+            Quickshell.execDetached(BackendService.cmd(
                 "input-indicator",
                 ["set-fcitx-popup", root.suppressFcitxPopup ? "false" : "true"]
-            );
-            fcitxPopupProc.running = true;
+            ));
         }
     }
 
@@ -108,10 +108,5 @@ Singleton {
                 }
             }
         }
-    }
-
-    Process {
-        id: fcitxPopupProc
-        running: false
     }
 }

@@ -3,14 +3,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import ".."
-import "."
 
 Singleton {
     id: root
 
-    readonly property string homeDir: Quickshell.env("HOME") || "/tmp"
     readonly property string scriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/paithosh-cursor-gen.py").toString().replace(/^file:\/\//, ""))
-    readonly property string previewDir: homeDir + "/.cache/paithosh/cursors"
+    readonly property string previewDir: BackendService.homeDir + "/.cache/paithosh/cursors"
 
     readonly property var styleCatalog: [
         { id: "sharp", name: "Classic Sharp", subtitle: "Sharp tip • Tail" },
@@ -34,9 +32,6 @@ Singleton {
     property string lightThemeId: ""
     property string darkThemeId: ""
     property string activeContrastTone: "light" // "light" (for dark screens) | "dark" (for light screens)
-    property real lastLuminance: 0.12
-    property string resolvedFill: "#ffffff"
-    property string resolvedOutline: "#0b0b0c"
     property real hotspotX: 6.5 / 32.0
     property real hotspotY: 2.5 / 32.0
     property bool applying: false
@@ -52,7 +47,6 @@ Singleton {
     property real cursorVy: 0
     property real cursorPrevVx: 0
     property real cursorPrevVy: 0
-    property real cursorSpeed: 0
     property real cursorRefreshHz: 60.0
     property int cursorSampleSeq: 0
     property bool cursorMoving: false
@@ -96,10 +90,7 @@ Singleton {
         interval: 1200
         running: true
         repeat: false
-        onTriggered: {
-            root.checkDeps();
-            root.refreshPreviews();
-        }
+        onTriggered: root.checkDeps()
     }
 
     function normalizeStyle(s) {
@@ -154,18 +145,19 @@ Singleton {
         _scheduleApply(130);
     }
 
+    function _resetMotion() {
+        cursorMoving = false;
+        cursorVx = 0;
+        cursorVy = 0;
+        cursorPrevVx = 0;
+        cursorPrevVy = 0;
+    }
+
     function setMotionBlur(enabled) {
         const next = Boolean(enabled);
         if (motionBlur === next) return;
         motionBlur = next;
-        if (!next) {
-            cursorMoving = false;
-            cursorVx = 0;
-            cursorVy = 0;
-            cursorPrevVx = 0;
-            cursorPrevVy = 0;
-            cursorSpeed = 0;
-        }
+        if (!next) _resetMotion();
         _syncDaemon();
     }
 
@@ -352,8 +344,6 @@ Singleton {
                     root.activeThemeId = res.themeId || "";
                     root.lightThemeId = res.lightThemeId || "";
                     root.darkThemeId = res.darkThemeId || "";
-                    root.resolvedFill = res.fill || "#ffffff";
-                    root.resolvedOutline = res.outline || "#0b0b0c";
                     if (typeof res.hotspotX === "number") root.hotspotX = res.hotspotX;
                     if (typeof res.hotspotY === "number") root.hotspotY = res.hotspotY;
                     if (res.previewTag) root.previewTag = res.previewTag;
@@ -391,7 +381,6 @@ Singleton {
                         root.cursorVy = parseFloat(parts[4]) || 0;
                         root.cursorPrevVx = parseFloat(parts[5]) || 0;
                         root.cursorPrevVy = parseFloat(parts[6]) || 0;
-                        root.cursorSpeed = parseFloat(parts[7]) || 0;
                         const hz = parseFloat(parts[8]) || 60.0;
                         root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
                         root.cursorMoving = true;
@@ -405,12 +394,7 @@ Singleton {
                         const hz = parseFloat(parts[3]) || root.cursorRefreshHz;
                         root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
                     }
-                    root.cursorMoving = false;
-                    root.cursorVx = 0;
-                    root.cursorVy = 0;
-                    root.cursorPrevVx = 0;
-                    root.cursorPrevVy = 0;
-                    root.cursorSpeed = 0;
+                    root._resetMotion();
                 } else if (s.startsWith("SOURCE ")) {
                     const parts = s.split(" ");
                     if (parts[1] === "pen") {
@@ -425,10 +409,7 @@ Singleton {
                     if (parts.length >= 3) {
                         const tone = parts[1] === "dark" ? "dark" : "light";
                         root.activeContrastTone = tone;
-                        root.lastLuminance = parseFloat(parts[2]) || 0;
                         root.activeThemeId = (tone === "dark") ? root.darkThemeId : root.lightThemeId;
-                        root.resolvedFill = (tone === "dark") ? "#111113" : "#ffffff";
-                        root.resolvedOutline = (tone === "dark") ? "#ffffff" : "#0b0b0c";
                         if (parts.length >= 4 && parts[3]) root.previewTag = parts[3];
                     }
                 }

@@ -104,11 +104,23 @@ Singleton {
     // "Adjust colors based on what you see" (Wallpaper-Adaptive Theme)
     property bool wallpaperColorEnabled: false
     property string wallpaperColorMode: "Solid" // "Solid" | "Gradient"
-    property string wallpaperColorSourcePath: ""
     property var wallpaperExtractedColors: []
     property var wallpaperRefinedPalette: []
     property bool wallpaperColorBusy: false
     property var _wallpaperPaletteObj: null
+
+    readonly property var _colorKeys: [
+        "pillBg", "pillBgMid", "pillBg2",
+        "surfaceBg", "surfaceBgMid", "surfaceBg2", "surfaceRaised",
+        "text", "accent", "accentMid", "accent2", "accentFg", "borderBase"
+    ]
+    readonly property var _customOverrideSlots: [
+        { slot: "pillBg", flag: "hasCustomPillBg", prop: "customPillBg" },
+        { slot: "surfaceBg", flag: "hasCustomSurfaceBg", prop: "customSurfaceBg" },
+        { slot: "surfaceRaised", flag: "hasCustomSurfaceRaised", prop: "customSurfaceRaised" },
+        { slot: "text", flag: "hasCustomText", prop: "customText" },
+        { slot: "borderColor", flag: "hasCustomBorderColor", prop: "customBorderColor" }
+    ]
 
     // Internal OKLab Blender State
     property bool _suppressColorSignal: false
@@ -158,19 +170,13 @@ Singleton {
         const g = _toLab;
         const d = _blendDirty;
 
-        if (d.pillBg) root.pillBg = _lerpLabColor(f.pillBg, g.pillBg, t);
-        if (d.pillBgMid) root.pillBgMid = _lerpLabColor(f.pillBgMid, g.pillBgMid, t);
-        if (d.pillBg2) root.pillBg2 = _lerpLabColor(f.pillBg2, g.pillBg2, t);
-        if (d.surfaceBg) root.surfaceBg = _lerpLabColor(f.surfaceBg, g.surfaceBg, t);
-        if (d.surfaceBgMid) root.surfaceBgMid = _lerpLabColor(f.surfaceBgMid, g.surfaceBgMid, t);
-        if (d.surfaceBg2) root.surfaceBg2 = _lerpLabColor(f.surfaceBg2, g.surfaceBg2, t);
-        if (d.surfaceRaised) root.surfaceRaised = _lerpLabColor(f.surfaceRaised, g.surfaceRaised, t);
-        if (d.text) root.text = _lerpLabColor(f.text, g.text, t);
-        if (d.accent) root.accent = _lerpLabColor(f.accent, g.accent, t);
-        if (d.accentMid) root.accentMid = _lerpLabColor(f.accentMid, g.accentMid, t);
-        if (d.accent2) root.accent2 = _lerpLabColor(f.accent2, g.accent2, t);
-        if (d.accentFg) root.accentFg = _lerpLabColor(f.accentFg, g.accentFg, t);
-        if (d.borderBase) root._liveBorderBase = _lerpLabColor(f.borderBase, g.borderBase, t);
+        for (let i = 0; i < _colorKeys.length; ++i) {
+            const k = _colorKeys[i];
+            if (!d[k]) continue;
+            const col = _lerpLabColor(f[k], g[k], t);
+            if (k === "borderBase") root._liveBorderBase = col;
+            else root[k] = col;
+        }
 
         if (d.cardAlpha) root._liveCardAlpha = f.cardAlpha + (g.cardAlpha - f.cardAlpha) * t;
         if (d.hoverAlpha) root._liveHoverAlpha = f.hoverAlpha + (g.hoverAlpha - f.hoverAlpha) * t;
@@ -192,19 +198,10 @@ Singleton {
         }
     }
 
-    readonly property var presetNames: ["OLED Pure", "Mica Dark", "Adaptive", "Nord Frost", "Mica Monochrome", "Catppuccin Mocha"]
-    readonly property var surfaceThemeNames: ["OLED Pure", "Mica Dark", "Adaptive"]
-    readonly property var transitionModes: ["crossfade-scale", "crossfade", "instant"]
-    readonly property var cursorStyles: ["sharp", "soft", "wedge"]
-    readonly property var cursorColorModes: ["auto", "theme", "fixed"]
-    readonly property var lockEffectPresets: ["none", "snow", "rain", "wind"]
-    readonly property var lockAmbientSounds: ["none", "wind", "rain", "snow"]
-
     readonly property var presetCatalog: [
         {
             name: "OLED Pure",
             subtitle: "Pure black • 18px • Blur 6px",
-            shortDesc: "High Contrast • Default",
             surfaceTheme: "OLED Pure",
             compositorKey: "oled",
             previewBg: "#050505",
@@ -225,7 +222,6 @@ Singleton {
         {
             name: "Nord Frost",
             subtitle: "Frost gradient • 16px • Blur 9px",
-            shortDesc: "Cool Slate • Frost Gradient",
             surfaceTheme: "Adaptive",
             compositorKey: "ocean",
             previewBg: "#1a1f29",
@@ -250,7 +246,6 @@ Singleton {
         {
             name: "Mica Monochrome",
             subtitle: "Frosted slate • 14px • Blur 12px",
-            shortDesc: "Frosted Blur • Glass",
             surfaceTheme: "Mica Dark",
             compositorKey: "mica",
             previewBg: "#141416",
@@ -271,7 +266,6 @@ Singleton {
         {
             name: "Catppuccin Mocha",
             subtitle: "Mauve gradient • 16px • Blur 10px",
-            shortDesc: "Pastel Mauve • Dusk Gradient",
             surfaceTheme: "Adaptive",
             compositorKey: "ocean",
             previewBg: "#1e1e2e",
@@ -296,7 +290,6 @@ Singleton {
         {
             name: "Mica Dark",
             subtitle: "Soft blue • 6px • Crisp",
-            shortDesc: "Soft Blue • Minimal",
             surfaceTheme: "Mica Dark",
             compositorKey: "minimal",
             previewBg: "#14161a",
@@ -317,7 +310,6 @@ Singleton {
         {
             name: "Adaptive",
             subtitle: "Teal gradient • 16px • Blur 8px",
-            shortDesc: "Deep Teal • Ocean Gradient",
             surfaceTheme: "Adaptive",
             compositorKey: "adaptive",
             previewBg: "#0d1216",
@@ -396,18 +388,14 @@ Singleton {
         return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1.0 / 2.4) - 0.055;
     }
 
-    function _cbrt(x) {
-        return x < 0 ? -Math.pow(-x, 1.0 / 3.0) : Math.pow(x, 1.0 / 3.0);
-    }
-
     function _colorToOklab(c) {
         const col = Qt.color(c);
         const lr = _srgbToLin(col.r);
         const lg = _srgbToLin(col.g);
         const lb = _srgbToLin(col.b);
-        const l = _cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-        const m = _cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-        const s = _cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+        const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+        const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+        const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
         return [
             0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
             1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
@@ -594,19 +582,11 @@ Singleton {
     }
 
     function _applyPaletteImmediate(target) {
-        root.pillBg = target.pillBg;
-        root.pillBgMid = target.pillBgMid;
-        root.pillBg2 = target.pillBg2;
-        root.surfaceBg = target.surfaceBg;
-        root.surfaceBgMid = target.surfaceBgMid;
-        root.surfaceBg2 = target.surfaceBg2;
-        root.surfaceRaised = target.surfaceRaised;
-        root.text = target.text;
-        root.accent = target.accent;
-        root.accentMid = target.accentMid;
-        root.accent2 = target.accent2;
-        root.accentFg = target.accentFg;
-        root._liveBorderBase = target.borderBase;
+        for (let i = 0; i < _colorKeys.length; ++i) {
+            const k = _colorKeys[i];
+            if (k === "borderBase") root._liveBorderBase = target.borderBase;
+            else root[k] = target[k];
+        }
         root._liveCardAlpha = target.cardAlpha;
         root._liveHoverAlpha = target.hoverAlpha;
         root._liveBorderAlpha = target.borderAlpha;
@@ -672,66 +652,45 @@ Singleton {
         if (target.accentGradientEnabled || wasAccGrad) root.accentGradientEnabled = true;
 
         _blendAnim.stop();
+        const fromColors = {
+            pillBg: curPill, pillBgMid: curPillMid, pillBg2: curPill2,
+            surfaceBg: curSurf, surfaceBgMid: curSurfMid, surfaceBg2: curSurf2,
+            surfaceRaised: root.surfaceRaised, text: root.text,
+            accent: curAcc, accentMid: curAccMid, accent2: curAcc2,
+            accentFg: root.accentFg, borderBase: root._liveBorderBase
+        };
+        const toColors = {
+            pillBg: target.pillBg, pillBgMid: toPillMid, pillBg2: toPill2,
+            surfaceBg: target.surfaceBg, surfaceBgMid: toSurfMid, surfaceBg2: toSurf2,
+            surfaceRaised: target.surfaceRaised, text: target.text,
+            accent: target.accent, accentMid: toAccMid, accent2: toAcc2,
+            accentFg: target.accentFg, borderBase: target.borderBase
+        };
         const fromLab = {
-            pillBg: _colorToOklab(curPill),
-            pillBgMid: _colorToOklab(curPillMid),
-            pillBg2: _colorToOklab(curPill2),
-            surfaceBg: _colorToOklab(curSurf),
-            surfaceBgMid: _colorToOklab(curSurfMid),
-            surfaceBg2: _colorToOklab(curSurf2),
-            surfaceRaised: _colorToOklab(root.surfaceRaised),
-            text: _colorToOklab(root.text),
-            accent: _colorToOklab(curAcc),
-            accentMid: _colorToOklab(curAccMid),
-            accent2: _colorToOklab(curAcc2),
-            accentFg: _colorToOklab(root.accentFg),
-            borderBase: _colorToOklab(root._liveBorderBase),
             cardAlpha: root._liveCardAlpha,
             hoverAlpha: root._liveHoverAlpha,
             borderAlpha: root._liveBorderAlpha,
             gradientAngle: root.gradientAngle
         };
         const toLab = {
-            pillBg: _colorToOklab(target.pillBg),
-            pillBgMid: _colorToOklab(toPillMid),
-            pillBg2: _colorToOklab(toPill2),
-            surfaceBg: _colorToOklab(target.surfaceBg),
-            surfaceBgMid: _colorToOklab(toSurfMid),
-            surfaceBg2: _colorToOklab(toSurf2),
-            surfaceRaised: _colorToOklab(target.surfaceRaised),
-            text: _colorToOklab(target.text),
-            accent: _colorToOklab(target.accent),
-            accentMid: _colorToOklab(toAccMid),
-            accent2: _colorToOklab(toAcc2),
-            accentFg: _colorToOklab(target.accentFg),
-            borderBase: _colorToOklab(target.borderBase),
             cardAlpha: target.cardAlpha,
             hoverAlpha: target.hoverAlpha,
             borderAlpha: target.borderAlpha,
             gradientAngle: target.gradientAngle
         };
         const dirty = {
-            pillBg: _labDiffers(fromLab.pillBg, toLab.pillBg),
-            pillBgMid: _labDiffers(fromLab.pillBgMid, toLab.pillBgMid),
-            pillBg2: _labDiffers(fromLab.pillBg2, toLab.pillBg2),
-            surfaceBg: _labDiffers(fromLab.surfaceBg, toLab.surfaceBg),
-            surfaceBgMid: _labDiffers(fromLab.surfaceBgMid, toLab.surfaceBgMid),
-            surfaceBg2: _labDiffers(fromLab.surfaceBg2, toLab.surfaceBg2),
-            surfaceRaised: _labDiffers(fromLab.surfaceRaised, toLab.surfaceRaised),
-            text: _labDiffers(fromLab.text, toLab.text),
-            accent: _labDiffers(fromLab.accent, toLab.accent),
-            accentMid: _labDiffers(fromLab.accentMid, toLab.accentMid),
-            accent2: _labDiffers(fromLab.accent2, toLab.accent2),
-            accentFg: _labDiffers(fromLab.accentFg, toLab.accentFg),
-            borderBase: _labDiffers(fromLab.borderBase, toLab.borderBase),
             cardAlpha: Math.abs(fromLab.cardAlpha - toLab.cardAlpha) > 0.002,
             hoverAlpha: Math.abs(fromLab.hoverAlpha - toLab.hoverAlpha) > 0.002,
             borderAlpha: Math.abs(fromLab.borderAlpha - toLab.borderAlpha) > 0.002,
             gradientAngle: Math.abs(fromLab.gradientAngle - toLab.gradientAngle) >= 1
         };
-        let anyDirty = false;
-        for (let k in dirty) {
-            if (dirty[k]) { anyDirty = true; break; }
+        let anyDirty = dirty.cardAlpha || dirty.hoverAlpha || dirty.borderAlpha || dirty.gradientAngle;
+        for (let i = 0; i < _colorKeys.length; ++i) {
+            const k = _colorKeys[i];
+            fromLab[k] = _colorToOklab(fromColors[k]);
+            toLab[k] = _colorToOklab(toColors[k]);
+            dirty[k] = _labDiffers(fromLab[k], toLab[k]);
+            if (dirty[k]) anyDirty = true;
         }
         if (!anyDirty) {
             root._fromLab = null;
@@ -763,47 +722,26 @@ Singleton {
 
     function exportTargetRenderColors() {
         const t = root._targetPalette;
-        if (!t) {
-            return {
-                pillBg: colorToHex(root.pillBg),
-                pillBgMid: colorToHex(root.pillBgMid),
-                pillBg2: colorToHex(root.pillBg2),
-                surfaceBg: colorToHex(root.surfaceBg),
-                surfaceBgMid: colorToHex(root.surfaceBgMid),
-                surfaceBg2: colorToHex(root.surfaceBg2),
-                surfaceRaised: colorToHex(root.surfaceRaised),
-                text: colorToHex(root.text),
-                borderColor: getSlotHex("borderColor"),
-                accent: colorToHex(root.accent),
-                accentMid: colorToHex(root.accentMid),
-                accent2: colorToHex(root.accent2),
-                accentFg: colorToHex(root.accentFg),
-                shellGradientEnabled: Boolean(root.shellGradientEnabled),
-                surfaceGradientEnabled: Boolean(root.surfaceGradientEnabled),
-                accentGradientEnabled: Boolean(root.accentGradientEnabled),
-                gradientAngle: Math.round(root.gradientAngle),
-                borderAlpha: root._liveBorderAlpha
-            };
-        }
+        const s = t || root;
         return {
-            pillBg: colorToHex(t.pillBg),
-            pillBgMid: colorToHex(t.pillBgMid),
-            pillBg2: colorToHex(t.pillBg2),
-            surfaceBg: colorToHex(t.surfaceBg),
-            surfaceBgMid: colorToHex(t.surfaceBgMid),
-            surfaceBg2: colorToHex(t.surfaceBg2),
-            surfaceRaised: colorToHex(t.surfaceRaised),
-            text: colorToHex(t.text),
-            borderColor: colorToHex(t.borderBase),
-            accent: colorToHex(t.accent),
-            accentMid: colorToHex(t.accentMid),
-            accent2: colorToHex(t.accent2),
-            accentFg: colorToHex(t.accentFg),
-            shellGradientEnabled: Boolean(t.shellGradientEnabled),
-            surfaceGradientEnabled: Boolean(t.surfaceGradientEnabled),
-            accentGradientEnabled: Boolean(t.accentGradientEnabled),
-            gradientAngle: Math.round(t.gradientAngle),
-            borderAlpha: t.borderAlpha
+            pillBg: colorToHex(s.pillBg),
+            pillBgMid: colorToHex(s.pillBgMid),
+            pillBg2: colorToHex(s.pillBg2),
+            surfaceBg: colorToHex(s.surfaceBg),
+            surfaceBgMid: colorToHex(s.surfaceBgMid),
+            surfaceBg2: colorToHex(s.surfaceBg2),
+            surfaceRaised: colorToHex(s.surfaceRaised),
+            text: colorToHex(s.text),
+            borderColor: t ? colorToHex(t.borderBase) : getSlotHex("borderColor"),
+            accent: colorToHex(s.accent),
+            accentMid: colorToHex(s.accentMid),
+            accent2: colorToHex(s.accent2),
+            accentFg: colorToHex(s.accentFg),
+            shellGradientEnabled: Boolean(s.shellGradientEnabled),
+            surfaceGradientEnabled: Boolean(s.surfaceGradientEnabled),
+            accentGradientEnabled: Boolean(s.accentGradientEnabled),
+            gradientAngle: Math.round(s.gradientAngle),
+            borderAlpha: t ? t.borderAlpha : root._liveBorderAlpha
         };
     }
 
@@ -847,7 +785,6 @@ Singleton {
         const ref = Array.isArray(resultObj.refinedPalette) ? resultObj.refinedPalette : [];
         if (!_arraysEqual(root.wallpaperExtractedColors, ext)) root.wallpaperExtractedColors = ext;
         if (!_arraysEqual(root.wallpaperRefinedPalette, ref)) root.wallpaperRefinedPalette = ref;
-        root.wallpaperColorSourcePath = String(sourcePath || "");
         const copyPal = Object.assign({}, resultObj.palette, { mode: resultObj.mode || root.wallpaperColorMode });
         root._wallpaperPaletteObj = copyPal;
         if (root.wallpaperColorEnabled && !root.wallpapersDisabled) {
@@ -916,24 +853,24 @@ Singleton {
         return true;
     }
 
+    function _clearCustomSlots(targetSlot) {
+        for (let i = 0; i < _customOverrideSlots.length; ++i) {
+            const s = _customOverrideSlots[i];
+            if (targetSlot !== undefined && s.slot !== targetSlot) continue;
+            root[s.flag] = false;
+            root[s.prop] = "";
+            if (targetSlot !== undefined) return true;
+        }
+        return targetSlot === undefined;
+    }
+
     function clearPaletteOverride(slot) {
         const p = presetMeta(root.activePreset) || root.presetCatalog[0];
-        if (slot === "pillBg") {
-            root.hasCustomPillBg = false;
-            root.customPillBg = "";
-        } else if (slot === "surfaceBg") {
-            root.hasCustomSurfaceBg = false;
-            root.customSurfaceBg = "";
-        } else if (slot === "surfaceRaised") {
-            root.hasCustomSurfaceRaised = false;
-            root.customSurfaceRaised = "";
-        } else if (slot === "text") {
-            root.hasCustomText = false;
-            root.customText = "";
-        } else if (slot === "borderColor") {
-            root.hasCustomBorderColor = false;
-            root.customBorderColor = "";
-        } else if (slot === "accent") {
+        if (_clearCustomSlots(slot)) {
+            rebuildPalette(true, false);
+            return true;
+        }
+        if (slot === "accent") {
             root.customAccentActive = false;
             root.hueVal = 0.0;
             root.satVal = 0.0;
@@ -981,14 +918,6 @@ Singleton {
     }
 
     function getSlotHex(slot) {
-        if (slot === "pillBg") return colorToHex(root.pillBg);
-        if (slot === "pillBg2") return colorToHex(root.pillBg2);
-        if (slot === "surfaceBg") return colorToHex(root.surfaceBg);
-        if (slot === "surfaceBg2") return colorToHex(root.surfaceBg2);
-        if (slot === "accent") return colorToHex(root.accent);
-        if (slot === "accent2") return colorToHex(root.accent2);
-        if (slot === "surfaceRaised") return colorToHex(root.surfaceRaised);
-        if (slot === "text") return colorToHex(root.text);
         if (slot === "borderColor") {
             if (!root.wallpaperColorEnabled) {
                 const norm = root.hasCustomBorderColor ? normalizeHex(root.customBorderColor, "") : "";
@@ -996,7 +925,13 @@ Singleton {
             }
             return colorToHex(root._liveBorderBase);
         }
-        return "#ffffff";
+        const direct = {
+            pillBg: root.pillBg, pillBg2: root.pillBg2,
+            surfaceBg: root.surfaceBg, surfaceBg2: root.surfaceBg2,
+            accent: root.accent, accent2: root.accent2,
+            surfaceRaised: root.surfaceRaised, text: root.text
+        };
+        return direct[slot] !== undefined ? colorToHex(direct[slot]) : "#ffffff";
     }
 
     function applyPreset(name, skipLiveCommit) {
@@ -1011,16 +946,7 @@ Singleton {
         root.hueVal = 0;
         root.satVal = 0;
         root.valVal = 0.92;
-        root.hasCustomPillBg = false;
-        root.customPillBg = "";
-        root.hasCustomSurfaceBg = false;
-        root.customSurfaceBg = "";
-        root.hasCustomSurfaceRaised = false;
-        root.customSurfaceRaised = "";
-        root.hasCustomText = false;
-        root.customText = "";
-        root.hasCustomBorderColor = false;
-        root.customBorderColor = "";
+        _clearCustomSlots();
         root.customPaletteActive = false;
         root.manualShellGradientEnabled = Boolean(p.shellGradient);
         root.manualSurfaceGradientEnabled = Boolean(p.surfaceGradient);
@@ -1097,25 +1023,12 @@ Singleton {
             if (typeof obj.valVal === "number") root.valVal = obj.valVal;
         }
 
-        const cPill = normalizeHex(obj.customPillBg, "");
-        root.hasCustomPillBg = (obj.hasCustomPillBg !== undefined ? Boolean(obj.hasCustomPillBg) : cPill !== "") && cPill !== "";
-        root.customPillBg = root.hasCustomPillBg ? cPill : "";
-
-        const cSurf = normalizeHex(obj.customSurfaceBg, "");
-        root.hasCustomSurfaceBg = (obj.hasCustomSurfaceBg !== undefined ? Boolean(obj.hasCustomSurfaceBg) : cSurf !== "") && cSurf !== "";
-        root.customSurfaceBg = root.hasCustomSurfaceBg ? cSurf : "";
-
-        const cRaised = normalizeHex(obj.customSurfaceRaised, "");
-        root.hasCustomSurfaceRaised = (obj.hasCustomSurfaceRaised !== undefined ? Boolean(obj.hasCustomSurfaceRaised) : cRaised !== "") && cRaised !== "";
-        root.customSurfaceRaised = root.hasCustomSurfaceRaised ? cRaised : "";
-
-        const cText = normalizeHex(obj.customText, "");
-        root.hasCustomText = (obj.hasCustomText !== undefined ? Boolean(obj.hasCustomText) : cText !== "") && cText !== "";
-        root.customText = root.hasCustomText ? cText : "";
-
-        const cBorder = normalizeHex(obj.customBorderColor, "");
-        root.hasCustomBorderColor = (obj.hasCustomBorderColor !== undefined ? Boolean(obj.hasCustomBorderColor) : cBorder !== "") && cBorder !== "";
-        root.customBorderColor = root.hasCustomBorderColor ? cBorder : "";
+        for (let i = 0; i < _customOverrideSlots.length; ++i) {
+            const s = _customOverrideSlots[i];
+            const cHex = normalizeHex(obj[s.prop], "");
+            root[s.flag] = (obj[s.flag] !== undefined ? Boolean(obj[s.flag]) : cHex !== "") && cHex !== "";
+            root[s.prop] = root[s.flag] ? cHex : "";
+        }
 
         root.manualShellGradientEnabled = Boolean(obj.shellGradientEnabled);
         const p2 = normalizeHex(obj.pillBg2, "");
@@ -1137,50 +1050,25 @@ Singleton {
             ? "Gradient"
             : "Solid";
 
+        const preset = presetMeta(root.activePreset) || root.presetCatalog[0];
         if (p2 === "" || (!root.manualShellGradientEnabled && obj.pillBg2 === undefined)) {
-            const p = presetMeta(root.activePreset) || root.presetCatalog[0];
-            const baseP = root.hasCustomPillBg ? hexToColor(root.customPillBg) : hexToColor(p.pillBg);
+            const baseP = root.hasCustomPillBg ? hexToColor(root.customPillBg) : hexToColor(preset.pillBg);
             root.manualPillBg2 = deriveHarmonyStop(baseP, 16, 0.055);
         }
         if (s2 === "" || (!root.manualSurfaceGradientEnabled && obj.surfaceBg2 === undefined)) {
-            const p = presetMeta(root.activePreset) || root.presetCatalog[0];
-            const baseS = root.hasCustomSurfaceBg ? hexToColor(root.customSurfaceBg) : hexToColor(p.surfaceBg);
+            const baseS = root.hasCustomSurfaceBg ? hexToColor(root.customSurfaceBg) : hexToColor(preset.surfaceBg);
             root.manualSurfaceBg2 = deriveHarmonyStop(baseS, 14, 0.05);
         }
 
         if (!(deferLiveIfWallpaper && root.wallpaperColorEnabled)) {
             rebuildPalette(false, false);
         } else {
-            _computeManualTargetPalette();
+            root.customPaletteActive = root.hasCustomPillBg || root.hasCustomSurfaceBg || root.hasCustomSurfaceRaised || root.hasCustomText || root.hasCustomBorderColor;
         }
 
         root._suppressColorSignal = prevSuppress;
         if (!root._suppressColorSignal) root.themeColorsChanged();
         return true;
-    }
-
-    function loadBundle(jsonStr) {
-        try {
-            const obj = JSON.parse(jsonStr);
-            if (!obj || typeof obj !== "object") return false;
-            const colors = obj.palette && obj.palette.colors ? obj.palette.colors : obj.colors;
-            if (Array.isArray(colors) && colors.length >= 2) {
-                setPaletteColor("pillBg", colors[0]);
-                setPaletteColor("text", colors[1]);
-                setPaletteColor("accent", colors[1]);
-                if (colors.length >= 3) {
-                    setPaletteColor("surfaceBg", colors[2]);
-                    setPaletteColor("surfaceRaised", colors[2]);
-                }
-            }
-            if (obj.palette && typeof obj.palette.islandRadius === "number") {
-                root.islandRadius = obj.palette.islandRadius;
-            }
-            return true;
-        } catch (e) {
-            console.warn("Theme.loadBundle failed:", e);
-            return false;
-        }
     }
 
     function buildPaishState(stateObj, compositor, profileName, cursorSvc, lockSvc) {
@@ -1265,16 +1153,5 @@ Singleton {
             // 9. v5 Wallpapers Toggle
             wallpapersDisabled: Boolean(root.wallpapersDisabled)
         };
-    }
-
-    function exportBundle() {
-        return JSON.stringify({
-            name: "Paithosh Custom",
-            version: "1.2",
-            palette: {
-                colors: [String(root.pillBg), String(root.text), String(root.surfaceBg)],
-                islandRadius: root.islandRadius
-            }
-        });
     }
 }

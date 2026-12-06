@@ -19,7 +19,6 @@ Item {
     property int fixedHeight: 0
     property int radius: 10
     property int fontSize: 12
-    property int fontWeight: Font.DemiBold
     property string fontFamily: Theme.fontSans
     property bool fillWidth: false
 
@@ -104,7 +103,7 @@ Item {
                 text: root.text
                 font.family: root.fontFamily
                 font.pixelSize: root.fontSize
-                font.weight: root.fontWeight
+                font.weight: Font.DemiBold
                 color: {
                     if (root.textColorOverride.a > 0) return root.textColorOverride;
                     if (root.danger && root.active) return "#ffffff";

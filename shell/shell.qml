@@ -233,7 +233,6 @@ ShellRoot {
             stateObj.settingsLoaded = true;
             stateObj.themeImportSeq += 1;
             Qt.callLater(function() {
-                CompositorService.setActiveThemePresetName(stateObj.compositorKeyForPreset(Theme.activePreset));
                 CompositorService.applyReduceMotion(Theme.reduceMotion);
                 stateObj.syncHyprThemeColors();
                 stateObj.refreshProfiles();
@@ -250,7 +249,6 @@ ShellRoot {
             stateObj.settingsLoaded = true;
             stateObj.themeImportSeq += 1;
             Qt.callLater(function() {
-                CompositorService.setActiveThemePresetName(stateObj.compositorKeyForPreset(Theme.activePreset));
                 CompositorService.applyReduceMotion(Theme.reduceMotion);
                 stateObj.syncHyprThemeColors();
                 stateObj.refreshProfiles();
@@ -954,6 +952,7 @@ ShellRoot {
         }
 
         property var activeScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        property string clockText: Qt.formatTime(new Date(), "hh:mm")
         property string openPopover: "" // "" | "launcher" | "dashboard" | "search" | "overview"
         property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
         property string detachedApp: "" // "" | "settings" | "files" | "software" | "picker" | <moduleId>
@@ -1026,6 +1025,7 @@ ShellRoot {
                 detachedApp = "";
                 modalOverlayLoader.active = false;
                 detachedAppLoader.active = false;
+                lockScreenLoader.active = false;
             }
         }
         function syncBlatantOptWatcher() {
@@ -1304,7 +1304,6 @@ ShellRoot {
             if (typeof d.reserveIslandSpace === "boolean") reserveIslandSpace = d.reserveIslandSpace;
             activeBorderHighlight = d.activeBorderHighlight;
 
-            CompositorService.setActiveThemePresetName(compositorKeyForPreset(d.presetName));
             CompositorService.setGapsAndBorder(d.gapsIn, d.gapsOut, d.borderSize);
             CompositorService.setLayout(d.layoutName);
             CompositorService.setDecoration(d.cornerRounding, d.shadowEnabled, d.inactiveOpacity);
@@ -2535,6 +2534,14 @@ ShellRoot {
     }
 
     // Multi-Monitor Dynamic Island Instances
+    Timer {
+        interval: 15000
+        running: !stateObj.blatantUiSuspended
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: stateObj.clockText = Qt.formatTime(new Date(), "hh:mm")
+    }
+
     Variants {
         model: stateObj.blatantUiSuspended ? [] : Quickshell.screens
         DynamicIsland {
@@ -2966,14 +2973,6 @@ ShellRoot {
             CompositorService.previewTitle = title;
         }
 
-        function togglePreviewMedia(): void {
-            MediaService.togglePreviewMedia();
-        }
-
-        function togglePreviewNotif(): void {
-            NotificationService.togglePreviewNotif();
-        }
-
         function applyState(stateName: string): void {
             stateObj.closePopovers();
             stateObj.osdOpen = false;
@@ -3012,10 +3011,6 @@ ShellRoot {
 
         function sessionAction(action: string): void {
             stateObj.requestSessionAction(action, false);
-        }
-
-        function previewSessionTransition(action: string): void {
-            stateObj.requestSessionAction(action !== "" ? action : "shutdown", true);
         }
     }
 

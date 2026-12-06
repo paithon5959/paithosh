@@ -57,28 +57,15 @@ PanelWindow {
         item: root.popoverActive ? fullScreenMask : (root.toastActive ? cardBox : emptyMask)
     }
 
-    property bool _loadedLauncher: false
-    property bool _loadedClipboard: false
-    property bool _loadedDashboard: false
-    property bool _loadedSearch: false
-    property bool _loadedOverview: false
-
     Connections {
         target: root.shellState
         function onOpenPopoverChanged() {
             const p = root.shellState.openPopover;
             if (p === "launcher") {
-                root._loadedLauncher = true;
                 Qt.callLater(function() { if (launcherLoader.item) launcherLoader.item.resetAndFocus(); });
             } else if (p === "clipboard") {
-                root._loadedClipboard = true;
                 Qt.callLater(function() { if (clipboardLoader.item) clipboardLoader.item.resetAndFocus(); });
-            } else if (p === "dashboard") {
-                root._loadedDashboard = true;
-            } else if (p === "search") {
-                root._loadedSearch = true;
             } else if (p === "overview") {
-                root._loadedOverview = true;
                 Qt.callLater(function() { if (overviewLoader.item) overviewLoader.item.resetAndFocus(); });
             }
             if (p !== "" && p !== "search" && p !== "overview") {
@@ -138,7 +125,7 @@ PanelWindow {
             if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitWidth : 420) + 32;
             if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitWidth : 520) + 32;
             if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitWidth : 760) + 32;
-            if (root.displayMode === "toast") return toastView.implicitWidth + 40;
+            if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitWidth : 300) + 40;
             return 420;
         }
         height: {
@@ -147,7 +134,7 @@ PanelWindow {
             if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitHeight : 460) + 32;
             if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitHeight : 360) + 32;
             if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitHeight : 420) + 32;
-            if (root.displayMode === "toast") return toastView.implicitHeight + 32;
+            if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitHeight : 52) + 32;
             return 200;
         }
         radius: root.displayMode === "toast" ? 22 : 26
@@ -157,6 +144,9 @@ PanelWindow {
         clip: true
         opacity: root.showCard ? 1.0 : 0.0
         visible: opacity > 0.01
+        onVisibleChanged: {
+            if (!visible && !root.showCard) root.displayMode = "";
+        }
         scale: Theme.reduceMotion ? 1.0 : (root.showCard ? 1.0 : 0.94)
         transformOrigin: root.isBottom ? Item.Bottom : Item.Top
 
@@ -202,92 +192,40 @@ PanelWindow {
             onClicked: function(mouse) { mouse.accepted = true; }
         }
 
-        Loader {
-            id: launcherLoader
+        component PopoverSlot: Loader {
+            required property string mode
+            required property string qmlSource
+            property bool focusOnLoad: false
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 16
-            active: root._loadedLauncher || root.activeMode === "launcher"
-            visible: root.displayMode === "launcher"
+            active: root.activeMode === mode || (root.displayMode === mode && cardBox.opacity > 0.01)
+            visible: root.displayMode === mode
             function ensureSource() {
-                if (active && source.toString() === "") setSource("LauncherView.qml", { shellState: root.shellState });
+                if (active && source.toString() === "") setSource(qmlSource, { shellState: root.shellState });
             }
             Component.onCompleted: ensureSource()
             onActiveChanged: ensureSource()
             onLoaded: {
-                if (root.activeMode === "launcher" && item) item.resetAndFocus();
+                if (focusOnLoad && root.activeMode === mode && item) item.resetAndFocus();
             }
         }
+
+        PopoverSlot { id: launcherLoader; mode: "launcher"; qmlSource: "LauncherView.qml"; focusOnLoad: true }
+        PopoverSlot { id: clipboardLoader; mode: "clipboard"; qmlSource: "ClipboardView.qml"; focusOnLoad: true }
+        PopoverSlot { id: dashboardLoader; mode: "dashboard"; qmlSource: "DashboardView.qml" }
+        PopoverSlot { id: searchResultsLoader; mode: "search"; qmlSource: "SearchResultsView.qml" }
+        PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true }
 
         Loader {
-            id: clipboardLoader
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: 16
-            active: root._loadedClipboard || root.activeMode === "clipboard"
-            visible: root.displayMode === "clipboard"
-            function ensureSource() {
-                if (active && source.toString() === "") setSource("ClipboardView.qml", { shellState: root.shellState });
-            }
-            Component.onCompleted: ensureSource()
-            onActiveChanged: ensureSource()
-            onLoaded: {
-                if (root.activeMode === "clipboard" && item) item.resetAndFocus();
-            }
-        }
-
-        Loader {
-            id: dashboardLoader
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: 16
-            active: root._loadedDashboard || root.activeMode === "dashboard"
-            visible: root.displayMode === "dashboard"
-            function ensureSource() {
-                if (active && source.toString() === "") setSource("DashboardView.qml", { shellState: root.shellState });
-            }
-            Component.onCompleted: ensureSource()
-            onActiveChanged: ensureSource()
-        }
-
-        Loader {
-            id: searchResultsLoader
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: 16
-            active: root._loadedSearch || root.activeMode === "search"
-            visible: root.displayMode === "search"
-            function ensureSource() {
-                if (active && source.toString() === "") setSource("SearchResultsView.qml", { shellState: root.shellState });
-            }
-            Component.onCompleted: ensureSource()
-            onActiveChanged: ensureSource()
-        }
-
-        Loader {
-            id: overviewLoader
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: 16
-            active: root._loadedOverview || root.activeMode === "overview"
-            visible: root.displayMode === "overview"
-            function ensureSource() {
-                if (active && source.toString() === "") setSource("WorkspaceOverview.qml", { shellState: root.shellState });
-            }
-            Component.onCompleted: ensureSource()
-            onActiveChanged: ensureSource()
-            onLoaded: {
-                if (root.activeMode === "overview" && item) item.resetAndFocus();
-            }
-        }
-
-        NotificationToast {
-            id: toastView
+            id: toastLoader
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.leftMargin: 20
             anchors.topMargin: 16
+            active: root.activeMode === "toast" || (root.displayMode === "toast" && cardBox.opacity > 0.01)
             visible: root.displayMode === "toast"
+            source: active ? "NotificationToast.qml" : ""
         }
     }
 }

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import ".."
@@ -15,7 +14,6 @@ Item {
 
     property var portalSources: []
     property int selectedIdx: 0
-    property bool shareAudio: true
     property bool submitted: false
 
     Component.onCompleted: refreshSources()
@@ -74,43 +72,6 @@ Item {
         return wins;
     }
 
-    function resolveCaptureSource(src) {
-        if (!src) return null;
-        if (src.kind === "screen") {
-            for (let i = 0; i < Quickshell.screens.length; i++) {
-                if (Quickshell.screens[i].name === src.id) return Quickshell.screens[i];
-            }
-            return null;
-        }
-        if (src.kind === "window") {
-            if (Hyprland.toplevels && Hyprland.toplevels.values) {
-                const vals = Hyprland.toplevels.values;
-                for (let i = 0; i < vals.length; i++) {
-                    const tl = vals[i];
-                    if (!tl || !tl.wayland) continue;
-                    const ipc = tl.lastIpcObject;
-                    if (src.title && tl.title === src.title && (!src.cls || (ipc && ipc.class === src.cls))) {
-                        return tl.wayland;
-                    }
-                }
-                for (let i = 0; i < vals.length; i++) {
-                    const tl = vals[i];
-                    if (tl && tl.wayland && src.title && tl.title === src.title) {
-                        return tl.wayland;
-                    }
-                }
-            }
-            if (ToplevelManager.toplevels && ToplevelManager.toplevels.values) {
-                const tvals = ToplevelManager.toplevels.values;
-                for (let i = 0; i < tvals.length; i++) {
-                    const tl = tvals[i];
-                    if (tl && src.title && tl.title === src.title) return tl;
-                }
-            }
-        }
-        return null;
-    }
-
     function refreshSources() {
         selectedIdx = 0;
         submitted = false;
@@ -131,7 +92,7 @@ Item {
         submitted = true;
         shellState.portalResultPath = "";
         shellState.portalWindowsPath = "";
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "_", value, path]);
+        FileService.writeTextLine(path, value);
     }
 
     function submitSelection() {
@@ -297,7 +258,7 @@ Item {
                                     id: previewView
                                     anchors.fill: parent
                                     anchors.margins: 1
-                                    captureSource: root.resolveCaptureSource(modelData)
+                                    captureSource: CompositorService.resolveCaptureSource(modelData)
                                     live: !Theme.reduceMotion
                                     visible: captureSource !== null && hasContent
                                 }
@@ -356,48 +317,7 @@ Item {
             Layout.fillWidth: true
             spacing: 10
 
-            Rectangle {
-                Layout.fillWidth: true
-                height: 36
-                radius: 10
-                color: Qt.rgba(1, 1, 1, 0.06)
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 10
-
-                    Rectangle {
-                        width: 16
-                        height: 16
-                        radius: 4
-                        color: root.shareAudio ? Theme.accent : "transparent"
-                        border.width: 1.5
-                        border.color: root.shareAudio ? Theme.accent : Qt.rgba(1, 1, 1, 0.4)
-                        Text {
-                            anchors.centerIn: parent
-                            visible: root.shareAudio
-                            text: "✓"
-                            color: "#000000"
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
-                        }
-                    }
-                    Text {
-                        text: "Share system audio via PipeWire"
-                        color: Theme.text
-                        font.pixelSize: 12
-                        Layout.fillWidth: true
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.shareAudio = !root.shareAudio
-                }
-            }
+            Item { Layout.fillWidth: true }
 
             PillButton {
                 text: "Cancel"

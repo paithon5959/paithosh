@@ -11,7 +11,6 @@ Singleton {
     property var _pending: ({})
     property var _channelLatest: ({})
     property var _bootQueue: ({})
-    property bool daemonActive: false
 
     Component.onCompleted: _ensureDaemon()
 
@@ -71,7 +70,6 @@ Singleton {
         stdinEnabled: true
         command: BackendService.cmd("search", ["daemon"])
         onRunningChanged: {
-            root.daemonActive = running;
             if (running) flushTimer.restart();
         }
         stdout: SplitParser {
@@ -94,7 +92,6 @@ Singleton {
             }
         }
         onExited: {
-            root.daemonActive = false;
             if (BackendService.ready && BackendService.available) {
                 restartTimer.restart();
             }

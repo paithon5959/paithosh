@@ -9,7 +9,6 @@ Singleton {
     property int cpuPct: 0
     property int ramPct: 0
     property int gpuPct: 0
-    property int gpuTempC: 0
     property string gpuDetail: ""
     property int cpuTempC: 0
     property int cpuThreadCount: 1
@@ -17,8 +16,6 @@ Singleton {
     property bool ramHistorySeeded: false
     property bool gpuHistorySeeded: false
 
-    property real netDownBps: 0
-    property real netUpBps: 0
     property string netDownText: "0 B/s"
     property string netUpText: "0 B/s"
     property real _lastNetRx: -1
@@ -53,7 +50,6 @@ Singleton {
     property string shellName: "zsh"
     property string cpuModel: "Processor"
     property string cpuCores: ""
-    property string ramTotalGb: "-- GB"
     property string gpuName: "Integrated Graphics"
     property string storageTotal: "-- GB"
     property string storageDetail: ""
@@ -152,6 +148,56 @@ Singleton {
         return copy;
     }
 
+    function _recordHistory(histProp, seededProp, val) {
+        if (!root[seededProp]) {
+            root[histProp] = [val, val];
+            root[seededProp] = true;
+        } else {
+            root[histProp] = pushPoint(root[histProp], val);
+        }
+    }
+
+    function _parseTempOutput(txt) {
+        const rawT = parseInt((txt || "").trim(), 10);
+        if (!isNaN(rawT) && rawT > 0) {
+            root.cpuTempC = rawT > 1000 ? Math.round(rawT / 1000) : rawT;
+        }
+    }
+
+    readonly property string _tempCmd:
+        "t=''; " +
+        "for h in /sys/class/hwmon/hwmon*; do " +
+        "  n=$(cat \"$h/name\" 2>/dev/null); " +
+        "  case \"$n\" in coretemp|k10temp|zenpower|cpu_thermal|soc_thermal) " +
+        "    v=$(cat \"$h/temp1_input\" 2>/dev/null); " +
+        "    if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi ;; " +
+        "  esac; " +
+        "done; " +
+        "if [ -z \"$t\" ]; then " +
+        "  for z in /sys/class/thermal/thermal_zone*; do " +
+        "    ty=$(cat \"$z/type\" 2>/dev/null); " +
+        "    case \"$ty\" in x86_pkg_temp|Tctl|Tdie|*cpu*|*CPU*|*soc*|*core*) " +
+        "      v=$(cat \"$z/temp\" 2>/dev/null); " +
+        "      if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi ;; " +
+        "    esac; " +
+        "  done; " +
+        "fi; " +
+        "if [ -z \"$t\" ]; then " +
+        "  for z in /sys/class/thermal/thermal_zone*; do " +
+        "    v=$(cat \"$z/temp\" 2>/dev/null); " +
+        "    if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi; " +
+        "  done; " +
+        "fi; " +
+        "[ -n \"$t\" ] && printf '%s\\n' \"$t\" || true"
+
+    Process {
+        id: tempProc
+        command: ["sh", "-c", root._tempCmd]
+        stdout: StdioCollector {
+            onStreamFinished: root._parseTempOutput(text)
+        }
+    }
+
     Process {
         id: statsProc
         command: [
@@ -159,31 +205,7 @@ Singleton {
             "head -n1 /proc/stat; " +
             "grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo; " +
             "cat /proc/uptime; " +
-            "printf 'NPROC=%s\\n' \"$(nproc 2>/dev/null || echo 1)\"; " +
-            "t=''; " +
-            "for h in /sys/class/hwmon/hwmon*; do " +
-            "  n=$(cat \"$h/name\" 2>/dev/null); " +
-            "  case \"$n\" in coretemp|k10temp|zenpower|cpu_thermal|soc_thermal) " +
-            "    v=$(cat \"$h/temp1_input\" 2>/dev/null); " +
-            "    if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi ;; " +
-            "  esac; " +
-            "done; " +
-            "if [ -z \"$t\" ]; then " +
-            "  for z in /sys/class/thermal/thermal_zone*; do " +
-            "    ty=$(cat \"$z/type\" 2>/dev/null); " +
-            "    case \"$ty\" in x86_pkg_temp|Tctl|Tdie|*cpu*|*CPU*|*soc*|*core*) " +
-            "      v=$(cat \"$z/temp\" 2>/dev/null); " +
-            "      if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi ;; " +
-            "    esac; " +
-            "  done; " +
-            "fi; " +
-            "if [ -z \"$t\" ]; then " +
-            "  for z in /sys/class/thermal/thermal_zone*; do " +
-            "    v=$(cat \"$z/temp\" 2>/dev/null); " +
-            "    if [ -n \"$v\" ] && [ \"$v\" -gt 0 ] 2>/dev/null; then t=\"$v\"; break; fi; " +
-            "  done; " +
-            "fi; " +
-            "[ -n \"$t\" ] && printf 'TEMP=%s\\n' \"$t\"; " +
+            "t=$(" + root._tempCmd + "); [ -n \"$t\" ] && printf 'TEMP=%s\\n' \"$t\"; " +
             "awk -F'[: ]+' 'NR>2 && $1!=\"\" && $1!=\"lo\" {rx+=$2; tx+=$10} END {printf \"NET=%s %s\\n\", rx+0, tx+0}' /proc/net/dev 2>/dev/null; " +
             "if command -v nvidia-smi >/dev/null 2>&1; then " +
             "  nv=$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1); " +
@@ -227,12 +249,7 @@ Singleton {
                             const dIdle = idle - root.lastIdle;
                             const pct = Math.max(0, Math.min(100, Math.round(((dTotal - dIdle) / dTotal) * 100)));
                             root.cpuPct = pct;
-                            if (!root.cpuHistorySeeded) {
-                                root.cpuHistory = [pct, pct];
-                                root.cpuHistorySeeded = true;
-                            } else {
-                                root.cpuHistory = root.pushPoint(root.cpuHistory, pct);
-                            }
+                            root._recordHistory("cpuHistory", "cpuHistorySeeded", pct);
                         }
                         root.lastIdle = idle;
                         root.lastTotal = total;
@@ -244,14 +261,8 @@ Singleton {
                         swapTotal = parseInt(line.split(/\s+/)[1], 10) || 0;
                     } else if (line.startsWith("SwapFree:")) {
                         swapFree = parseInt(line.split(/\s+/)[1], 10) || 0;
-                    } else if (line.startsWith("NPROC=")) {
-                        const np = parseInt(line.slice(6), 10);
-                        if (np > 0) root.cpuThreadCount = np;
                     } else if (line.startsWith("TEMP=")) {
-                        const rawT = parseInt(line.slice(5), 10);
-                        if (!isNaN(rawT) && rawT > 0) {
-                            root.cpuTempC = rawT > 1000 ? Math.round(rawT / 1000) : rawT;
-                        }
+                        root._parseTempOutput(line.slice(5));
                     } else if (line.startsWith("NET=")) {
                         const parts = line.slice(4).trim().split(/\s+/);
                         const rx = parseFloat(parts[0]);
@@ -262,8 +273,6 @@ Singleton {
                                 const dt = Math.max(0.2, (nowMs - root._lastNetMs) / 1000.0);
                                 const dRx = Math.max(0, rx - root._lastNetRx) / dt;
                                 const dTx = Math.max(0, tx - root._lastNetTx) / dt;
-                                root.netDownBps = dRx;
-                                root.netUpBps = dTx;
                                 root.netDownText = root.formatNetRate(dRx);
                                 root.netUpText = root.formatNetRate(dTx);
                                 root.netDownRawHistory = root.pushPoint(root.netDownRawHistory, dRx);
@@ -279,25 +288,13 @@ Singleton {
                         const util = Math.max(0, Math.min(100, Math.round(p[0] || 0)));
                         root.gpuPct = util;
                         if (p[2] > 0) root.gpuDetail = (p[1] / 1024).toFixed(1) + "/" + (p[2] / 1024).toFixed(0) + "G";
-                        if (p[3] > 0) root.gpuTempC = Math.round(p[3]);
-                        if (!root.gpuHistorySeeded) {
-                            root.gpuHistory = [util, util];
-                            root.gpuHistorySeeded = true;
-                        } else {
-                            root.gpuHistory = root.pushPoint(root.gpuHistory, util);
-                        }
+                        root._recordHistory("gpuHistory", "gpuHistorySeeded", util);
                     } else if (line.startsWith("GPU_AMD=")) {
                         const p = line.slice(8).split(",").map(s => parseFloat(s.trim()));
                         const util = Math.max(0, Math.min(100, Math.round(p[0] || 0)));
                         root.gpuPct = util;
                         if (p[2] > 0) root.gpuDetail = (p[1] / 1073741824).toFixed(1) + "/" + (p[2] / 1073741824).toFixed(0) + "G";
-                        if (p[3] > 0) root.gpuTempC = p[3] > 1000 ? Math.round(p[3] / 1000) : Math.round(p[3]);
-                        if (!root.gpuHistorySeeded) {
-                            root.gpuHistory = [util, util];
-                            root.gpuHistorySeeded = true;
-                        } else {
-                            root.gpuHistory = root.pushPoint(root.gpuHistory, util);
-                        }
+                        root._recordHistory("gpuHistory", "gpuHistorySeeded", util);
                     } else if (line.startsWith("GPU_INTEL=")) {
                         const p = line.slice(10).split(",").map(s => parseFloat(s.trim()));
                         const act = p[0] || 0;
@@ -305,12 +302,7 @@ Singleton {
                         const util = Math.max(0, Math.min(100, Math.round((act / maxF) * 100)));
                         root.gpuPct = util;
                         root.gpuDetail = Math.round(act) + "/" + Math.round(maxF) + " MHz";
-                        if (!root.gpuHistorySeeded) {
-                            root.gpuHistory = [util, util];
-                            root.gpuHistorySeeded = true;
-                        } else {
-                            root.gpuHistory = root.pushPoint(root.gpuHistory, util);
-                        }
+                        root._recordHistory("gpuHistory", "gpuHistorySeeded", util);
                     } else if (/^\d+\.\d+\s+\d+\.\d+$/.test(line)) {
                         const secs = Math.floor(parseFloat(line.split(/\s+/)[0]));
                         const d = Math.floor(secs / 86400);
@@ -324,13 +316,7 @@ Singleton {
                     const totGb = memTotal / (1024 * 1024);
                     const pct = Math.max(0, Math.min(100, Math.round(((memTotal - memAvail) / memTotal) * 100)));
                     root.ramPct = pct;
-                    if (!root.ramHistorySeeded) {
-                        root.ramHistory = [pct, pct];
-                        root.ramHistorySeeded = true;
-                    } else {
-                        root.ramHistory = root.pushPoint(root.ramHistory, pct);
-                    }
-                    root.ramTotalGb = totGb.toFixed(0) + " GB RAM";
+                    root._recordHistory("ramHistory", "ramHistorySeeded", pct);
                     root.memDetail = usedGb.toFixed(1) + " / " + totGb.toFixed(0) + " GB";
                     root.memSummary = "Mem: " + root.memDetail;
                 }
@@ -510,6 +496,8 @@ Singleton {
                 }
                 if (cores && threads) root.cpuCores = cores + " Cores / " + threads + " Threads";
                 else if (threads) root.cpuCores = threads + " Threads";
+                const np = parseInt(threads, 10);
+                if (np > 0) root.cpuThreadCount = np;
             }
         }
     }
@@ -521,15 +509,20 @@ Singleton {
 
     Timer {
         interval: 3000
-        running: true
+        running: root.monitorActive
         repeat: true
         onTriggered: {
             statsProc.running = true;
-            if (root.monitorActive) {
-                psProc.running = true;
-                appsProc.running = true;
-            }
+            psProc.running = true;
+            appsProc.running = true;
         }
+    }
+
+    Timer {
+        interval: 10000
+        running: !root.monitorActive
+        repeat: true
+        onTriggered: tempProc.running = true
     }
 
     Timer {

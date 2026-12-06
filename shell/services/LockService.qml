@@ -64,9 +64,6 @@ Singleton {
         }
 
         onError: (err) => {
-            pamWatchdogTimer.stop();
-            root._pendingPassword = "";
-            root.authenticating = false;
             root._handleAuthFailure();
         }
     }
@@ -125,8 +122,6 @@ Singleton {
         repeat: false
         onTriggered: {
             if (pam.active) pam.abort();
-            root._pendingPassword = "";
-            root.authenticating = false;
             root._handleAuthFailure();
         }
     }
@@ -188,14 +183,14 @@ Singleton {
         }
 
         if (!pam.start()) {
-            pamWatchdogTimer.stop();
-            root.authenticating = false;
-            root._pendingPassword = "";
             root._handleAuthFailure();
         }
     }
 
     function _handleAuthFailure() {
+        pamWatchdogTimer.stop();
+        root._pendingPassword = "";
+        root.authenticating = false;
         root.isError = true;
         if (!root.silentMode && root.sfxEnabled) {
             SoundService.playLockError();

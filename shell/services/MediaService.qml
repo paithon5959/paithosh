@@ -18,8 +18,6 @@ Singleton {
         return list[0] || null;
     }
 
-    readonly property var player: mprisPlayer
-
     readonly property var moduleProvider: {
         void ModuleApi.mediaRevision;
         return ModuleApi.activeMediaProvider;

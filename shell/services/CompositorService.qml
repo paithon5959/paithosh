@@ -9,16 +9,15 @@ Singleton {
     id: root
 
     readonly property bool isHyprland: (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") !== ""
+    readonly property string _hyprCfgScript: Quickshell.shellDir + "/scripts/paithosh-hypr-cfg.py"
 
     // Preview/fallback properties used when running on KDE Wayland before Hyprland switch
     property int previewWs: 1
     property string previewTitle: ""
-    property bool previewFullscreen: false
     property string previewMonitorMode: "extend-right"
     property var monitorDetails: []
 
     // Hyprland Visual, Layout, Animations & Blur config state (synced with ~/.config/hypr/config/)
-    property string activeThemePreset: "oled"
     property bool animationsEnabled: true
     property int springStiffness: 260
     property int springDamping: 23
@@ -68,8 +67,8 @@ Singleton {
     }
 
     Component.onCompleted: {
-        hyprVisualCfgReadProc.running = true;
         if (isHyprland) {
+            hyprVisualCfgReadProc.running = true;
             refreshMonitorDetails();
             refreshOverviewData();
         }
@@ -94,7 +93,6 @@ Singleton {
     }
 
     function isFullscreenFor(screen) {
-        if (previewFullscreen) return true;
         if (isHyprland && screen) {
             const mon = Hyprland.monitorFor(screen);
             if (mon && mon.activeWorkspace && mon.activeWorkspace.hasFullscreen) return true;
@@ -256,12 +254,38 @@ Singleton {
         }
     }
 
+    function _normAddr(address) {
+        const safe = String(address || "").replace(/[^0-9a-fA-Fx]/g, "");
+        if (safe === "") return "";
+        return safe.indexOf("0x") === 0 ? safe : ("0x" + safe);
+    }
+
+    function resolveCaptureSource(item) {
+        if (!item) return null;
+        if (item.kind === "screen") {
+            const screens = Quickshell.screens || [];
+            for (let i = 0; i < screens.length; ++i) {
+                if (screens[i].name === item.screenName) return screens[i];
+            }
+            return null;
+        }
+        if (item.kind === "window" && isHyprland && Hyprland.toplevels && Hyprland.toplevels.values) {
+            const tls = Hyprland.toplevels.values;
+            const target = String(item.address || "").toLowerCase();
+            for (let j = 0; j < tls.length; ++j) {
+                const tl = tls[j];
+                if (!tl) continue;
+                const addr = String(tl.address || (tl.lastIpcObject && tl.lastIpcObject.address) || "").toLowerCase();
+                if (addr === target || addr === ("0x" + target) || ("0x" + addr) === target) return tl;
+            }
+        }
+        return null;
+    }
+
     function focusWindow(address) {
-        if (!isHyprland || !address || address === "") return;
-        const safeAddr = String(address).replace(/[^0-9a-fA-Fx]/g, "");
-        if (safeAddr === "") return;
-        const normAddr = safeAddr.indexOf("0x") === 0 ? safeAddr : ("0x" + safeAddr);
-        Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + normAddr + "' })");
+        if (!isHyprland) return;
+        const normAddr = _normAddr(address);
+        if (normAddr !== "") Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + normAddr + "' })");
     }
 
     function focusWindowByApp(appName, desktopEntry, summary) {
@@ -315,11 +339,9 @@ Singleton {
     }
 
     function closeWindow(address) {
-        if (!isHyprland || !address || address === "") return;
-        const safeAddr = String(address).replace(/[^0-9a-fA-Fx]/g, "");
-        if (safeAddr === "") return;
-        const normAddr = safeAddr.indexOf("0x") === 0 ? safeAddr : ("0x" + safeAddr);
-        Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + normAddr + "' })");
+        if (!isHyprland) return;
+        const normAddr = _normAddr(address);
+        if (normAddr !== "") Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + normAddr + "' })");
     }
 
     function workspaceOverviewModel() {
@@ -463,17 +485,15 @@ Singleton {
         if (mons.length < 2) return;
         const primary = mons[0].name;
         const ext = mons[1].name;
-        if (mode === "extend-right") {
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", primary + ",preferred,0x0,1"]);
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", ext + ",preferred,auto-right,1"]);
-        } else if (mode === "extend-left") {
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", ext + ",preferred,0x0,1"]);
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", primary + ",preferred,auto-right,1"]);
-        } else if (mode === "mirror") {
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", ext + ",preferred,auto,1,mirror," + primary]);
-        } else if (mode === "ext-only") {
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", primary + ",disable"]);
-            Quickshell.execDetached(["hyprctl", "keyword", "monitor", ext + ",preferred,0x0,1"]);
+        const rules = {
+            "extend-right": [primary + ",preferred,0x0,1", ext + ",preferred,auto-right,1"],
+            "extend-left": [ext + ",preferred,0x0,1", primary + ",preferred,auto-right,1"],
+            "mirror": [ext + ",preferred,auto,1,mirror," + primary],
+            "ext-only": [primary + ",disable", ext + ",preferred,0x0,1"]
+        };
+        const list = rules[mode];
+        if (list) {
+            Quickshell.execDetached(["hyprctl", "--batch", list.map(r => "keyword monitor " + r).join(" ; ")]);
         }
     }
 
@@ -491,86 +511,13 @@ Singleton {
         }
         const monitorRule = output + "," + mode + "," + pos + "," + scale + ",transform," + transform;
         Quickshell.execDetached(["hyprctl", "keyword", "monitor", monitorRule]);
-
-        const pyScript = `
-import os, re, sys
-out, mode, pos, scale, tr = sys.argv[1:6]
-cfg_path = os.path.expanduser("~/.config/hypr/config/monitors.lua")
-if not os.path.exists(cfg_path):
-    sys.exit(0)
-with open(cfg_path, "r", encoding="utf-8") as f:
-    text = f.read()
-
-pattern = re.compile(r'(hl\\.monitor\\(\\{[^}]*?output\\s*=\\s*"' + re.escape(out) + r'"[^}]*?\\}\\))', re.DOTALL)
-new_block = (
-    'hl.monitor({\\n'
-    f'    output    = "{out}",\\n'
-    f'    mode      = "{mode}",\\n'
-    f'    position  = "{pos}",\\n'
-    f'    scale     = {scale},\\n'
-    f'    transform = {tr},\\n'
-    '})'
-)
-if pattern.search(text):
-    text = pattern.sub(new_block, text, count=1)
-else:
-    text = text.rstrip() + "\\n\\n" + new_block + "\\n"
-with open(cfg_path, "w", encoding="utf-8") as f:
-    f.write(text)
-`;
-        Quickshell.execDetached(["python3", "-c", pyScript, output, mode, pos, String(scale), String(transform)]);
+        Quickshell.execDetached(["python3", root._hyprCfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
         refreshDelayTimer.restart();
-    }
-
-    function setPreviewState(title, ws, fullscreen) {
-        previewTitle = title;
-        if (ws > 0) previewWs = ws;
-        previewFullscreen = fullscreen;
     }
 
     Process {
         id: hyprVisualCfgReadProc
-        command: ["python3", "-c", `
-import os, re, json
-res = {}
-anim_path = os.path.expanduser("~/.config/hypr/config/animations.lua")
-if os.path.exists(anim_path):
-    txt = open(anim_path, encoding="utf-8").read()
-    m = re.search(r"animations\\s*=\\s*\\{[^}]*?enabled\\s*=\\s*(true|false)", txt, re.DOTALL)
-    if m: res["animationsEnabled"] = (m.group(1) == "true")
-    ms = re.search(r'hl\\.curve\\("paithoshSpring"[^)]*?stiffness\\s*=\\s*(\\d+)[^)]*?damping\\s*=\\s*(\\d+)', txt, re.DOTALL)
-    if ms:
-        res["springStiffness"] = int(ms.group(1))
-        res["springDamping"] = int(ms.group(2))
-app_path = os.path.expanduser("~/.config/hypr/config/appearance.lua")
-if os.path.exists(app_path):
-    txt = open(app_path, encoding="utf-8").read()
-    for key, pat, cast in [
-        ("gapsIn", r"gaps_in\s*=\s*(\d+)", int),
-        ("gapsOut", r"gaps_out\s*=\s*(\d+)", int),
-        ("borderSize", r"border_size\s*=\s*(\d+)", int),
-        ("cornerRounding", r"rounding\s*=\s*(\d+)", int),
-        ("inactiveOpacity", r"inactive_opacity\s*=\s*([0-9.]+)", float),
-    ]:
-        m = re.search(pat, txt)
-        if m: res[key] = cast(m.group(1))
-    ml = re.search(r'layout\s*=\s*"([^"]+)"', txt)
-    if ml: res["layoutName"] = ml.group(1)
-    msh = re.search(r"shadow\s*=\s*\{[^}]*?enabled\s*=\s*(true|false)", txt, re.DOTALL)
-    if msh: res["shadowEnabled"] = (msh.group(1) == "true")
-    mb = re.search(r"blur\s*=\s*\{([^}]*)\}", txt, re.DOTALL)
-    if mb:
-        blk = mb.group(1)
-        me = re.search(r"enabled\s*=\s*(true|false)", blk)
-        msz = re.search(r"size\s*=\s*(\d+)", blk)
-        mp = re.search(r"passes\s*=\s*(\d+)", blk)
-        mv = re.search(r"vibrancy\s*=\s*([0-9.]+)", blk)
-        if me: res["blurEnabled"] = (me.group(1) == "true")
-        if msz: res["blurSize"] = int(msz.group(1))
-        if mp: res["blurPasses"] = int(mp.group(1))
-        if mv: res["blurVibrancy"] = float(mv.group(1))
-print(json.dumps(res))
-`]
+        command: ["python3", root._hyprCfgScript, "read-visual"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -597,9 +544,7 @@ print(json.dumps(res))
     property bool _dirtyAppearance: false
     property bool _dirtyAnimations: false
     property bool _dirtyColors: false
-    property bool _pendingReload: false
     property bool _flushAgain: false
-    property bool _writerNeedsReload: false
     property var _pendingThemeColors: null
 
     Timer {
@@ -622,105 +567,12 @@ print(json.dumps(res))
         onTriggered: root._flushHyprConfig()
     }
 
-    readonly property string _hyprWriterPy: `
-import fcntl, json, os, re, sys
-
-cfg = json.loads(sys.argv[1])
-lock_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-lock_path = os.path.join(lock_dir, f"paithosh-hypr-cfg-{os.getuid()}.lock")
-with open(lock_path, "w") as lf:
-    fcntl.flock(lf, fcntl.LOCK_EX)
-
-    staged = []
-
-    def stage_update(path, updater):
-        if not os.path.exists(path):
-            return
-        with open(path, "r", encoding="utf-8") as f:
-            txt = f.read()
-        if not txt.strip():
-            return
-        new_txt = updater(txt)
-        if not new_txt or not new_txt.strip() or new_txt == txt:
-            return
-        tmp = f"{path}.tmp.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(new_txt)
-            f.flush()
-            os.fsync(f.fileno())
-        staged.append((tmp, path))
-
-    if cfg.get("animations"):
-        def update_animations(txt):
-            an_en = "true" if cfg["animationsEnabled"] else "false"
-            txt = re.sub(r"(animations\\s*=\\s*\\{[^}]*?enabled\\s*=\\s*)(true|false)", r"\\g<1>" + an_en, txt, count=1, flags=re.DOTALL)
-            new_line = f'hl.curve("paithoshSpring", {{ type = "spring", mass = 1, stiffness = {cfg["springStiffness"]}, damping = {cfg["springDamping"]} }})'
-            txt = re.sub(r'hl\\.curve\\("paithoshSpring",\\s*\\{[^}]*\\}\\)', new_line, txt, count=1)
-            return txt
-
-        stage_update(os.path.expanduser("~/.config/hypr/config/animations.lua"), update_animations)
-
-    if cfg.get("colors") and cfg.get("themeColors"):
-        tc = cfg["themeColors"]
-        def update_colors(txt):
-            for key in ("pill_bg", "surface_bg", "surface_raised", "text", "text_sub", "text_muted", "border_active_a", "border_active_b", "border_inactive"):
-                val = tc.get(key)
-                if val:
-                    txt = re.sub(
-                        rf'(\\b{key}\\s*=\\s*)"[^"]*"',
-                        lambda m, v=val: m.group(1) + f'"{v}"',
-                        txt,
-                        count=1,
-                    )
-            return txt
-
-        stage_update(os.path.expanduser("~/.config/hypr/theme/colors.lua"), update_colors)
-
-    if cfg.get("appearance"):
-        def update_appearance(txt):
-            txt = re.sub(r"(gaps_in\\s*=\\s*)\\d+", r"\\g<1>" + str(cfg["gapsIn"]), txt, count=1)
-            txt = re.sub(r"(gaps_out\\s*=\\s*)\\d+", r"\\g<1>" + str(cfg["gapsOut"]), txt, count=1)
-            txt = re.sub(r"(border_size\\s*=\\s*)\\d+", r"\\g<1>" + str(cfg["borderSize"]), txt, count=1)
-            txt = re.sub(r'(layout\\s*=\\s*)"[^"]+"', r'\\g<1>"' + str(cfg["layoutName"]) + '"', txt, count=1)
-            txt = re.sub(r"(rounding\\s*=\\s*)\\d+", r"\\g<1>" + str(cfg["cornerRounding"]), txt, count=1)
-            txt = re.sub(r"(inactive_opacity\\s*=\\s*)[0-9.]+", r"\\g<1>" + f'{cfg["inactiveOpacity"]:.2f}', txt, count=1)
-            sh_en = "true" if cfg["shadowEnabled"] else "false"
-            txt = re.sub(r"(shadow\\s*=\\s*\\{[^}]*?enabled\\s*=\\s*)(true|false)", r"\\g<1>" + sh_en, txt, count=1, flags=re.DOTALL)
-            bl_en = "true" if cfg["blurEnabled"] else "false"
-            new_blk = (
-                "blur = {\\n"
-                f"            enabled  = {bl_en},\\n"
-                f"            size     = {cfg['blurSize']},\\n"
-                f"            passes   = {cfg['blurPasses']},\\n"
-                f"            vibrancy = {cfg['blurVibrancy']:.2f},\\n"
-                "        }"
-            )
-            txt = re.sub(r"blur\\s*=\\s*\\{[^}]*\\}", new_blk, txt, count=1, flags=re.DOTALL)
-            tc = cfg.get("themeColors")
-            if tc and "activeBorderAngle" in tc:
-                txt = re.sub(r"(active_border\\s*=\\s*\\{(?:[^{}]|\\{[^{}]*\\})*?\\bangle\\s*=\\s*)\\d+", r"\\g<1>" + str(int(tc["activeBorderAngle"])), txt, count=1)
-            return txt
-
-        stage_update(os.path.expanduser("~/.config/hypr/config/appearance.lua"), update_appearance)
-
-    # Commit all staged files back-to-back after fsync so Hyprland autoreload
-    # never observes a half-updated config pair.
-    for tmp, path in staged:
-        os.replace(tmp, path)
-`
-
     Process {
         id: hyprConfigWriter
         onExited: (code) => {
-            if (code === 0 && root.isHyprland) {
-                if (root._writerNeedsReload) {
-                    Quickshell.execDetached(["hyprctl", "reload"]);
-                }
-                // Any write to appearance.lua/colors.lua/animations.lua triggers Hyprland autoreload,
-                // which resets live hl.config/hl.animation overrides — always re-apply Reduce Motion.
-                if (root.reduceMotionActive) reduceMotionReapplyTimer.restart();
+            if (code === 0 && root.isHyprland && root.reduceMotionActive) {
+                reduceMotionReapplyTimer.restart();
             }
-            root._writerNeedsReload = false;
             if (root._flushAgain) {
                 root._flushAgain = false;
                 hyprConfigFlushTimer.restart();
@@ -735,10 +587,9 @@ with open(lock_path, "w") as lf:
         onTriggered: if (root.reduceMotionActive) root._applyReduceMotionLive()
     }
 
-    function _scheduleHyprWrite(appearanceDirty, animationsDirty, needsReload) {
+    function _scheduleHyprWrite(appearanceDirty, animationsDirty) {
         if (appearanceDirty) _dirtyAppearance = true;
         if (animationsDirty) _dirtyAnimations = true;
-        if (needsReload) _pendingReload = true;
         hyprConfigFlushTimer.restart();
     }
 
@@ -768,12 +619,10 @@ with open(lock_path, "w") as lf:
             springStiffness: springStiffness,
             springDamping: springDamping
         });
-        _writerNeedsReload = _pendingReload;
         _dirtyAppearance = false;
         _dirtyAnimations = false;
         _dirtyColors = false;
-        _pendingReload = false;
-        hyprConfigWriter.command = ["python3", "-c", root._hyprWriterPy, payloadJson];
+        hyprConfigWriter.command = ["python3", root._hyprCfgScript, "write-visual", payloadJson];
         hyprConfigWriter.running = true;
     }
 
@@ -817,7 +666,7 @@ with open(lock_path, "w") as lf:
         };
         hyprColorEvalTimer.restart();
         _dirtyColors = true;
-        _scheduleHyprWrite(true, false, false);
+        _scheduleHyprWrite(true, false);
     }
 
     property var _evalQueue: []
@@ -876,7 +725,7 @@ with open(lock_path, "w") as lf:
         if (!reduceMotionActive) {
             _hyprEval("hl.config({ animations = { enabled = " + (animationsEnabled ? "true" : "false") + " } })");
         }
-        _scheduleHyprWrite(false, true, false);
+        _scheduleHyprWrite(false, true);
     }
 
     function setSpringCurve(stiffness, damping) {
@@ -885,7 +734,7 @@ with open(lock_path, "w") as lf:
         if (!reduceMotionActive) {
             _hyprEval('hl.curve("paithoshSpring", { type = "spring", mass = 1, stiffness = ' + springStiffness + ', damping = ' + springDamping + ' })');
         }
-        _scheduleHyprWrite(false, true, false);
+        _scheduleHyprWrite(false, true);
     }
 
     function setBlurConfig(enabled, size, passes, vibrancy) {
@@ -897,7 +746,7 @@ with open(lock_path, "w") as lf:
         if (!reduceMotionActive) {
             _hyprEval("hl.config({ decoration = { blur = { enabled = " + (blurEnabled ? "true" : "false") + ", size = " + blurSize + ", passes = " + blurPasses + ", vibrancy = " + blurVibrancy.toFixed(2) + " } } })");
         }
-        _scheduleHyprWrite(true, false, false);
+        _scheduleHyprWrite(true, false);
     }
 
     function setGapsAndBorder(gIn, gOut, bSize) {
@@ -905,7 +754,7 @@ with open(lock_path, "w") as lf:
         gapsOut = Math.max(0, Math.min(48, Math.round(gOut)));
         borderSize = Math.max(0, Math.min(6, Math.round(bSize)));
         _hyprEval("hl.config({ general = { gaps_in = " + gapsIn + ", gaps_out = " + gapsOut + ", border_size = " + borderSize + " } })");
-        _scheduleHyprWrite(true, false, false);
+        _scheduleHyprWrite(true, false);
     }
 
     function setDecoration(rounding, shadows, inactOp) {
@@ -915,51 +764,30 @@ with open(lock_path, "w") as lf:
         if (!reduceMotionActive) {
             _hyprEval("hl.config({ decoration = { rounding = " + cornerRounding + ", inactive_opacity = " + inactiveOpacity.toFixed(2) + ", shadow = { enabled = " + (shadowEnabled ? "true" : "false") + " } } })");
         }
-        _scheduleHyprWrite(true, false, false);
+        _scheduleHyprWrite(true, false);
     }
 
     function setLayout(name) {
         layoutName = (name === "master") ? "master" : "dwindle";
         _hyprEval('hl.config({ general = { layout = "' + layoutName + '" } })');
-        _scheduleHyprWrite(true, false, false);
+        _scheduleHyprWrite(true, false);
     }
 
-    function setActiveThemePresetName(key) {
-        activeThemePreset = key;
-    }
+    readonly property var _themePresets: ({
+        oled:     { gaps: [6, 12, 1], deco: [18, true, 0.96], blur: [true, 6, 2, 0.12],  spring: [260, 23] },
+        mica:     { gaps: [8, 16, 1], deco: [14, true, 0.92], blur: [true, 12, 3, 0.22], spring: [240, 24] },
+        minimal:  { gaps: [4, 8, 1],  deco: [6, false, 1.0],  blur: [false, 4, 1, 0.0],  spring: [420, 30] },
+        ocean:    { gaps: [6, 12, 2], deco: [16, true, 0.94], blur: [true, 9, 2, 0.18],  spring: [280, 22] },
+        adaptive: { gaps: [6, 12, 1], deco: [16, true, 0.95], blur: [true, 8, 2, 0.16],  spring: [270, 23] }
+    })
 
     function applyThemePreset(key) {
-        activeThemePreset = key;
-        if (key === "oled") {
-            setGapsAndBorder(6, 12, 1);
-            setDecoration(18, true, 0.96);
-            setBlurConfig(true, 6, 2, 0.12);
-            setAnimationsEnabled(true);
-            setSpringCurve(260, 23);
-        } else if (key === "mica") {
-            setGapsAndBorder(8, 16, 1);
-            setDecoration(14, true, 0.92);
-            setBlurConfig(true, 12, 3, 0.22);
-            setAnimationsEnabled(true);
-            setSpringCurve(240, 24);
-        } else if (key === "minimal") {
-            setGapsAndBorder(4, 8, 1);
-            setDecoration(6, false, 1.0);
-            setBlurConfig(false, 4, 1, 0.0);
-            setAnimationsEnabled(true);
-            setSpringCurve(420, 30);
-        } else if (key === "ocean") {
-            setGapsAndBorder(6, 12, 2);
-            setDecoration(16, true, 0.94);
-            setBlurConfig(true, 9, 2, 0.18);
-            setAnimationsEnabled(true);
-            setSpringCurve(280, 22);
-        } else if (key === "adaptive") {
-            setGapsAndBorder(6, 12, 1);
-            setDecoration(16, true, 0.95);
-            setBlurConfig(true, 8, 2, 0.16);
-            setAnimationsEnabled(true);
-            setSpringCurve(270, 23);
-        }
+        const p = _themePresets[key];
+        if (!p) return;
+        setGapsAndBorder(p.gaps[0], p.gaps[1], p.gaps[2]);
+        setDecoration(p.deco[0], p.deco[1], p.deco[2]);
+        setBlurConfig(p.blur[0], p.blur[1], p.blur[2], p.blur[3]);
+        setAnimationsEnabled(true);
+        setSpringCurve(p.spring[0], p.spring[1]);
     }
 }

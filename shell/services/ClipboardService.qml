@@ -8,8 +8,6 @@ Singleton {
 
     property var entries: []
     property var pinnedIds: ({})
-    property bool loading: false
-    property string lastCopiedId: ""
     property var thumbCache: ({})
     property var _thumbCallbacks: ({})
 
@@ -21,9 +19,13 @@ Singleton {
 
     signal macroStatus(string message, string tone)
 
-    readonly property int count: entries.length
-    readonly property string thumbDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-clip-thumbs"
-    readonly property string macroDir: (Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))) + "/paithosh-macro-clip"
+    readonly property string _runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ("/tmp/paithosh-" + (Quickshell.env("USER") || "user"))
+    readonly property string thumbDir: _runtimeDir + "/paithosh-clip-thumbs"
+    readonly property string macroDir: _runtimeDir + "/paithosh-macro-clip"
+
+    function _unarmBind() {
+        Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+    }
 
     onMacroEnabledChanged: {
         if (!macroEnabled && macroActive) {
@@ -52,7 +54,7 @@ Singleton {
         }
         // Start fresh recording from idle or ready
         if (macroPhase === "ready") {
-            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+            _unarmBind();
         }
         macroWatchProc.running = false;
         macroCount = 0;
@@ -78,7 +80,7 @@ Singleton {
 
     function pasteMacro() {
         if (macroPhase !== "ready" || macroPasteProc.running) {
-            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+            _unarmBind();
             return;
         }
         macroPhase = "pasting";
@@ -176,23 +178,25 @@ Singleton {
 
     function refresh() {
         if (listProc.running) return;
-        loading = true;
         listProc.buffer = "";
         listProc.running = true;
     }
 
     function copyEntry(id) {
         if (!id) return;
-        lastCopiedId = id;
         copyProc.command = ["sh", "-c", "cliphist decode " + Number(id) + " | wl-copy"];
         copyProc.running = true;
     }
 
     function deleteEntry(rawLine, id) {
         if (!rawLine) return;
-        const escaped = rawLine.replace(/'/g, "'\\''");
-        deleteProc.command = ["sh", "-c", "printf '%s\\n' '" + escaped + "' | cliphist delete"];
+        deleteProc.command = ["sh", "-c", 'printf "%s\\n" "$1" | cliphist delete', "sh", rawLine];
         deleteProc.running = true;
+        if (thumbCache["bin:" + id] !== undefined) {
+            const nextCache = Object.assign({}, thumbCache);
+            delete nextCache["bin:" + id];
+            thumbCache = nextCache;
+        }
         if (pinnedIds[id]) {
             const next = Object.assign({}, pinnedIds);
             delete next[id];
@@ -202,6 +206,7 @@ Singleton {
 
     function clearAll() {
         pinnedIds = ({});
+        thumbCache = ({});
         wipeProc.running = true;
     }
 
@@ -267,9 +272,9 @@ Singleton {
             onRead: data => { listProc.buffer += data; }
         }
         onExited: (code, status) => {
-            root.loading = false;
             if (code !== 0) return;
             const lines = listProc.buffer.split("\n");
+            const dateStr = Qt.formatDate(new Date(), "yyyy-MM-dd");
             const parsed = [];
             for (let i = 0; i < lines.length && parsed.length < 150; ++i) {
                 const line = lines[i];
@@ -285,7 +290,6 @@ Singleton {
                 if (isBinImg) {
                     const extMatch = preview.match(/\b(png|jpe?g|webp|bmp|gif|tiff)\b/i);
                     const ext = extMatch ? extMatch[1].toLowerCase() : "png";
-                    const dateStr = Qt.formatDate(new Date(), "yyyy-MM-dd");
                     displayTitle = "image-" + dateStr;
                     displayLocation = root.thumbDir + "/image-" + dateStr + "-" + Number(id) + "." + ext;
                 }
@@ -422,7 +426,7 @@ Singleton {
             const n = pastedCount;
             root.macroPhase = "idle";
             root.macroCount = 0;
-            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+            root._unarmBind();
             if (n > 0) {
                 root.macroStatus("Pasted " + n + " " + (n === 1 ? "item" : "items"), "ok");
             }
@@ -433,21 +437,17 @@ Singleton {
     Connections {
         target: BackendService
         function onReadyChanged() {
-            if (BackendService.ready) {
-                Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
-            }
+            if (BackendService.ready) root._unarmBind();
         }
         function onBackendUpdated() {
             if (BackendService.ready && BackendService.available && root.macroPhase === "idle") {
-                Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
+                root._unarmBind();
             }
         }
     }
 
     Component.onCompleted: {
         refresh();
-        if (BackendService.ready) {
-            Quickshell.execDetached(BackendService.cmd("macro-clip", ["unarm-bind"]));
-        }
+        if (BackendService.ready) root._unarmBind();
     }
 }

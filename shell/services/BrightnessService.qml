@@ -15,7 +15,7 @@ Singleton {
 
     Process {
         id: probeProc
-        command: ["sh", "-c", "ls -d /sys/class/backlight/* 2>/dev/null | head -n1; command -v brightnessctl || true"]
+        command: ["sh", "-c", "printf '%s\\n%s\\n' \"$(ls -d /sys/class/backlight/* 2>/dev/null | head -n1)\" \"$(command -v brightnessctl || true)\""]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {

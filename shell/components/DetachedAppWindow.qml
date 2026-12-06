@@ -78,7 +78,7 @@ FloatingWindow {
 
     Timer {
         id: dragAttachPollTimer
-        interval: 70
+        interval: root._draggingWindow ? 70 : 350
         repeat: true
         running: root.visible && CompositorService.isHyprland
         onTriggered: {

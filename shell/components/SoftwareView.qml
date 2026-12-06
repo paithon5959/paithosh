@@ -265,62 +265,14 @@ FocusScope {
     }
 
     // Settings-matched compact button
-    component SoftBtn: Rectangle {
-        id: sb
-        property string text: ""
-        property string iconName: ""
+    component SoftBtn: PillButton {
         property bool ghost: false
-        property bool active: false
-        property bool danger: false
         property bool busy: false
-        signal clicked()
-
-        implicitWidth: sbRow.implicitWidth + 24
-        implicitHeight: 30
+        subtle: ghost
+        bgOverride: (!active && !ghost && !danger) ? Theme.surfaceRaised : "transparent"
+        fixedHeight: 30
         radius: 8
-        clip: true
-        opacity: enabled ? 1.0 : 0.42
-        color: {
-            if (danger && active) return sbMouse.containsMouse ? Qt.darker(Theme.danger, 1.12) : Theme.danger;
-            if (active) return sbMouse.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent;
-            if (danger) return sbMouse.containsMouse ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.20) : Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10);
-            if (ghost) return sbMouse.containsMouse ? Theme.cardHover : "transparent";
-            return sbMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised;
-        }
-        border.width: (active || ghost) ? 0 : 1
-        border.color: danger ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35) : Theme.borderSubtle
-        scale: (enabled && sbMouse.pressed) ? 0.94 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        RowLayout {
-            id: sbRow
-            anchors.centerIn: parent
-            spacing: (sb.iconName !== "" && sb.text !== "") ? 6 : 0
-            SvgIcon {
-                visible: sb.iconName !== ""
-                sourceName: sb.iconName
-                iconSize: 13
-                color: (sb.active && !sb.danger) ? Theme.accentFg : (sb.danger ? (sb.active ? "#ffffff" : Theme.dangerText) : Theme.text)
-            }
-            Text {
-                visible: sb.text !== ""
-                text: sb.text
-                color: (sb.active && !sb.danger) ? Theme.accentFg : (sb.danger ? (sb.active ? "#ffffff" : Theme.dangerText) : Theme.text)
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-            }
-        }
-
-        MouseArea {
-            id: sbMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sb.clicked()
-        }
+        iconSize: 13
     }
 
     component SoftAppIcon: Item {
@@ -1476,13 +1428,18 @@ FocusScope {
                     anchors.right: parent.right
                     spacing: 0
 
-                    Repeater {
+                    ListView {
+                        id: instListView
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(448, count * 56)
+                        clip: true
+                        reuseItems: true
                         model: root.filteredInstalled
                         delegate: Item {
                             required property var modelData
                             required property int index
 
-                            Layout.fillWidth: true
+                            width: instListView.width
                             height: 56
 
                             Rectangle {
@@ -1588,17 +1545,22 @@ FocusScope {
     }
 
     // ============================================================
-    // Root-Hoisted Confirmation Modal (z: 82, r: 14)
+    // Root-Hoisted Confirmation Modal (lazy-loaded, z: 82, r: 14)
     // ============================================================
-    Rectangle {
-        id: modalOverlay
+    Loader {
+        id: modalOverlayLoader
         anchors.fill: parent
         z: 82
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.modalOpen ? 1.0 : 0.0
-        visible: opacity > 0.01
+        active: root.modalOpen || Boolean(item && item.opacity > 0.01)
+        sourceComponent: Rectangle {
+            id: modalOverlay
+            anchors.fill: parent
+            color: Qt.rgba(0, 0, 0, 0.58)
+            opacity: 0.0
+            visible: opacity > 0.01
+            Component.onCompleted: opacity = Qt.binding(() => root.modalOpen ? 1.0 : 0.0)
 
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         MouseArea {
             anchors.fill: parent
@@ -1812,17 +1774,23 @@ FocusScope {
                 }
             }
         }
+        }
     }
 
-    // Root-hoisted Sudo Password Dialog (Tier 5 in-app modal, z >= 80)
-    Item {
-        id: authModalOverlay
+    // Root-hoisted Sudo Password Dialog (lazy-loaded, z: 95)
+    Loader {
+        id: authModalLoader
         anchors.fill: parent
         z: 95
-        opacity: SoftwareService.authPromptOpen ? 1.0 : 0.0
-        visible: opacity > 0.01
+        active: SoftwareService.authPromptOpen || Boolean(item && item.opacity > 0.01)
+        sourceComponent: Item {
+            id: authModalOverlay
+            anchors.fill: parent
+            opacity: 0.0
+            visible: opacity > 0.01
+            Component.onCompleted: opacity = Qt.binding(() => SoftwareService.authPromptOpen ? 1.0 : 0.0)
 
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         Connections {
             target: SoftwareService
@@ -1994,6 +1962,7 @@ FocusScope {
                     }
                 }
             }
+        }
         }
     }
 }

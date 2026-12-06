@@ -96,7 +96,7 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         if (mouse.button === Qt.RightButton) {
-                            Quickshell.execDetached(["qs", "-p", Quickshell.shellDir, "ipc", "call", "paithosh", "openSettings", "wifi"]);
+                            root.shellState.openSettingsPage("wifi");
                         } else {
                             NetworkService.toggleWifi();
                         }

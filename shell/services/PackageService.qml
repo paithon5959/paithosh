@@ -68,7 +68,6 @@ Singleton {
     property string hyprSyncMessage: ""
     property string hyprSyncError: ""
     property bool hyprSyncing: false
-    property int hyprModifiedCount: 0
     property var hyprModifiedFiles: []
     property string hyprDiffFile: ""
     property var hyprDiffLines: []
@@ -77,12 +76,10 @@ Singleton {
     property bool hyprDiffTruncated: false
     property bool hyprDiffLoading: false
     property string hyprDiffError: ""
-    property int hyprPendingCount: 0
 
     // Mandatory core dependency audit (cargo, hyprcursor, Cairo/Rsvg, etc.)
     property var missingCoreDeps: []
     property string missingCorePkgs: ""
-    property bool checkingDeps: false
     property bool installingDeps: false
     property bool buildingCoreBackends: false
     property string depsError: ""
@@ -93,7 +90,6 @@ Singleton {
     property string otdLatestVersion: ""
     property bool otdUpdateAvailable: false
     property bool otdChecking: false
-    property bool otdCheckedOnce: false
     property bool otdBusy: false
     property string otdError: ""
     property string otdUnsupportedNote: ""
@@ -121,11 +117,6 @@ Singleton {
     property bool userOverrodeBackupToggle: false
     property bool backingUpBeforeUpdate: false
 
-    readonly property var majorWatchedPackages: [
-        "linux", "linux-lts", "linux-zen", "kernel", "kernel-core", "kernel-modules",
-        "hyprland", "mesa", "systemd", "glibc", "nvidia", "grub2", "btrfs-progs",
-        "pipewire", "quickshell"
-    ]
     readonly property var matchedMajorPackages: {
         const re = /^(linux|linux-lts|linux-zen|kernel|kernel-core|kernel-modules|hyprland|mesa|systemd|glibc|nvidia|grub2|btrfs-progs|pipewire|quickshell)(-|$)/i;
         const hits = [];
@@ -626,7 +617,7 @@ Singleton {
             BackupService.refreshSystemBackups();
             root.checkUpdates(false);
             root.checkShellUpdate();
-            root.checkHyprSyncStatus();
+            if (BackendService.ready) root.checkHyprSyncStatus();
         }
     }
 
@@ -739,13 +730,13 @@ Singleton {
 
             root.checking = false;
             root.lastCheckedText = Qt.formatTime(new Date(), "hh:mm");
-            root.refreshCacheSize();
 
             const wasVerify = root._verifyCheckPending;
             const verifyReq = root._pendingVerifyPkgs.slice();
             root._verifyCheckPending = false;
             root._pendingVerifyPkgs = [];
             if (wasVerify) root.updateProgress = 0;
+            if (wasVerify || root.manualCheckPending) root.refreshCacheSize();
 
             if (errMsg !== "") {
                 root.lastError = wasVerify ? ("Post-update verification failed: " + errMsg) : errMsg;
@@ -799,14 +790,13 @@ Singleton {
         command: [
             "sh", "-c",
             [
-                'DNF_PY=$(cat <<\'PY\'\nimport re, subprocess, sys\ntool, use_beta, is_manual = sys.argv[1:4]\ncmd = [tool, "check-upgrade", "-q"]\nif use_beta == "1": cmd.append("--enablerepo=updates-testing")\nif is_manual == "1": cmd.append("--refresh")\nres = subprocess.run(cmd, capture_output=True, text=True)\nif res.returncode == 0: sys.exit(0)\nif res.returncode != 100:\n    errs = [ln.strip() for ln in (res.stderr or res.stdout or "").splitlines() if ln.strip()]\n    print("ERR|" + (errs[-1] if errs else "Unable to check for updates"))\n    sys.exit(1)\ndef evr_key(evr):\n    epoch = 0\n    if ":" in evr:\n        ep, evr = evr.split(":", 1)\n        try: epoch = int(ep)\n        except ValueError: epoch = 0\n    def segs(s):\n        out = []\n        for x in re.findall(r"\\d+|[A-Za-z]+|~", s):\n            if x == "~": out.append((-1, ""))\n            elif x.isdigit(): out.append((1, int(x)))\n            else: out.append((0, x))\n        return out\n    ver, _, rel = evr.partition("-")\n    return (epoch, segs(ver), segs(rel))\nrpm_out = subprocess.check_output(["rpm", "-qa", "--qf", "%{NAME}.%{ARCH}\\t%{NAME}\\t%{EPOCH}\\t%{VERSION}-%{RELEASE}\\n"], text=True)\nby_id, by_name = {}, {}\nfor ln in rpm_out.splitlines():\n    ps = ln.split("\\t")\n    if len(ps) != 4: continue\n    pid, nm, ep, vr = ps\n    evr = f"{ep}:{vr}" if (ep and ep != "(none)") else vr\n    k = evr_key(evr)\n    if pid not in by_id or k > by_id[pid][0]: by_id[pid] = (k, evr)\n    if nm not in by_name or k > by_name[nm][0]: by_name[nm] = (k, evr)\nentries, pending_id = [], None\nfor raw in res.stdout.splitlines():\n    s = raw.strip()\n    if not s:\n        pending_id = None\n        continue\n    low = s.lower()\n    if low.startswith("obsoleting"): break\n    if low in ("upgrades", "security:", "bugfix:", "enhancement:") or low.startswith("last metadata"):\n        pending_id = None\n        continue\n    parts = s.split()\n    if raw[0].isspace():\n        if pending_id and len(parts) >= 2 and not parts[1].startswith("@"):\n            entries.append((pending_id, parts[0]))\n        pending_id = None\n        continue\n    if len(parts) == 1 and "." in parts[0]:\n        pending_id = parts[0]\n        continue\n    pending_id = None\n    if len(parts) >= 3 and "." in parts[0] and not parts[2].startswith("@"):\n        entries.append((parts[0], parts[1]))\n    elif len(parts) == 2 and "." in parts[0]:\n        entries.append((parts[0], parts[1]))\nfor pkg_id, new_ver in entries:\n    name = pkg_id.rsplit(".", 1)[0]\n    old_ver = (by_id.get(pkg_id) or by_name.get(name) or (None, ""))[1]\n    print(f"PKG|{name}|{old_ver}|{new_ver}|{pkg_id}")\nPY\n)',
                 'if command -v dnf5 >/dev/null 2>&1; then',
                 '    echo "BACKEND|dnf5"',
-                '    python3 -c "$DNF_PY" dnf5 "$1" "$2"',
+                '    python3 "$3" --check --tool dnf5 --beta "$1" --manual "$2"',
                 '    exit $?',
                 'elif command -v dnf >/dev/null 2>&1; then',
                 '    echo "BACKEND|dnf"',
-                '    python3 -c "$DNF_PY" dnf "$1" "$2"',
+                '    python3 "$3" --check --tool dnf --beta "$1" --manual "$2"',
                 '    exit $?',
                 'elif command -v pacman >/dev/null 2>&1; then',
                 '    echo "BACKEND|pacman"',
@@ -841,7 +831,8 @@ Singleton {
             ].join("\n"),
             "_",
             root.betaUpdatesEnabled ? "1" : "0",
-            root.manualCheckPending ? "1" : "0"
+            root.manualCheckPending ? "1" : "0",
+            root.shellProjectRoot + "/shell/scripts/paithosh-dnf-upgrade.py"
         ]
 
         stdout: StdioCollector {
@@ -1094,7 +1085,7 @@ Singleton {
     }
 
     function loadHyprFileDiff(relPath) {
-        if (!relPath || relPath.startsWith("/") || relPath.indexOf("..") !== -1) return;
+        if (!BackendService.ready || !relPath || relPath.startsWith("/") || relPath.indexOf("..") !== -1) return;
         if (hyprDiffFile === relPath && !hyprDiffLoading) {
             clearHyprFileDiff();
             return;
@@ -1127,7 +1118,6 @@ Singleton {
             if (typeof onDone === "function") depsAuditProc._callbacks.push(onDone);
             return;
         }
-        checkingDeps = true;
         depsError = "";
         depsAuditProc._callbacks = typeof onDone === "function" ? [onDone] : [];
         depsAuditProc.outBuf = "";
@@ -1239,7 +1229,6 @@ Singleton {
     function checkOtdAddon(forceRemote) {
         if (otdChecking || otdBusy) return;
         otdChecking = true;
-        otdCheckedOnce = true;
         otdError = "";
         otdCheckProc.outBuf = "";
         otdCheckProc.errBuf = "";
@@ -1247,64 +1236,8 @@ Singleton {
         otdCheckProc._stderrDone = false;
         otdCheckProc._exited = false;
         otdCheckProc._exitCode = -1;
-        otdCheckProc.command = [
-            "python3", "-c",
-            [
-                "import json, os, re, shutil, subprocess, sys, urllib.request",
-                "installed = shutil.which('otd-daemon') is not None",
-                "cur_ver = ''",
-                "if installed:",
-                "    for cmd in (",
-                "        ['rpm', '-q', '--qf', '%{VERSION}', 'opentabletdriver'],",
-                "        ['pacman', '-Q', 'opentabletdriver'],",
-                "        ['dpkg-query', '-W', '-f=${Version}', 'opentabletdriver'],",
-                "    ):",
-                "        if shutil.which(cmd[0]):",
-                "            r = subprocess.run(cmd, capture_output=True, text=True)",
-                "            if r.returncode == 0 and r.stdout.strip():",
-                "                s = r.stdout.strip()",
-                "                cur_ver = (s.split()[1].split('-')[0] if cmd[0] == 'pacman' and len(s.split()) >= 2 else s.split('-')[0])",
-                "                break",
-                "fam = ''",
-                "mgr = ''",
-                "if os.path.isfile('/etc/os-release'):",
-                "    txt = open('/etc/os-release', encoding='utf-8', errors='ignore').read().lower()",
-                "    if 'arch' in txt or 'cachyos' in txt or 'endeavouros' in txt or 'manjaro' in txt:",
-                "        fam = 'arch'",
-                "        mgr = 'paru' if shutil.which('paru') else ('yay' if shutil.which('yay') else 'pacman')",
-                "    elif 'fedora' in txt:",
-                "        fam = 'fedora'",
-                "    elif 'debian' in txt or 'ubuntu' in txt or 'mint' in txt or 'pop' in txt:",
-                "        fam = 'debian'",
-                "note = ''",
-                "if fam == 'arch' and mgr == 'pacman':",
-                "    note = 'An AUR helper is required on Arch Linux to install or update OpenTabletDriver.'",
-                "latest = ''",
-                "err = ''",
-                "check_remote = (sys.argv[1] == '1') or installed",
-                "if check_remote:",
-                "    try:",
-                "        if fam == 'arch':",
-                "            req = urllib.request.Request('https://aur.archlinux.org/rpc/v5/info?arg[]=opentabletdriver', headers={'User-Agent': 'paithosh-updater'})",
-                "            with urllib.request.urlopen(req, timeout=8) as resp:",
-                "                d = json.loads(resp.read().decode('utf-8'))",
-                "                results = d.get('results') or []",
-                "                if results:",
-                "                    latest = str(results[0].get('Version') or '').split('-')[0]",
-                "        else:",
-                "            req = urllib.request.Request('https://api.github.com/repos/OpenTabletDriver/OpenTabletDriver/releases/latest', headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'paithosh-updater'})",
-                "            with urllib.request.urlopen(req, timeout=8) as resp:",
-                "                d = json.loads(resp.read().decode('utf-8'))",
-                "                latest = str(d.get('tag_name') or '').lstrip('vV')",
-                "    except Exception as exc:",
-                "        err = str(exc)",
-                "def vtuple(v):",
-                "    return tuple(int(x) for x in re.findall(r'\\d+', str(v))[:4])",
-                "upd = bool(installed and cur_ver and latest and vtuple(latest) > vtuple(cur_ver))",
-                "print(json.dumps({'installed': installed, 'currentVersion': cur_ver, 'latestVersion': latest, 'updateAvailable': upd, 'note': note, 'error': err}))"
-            ].join("\n"),
-            forceRemote ? "1" : "0"
-        ];
+        otdCheckProc.command = ["python3", root.shellProjectRoot + "/shell/scripts/paithosh-input.py", "otd-addon-check"]
+            .concat(forceRemote ? ["--remote"] : []);
         otdCheckProc.running = false;
         otdCheckProc.running = true;
     }
@@ -1431,8 +1364,10 @@ Singleton {
                     root.triggerStatusEvent(label, "info", true);
                 }
             }
-            root.checkRequiredDeps();
-            BackendService.refresh();
+            if (root.shellUpdateBehind > 0) {
+                root.checkRequiredDeps();
+                BackendService.refresh();
+            }
         }
 
         command: [
@@ -1602,8 +1537,8 @@ Singleton {
                                 root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
                             }, true);
                         });
-                    } else if (needsCargo) {
-                        root.shellUpdateProgress = Math.max(root.shellUpdateProgress, 90);
+                    } else {
+                        const runNativeBuild = () => {
                         root.shellUpdateStage = "Building paithosh core backend...";
                         root.triggerStatusEvent("Building paithosh core backend...", "info", false);
                         root.ensureNativeBackends((buildOk, buildErr) => {
@@ -1618,6 +1553,11 @@ Singleton {
                             }
                             root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
                         });
+                    };
+
+                    if (needsCargo) {
+                        root.shellUpdateProgress = Math.max(root.shellUpdateProgress, 90);
+                        runNativeBuild();
                     } else if (backendBuildWarn) {
                         const msg = backendBuildErr || root.extractShellError(shellUpdateProc.errBuf) || "Failed to build paithosh core backend";
                         BackendService.refresh(() => {
@@ -1626,20 +1566,7 @@ Singleton {
                     } else {
                         BackendService.refresh((avail) => {
                             if (!avail || BackendService.needsRebuild) {
-                                root.shellUpdateStage = "Building paithosh core backend...";
-                                root.triggerStatusEvent("Building paithosh core backend...", "info", false);
-                                root.ensureNativeBackends((buildOk, buildErr) => {
-                                    if (!buildOk) {
-                                        root._finishShellUpdate(
-                                            false,
-                                            buildErr || "Failed to build paithosh core backend",
-                                            false, 0,
-                                            "Updated shell — backend build failed", "danger"
-                                        );
-                                        return;
-                                    }
-                                    root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
-                                });
+                                runNativeBuild();
                                 return;
                             }
                             if (paishoBuildWarn) {
@@ -1668,6 +1595,7 @@ Singleton {
                                 );
                             }
                         }, true);
+                    }
                     }
                 });
             } else {
@@ -1743,9 +1671,7 @@ Singleton {
                 const modCount = modFiles.length;
                 const pendCount = (Array.isArray(data.pendingFiles) ? data.pendingFiles.length : 0) + (data.rootMismatch ? 1 : 0);
                 root.hyprSyncState = st;
-                root.hyprModifiedCount = modCount;
                 root.hyprModifiedFiles = modFiles;
-                root.hyprPendingCount = pendCount;
                 root.hyprSyncError = "";
                 if (st === "synced") {
                     root.hyprSyncMessage = modCount > 0
@@ -1910,7 +1836,6 @@ Singleton {
         function tryFinish() {
             if (!_stdoutDone || !_stderrDone || !_exited) return;
             _exited = false;
-            root.checkingDeps = false;
             const cbs = depsAuditProc._callbacks.slice();
             depsAuditProc._callbacks = [];
             let hasMissing = false;

@@ -35,8 +35,19 @@ Singleton {
     FileView {
         id: duckStateFile
         path: root._duckStatePath
-        blockLoading: true
         printErrors: false
+    }
+
+    property var _persistedOrigCache: ({})
+
+    function _applyStreamGain(map, gain) {
+        if (!map) return;
+        for (const id in map) {
+            const entry = map[id];
+            if (entry && entry.node && entry.node.audio) {
+                entry.node.audio.volume = entry.orig * gain;
+            }
+        }
     }
 
     function _streamAppKey(node) {
@@ -50,9 +61,8 @@ Singleton {
         const cleaned = ({});
         try {
             duckStateFile.reload();
-            duckStateFile.waitForJob();
             const raw = duckStateFile.text();
-            if (!raw || raw.trim() === "") return cleaned;
+            if (!raw || raw.trim() === "") return root._persistedOrigCache;
             const parsed = JSON.parse(raw);
             if (!parsed || typeof parsed !== "object") return cleaned;
             const now = Date.now();
@@ -74,14 +84,15 @@ Singleton {
                     }
                 }
             }
+            root._persistedOrigCache = cleaned;
         } catch (e) {}
         return cleaned;
     }
 
     function _writePersistedOrig(map) {
+        root._persistedOrigCache = map || ({});
         try {
-            duckStateFile.setText(JSON.stringify(map || ({})));
-            duckStateFile.waitForJob();
+            duckStateFile.setText(JSON.stringify(root._persistedOrigCache));
         } catch (e) {}
     }
 
@@ -147,20 +158,20 @@ Singleton {
     Component.onDestruction: {
         duckAnim.stop();
         sessionFadeAnim.stop();
+        ambientFadeAnim.stop();
+        mediaFadeAnim.stop();
         sfxDelayTimer.stop();
         restoreHoldTimer.stop();
         savedClearTimer.stop();
         reloadRecoverTimer.stop();
+        ambientAttachTimer.stop();
+        previewRestartTimer.stop();
+        mediaRestoreTimer.stop();
+        mediaRestoreFallbackTimer.stop();
+        ambientLoopProc.running = false;
     }
 
-    on_SessionFadeGainChanged: {
-        for (const id in _sessionFadeStreams) {
-            const entry = _sessionFadeStreams[id];
-            if (entry && entry.node && entry.node.audio) {
-                entry.node.audio.volume = entry.orig * _sessionFadeGain;
-            }
-        }
-    }
+    on_SessionFadeGainChanged: _applyStreamGain(_sessionFadeStreams, _sessionFadeGain)
 
     NumberAnimation {
         id: sessionFadeAnim
@@ -797,10 +808,6 @@ Singleton {
     function playRecordStop() { play("record-stop.wav", 0.9); }
     function playNotify() { play("notify-gentle.wav", 0.85); }
     function playTaskBell() { play("task-bell.wav", 0.85, true); }
-    function playInstallerSplash() { play("icon-pop.wav", 0.80, false); }
-    function playInstallerStep() { play("installer-step.wav", 0.65, false); }
-    function playInstallerStart() { play("installer-start.wav", 0.85, false); }
-    function playInstallerDone() { play("installer-done.wav", 0.90, false); }
     function playTransferStart() { play("installer-start.wav", 0.55, false); }
     function playTransferTick() { play("installer-step.wav", 0.42, false); }
     function playTransferDone() { play("installer-done.wav", 0.72, true); }

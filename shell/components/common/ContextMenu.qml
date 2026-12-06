@@ -10,7 +10,7 @@ Item {
     z: 90
 
     property bool isOpen: false
-    property var items: [] // [{ text, iconName, icon, shortcut, separator, enabled, danger, checked, action }]
+    property var items: [] // [{ text, iconName, shortcut, separator, enabled, danger, checked, action }]
     property real menuWidth: 210
     property real effectiveMaxHeight: 460
     property real targetX: 0
@@ -25,7 +25,7 @@ Item {
         const arr = root.items || [];
         for (let i = 0; i < arr.length; ++i) {
             const it = arr[i];
-            if (it && !it.separator && ((it.iconName || "") !== "" || (it.icon || "") !== "")) {
+            if (it && !it.separator && (it.iconName || "") !== "") {
                 return true;
             }
         }
@@ -173,8 +173,8 @@ Item {
             Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         }
 
-        Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 170; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
         ThemeGradientFill {
             anchors.fill: parent
@@ -234,7 +234,7 @@ Item {
                 spacing: 2
 
                 Repeater {
-                    model: root.items
+                    model: root.visible ? root.items : []
                     delegate: Item {
                         required property var modelData
                         required property int index
@@ -277,8 +277,8 @@ Item {
                                 return Theme.cardHover;
                             }
                             scale: (isEnabled && itemMouse.pressed) ? 0.97 : 1.0
-                            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
+                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -298,15 +298,6 @@ Item {
                                         sourceName: modelData.iconName || ""
                                         iconSize: 14
                                         color: iconColor
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: (modelData.iconName || "") === "" && (modelData.icon || "") !== ""
-                                        text: modelData.icon || ""
-                                        color: iconColor
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 12
                                     }
                                 }
 

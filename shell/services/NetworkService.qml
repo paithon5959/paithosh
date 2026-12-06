@@ -63,7 +63,7 @@ Singleton {
     Process {
         id: deviceProc
         command: ["nmcli", "-t", "-f", "DEVICE,TYPE", "device", "status"]
-        running: true
+        running: false
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.trim().split("\n");
@@ -82,7 +82,7 @@ Singleton {
         id: scanProc
         property bool rescan: false
         command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "device", "wifi", "list", "--rescan", rescan ? "yes" : "no"]
-        running: true
+        running: false
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.trim().split("\n");
@@ -182,6 +182,7 @@ Singleton {
             networks = [];
             return;
         }
+        if (wifiDevice === "" && !deviceProc.running) deviceProc.running = true;
         scanning = true;
         scanProc.rescan = !!rescan;
         scanProc.running = false;

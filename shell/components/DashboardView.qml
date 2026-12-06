@@ -16,10 +16,10 @@ Item {
     implicitHeight: tabBar.height + 12 + activeContentHeight
 
     readonly property real activeContentHeight: {
-        if (activeTab === "tasks") return tasksTab.implicitHeight;
-        if (activeTab === "kde") return kdeTab.implicitHeight;
-        if (activeTab === "power") return powerTab.implicitHeight;
-        return missionTab.implicitHeight;
+        if (activeTab === "tasks") return tasksTab.item ? tasksTab.item.implicitHeight : 360;
+        if (activeTab === "kde") return kdeTab.item ? kdeTab.item.implicitHeight : 300;
+        if (activeTab === "power") return powerTab.item ? powerTab.item.implicitHeight : 280;
+        return missionTab.item ? missionTab.item.implicitHeight : 360;
     }
 
     onVisibleChanged: {
@@ -28,7 +28,7 @@ Item {
     }
     onActiveTabChanged: {
         TelemetryService.setMonitorActive(visible && activeTab === "tasks");
-        if (activeTab === "tasks") tasksTab.animateSparklines();
+        if (activeTab === "tasks" && tasksTab.item) tasksTab.item.animateSparklines();
         if (visible && activeTab === "kde") KdeConnectService.refresh(false);
     }
 
@@ -111,46 +111,32 @@ Item {
         anchors.bottom: parent.bottom
         clip: true
 
-        MissionControlTab {
-            id: missionTab
-            shellState: root.shellState
+        component DashTabSlot: Loader {
+            required property string tabKey
+            required property string qmlSource
+            property bool passShellState: false
             width: parent.width
-            opacity: root.activeTab === "mission" ? 1.0 : 0.0
-            y: Theme.reduceMotion ? 0 : (root.activeTab === "mission" ? 0 : 8)
+            opacity: root.activeTab === tabKey ? 1.0 : 0.0
+            y: Theme.reduceMotion ? 0 : (root.activeTab === tabKey ? 0 : 8)
             visible: opacity > 0.01
+            active: root.activeTab === tabKey || opacity > 0.01
+            function ensureSource() {
+                if (active && source.toString() === "") {
+                    setSource(qmlSource, passShellState ? { shellState: root.shellState } : {});
+                }
+            }
+            Component.onCompleted: ensureSource()
+            onActiveChanged: ensureSource()
             Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 100 : 200; easing.type: Easing.OutCubic } }
             Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
         }
 
-        TaskManagerTab {
-            id: tasksTab
-            width: parent.width
-            opacity: root.activeTab === "tasks" ? 1.0 : 0.0
-            y: Theme.reduceMotion ? 0 : (root.activeTab === "tasks" ? 0 : 8)
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 100 : 200; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+        DashTabSlot { id: missionTab; tabKey: "mission"; qmlSource: "tabs/MissionControlTab.qml"; passShellState: true }
+        DashTabSlot {
+            id: tasksTab; tabKey: "tasks"; qmlSource: "tabs/TaskManagerTab.qml"
+            onLoaded: if (root.activeTab === "tasks" && item) item.animateSparklines()
         }
-
-        KdeConnectTab {
-            id: kdeTab
-            shellState: root.shellState
-            width: parent.width
-            opacity: root.activeTab === "kde" ? 1.0 : 0.0
-            y: Theme.reduceMotion ? 0 : (root.activeTab === "kde" ? 0 : 8)
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 100 : 200; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-        }
-
-        PowerStationTab {
-            id: powerTab
-            width: parent.width
-            opacity: root.activeTab === "power" ? 1.0 : 0.0
-            y: Theme.reduceMotion ? 0 : (root.activeTab === "power" ? 0 : 8)
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 100 : 200; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-        }
+        DashTabSlot { id: kdeTab; tabKey: "kde"; qmlSource: "tabs/KdeConnectTab.qml"; passShellState: true }
+        DashTabSlot { id: powerTab; tabKey: "power"; qmlSource: "tabs/PowerStationTab.qml" }
     }
 }

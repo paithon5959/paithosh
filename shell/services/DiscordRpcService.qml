@@ -3,7 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-QtObject {
+Singleton {
     id: root
 
     readonly property string defaultClientId: "920711890211053579"
@@ -15,13 +15,10 @@ QtObject {
     property string customState: "I use Fedora btw"
     property bool showTheme: true
     property bool showElapsed: true
-    property bool showActiveWindow: false
-    property bool showUptime: false
     property int updateInterval: 60
     property string clientId: defaultClientId
     property string themeName: ""
 
-    property bool discordRunning: false
     property bool connected: false
     property bool yielding: false
     property string currentDetails: ""
@@ -30,11 +27,10 @@ QtObject {
     property bool _hydrating: false
     property bool _bootReady: false
 
-
     function pushConfig() {
         if (root._hydrating) return;
         if (!rpcProc.running) {
-            if (root._bootReady && BackendService.ready) rpcProc.running = true;
+            if (root._bootReady && BackendService.ready && BackendService.available) rpcProc.running = true;
             return;
         }
         const payload = {
@@ -47,8 +43,6 @@ QtObject {
                 customState: root.customState,
                 showTheme: root.showTheme,
                 showElapsed: root.showElapsed,
-                showActiveWindow: root.showActiveWindow,
-                showUptime: root.showUptime,
                 updateInterval: root.updateInterval,
                 clientId: root.clientId.trim() !== "" ? root.clientId.trim() : root.defaultClientId,
                 theme: root.themeName,
@@ -61,7 +55,7 @@ QtObject {
         rpcProc.write(JSON.stringify(payload) + "\n");
     }
 
-    property Connections _mediaConnections: Connections {
+    Connections {
         target: MediaService
         function onTrackTitleChanged() { if (root.preset === "music") root.pushConfig(); }
         function onTrackArtistChanged() { if (root.preset === "music") root.pushConfig(); }
@@ -85,26 +79,24 @@ QtObject {
     onCustomStateChanged: pushConfig()
     onShowThemeChanged: pushConfig()
     onShowElapsedChanged: pushConfig()
-    onShowActiveWindowChanged: pushConfig()
-    onShowUptimeChanged: pushConfig()
     onUpdateIntervalChanged: pushConfig()
     onClientIdChanged: pushConfig()
     onThemeNameChanged: pushConfig()
 
-    property Timer _bootTimer: Timer {
+    Timer {
         interval: 3000
         running: true
         repeat: false
         onTriggered: {
             root._bootReady = true;
-            if (BackendService.ready) rpcProc.running = true;
+            if (BackendService.ready && BackendService.available) rpcProc.running = true;
         }
     }
 
-    property Connections _backendConnections: Connections {
+    Connections {
         target: BackendService
         function onReadyChanged() {
-            if (BackendService.ready && root._bootReady && !rpcProc.running) {
+            if (BackendService.ready && BackendService.available && root._bootReady && !rpcProc.running) {
                 rpcProc.running = true;
             }
         }
@@ -120,7 +112,7 @@ QtObject {
         }
     }
 
-    property Process _rpcProc: Process {
+    Process {
         id: rpcProc
         running: false
         stdinEnabled: true
@@ -144,13 +136,10 @@ QtObject {
                         if (typeof c.customState === "string") root.customState = c.customState;
                         if (typeof c.showTheme === "boolean") root.showTheme = c.showTheme;
                         if (typeof c.showElapsed === "boolean") root.showElapsed = c.showElapsed;
-                        if (typeof c.showActiveWindow === "boolean") root.showActiveWindow = c.showActiveWindow;
-                        if (typeof c.showUptime === "boolean") root.showUptime = c.showUptime;
                         if (typeof c.updateInterval === "number") root.updateInterval = Math.max(15, Math.min(300, Math.round(c.updateInterval)));
                         if (typeof c.clientId === "string" && c.clientId.trim() !== "") root.clientId = c.clientId.trim();
                         root._hydrating = false;
                     } else {
-                        root.discordRunning = !!data.discord_running;
                         root.connected = !!data.connected;
                         root.yielding = !!data.yielding;
                         root.currentDetails = data.details || "";
@@ -162,19 +151,18 @@ QtObject {
             }
         }
         onExited: function(_code, _status) {
-            root.discordRunning = false;
             root.connected = false;
             root.yielding = false;
-            restartTimer.restart();
+            if (BackendService.ready && BackendService.available) restartTimer.restart();
         }
     }
 
-    property Timer _restartTimer: Timer {
+    Timer {
         id: restartTimer
         interval: 5000
         repeat: false
         onTriggered: {
-            if (!rpcProc.running) {
+            if (BackendService.ready && BackendService.available && !rpcProc.running) {
                 rpcProc.running = true;
             }
         }
