@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive test suite for Paithosh Shell updater, hard-reset recovery,
+"""Comprehensive test suite for Paithosh updater, hard-reset recovery,
 error preservation, and runtime module path isolation.
 """
 
@@ -812,7 +812,7 @@ class Test03UnrecoverableUpdateErrors(unittest.TestCase, UpdaterTestMixin):
     def test_33_package_service_qml_check_errors_and_hard_reset_contract(self) -> None:
         qml_txt = PKG_QML.read_text(encoding="utf-8")
         self.assertIn("REPO_HARD_RESET", qml_txt)
-        self.assertIn("Paithosh Shell reset & updated", qml_txt)
+        self.assertIn("Paithosh reset & updated", qml_txt)
         self.assertNotIn("Fast-forward pull failed", qml_txt)
 
         with tempfile.TemporaryDirectory() as td:

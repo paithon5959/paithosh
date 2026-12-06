@@ -243,7 +243,7 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
         let raw_d = cfg_str(cfg, "customDetails", "");
         let raw_s = cfg_str(cfg, "customState", "");
         let mut d = if raw_d.trim().is_empty() {
-            "Running Paithosh Shell".to_string()
+            "Running Paithosh".to_string()
         } else {
             raw_d.trim().to_string()
         };
@@ -285,7 +285,7 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
             last_pair,
         )
     } else if preset == "minimal" {
-        ("Paithosh Shell".to_string(), "Wayland \u{2022} Hyprland".to_string())
+        ("Paithosh".to_string(), "Wayland \u{2022} Hyprland".to_string())
     } else if preset == "music" {
         let m_title = cfg_str(cfg, "musicTitle", "").trim().to_string();
         let m_artist = cfg_str(cfg, "musicArtist", "").trim().to_string();
@@ -321,13 +321,13 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
         let opts: &[(&str, &str)] = if (5..9).contains(&hour) {
             &[
                 ("Booting up the day", "Fresh Hyprland session"),
-                ("Morning coffee & rice", "Paithosh Shell"),
+                ("Morning coffee & rice", "Paithosh"),
                 ("Early bird on Linux", "Ready to build"),
             ]
         } else if (9..12).contains(&hour) {
             &[
                 ("In the zone", "Crafting on Hyprland"),
-                ("Morning productivity", "Paithosh Shell"),
+                ("Morning productivity", "Paithosh"),
                 ("Building cool things", "Wayland \u{2022} Quickshell"),
             ]
         } else if (12..14).contains(&hour) {
@@ -337,20 +337,20 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
             ]
         } else if (14..18).contains(&hour) {
             &[
-                ("Deep work session", "Paithosh Shell"),
+                ("Deep work session", "Paithosh"),
                 ("Tweaking pixels & shaders", "Hyprland desktop"),
                 ("Afternoon flow", "Wayland \u{2022} Quickshell"),
             ]
         } else if (18..22).contains(&hour) {
             &[
                 ("Evening chill", "Vibing on Linux"),
-                ("Music & terminal", "Paithosh Shell"),
+                ("Music & terminal", "Paithosh"),
                 ("Winding down", "Hyprland desktop"),
             ]
         } else if hour >= 22 || hour < 1 {
             &[
                 ("Night owl session", "Late night rice"),
-                ("Quiet hours on Linux", "Paithosh Shell"),
+                ("Quiet hours on Linux", "Paithosh"),
             ]
         } else {
             &[

@@ -3826,12 +3826,12 @@ Item {
                                     iconName: "paithosh"
                                     title: {
                                         if (PackageService.shellUpdateStream === "release" && PackageService.shellCurrentTag !== "") {
-                                            return "Paithosh Shell  •  " + PackageService.shellCurrentTag;
+                                            return "Paithosh  •  " + PackageService.shellCurrentTag;
                                         }
                                         if (PackageService.shellBranch !== "") {
-                                            return "Paithosh Shell  •  " + PackageService.shellBranch + (PackageService.shellCommit !== "" ? "@" + PackageService.shellCommit : "");
+                                            return "Paithosh  •  " + PackageService.shellBranch + (PackageService.shellCommit !== "" ? "@" + PackageService.shellCommit : "");
                                         }
-                                        return "Paithosh Shell";
+                                        return "Paithosh";
                                     }
                                     subtitle: {
                                         const isRelease = PackageService.shellUpdateStream === "release";
@@ -3863,8 +3863,8 @@ Item {
                                             return "Shell is up to date with " + (PackageService.shellTargetVersion || "main");
                                         }
                                         return isRelease
-                                            ? "Update Paithosh Shell from tagged GitHub releases (Stable)"
-                                            : "Update Paithosh Shell directly from GitHub main branch";
+                                            ? "Update Paithosh from tagged GitHub releases (Stable)"
+                                            : "Update Paithosh directly from GitHub main branch";
                                     }
                                     searchKeywords: "paithosh shell git repo pull self update reload release stable main github"
                                     RowLayout {
@@ -3945,7 +3945,7 @@ Item {
                                             Text {
                                                 Layout.fillWidth: true
                                                 Layout.minimumWidth: 0
-                                                text: PackageService.shellUpdateStage !== "" ? PackageService.shellUpdateStage : "Updating Paithosh Shell..."
+                                                text: PackageService.shellUpdateStage !== "" ? PackageService.shellUpdateStage : "Updating Paithosh..."
                                                 color: Theme.textSub
                                                 font.family: Theme.fontSans
                                                 font.pixelSize: 11
@@ -5651,7 +5651,7 @@ Item {
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
                                                     text: DiscordRpcService.connected
-                                                        ? ((DiscordRpcService.currentDetails || "Paithosh Shell") + " • " + (DiscordRpcService.currentState || "Wayland"))
+                                                        ? ((DiscordRpcService.currentDetails || "Paithosh") + " • " + (DiscordRpcService.currentState || "Wayland"))
                                                         : (!DiscordRpcService.enabled
                                                             ? "Presence paused — toggle below to broadcast again"
                                                             : (DiscordRpcService.yielding
@@ -5745,7 +5745,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Stealth Minimal"
-                                        subtitle: "Clean, understated Paithosh Shell • Wayland status"
+                                        subtitle: "Clean, understated Paithosh • Wayland status"
                                         badge: "Clean"
                                         searchKeywords: "discord rpc minimal clean stealth"
                                         active: DiscordRpcService.preset === "minimal"
@@ -6917,7 +6917,7 @@ Item {
                                                 Text {
                                                     Layout.fillWidth: true
                                                     horizontalAlignment: Text.AlignHCenter
-                                                    text: "Paithosh Shell"
+                                                    text: "Paithosh"
                                                     color: Theme.textSub
                                                     font.family: Theme.fontSans
                                                     font.pixelSize: 10
@@ -10894,7 +10894,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: "This runs install.sh directly to reinstall Paithosh Shell and bypass updater compatibility issues. All existing configuration data will be wiped."
+                    text: "This runs install.sh directly to reinstall Paithosh and bypass updater compatibility issues. All existing configuration data will be wiped."
                     color: Theme.textSub
                     font.family: Theme.fontSans
                     font.pixelSize: 13

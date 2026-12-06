@@ -665,7 +665,7 @@ else:
         new_txt = txt[:idx] + line + "\n" + txt[idx:]
     else:
         sep = "" if (not txt or txt.endswith("\n")) else "\n"
-        new_txt = txt + f'{sep}\n-- Paithosh Shell\nhl.on("hyprland.start", function()\n{line}\nend)\n'
+        new_txt = txt + f'{sep}\n-- Paithosh\nhl.on("hyprland.start", function()\n{line}\nend)\n'
 with open(path, "w", encoding="utf-8") as f:
     f.write(new_txt)
 PY
@@ -684,7 +684,7 @@ txt = open(path, "r", encoding="utf-8").read()
 lua_cmd = cmd.replace("\\", "\\\\").replace('"', '\\"')
 sep = "" if (not txt or txt.endswith("\n")) else "\n"
 with open(path, "w", encoding="utf-8") as f:
-    f.write(txt + f'{sep}\n-- Paithosh Shell\nhl.on("hyprland.start", function()\n    hl.exec_cmd("{lua_cmd}")\nend)\n')
+    f.write(txt + f'{sep}\n-- Paithosh\nhl.on("hyprland.start", function()\n    hl.exec_cmd("{lua_cmd}")\nend)\n')
 PY
             echo "[paithosh] Added autostart to $HYPR_LUA"
         fi
@@ -696,7 +696,7 @@ PY
             mkdir -p "$HYPR_DIR"
             touch "$HYPR_CONF"
             if ! has_paithosh_launch "$HYPR_CONF"; then
-                printf '\n# Paithosh Shell\n%s\n' "$EXEC_LINE" >> "$HYPR_CONF"
+                printf '\n# Paithosh\n%s\n' "$EXEC_LINE" >> "$HYPR_CONF"
                 echo "[paithosh] Added autostart to $HYPR_CONF"
             else
                 echo "[paithosh] Autostart already present in $HYPR_CONF"

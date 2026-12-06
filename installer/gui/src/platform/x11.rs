@@ -77,7 +77,7 @@ impl X11Backend {
         conn.change_property32(PropMode::REPLACE, win, wm_protocols, AtomEnum::ATOM, &[wm_delete])
             .map_err(|e| e.to_string())?;
 
-        let title = b"Paithosh Shell Installer";
+        let title = b"Paithosh Installer";
         conn.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, title)
             .map_err(|e| e.to_string())?;
 

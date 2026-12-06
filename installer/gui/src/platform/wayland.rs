@@ -533,7 +533,7 @@ impl WaylandBackend {
         } else if let Some(ref wm) = state.xdg_wm_base {
             let xs = wm.get_xdg_surface(&surface, &qh, ());
             let top = xs.get_toplevel(&qh, ());
-            top.set_title("Paithosh Shell Installer".to_string());
+            top.set_title("Paithosh Installer".to_string());
             top.set_app_id("paithosh-installer".to_string());
             top.set_min_size(760, 520);
             state._xdg_surface = Some(xs);

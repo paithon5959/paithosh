@@ -33,7 +33,7 @@ Singleton {
     property double lastAutoUpdateMs: 0
     readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.config")) + "/paithosh/package-settings.json"
 
-    // Paithosh Shell git repo updates ("main" | "release", default "main")
+    // Paithosh git repo updates ("main" | "release", default "main")
     readonly property string shellProjectRoot: (Quickshell.env("PAISHO_REPO_ROOT") || "").trim() || Quickshell.shellDir.replace(/\/shell\/?$/, "")
     property string shellUpdateStream: "main"
     property bool shellChecking: false
@@ -932,7 +932,7 @@ Singleton {
         root.shellUpdating = false;
         if (ok) {
             root.shellUpdateProgress = 100;
-            root.shellUpdateStage = shouldReload ? "Reloading Paithosh Shell..." : "";
+            root.shellUpdateStage = shouldReload ? "Reloading Paithosh..." : "";
             root.shellUpdateError = "";
             root.shellUpdateFailed = false;
             if (statusMsg) root.triggerStatusEvent(statusMsg, statusKind || "ok", true);
@@ -1002,7 +1002,7 @@ Singleton {
                         }
                         if (paishoWasStale) root._pendingReloginAfterUpdate = true;
                         const needReload = root._pendingShellReloadAfterUpdate;
-                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends ready", "ok");
+                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh updated — reloading..." : "Core backends ready", "ok");
                     });
                 } else {
                     root.shellUpdateProgress = 65;
@@ -1014,7 +1014,7 @@ Singleton {
                         }
                         if (paishoWasStale) root._pendingReloginAfterUpdate = true;
                         const needReload = root._pendingShellReloadAfterUpdate;
-                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh Shell updated — reloading..." : "Core backends rebuilt", "ok");
+                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh updated — reloading..." : "Core backends rebuilt", "ok");
                     });
                 }
             });
@@ -1037,7 +1037,7 @@ Singleton {
         shellUpdateProc._waitStdoutRetried = false;
         shellUpdateProc._exited = false;
         shellUpdateProc._exitCode = -1;
-        triggerStatusEvent("Updating Paithosh Shell...", "info", false);
+        triggerStatusEvent("Updating Paithosh...", "info", false);
         shellUpdateProc.running = false;
         shellUpdateProc.running = true;
     }
@@ -1359,8 +1359,8 @@ Singleton {
                 root.shellUpdateError = "";
                 if (root.shellUpdateBehind > 0 && root.shellUpdateBehind > prevBehind) {
                     const label = root.shellUpdateStream === "release" && root.shellTargetVersion !== ""
-                        ? ("Paithosh Shell " + root.shellTargetVersion + " available")
-                        : ("Paithosh Shell update available (" + root.shellUpdateBehind + ")");
+                        ? ("Paithosh " + root.shellTargetVersion + " available")
+                        : ("Paithosh update available (" + root.shellUpdateBehind + ")");
                     root.triggerStatusEvent(label, "info", true);
                 }
             }
@@ -1534,7 +1534,7 @@ Singleton {
                                 return;
                             }
                             BackendService.refresh(() => {
-                                root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                                root._finishShellUpdate(true, "", true, 400, "Paithosh updated — reloading...", "ok");
                             }, true);
                         });
                     } else {
@@ -1551,7 +1551,7 @@ Singleton {
                                 );
                                 return;
                             }
-                            root._finishShellUpdate(true, "", true, 400, "Paithosh Shell updated — reloading...", "ok");
+                            root._finishShellUpdate(true, "", true, 400, "Paithosh updated — reloading...", "ok");
                         });
                     };
 
@@ -1590,7 +1590,7 @@ Singleton {
                             } else {
                                 root._finishShellUpdate(
                                     true, "", true, 400,
-                                    repoHardReset ? "Paithosh Shell reset & updated — reloading..." : "Paithosh Shell updated — reloading...",
+                                    repoHardReset ? "Paithosh reset & updated — reloading..." : "Paithosh updated — reloading...",
                                     "ok"
                                 );
                             }

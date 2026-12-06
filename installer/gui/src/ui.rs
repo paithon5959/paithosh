@@ -545,7 +545,7 @@ impl UiEngine {
             self.push_hit(FRect::new(hdr_r.x, hdr_r.y, hdr_r.w - 110.0, hdr_r.h), HitAction::DragWindow, "drag_hdr", false);
         }
         let step_title = match state.step {
-            0 => "Welcome to Paithosh Shell",
+            0 => "Welcome to Paithosh",
             1 => match state.config_substep {
                 0 => "Backup Your Data",
                 1 => "Update Stream",
@@ -554,7 +554,7 @@ impl UiEngine {
             },
             2 => "Visual Preferences & Theme",
             3 => "Is This What You Need?",
-            _ => "Installing Paithosh Shell",
+            _ => "Installing Paithosh",
         };
         let hdr_tw = (hdr_r.w - 130.0).max(20.0);
         c.draw_text(fonts, &fonts.elide_right(step_title, FontFamily::Sans, FontWeight::DemiBold, 16.0, hdr_tw), hdr_r.x + 22.0, hdr_r.y + 16.0, FontFamily::Sans, FontWeight::DemiBold, 16.0, t.text);
@@ -668,8 +668,8 @@ impl UiEngine {
 
         let tx = icon_well.x + 66.0;
         let tw = (hero_r.x + hero_r.w - 16.0 - tx).max(20.0);
-        c.draw_text(fonts, "Paithosh Shell", tx, hero_r.y + 23.0, FontFamily::Sans, FontWeight::Bold, 16.0, t.text);
-        let title_w = fonts.measure_width("Paithosh Shell", FontFamily::Sans, FontWeight::Bold, 16.0);
+        c.draw_text(fonts, "Paithosh", tx, hero_r.y + 23.0, FontFamily::Sans, FontWeight::Bold, 16.0, t.text);
+        let title_w = fonts.measure_width("Paithosh", FontFamily::Sans, FontWeight::Bold, 16.0);
         let vw = fonts.measure_width(&state.release.version, FontFamily::Mono, FontWeight::DemiBold, 11.0) + 14.0;
         let badge_r = FRect::new((tx + title_w + 8.0).min(hero_r.x + hero_r.w - 16.0 - vw), hero_r.y + 22.0, vw, 22.0);
         c.fill_rounded_rect(badge_r, 6.0, t.accent.with_alpha_f(0.16));
@@ -1412,7 +1412,7 @@ impl UiEngine {
         c.fill_rounded_rect(top_r, 12.0, t.accent.with_alpha_f(0.10));
         c.stroke_rounded_rect(top_r, 12.0, 1.0, t.accent.with_alpha_f(0.36));
         c.draw_icon(icons, "check", top_r.x + 16.0, top_r.y + 22.0, 16.0, Some(t.accent), 0.0);
-        c.draw_text(fonts, "Ready to install Paithosh Shell", top_r.x + 42.0, top_r.y + 12.0, FontFamily::Sans, FontWeight::DemiBold, 13.0, t.text);
+        c.draw_text(fonts, "Ready to install Paithosh", top_r.x + 42.0, top_r.y + 12.0, FontFamily::Sans, FontWeight::DemiBold, 13.0, t.text);
         let est_sub = format!(
             "{} \u{2022} {} packages to install \u{2022} {} already installed",
             state.distro_info.pretty,

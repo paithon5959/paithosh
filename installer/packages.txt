@@ -1,4 +1,4 @@
-# Paithosh Shell — Danh sach Package theo tung Distro
+# Paithosh — Danh sach Package theo tung Distro
 # Nguon tham chieu: installer/lib/audit.sh
 #
 # Luu y ve KDE Connect (bat buoc, chi su dung CLI `kdeconnect-cli`, khong can mo app GUI):

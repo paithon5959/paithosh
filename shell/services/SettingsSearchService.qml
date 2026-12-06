@@ -39,7 +39,7 @@ QtObject {
             ["perf-blatant-keep-services", "Keep service running", "Hide shell interface only while keeping keybinds and background services active", "keep service running keybind blatant optimization background headless shell ui", "layers"]
         ]],
         ["updates", "Updates", [
-            ["updates-shell", "Paithosh Shell Update", "Update shell from GitHub main branch or stable releases", "paithosh shell git repo pull self update reload release stable main github", "bolt"],
+            ["updates-shell", "Paithosh Update", "Update shell from GitHub main branch or stable releases", "paithosh shell git repo pull self update reload release stable main github", "bolt"],
             ["updates-software-manager", "Software & Modules", "Install or remove Paithosh modules, Flatpak, and system apps", "software store manager modules flatpak install remove music packages", "download"],
             ["updates-shell-stream", "Shell Update Stream", "Choose between Main (GitHub) and Release (Stable)", "update stream channel release stable main github branch", "download"],
             ["updates-hypr-sync", "Hyprland Default Config", "Sync defaults/hypr Lua config & automatic backup", "hyprland config lua defaults sync backup", "code"],

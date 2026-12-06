@@ -37,7 +37,7 @@ prompt_read() {
     printf -v "$var_name" '%s' "$val"
 }
 
-echo -e "${BOLD}${CYAN}=== Paithosh Shell Installer (TTY CLI Mode) ===${RESET}"
+echo -e "${BOLD}${CYAN}=== Paithosh Installer (TTY CLI Mode) ===${RESET}"
 [[ "$DRY_RUN" == "true" ]] && echo -e "${YELLOW}[dry-run] Simulation mode active — no system changes will be made.${RESET}"
 
 AUDIT_JSON="$(audit_json)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Self-contained Paithosh Shell updater.
+# Self-contained Paithosh updater.
 # Wrapped in main() so Bash parses the entire script into memory before git
 # modifies files on disk during checkout/merge/reset.
 

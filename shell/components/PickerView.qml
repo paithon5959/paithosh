@@ -97,7 +97,7 @@ FocusScope {
         pickerTitle: root.shellState.pickerTitle || "File Chooser"
         pickerSubtitle: root.shellState.pickerAppId
             ? ((root.shellState.pickerResultPath ? "portal • " : "Settings • ") + root.shellState.pickerAppId)
-            : (root.shellState.pickerResultPath ? "xdg-desktop-portal" : "Paithosh Shell")
+            : (root.shellState.pickerResultPath ? "xdg-desktop-portal" : "Paithosh")
         pickerAcceptLabel: root.shellState.pickerAcceptLabel || ""
         pickerFilters: root.shellState.pickerFilters || []
         pickerBadgeText: root.shellState.pickerDirectory

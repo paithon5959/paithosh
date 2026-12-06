@@ -239,7 +239,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Paithosh Shell: " + StorageService.formatBytes(StorageService.shellBytes) + " • Free: " + StorageService.formatBytes(StorageService.freeBytes)
+                        text: "Paithosh: " + StorageService.formatBytes(StorageService.shellBytes) + " • Free: " + StorageService.formatBytes(StorageService.freeBytes)
                         color: Theme.textSub
                         font.family: Theme.fontMono
                         font.pixelSize: 11
