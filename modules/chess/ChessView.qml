@@ -1028,13 +1028,19 @@ FocusScope {
                                 anchors.rightMargin: root.sidebarCollapsed ? 0 : 10
                                 spacing: root.sidebarCollapsed ? 0 : 10
 
-                                SvgIcon {
-                                    Layout.alignment: Qt.AlignVCenter | (root.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+                                Item {
+                                    Layout.alignment: Qt.AlignVCenter
                                     Layout.fillWidth: root.sidebarCollapsed
-                                    sourceName: navItem.modelData.icon
-                                    iconSize: 15
-                                    color: navItem.isActive ? Theme.accent : Theme.textSub
-                                    Behavior on color { ColorAnimation { duration: 140 } }
+                                    implicitWidth: 15
+                                    implicitHeight: 15
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        sourceName: navItem.modelData.icon
+                                        iconSize: 15
+                                        color: navItem.isActive ? Theme.accent : Theme.textSub
+                                        Behavior on color { ColorAnimation { duration: 140 } }
+                                    }
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -1100,12 +1106,18 @@ FocusScope {
                         anchors.rightMargin: root.sidebarCollapsed ? 0 : 10
                         spacing: root.sidebarCollapsed ? 0 : 8
 
-                        SvgIcon {
-                            Layout.alignment: Qt.AlignVCenter | (root.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+                        Item {
+                            Layout.alignment: Qt.AlignVCenter
                             Layout.fillWidth: root.sidebarCollapsed
-                            sourceName: chess.hasStockfish ? "cpu" : "alert-triangle"
-                            iconSize: 14
-                            color: chess.hasStockfish ? Theme.textSub : Theme.warn
+                            implicitWidth: 14
+                            implicitHeight: 14
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: chess.hasStockfish ? "cpu" : "alert-triangle"
+                                iconSize: 14
+                                color: chess.hasStockfish ? Theme.textSub : Theme.warn
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
