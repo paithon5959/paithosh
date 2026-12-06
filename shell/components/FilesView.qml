@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import Quickshell.Io
 import ".."
 import "common"
 import "../services"
@@ -844,6 +845,99 @@ FocusScope {
                 FileService.getDiskUsage(target, (info) => {
                     if (root && seq === root._navSeq) root.diskInfo = info;
                 });
+            }
+        });
+    }
+
+    // Live directory watcher (inotify via `paithosh dir-watch`) — active only while viewing a real directory
+    readonly property bool _shouldWatchDir: root.visible
+        && BackendService.ready
+        && BackendService.available
+        && virtualMode === ""
+        && !archiverActive
+        && !isDeepSearch
+        && currentPath !== ""
+    property string _watchedDirPath: ""
+
+    function syncDirWatcher() {
+        if (!_shouldWatchDir) {
+            dirWatchStartTimer.stop();
+            dirWatchRefreshTimer.stop();
+            if (dirWatchProc.running) dirWatchProc.running = false;
+            _watchedDirPath = "";
+            return;
+        }
+        if (_watchedDirPath === currentPath && dirWatchProc.running) return;
+        _watchedDirPath = currentPath;
+        if (dirWatchProc.running) dirWatchProc.running = false;
+        dirWatchStartTimer.restart();
+    }
+
+    on_ShouldWatchDirChanged: syncDirWatcher()
+    onCurrentPathChanged: syncDirWatcher()
+
+    Component.onDestruction: {
+        dirWatchStartTimer.stop();
+        dirWatchRefreshTimer.stop();
+        if (dirWatchProc.running) dirWatchProc.running = false;
+    }
+
+    Timer {
+        id: dirWatchStartTimer
+        interval: 15
+        repeat: false
+        onTriggered: {
+            if (!root._shouldWatchDir || root._watchedDirPath !== root.currentPath) return;
+            dirWatchProc.command = BackendService.cmd("dir-watch", [root._watchedDirPath]);
+            dirWatchProc.running = true;
+        }
+    }
+
+    Timer {
+        id: dirWatchRefreshTimer
+        interval: 120
+        repeat: false
+        onTriggered: root.silentRefreshCurrent()
+    }
+
+    Process {
+        id: dirWatchProc
+        running: false
+        stdout: SplitParser {
+            onRead: (line) => {
+                const msg = (line || "").trim();
+                if (msg === "changed" || msg === "deleted") {
+                    dirWatchRefreshTimer.restart();
+                }
+            }
+        }
+    }
+
+    function silentRefreshCurrent() {
+        if (!root.visible || virtualMode !== "" || archiverActive || isDeepSearch || isLoading || currentPath === "") return;
+        const seq = _navSeq;
+        const target = currentPath;
+        FileService.listDir(target, showHidden, (ok, items, err) => {
+            if (!root || seq !== root._navSeq || target !== root.currentPath || root.virtualMode !== "" || root.archiverActive || root.isDeepSearch) return;
+            if (!ok) {
+                root.currentItems = [];
+                root.loadError = err || "Cannot open directory";
+                root.statusMessage = root.loadError;
+                return;
+            }
+            root.loadError = "";
+            root.currentItems = items;
+            if (root.selectedPaths.length > 0) {
+                const validSet = {};
+                for (let i = 0; i < items.length; ++i) validSet[items[i].path] = true;
+                const kept = root.selectedPaths.filter(p => Boolean(validSet[p]));
+                if (kept.length !== root.selectedPaths.length) {
+                    root.selectedPaths = kept;
+                    if (kept.length === 0) root.lastSelectedIdx = -1;
+                }
+            }
+            if (!root.statusMessage || / items?$/.test(root.statusMessage)) {
+                root.statusMessage = items.length + (items.length === 1 ? " item" : " items");
             }
         });
     }

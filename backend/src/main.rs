@@ -1,6 +1,7 @@
 mod blatant_opt;
 mod cursor_daemon;
 mod dbus_min;
+mod dir_watch;
 mod discord_rpc;
 mod drives;
 mod hypr_diff;
@@ -35,6 +36,7 @@ fn print_help() {
            pak               .pak user data backup, verify, and safe restore tool\n\
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
+           dir-watch         Single-directory inotify watcher for live File Manager updates\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
            module-watch      Watch repo modules/ and hot-sync installed modules\n\
            blatant-opt       Suspend/restore Quickshell automatically for games & fullscreen apps
@@ -77,6 +79,7 @@ fn main() {
         "pak" => pak::run(rest),
         "theme-sync" => theme_sync::run(rest),
         "discord-rpc" => discord_rpc::run(rest),
+        "dir-watch" => dir_watch::run(rest),
         "input-indicator" => input_indicator::run(rest),
         "module-watch" => module_watch::run(rest),
         "blatant-opt" => blatant_opt::run(rest),
