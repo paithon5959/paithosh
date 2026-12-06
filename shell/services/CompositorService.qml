@@ -92,6 +92,34 @@ Singleton {
         return previewWs;
     }
 
+    function workspaceIdsFor(screen) {
+        const cur = workspaceIdFor(screen);
+        if (isHyprland && Hyprland.workspaces && Hyprland.workspaces.values) {
+            const mon = screen ? Hyprland.monitorFor(screen) : null;
+            const seen = {};
+            const ids = [];
+            const wss = Hyprland.workspaces.values;
+            for (let i = 0; i < wss.length; ++i) {
+                const ws = wss[i];
+                if (!ws || ws.id < 1) continue;
+                if (mon && ws.monitor && ws.monitor.name !== mon.name) continue;
+                if (!seen[ws.id]) {
+                    seen[ws.id] = true;
+                    ids.push(ws.id);
+                }
+            }
+            if (cur >= 1 && !seen[cur]) ids.push(cur);
+            if (ids.length > 0) {
+                ids.sort(function(a, b) { return a - b; });
+                return ids;
+            }
+        }
+        const n = Math.max(1, cur);
+        const fallback = [];
+        for (let i = 1; i <= n; ++i) fallback.push(i);
+        return fallback;
+    }
+
     function isFullscreenFor(screen) {
         if (isHyprland && screen) {
             const mon = Hyprland.monitorFor(screen);

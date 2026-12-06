@@ -129,6 +129,21 @@ PanelWindow {
     readonly property bool hasNotifBadge: NotificationService.hasUnreadBadge
     readonly property bool hasMedia: MediaService.active && !isAppExpandedOnScreen
     readonly property int currentWs: CompositorService.workspaceIdFor(modelData)
+    property var wsIds: [1]
+    readonly property var _rawWsIds: CompositorService.workspaceIdsFor(modelData)
+    on_RawWsIdsChanged: {
+        const next = _rawWsIds;
+        if (!wsIds || wsIds.length !== next.length) {
+            wsIds = next;
+            return;
+        }
+        for (let i = 0; i < next.length; ++i) {
+            if (wsIds[i] !== next[i]) {
+                wsIds = next;
+                return;
+            }
+        }
+    }
 
     readonly property int alertMode: {
         if (shellState.previewAlertMode > 0) return shellState.previewAlertMode;
@@ -1181,7 +1196,7 @@ PanelWindow {
                     IslandSlot {
                         id: slotWs
                         open: shellState.wsSlotOpen && !root.isSearchOnThisScreen
-                        maxSlotWidth: 280
+                        maxSlotWidth: 460
 
                         Item { width: 14; height: 1 }
 
@@ -1200,29 +1215,33 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
                             Repeater {
-                                model: 4
+                                model: root.wsIds
                                 delegate: Rectangle {
-                                    required property int index
-                                    readonly property int wsNum: index + 1
+                                    required property int modelData
+                                    readonly property int wsNum: modelData
                                     readonly property bool isCurrent: root.currentWs === wsNum
                                     width: isCurrent ? 34 : 26
                                     height: 26
                                     radius: 13
-                                    color: isCurrent ? Theme.accent : Qt.rgba(1, 1, 1, 0.14)
+                                    clip: true
+                                    color: isCurrent ? Theme.accent : Theme.cardHover
                                     scale: isCurrent ? 1.06 : 1.0
 
                                     Behavior on width {
                                         NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.25 }
                                     }
+                                    Behavior on scale {
+                                        NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+                                    }
                                     Behavior on color {
-                                        ColorAnimation { duration: 180 }
+                                        ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
                                     }
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: String(wsNum)
-                                        color: isCurrent ? Theme.accentFg : Qt.rgba(1, 1, 1, 0.72)
-                                        font.family: Theme.fontSans
+                                        color: isCurrent ? Theme.accentFg : Theme.textSub
+                                        font.family: Theme.fontMono
                                         font.pixelSize: 13
                                         font.weight: Font.Bold
                                     }
