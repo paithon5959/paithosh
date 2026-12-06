@@ -196,15 +196,26 @@ PanelWindow {
             required property string mode
             required property string qmlSource
             property bool focusOnLoad: false
+            property bool keepWarm: false
+            property bool _everActive: false
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 16
-            active: root.activeMode === mode || (root.displayMode === mode && cardBox.opacity > 0.01)
+            active: (keepWarm && _everActive) || root.activeMode === mode || (root.displayMode === mode && cardBox.opacity > 0.01)
             visible: root.displayMode === mode
+            Connections {
+                target: root
+                function onActiveModeChanged() {
+                    if (keepWarm && root.activeMode === mode) _everActive = true;
+                }
+            }
             function ensureSource() {
                 if (active && source.toString() === "") setSource(qmlSource, { shellState: root.shellState });
             }
-            Component.onCompleted: ensureSource()
+            Component.onCompleted: {
+                if (keepWarm && root.activeMode === mode) _everActive = true;
+                ensureSource();
+            }
             onActiveChanged: ensureSource()
             onLoaded: {
                 if (focusOnLoad && root.activeMode === mode && item) item.resetAndFocus();
@@ -215,7 +226,7 @@ PanelWindow {
         PopoverSlot { id: clipboardLoader; mode: "clipboard"; qmlSource: "ClipboardView.qml"; focusOnLoad: true }
         PopoverSlot { id: dashboardLoader; mode: "dashboard"; qmlSource: "DashboardView.qml" }
         PopoverSlot { id: searchResultsLoader; mode: "search"; qmlSource: "SearchResultsView.qml" }
-        PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true }
+        PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true; keepWarm: true }
 
         Loader {
             id: toastLoader

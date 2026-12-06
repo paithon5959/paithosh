@@ -14,7 +14,23 @@ Item {
     required property var shellState
 
     property var workspaces: []
+    property int nextEmptyWsId: -1
     property int selectedIdx: 0
+    property string _lastFingerprint: ""
+
+    readonly property bool isOpen: shellState.openPopover === "overview"
+    property bool captureReady: false
+    property int captureEpoch: 0
+
+    // Drag-and-drop state
+    property bool isDragging: false
+    property string dragAddr: ""
+    property string dragTitle: ""
+    property string dragAppClass: ""
+    property int dragFromWsId: -1
+    property real dragX: 0
+    property real dragY: 0
+    property int dropTargetWsId: -1
 
     readonly property int totalWindows: {
         let total = 0;
@@ -24,25 +40,91 @@ Item {
         return total;
     }
 
+    readonly property bool showNewWsDrop: isDragging && nextEmptyWsId > 0
+    readonly property int cardCount: workspaces.length + (showNewWsDrop ? 1 : 0)
+    readonly property int gridCols: Math.max(1, Math.min(5, cardCount))
+
     readonly property bool multiMonitor: Quickshell.screens.length > 1
 
     readonly property var keyHints: [
+        { key: "Drag", label: "Move" },
         { key: "1–0", label: "Jump" },
-        { key: "↑↓←→", label: "Move" },
+        { key: "↑↓←→", label: "Select" },
         { key: "↵", label: "Focus" },
         { key: "Esc", label: "Close" }
     ]
 
-    implicitWidth: 1060
-    implicitHeight: headerRow.implicitHeight + 12 + grid.implicitHeight + 10 + previewStrip.implicitHeight
+    implicitWidth: workspaces.length === 0
+        ? 560
+        : Math.max(560, Math.min(1060, gridCols * 204 + (gridCols - 1) * 10))
+    implicitHeight: headerRow.implicitHeight + 12
+        + (workspaces.length > 0 ? grid.implicitHeight : emptyState.implicitHeight)
 
-    function refresh() {
-        workspaces = CompositorService.workspaceOverviewModel();
+    onIsOpenChanged: {
+        if (isOpen) {
+            captureReady = false;
+            captureGateTimer.restart();
+        } else {
+            captureGateTimer.stop();
+            captureReady = false;
+            cancelDrag();
+        }
+    }
+
+    function _fingerprint(list) {
+        let out = "";
+        for (let i = 0; i < list.length; ++i) {
+            const ws = list[i];
+            out += ws.id + ":" + (ws.isFocused ? 1 : 0) + ":" + (ws.monitorName || "") + "[";
+            const wins = ws.windows || [];
+            for (let j = 0; j < wins.length; ++j) {
+                const w = wins[j];
+                out += (w.address || "") + "," + (w.focused ? 1 : 0) + "," + (w.wayland ? 1 : 0) + ","
+                    + Math.round((w.relX || 0) * 100) + "," + Math.round((w.relY || 0) * 100) + ","
+                    + Math.round((w.relW || 0) * 100) + "," + Math.round((w.relH || 0) * 100) + ","
+                    + (w.title || "") + ";";
+            }
+            out += "]|";
+        }
+        return out;
+    }
+
+    function refresh(force) {
+        const all = CompositorService.workspaceOverviewModel();
+        const active = [];
+        const usedIds = {};
+        for (let i = 0; i < all.length; ++i) {
+            const ws = all[i];
+            if (ws.windows && ws.windows.length > 0) {
+                active.push(ws);
+                usedIds[ws.id] = true;
+            }
+        }
+
+        let firstEmpty = -1;
+        for (let id = 1; id <= 10; ++id) {
+            if (!usedIds[id]) {
+                firstEmpty = id;
+                break;
+            }
+        }
+        nextEmptyWsId = firstEmpty;
+
+        const fp = _fingerprint(active);
+        if (!force && fp === _lastFingerprint) return;
+        _lastFingerprint = fp;
+        workspaces = active;
+
+        if (workspaces.length === 0) {
+            selectedIdx = 0;
+        } else if (selectedIdx >= workspaces.length) {
+            selectedIdx = workspaces.length - 1;
+        }
     }
 
     function resetAndFocus() {
         CompositorService.refreshOverviewData();
-        refresh();
+        refresh(false);
         refreshDebounce.restart();
         let focusedIdx = 0;
         for (let i = 0; i < workspaces.length; ++i) {
@@ -52,6 +134,10 @@ Item {
             }
         }
         selectedIdx = focusedIdx;
+        if (isOpen) {
+            captureReady = false;
+            captureGateTimer.restart();
+        }
         focusTimer.restart();
     }
 
@@ -68,8 +154,9 @@ Item {
     }
 
     function moveSelection(delta) {
+        if (workspaces.length === 0) return;
         const next = selectedIdx + delta;
-        if (next >= 0 && next < 10) {
+        if (next >= 0 && next < workspaces.length) {
             selectedIdx = next;
         }
     }
@@ -82,6 +169,54 @@ Item {
         return winList[0].appClass || winList[0].title || "Window";
     }
 
+    function updateDropTarget(rx, ry) {
+        let hitWsId = -1;
+        for (let i = 0; i < wsRepeater.count; ++i) {
+            const card = wsRepeater.itemAt(i);
+            if (!card || !card.visible) continue;
+            const pt = card.mapFromItem(root, rx, ry);
+            if (pt.x >= 0 && pt.y >= 0 && pt.x <= card.width && pt.y <= card.height) {
+                hitWsId = card.modelData.id;
+                break;
+            }
+        }
+        if (hitWsId < 0 && newWsDropCard.visible) {
+            const npt = newWsDropCard.mapFromItem(root, rx, ry);
+            if (npt.x >= 0 && npt.y >= 0 && npt.x <= newWsDropCard.width && npt.y <= newWsDropCard.height) {
+                hitWsId = root.nextEmptyWsId;
+            }
+        }
+        dropTargetWsId = hitWsId;
+    }
+
+    function scheduleDynamicSync(rearmThumbs) {
+        CompositorService.refreshOverviewData();
+        refreshDebounce.restart();
+        if (rearmThumbs) {
+            settleSyncTimer.restart();
+        }
+    }
+
+    function finishDrag() {
+        const addr = dragAddr;
+        const targetWs = dropTargetWsId;
+        const fromWs = dragFromWsId;
+        cancelDrag();
+        if (addr !== "" && targetWs > 0 && targetWs !== fromWs) {
+            CompositorService.moveWindowToWorkspace(addr, targetWs, true);
+            scheduleDynamicSync(true);
+        }
+    }
+
+    function cancelDrag() {
+        isDragging = false;
+        dragAddr = "";
+        dragTitle = "";
+        dragAppClass = "";
+        dragFromWsId = -1;
+        dropTargetWsId = -1;
+    }
+
     Timer {
         id: focusTimer
         interval: 50
@@ -90,34 +225,70 @@ Item {
     }
 
     Timer {
-        id: refreshDebounce
-        interval: 45
+        id: captureGateTimer
+        interval: Theme.reduceMotion ? 30 : 140
         repeat: false
-        onTriggered: root.refresh()
+        onTriggered: {
+            if (root.isOpen) root.captureReady = true;
+        }
+    }
+
+    Timer {
+        id: refreshDebounce
+        interval: 80
+        repeat: false
+        onTriggered: root.refresh(false)
+    }
+
+    Timer {
+        id: settleSyncTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!root.isOpen) return;
+            CompositorService.refreshOverviewData();
+            refreshDebounce.restart();
+            root.captureEpoch += 1;
+        }
     }
 
     Connections {
         target: Hyprland
-        enabled: CompositorService.isHyprland && root.visible
+        enabled: CompositorService.isHyprland && root.isOpen
         function onRawEvent(event) {
             const n = event.name;
-            if (n === "workspacev2" || n === "openwindow" || n === "closewindow"
-                || n === "movewindow" || n === "activewindow" || n === "fullscreen") {
-                refreshDebounce.restart();
+            if (n === "movewindow" || n === "movewindowv2" || n === "openwindow" || n === "closewindow" || n === "workspacev2") {
+                root.scheduleDynamicSync(true);
+            } else if (n === "activewindow" || n === "fullscreen") {
+                root.scheduleDynamicSync(false);
             }
         }
     }
 
-    Component.onCompleted: refresh()
+    Connections {
+        target: (CompositorService.isHyprland && Hyprland.toplevels) ? Hyprland.toplevels : null
+        enabled: root.isOpen
+        function onValuesChanged() {
+            refreshDebounce.restart();
+        }
+    }
+
+    Component.onCompleted: refresh(true)
 
     Keys.onPressed: function(event) {
         if (event.key === Qt.Key_Escape) {
-            root.shellState.closePopovers();
+            if (root.isDragging) {
+                root.cancelDrag();
+            } else {
+                root.shellState.closePopovers();
+            }
             event.accepted = true;
             return;
         }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            root.activateWorkspace(root.selectedIdx + 1);
+            if (root.selectedIdx >= 0 && root.selectedIdx < root.workspaces.length) {
+                root.activateWorkspace(root.workspaces[root.selectedIdx].id);
+            }
             event.accepted = true;
             return;
         }
@@ -132,12 +303,12 @@ Item {
             return;
         }
         if (event.key === Qt.Key_Up) {
-            root.moveSelection(-5);
+            root.moveSelection(-grid.columns);
             event.accepted = true;
             return;
         }
         if (event.key === Qt.Key_Down) {
-            root.moveSelection(5);
+            root.moveSelection(grid.columns);
             event.accepted = true;
             return;
         }
@@ -212,14 +383,15 @@ Item {
         Item { Layout.fillWidth: true }
 
         RowLayout {
-            spacing: 10
+            spacing: 8
+            clip: true
 
             Repeater {
                 model: root.keyHints
 
                 delegate: RowLayout {
                     required property var modelData
-                    spacing: 5
+                    spacing: 4
 
                     Rectangle {
                         Layout.preferredHeight: 20
@@ -252,18 +424,57 @@ Item {
         }
     }
 
-    // 5x2 Workspace Grid
-    GridLayout {
-        id: grid
+    // Empty State (when no workspaces have active windows)
+    Rectangle {
+        id: emptyState
+        visible: root.workspaces.length === 0
         anchors.top: headerRow.bottom
         anchors.topMargin: 12
         anchors.left: parent.left
         anchors.right: parent.right
-        columns: 5
+        implicitHeight: 120
+        radius: 16
+        clip: true
+        color: Theme.surfaceRaised
+        border.width: 1
+        border.color: Theme.borderSubtle
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: 8
+
+            SvgIcon {
+                Layout.alignment: Qt.AlignHCenter
+                sourceName: "layers"
+                iconSize: 22
+                color: Theme.textMuted
+            }
+
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "No active windows"
+                color: Theme.textSub
+                font.family: Theme.fontSans
+                font.pixelSize: 13
+                font.weight: Font.Medium
+            }
+        }
+    }
+
+    // Dynamic Active Workspace Grid
+    GridLayout {
+        id: grid
+        visible: root.workspaces.length > 0
+        anchors.top: headerRow.bottom
+        anchors.topMargin: 12
+        anchors.left: parent.left
+        anchors.right: parent.right
+        columns: root.gridCols
         columnSpacing: 10
         rowSpacing: 10
 
         Repeater {
+            id: wsRepeater
             model: root.workspaces
 
             delegate: Rectangle {
@@ -275,6 +486,9 @@ Item {
                 readonly property bool isFocused: Boolean(modelData.isFocused)
                 readonly property var winList: modelData.windows || []
                 readonly property bool hasWindows: winList.length > 0
+                readonly property bool isDropTarget: root.isDragging
+                    && root.dropTargetWsId === modelData.id
+                    && root.dragFromWsId !== modelData.id
 
                 Layout.fillWidth: true
                 Layout.preferredHeight: 154
@@ -282,31 +496,33 @@ Item {
                 clip: true
 
                 color: {
+                    if (isDropTarget) {
+                        return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20);
+                    }
                     if (isFocused) {
                         return wsMouse.containsMouse
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
                             : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14);
                     }
                     if (wsMouse.containsMouse || isSelected) return Theme.cardHover;
-                    if (hasWindows) return Theme.cardBg;
-                    return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035);
+                    return Theme.cardBg;
                 }
-                border.width: isFocused ? 1.5 : 1
+                border.width: isDropTarget ? 2 : (isFocused ? 1.5 : 1)
                 border.color: {
-                    if (isFocused) return Theme.accent;
+                    if (isDropTarget || isFocused) return Theme.accent;
                     if (isSelected || wsMouse.containsMouse) {
                         return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45);
                     }
                     return Theme.borderSubtle;
                 }
 
-                scale: wsMouse.pressed ? 0.96 : 1.0
+                scale: isDropTarget ? 1.02 : (wsMouse.pressed ? 0.96 : 1.0)
 
                 Behavior on color {
-                    ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
                 }
                 Behavior on border.color {
-                    ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
                 }
                 Behavior on border.width {
                     NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
@@ -324,8 +540,8 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onEntered: root.selectedIdx = wsCard.index
-                    onClicked: root.activateWorkspace(wsCard.modelData.id)
+                    onEntered: if (!root.isDragging) root.selectedIdx = wsCard.index
+                    onClicked: if (!root.isDragging) root.activateWorkspace(wsCard.modelData.id)
                 }
 
                 ColumnLayout {
@@ -342,29 +558,12 @@ Item {
                         clip: true
                         color: Theme.surfaceBg
                         border.width: 1
-                        border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, wsCard.hasWindows ? 0.10 : 0.06)
+                        border.color: wsCard.isDropTarget
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                            : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
 
                         Behavior on border.color {
-                            ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
-                        }
-
-                        // Empty Workspace Watermark
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !wsCard.hasWindows
-                            text: wsCard.modelData.id
-                            color: wsCard.isFocused ? Theme.accent : Theme.textMuted
-                            opacity: (wsCard.isFocused || wsCard.isSelected || wsMouse.containsMouse) ? 0.85 : 0.35
-                            font.family: Theme.fontMono
-                            font.pixelSize: 20
-                            font.weight: Font.Bold
-
-                            Behavior on opacity {
-                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-                            }
-                            Behavior on color {
-                                ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
-                            }
+                            ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
                         }
 
                         // Miniature Window Tiles
@@ -378,6 +577,7 @@ Item {
                                 readonly property real pad: 3
                                 readonly property real areaW: Math.max(1, previewArea.width - pad * 2)
                                 readonly property real areaH: Math.max(1, previewArea.height - pad * 2)
+                                readonly property bool isBeingDragged: root.isDragging && root.dragAddr === modelData.address
 
                                 x: pad + modelData.relX * areaW
                                 y: pad + modelData.relY * areaH
@@ -385,6 +585,7 @@ Item {
                                 height: Math.max(18, Math.min(areaH - (y - pad), modelData.relH * areaH))
                                 radius: 5
                                 clip: true
+                                opacity: isBeingDragged ? 0.35 : 1.0
 
                                 color: {
                                     if (winMouse.containsMouse) return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.20);
@@ -397,8 +598,11 @@ Item {
                                     if (winMouse.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45);
                                     return Theme.borderSubtle;
                                 }
-                                scale: winMouse.pressed ? 0.94 : 1.0
+                                scale: winMouse.pressed && !root.isDragging ? 0.94 : 1.0
 
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                }
                                 Behavior on color {
                                     ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
                                 }
@@ -413,14 +617,66 @@ Item {
                                     }
                                 }
 
-                                // Live window thumbnail via Wayland ScreencopyView
+                                // Live window thumbnail via Wayland ScreencopyView (gated + auto-rearm on screencopy failure)
                                 ScreencopyView {
                                     id: liveThumb
                                     anchors.fill: parent
                                     anchors.margins: 1
-                                    captureSource: root.visible && winTile.modelData.wayland ? winTile.modelData.wayland : null
-                                    live: !Theme.reduceMotion
+                                    property bool rearming: false
+                                    property int retryCount: 0
+                                    readonly property var resolvedSource: winTile.modelData.wayland
+                                        || CompositorService.resolveCaptureSource({
+                                            kind: "window",
+                                            address: winTile.modelData.address,
+                                            windowClass: winTile.modelData.appClass,
+                                            title: winTile.modelData.title
+                                        })
+                                    captureSource: (root.captureReady && !rearming && resolvedSource) ? resolvedSource : null
+                                    live: root.captureReady && !rearming && !Theme.reduceMotion
                                     visible: captureSource !== null && hasContent
+
+                                    function pulseRearm() {
+                                        if (!root.captureReady || !resolvedSource || hasContent) return;
+                                        rearming = true;
+                                        Qt.callLater(function() { liveThumb.rearming = false; });
+                                    }
+
+                                    onHasContentChanged: {
+                                        if (hasContent) {
+                                            retryCount = 0;
+                                            rearmTimer.stop();
+                                        } else if (root.captureReady && resolvedSource && retryCount < 3) {
+                                            rearmTimer.restart();
+                                        }
+                                    }
+
+                                    onCaptureSourceChanged: {
+                                        if (captureSource !== null && !hasContent && retryCount < 3) {
+                                            rearmTimer.restart();
+                                        }
+                                    }
+
+                                    Connections {
+                                        target: root
+                                        function onCaptureEpochChanged() {
+                                            if (root.captureReady && !liveThumb.hasContent) {
+                                                liveThumb.retryCount = 0;
+                                                liveThumb.pulseRearm();
+                                            }
+                                        }
+                                    }
+
+                                    Timer {
+                                        id: rearmTimer
+                                        interval: 300
+                                        repeat: false
+                                        onTriggered: {
+                                            if (!root.captureReady || liveThumb.hasContent || !liveThumb.resolvedSource) return;
+                                            if (liveThumb.retryCount >= 3) return;
+                                            liveThumb.retryCount += 1;
+                                            liveThumb.pulseRearm();
+                                        }
+                                    }
                                 }
 
                                 // Subtle hover scrim over live thumbnail
@@ -439,15 +695,57 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                    cursorShape: Qt.PointingHandCursor
-                                    onEntered: root.selectedIdx = wsCard.index
-                                    onClicked: function(mouse) {
+                                    cursorShape: root.isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+
+                                    property real pressX: 0
+                                    property real pressY: 0
+                                    property bool leftDown: false
+
+                                    onEntered: if (!root.isDragging) root.selectedIdx = wsCard.index
+                                    onPressed: function(mouse) {
+                                        if (mouse.button === Qt.LeftButton) {
+                                            pressX = mouse.x;
+                                            pressY = mouse.y;
+                                            leftDown = true;
+                                        }
+                                    }
+                                    onPositionChanged: function(mouse) {
+                                        if (!leftDown) return;
+                                        if (!root.isDragging) {
+                                            const dx = mouse.x - pressX;
+                                            const dy = mouse.y - pressY;
+                                            if (dx * dx + dy * dy >= 36) {
+                                                root.isDragging = true;
+                                                root.dragAddr = winTile.modelData.address || "";
+                                                root.dragTitle = winTile.modelData.title || "";
+                                                root.dragAppClass = winTile.modelData.appClass || winTile.modelData.title || "Window";
+                                                root.dragFromWsId = wsCard.modelData.id;
+                                            }
+                                        }
+                                        if (root.isDragging) {
+                                            const pt = winMouse.mapToItem(root, mouse.x, mouse.y);
+                                            root.dragX = pt.x;
+                                            root.dragY = pt.y;
+                                            root.updateDropTarget(pt.x, pt.y);
+                                        }
+                                    }
+                                    onReleased: function(mouse) {
+                                        const wasDragging = root.isDragging;
+                                        leftDown = false;
+                                        if (wasDragging) {
+                                            root.finishDrag();
+                                            return;
+                                        }
                                         if (mouse.button === Qt.MiddleButton) {
                                             CompositorService.closeWindow(winTile.modelData.address);
-                                            refreshDebounce.restart();
-                                        } else {
+                                            root.scheduleDynamicSync(true);
+                                        } else if (mouse.button === Qt.LeftButton && containsMouse) {
                                             root.activateWindow(winTile.modelData.address);
                                         }
+                                    }
+                                    onCanceled: {
+                                        leftDown = false;
+                                        if (root.isDragging) root.cancelDrag();
                                     }
                                 }
 
@@ -482,7 +780,8 @@ Item {
                                 // Hover Close Button (top-right, animated opacity & scale)
                                 Rectangle {
                                     id: closeBtn
-                                    readonly property bool shouldShow: (winMouse.containsMouse || closeMouse.containsMouse)
+                                    readonly property bool shouldShow: !root.isDragging
+                                        && (winMouse.containsMouse || closeMouse.containsMouse)
                                         && winTile.width >= 36 && winTile.height >= 24
                                     anchors.top: parent.top
                                     anchors.right: parent.right
@@ -526,7 +825,7 @@ Item {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             CompositorService.closeWindow(winTile.modelData.address);
-                                            refreshDebounce.restart();
+                                            root.scheduleDynamicSync(true);
                                         }
                                     }
                                 }
@@ -544,9 +843,9 @@ Item {
                             Layout.preferredHeight: 18
                             radius: 5
                             clip: true
-                            color: wsCard.isFocused
+                            color: (wsCard.isFocused || wsCard.isDropTarget)
                                 ? Theme.accent
-                                : (wsCard.hasWindows ? Theme.surfaceRaised : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06))
+                                : Theme.surfaceRaised
 
                             Behavior on color {
                                 ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
@@ -555,9 +854,9 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: wsCard.modelData.id
-                                color: wsCard.isFocused
+                                color: (wsCard.isFocused || wsCard.isDropTarget)
                                     ? Theme.accentFg
-                                    : (wsCard.hasWindows ? Theme.text : Theme.textMuted)
+                                    : Theme.text
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -572,9 +871,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: root.primaryAppLabel(wsCard.winList)
-                            color: wsCard.isFocused
-                                ? Theme.text
-                                : (wsCard.hasWindows ? Theme.textSub : Theme.textMuted)
+                            color: (wsCard.isFocused || wsCard.isDropTarget) ? Theme.text : Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 11
                             font.weight: wsCard.isFocused ? Font.DemiBold : Font.Normal
@@ -607,7 +904,7 @@ Item {
                         }
 
                         Rectangle {
-                            visible: root.multiMonitor && wsCard.modelData.monitorName !== "" && wsCard.hasWindows
+                            visible: root.multiMonitor && wsCard.modelData.monitorName !== ""
                             Layout.preferredHeight: 16
                             Layout.preferredWidth: Math.min(54, monTxt.implicitWidth + 8)
                             radius: 5
@@ -632,153 +929,138 @@ Item {
                 }
             }
         }
+
+        // Transient "+ Workspace N" drop card (only visible while dragging a window)
+        Rectangle {
+            id: newWsDropCard
+            visible: root.showNewWsDrop
+            readonly property bool isTarget: root.isDragging && root.dropTargetWsId === root.nextEmptyWsId
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: 154
+            radius: 16
+            clip: true
+            color: isTarget
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04)
+            border.width: isTarget ? 2 : 1
+            border.color: isTarget ? Theme.accent : Theme.borderSubtle
+            scale: isTarget ? 1.02 : 1.0
+
+            Behavior on color {
+                ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+            Behavior on border.color {
+                ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: 180
+                    easing.type: Easing.OutBack
+                    easing.overshoot: Theme.springOvershoot
+                }
+            }
+
+            ColumnLayout {
+                anchors.centerIn: parent
+                spacing: 6
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 30
+                    height: 30
+                    radius: 8
+                    clip: true
+                    color: newWsDropCard.isTarget ? Theme.accent : Theme.surfaceRaised
+
+                    Behavior on color {
+                        ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "+"
+                        color: newWsDropCard.isTarget ? Theme.accentFg : Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 16
+                        font.weight: Font.Bold
+                    }
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Workspace " + root.nextEmptyWsId
+                    color: newWsDropCard.isTarget ? Theme.text : Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Drop to move"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 10
+                }
+            }
+        }
     }
 
-    // Selected Workspace Inspector Strip
+    // Floating Drag Ghost Pill
     Rectangle {
-        id: previewStrip
-        anchors.top: grid.bottom
-        anchors.topMargin: 10
-        anchors.left: parent.left
-        anchors.right: parent.right
-        implicitHeight: 40
-        radius: 14
+        id: dragGhost
+        z: 100
+        visible: root.isDragging
+        width: Math.min(220, ghostRow.implicitWidth + 20)
+        height: 30
+        radius: 10
         clip: true
+        x: Math.max(0, Math.min(root.width - width, root.dragX - width / 2))
+        y: Math.max(0, Math.min(root.height - height, root.dragY - height / 2))
         color: Theme.surfaceRaised
-        border.width: 1
-        border.color: Theme.borderSubtle
+        border.width: 1.5
+        border.color: Theme.accent
+        opacity: root.isDragging ? 0.96 : 0.0
 
-        readonly property var selWs: (root.selectedIdx >= 0 && root.selectedIdx < root.workspaces.length)
-            ? root.workspaces[root.selectedIdx]
-            : null
-        readonly property var selWins: (selWs && selWs.windows) ? selWs.windows : []
-        readonly property bool selFocused: Boolean(selWs && selWs.isFocused)
+        Behavior on opacity {
+            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
 
         RowLayout {
+            id: ghostRow
             anchors.fill: parent
             anchors.leftMargin: 10
             anchors.rightMargin: 10
-            spacing: 8
-
-            Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 20
-                radius: 6
-                clip: true
-                color: previewStrip.selFocused ? Theme.accent : Theme.cardBg
-
-                Behavior on color {
-                    ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: previewStrip.selWs ? previewStrip.selWs.id : (root.selectedIdx + 1)
-                    color: previewStrip.selFocused ? Theme.accentFg : Theme.text
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-
-                    Behavior on color {
-                        ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
-                    }
-                }
-            }
+            spacing: 6
 
             Text {
-                visible: previewStrip.selWins.length === 0
-                text: "Workspace " + (root.selectedIdx + 1) + " • Empty"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                elide: Text.ElideRight
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                text: root.dragAppClass
+                color: Theme.text
+                font.family: Theme.fontSans
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
             }
 
-            RowLayout {
-                visible: previewStrip.selWins.length > 0
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 6
-
-                Repeater {
-                    model: previewStrip.selWins.slice(0, 4)
-
-                    delegate: Rectangle {
-                        id: winChip
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: 220
-                        Layout.minimumWidth: 64
-                        Layout.preferredHeight: 26
-                        radius: 7
-                        clip: true
-                        color: {
-                            if (chipMouse.containsMouse) return Theme.cardHover;
-                            if (modelData.focused) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14);
-                            return Theme.cardBg;
-                        }
-                        border.width: 1
-                        border.color: {
-                            if (modelData.focused) return Theme.accent;
-                            if (chipMouse.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45);
-                            return Theme.borderSubtle;
-                        }
-                        scale: chipMouse.pressed ? 0.95 : 1.0
-
-                        Behavior on color {
-                            ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
-                        }
-                        Behavior on border.color {
-                            ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
-                        }
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: 160
-                                easing.type: Easing.OutBack
-                                easing.overshoot: Theme.springOvershoot
-                            }
-                        }
-
-                        Text {
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            verticalAlignment: Text.AlignVCenter
-                            text: modelData.title || modelData.appClass
-                            color: modelData.focused ? Theme.text : Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            font.weight: modelData.focused ? Font.DemiBold : Font.Normal
-                            elide: Text.ElideRight
-                        }
-
-                        MouseArea {
-                            id: chipMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: function(mouse) {
-                                if (mouse.button === Qt.MiddleButton) {
-                                    CompositorService.closeWindow(winChip.modelData.address);
-                                    refreshDebounce.restart();
-                                } else {
-                                    root.activateWindow(winChip.modelData.address);
-                                }
-                            }
-                        }
-                    }
-                }
+            Rectangle {
+                visible: root.dropTargetWsId > 0 && root.dropTargetWsId !== root.dragFromWsId
+                Layout.preferredHeight: 18
+                Layout.preferredWidth: ghostWsTxt.implicitWidth + 10
+                radius: 5
+                clip: true
+                color: Theme.accent
 
                 Text {
-                    visible: previewStrip.selWins.length > 4
-                    text: "+" + (previewStrip.selWins.length - 4)
-                    color: Theme.textMuted
+                    id: ghostWsTxt
+                    anchors.centerIn: parent
+                    text: "WS " + root.dropTargetWsId
+                    color: Theme.accentFg
                     font.family: Theme.fontMono
-                    font.pixelSize: 11
+                    font.pixelSize: 10
+                    font.weight: Font.Bold
                 }
             }
         }

@@ -397,6 +397,18 @@ Singleton {
         if (normAddr !== "") Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + normAddr + "' })");
     }
 
+    function moveWindowToWorkspace(address, wsId, silent) {
+        if (!wsId || wsId < 1) return;
+        if (!isHyprland) {
+            previewWs = wsId;
+            return;
+        }
+        const normAddr = _normAddr(address);
+        if (normAddr === "") return;
+        const isSilent = (silent === undefined) ? true : Boolean(silent);
+        Hyprland.dispatch("hl.dsp.window.move({ workspace = " + wsId + ", window = 'address:" + normAddr + "', silent = " + (isSilent ? "true" : "false") + " })");
+    }
+
     function workspaceOverviewModel() {
         const count = 10;
         const slots = [];
