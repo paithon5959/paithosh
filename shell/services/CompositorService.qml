@@ -263,20 +263,73 @@ Singleton {
     function resolveCaptureSource(item) {
         if (!item) return null;
         if (item.kind === "screen") {
+            const targetScreen = String(item.screenName || item.id || "");
+            if (targetScreen === "") return null;
             const screens = Quickshell.screens || [];
             for (let i = 0; i < screens.length; ++i) {
-                if (screens[i].name === item.screenName) return screens[i];
+                if (screens[i].name === targetScreen) return screens[i];
             }
             return null;
         }
-        if (item.kind === "window" && isHyprland && Hyprland.toplevels && Hyprland.toplevels.values) {
-            const tls = Hyprland.toplevels.values;
-            const target = String(item.address || "").toLowerCase();
-            for (let j = 0; j < tls.length; ++j) {
-                const tl = tls[j];
-                if (!tl) continue;
-                const addr = String(tl.address || (tl.lastIpcObject && tl.lastIpcObject.address) || "").toLowerCase();
-                if (addr === target || addr === ("0x" + target) || ("0x" + addr) === target) return tl;
+        if (item.kind === "window") {
+            const targetAddr = _normAddr(item.address || item.windowAddress || item.id || "").toLowerCase();
+            const targetCls = String(item.cls || item.windowClass || "").toLowerCase();
+            const targetTitle = String(item.title || item.windowTitle || "");
+
+            if (isHyprland && Hyprland.toplevels && Hyprland.toplevels.values) {
+                const tls = Hyprland.toplevels.values;
+                if (targetAddr !== "") {
+                    for (let i = 0; i < tls.length; ++i) {
+                        const tl = tls[i];
+                        if (!tl || !tl.wayland) continue;
+                        const ipc = tl.lastIpcObject || {};
+                        const a1 = _normAddr(tl.address).toLowerCase();
+                        const a2 = _normAddr(ipc.address).toLowerCase();
+                        if (a1 === targetAddr || a2 === targetAddr) return tl.wayland;
+                    }
+                }
+                if (targetTitle !== "") {
+                    for (let i = 0; i < tls.length; ++i) {
+                        const tl = tls[i];
+                        if (!tl || !tl.wayland) continue;
+                        const ipc = tl.lastIpcObject || {};
+                        const c = String(ipc.class || tl.wayland.appId || "").toLowerCase();
+                        if (tl.title === targetTitle && (targetCls === "" || c === targetCls)) {
+                            return tl.wayland;
+                        }
+                    }
+                    for (let i = 0; i < tls.length; ++i) {
+                        const tl = tls[i];
+                        if (tl && tl.wayland && tl.title === targetTitle) return tl.wayland;
+                    }
+                }
+                if (targetCls !== "") {
+                    for (let i = 0; i < tls.length; ++i) {
+                        const tl = tls[i];
+                        if (!tl || !tl.wayland) continue;
+                        const ipc = tl.lastIpcObject || {};
+                        const c = String(ipc.class || tl.wayland.appId || "").toLowerCase();
+                        if (c === targetCls) return tl.wayland;
+                    }
+                }
+            }
+
+            if (ToplevelManager.toplevels && ToplevelManager.toplevels.values) {
+                const tvals = ToplevelManager.toplevels.values;
+                for (let i = 0; i < tvals.length; ++i) {
+                    const tl = tvals[i];
+                    if (!tl) continue;
+                    const appId = String(tl.appId || "").toLowerCase();
+                    if (targetTitle !== "" && tl.title === targetTitle && (targetCls === "" || appId === targetCls)) {
+                        return tl;
+                    }
+                }
+                for (let i = 0; i < tvals.length; ++i) {
+                    const tl = tvals[i];
+                    if (!tl) continue;
+                    if (targetTitle !== "" && tl.title === targetTitle) return tl;
+                    if (targetCls !== "" && String(tl.appId || "").toLowerCase() === targetCls) return tl;
+                }
             }
         }
         return null;

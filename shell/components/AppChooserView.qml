@@ -563,12 +563,13 @@ FocusScope {
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
-                            spacing: 7
+                            spacing: 8
 
                             Rectangle {
                                 id: previewStage
                                 Layout.fillWidth: true
-                                height: 86
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 76
                                 radius: 8
                                 clip: true
                                 color: Theme.surfaceRaised
@@ -675,34 +676,39 @@ FocusScope {
                                 }
                             }
 
-                            Text {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: cardWrap.modelData ? (cardWrap.modelData.name || cardWrap.modelData.id || "") : ""
-                                color: Theme.text
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
-                                elide: Text.ElideRight
-                            }
+                                spacing: 2
 
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: {
-                                    const m = cardWrap.modelData;
-                                    if (!m) return "";
-                                    if (m.running) {
-                                        const ws = m.windowWorkspace > 0 ? ("Workspace " + m.windowWorkspace) : "Active";
-                                        return "Running • " + ws;
-                                    }
-                                    if (m.recommended) return "Recommended • " + (m.category || "System");
-                                    return m.genericName ? ((m.category || "System") + " • " + m.genericName) : (m.category || "System");
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: cardWrap.modelData ? (cardWrap.modelData.name || cardWrap.modelData.id || "") : ""
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
                                 }
-                                color: Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 10
-                                elide: Text.ElideRight
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: {
+                                        const m = cardWrap.modelData;
+                                        if (!m) return "";
+                                        if (m.running) {
+                                            const ws = m.windowWorkspace > 0 ? ("Workspace " + m.windowWorkspace) : "Active";
+                                            return "Running • " + ws;
+                                        }
+                                        if (m.recommended) return "Recommended • " + (m.category || "System");
+                                        return m.genericName ? ((m.category || "System") + " • " + m.genericName) : (m.category || "System");
+                                    }
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
 

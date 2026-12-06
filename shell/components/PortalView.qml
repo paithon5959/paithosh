@@ -230,7 +230,8 @@ Item {
                         required property var modelData
                         readonly property bool sel: root.selectedIdx === index
                         Layout.fillWidth: true
-                        height: 156
+                        Layout.preferredHeight: 156
+                        implicitHeight: 156
                         radius: 12
                         color: sel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : Qt.rgba(1, 1, 1, 0.06)
                         border.width: 1.5
@@ -243,11 +244,12 @@ Item {
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
-                            spacing: 7
+                            spacing: 8
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 90
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 80
                                 radius: 8
                                 color: "#060607"
                                 border.width: 1
@@ -282,20 +284,27 @@ Item {
                                 }
                             }
 
-                            Text {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: modelData.name
-                                color: Theme.text
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.sub
-                                color: Theme.textSub
-                                font.pixelSize: 10
-                                elide: Text.ElideRight
+                                spacing: 2
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: modelData.name
+                                    color: Theme.text
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: modelData.sub
+                                    color: Theme.textSub
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
 
