@@ -1,7 +1,7 @@
 {
   "id": "music",
   "name": "Music",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Mixcloud & YouTube Music streaming, live DSP/EQ, sidechain audio ducking, and Progressive Audio Mix.",
   "category": "Media",
   "icon": "music",

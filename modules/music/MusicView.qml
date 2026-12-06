@@ -28,6 +28,79 @@ FocusScope {
     property string prevSectionBeforeSettings: "discover"
     property bool _settingsLoaded: root.mixcloud.activeSection === "settings"
 
+    // Smart Search Suggestions Popover state (root-hoisted)
+    property bool suggestOpen: false
+    property int suggestIndex: -1
+
+    readonly property var smartSuggestEntries: {
+        const q = searchField ? searchField.text.trim() : "";
+        const entries = [];
+        const seenQ = ({});
+
+        if (q.length >= 2) {
+            const locals = root.mixcloud.findLocalMatches(q, 3);
+            for (let i = 0; i < locals.length; ++i) {
+                entries.push({ kind: "local", track: locals[i], label: locals[i].name, sub: locals[i].artist });
+            }
+            const suggs = root.mixcloud.searchSuggestions || [];
+            for (let j = 0; j < suggs.length && entries.length < 9; ++j) {
+                const s = String(suggs[j] || "").trim();
+                if (s && !seenQ[s.toLowerCase()]) {
+                    seenQ[s.toLowerCase()] = true;
+                    entries.push({ kind: "suggest", query: s, label: s, sub: "" });
+                }
+            }
+        }
+
+        const hist = root.mixcloud.searchHistory || [];
+        const qLow = q.toLowerCase();
+        for (let k = 0; k < hist.length && entries.length < 9; ++k) {
+            const h = String(hist[k] || "").trim();
+            if (!h || seenQ[h.toLowerCase()]) continue;
+            if (qLow === "" || h.toLowerCase().indexOf(qLow) !== -1) {
+                seenQ[h.toLowerCase()] = true;
+                entries.push({ kind: "history", query: h, label: h, sub: "" });
+            }
+        }
+        return entries;
+    }
+
+    readonly property bool showSuggestPopover: suggestOpen && searchField.activeFocus && smartSuggestEntries.length > 0 && !anyModalOpen && !ctxMenu.isOpen
+    property real suggestAnchorY: 126
+
+    onShowSuggestPopoverChanged: {
+        if (showSuggestPopover && searchBoxRect) {
+            const pt = searchBoxRect.mapToItem(root, 0, searchBoxRect.height + 6);
+            root.suggestAnchorY = pt.y;
+        }
+    }
+
+    Timer {
+        id: suggestDebounce
+        interval: 220
+        repeat: false
+        onTriggered: {
+            if (searchField && searchField.activeFocus) {
+                root.mixcloud.requestSuggestions(searchField.text);
+            }
+        }
+    }
+
+    function executeSuggestEntry(entry) {
+        if (!entry) return;
+        root.suggestOpen = false;
+        root.suggestIndex = -1;
+        if (entry.kind === "local" && entry.track) {
+            searchField.text = "";
+            root.forceActiveFocus();
+            root.mixcloud.playTrack(entry.track, null);
+        } else if (entry.query) {
+            searchField.text = entry.query;
+            root.forceActiveFocus();
+            root.mixcloud.searchShows(entry.query, false);
+        }
+    }
+
     // Paste Mixcloud URL modal state (root-hoisted)
     property bool urlModalOpen: false
     property bool urlModalBusy: false
@@ -211,6 +284,8 @@ FocusScope {
     }
 
     function submitSidebarSearch() {
+        root.suggestOpen = false;
+        root.suggestIndex = -1;
         const q = searchField.text.trim();
         if (q === "") {
             root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
@@ -227,6 +302,7 @@ FocusScope {
             });
             return;
         }
+        root.forceActiveFocus();
         root.mixcloud.searchShows(q, false);
     }
 
@@ -551,6 +627,7 @@ FocusScope {
 
                 // Sidebar Search Box (AnimatedTextInput)
                 Rectangle {
+                    id: searchBoxRect
                     Layout.fillWidth: true
                     height: 32
                     radius: 9
@@ -583,8 +660,53 @@ FocusScope {
                             font.pixelSize: 12
                             clip: true
                             selectByMouse: true
-                            Keys.onReturnPressed: root.submitSidebarSearch()
+                            onActiveFocusChanged: {
+                                if (activeFocus) {
+                                    root.suggestOpen = true;
+                                    root.suggestIndex = -1;
+                                    if (text.trim().length >= 2) suggestDebounce.restart();
+                                }
+                            }
+                            onTextChanged: {
+                                root.suggestIndex = -1;
+                                if (activeFocus) {
+                                    root.suggestOpen = true;
+                                    if (text.trim().length < 2) {
+                                        root.mixcloud.searchSuggestions = [];
+                                        suggestDebounce.stop();
+                                    } else {
+                                        suggestDebounce.restart();
+                                    }
+                                }
+                            }
+                            Keys.onDownPressed: (event) => {
+                                if (root.showSuggestPopover && root.smartSuggestEntries.length > 0) {
+                                    root.suggestIndex = (root.suggestIndex + 1) % root.smartSuggestEntries.length;
+                                    event.accepted = true;
+                                }
+                            }
+                            Keys.onUpPressed: (event) => {
+                                if (root.showSuggestPopover && root.smartSuggestEntries.length > 0) {
+                                    root.suggestIndex = root.suggestIndex <= 0
+                                        ? (root.smartSuggestEntries.length - 1)
+                                        : (root.suggestIndex - 1);
+                                    event.accepted = true;
+                                }
+                            }
+                            Keys.onReturnPressed: {
+                                if (root.showSuggestPopover && root.suggestIndex >= 0 && root.suggestIndex < root.smartSuggestEntries.length) {
+                                    root.executeSuggestEntry(root.smartSuggestEntries[root.suggestIndex]);
+                                } else {
+                                    root.submitSidebarSearch();
+                                }
+                            }
                             Keys.onEscapePressed: (event) => {
+                                if (root.showSuggestPopover) {
+                                    root.suggestOpen = false;
+                                    root.suggestIndex = -1;
+                                    event.accepted = true;
+                                    return;
+                                }
                                 if (text !== "") {
                                     text = "";
                                 }
@@ -1678,10 +1800,25 @@ FocusScope {
                             spacing: 8
 
                             PillButton {
+                                visible: root.mixcloud.activeSection === "search"
+                                    && (root.mixcloud.sourceMode === "mixcloud" || root.mixcloud.ytMode === "music")
+                                text: "Search YouTube Videos"
+                                iconName: "search"
+                                active: true
+                                onClicked: {
+                                    if (root.mixcloud.sourceMode === "mixcloud") root.mixcloud.sourceMode = "both";
+                                    root.mixcloud.ytMode = "video";
+                                    root.mixcloud.scheduleSave();
+                                    root.mixcloud.searchShows(root.mixcloud.searchQuery, false);
+                                }
+                            }
+
+                            PillButton {
                                 visible: root.mixcloud.activeSection !== "discover"
                                 text: "Browse Discover"
                                 iconName: "sparkles"
-                                active: true
+                                active: root.mixcloud.activeSection !== "search"
+                                    || (root.mixcloud.sourceMode !== "mixcloud" && root.mixcloud.ytMode !== "music")
                                 onClicked: root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false)
                             }
 
@@ -3183,6 +3320,153 @@ FocusScope {
                                 const tr = root.detailTrack;
                                 root.closeDetailModal();
                                 if (tr) root.mixcloud.playTrack(tr, null);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // Root-Hoisted Smart Search Suggestions Popover (z: 80, r: 12)
+    // ============================================================
+    MouseArea {
+        anchors.fill: parent
+        z: 79
+        visible: root.showSuggestPopover
+        onClicked: {
+            root.suggestOpen = false;
+            root.suggestIndex = -1;
+            root.forceActiveFocus();
+        }
+    }
+
+    Rectangle {
+        id: suggestPopover
+        z: 80
+        x: 12
+        y: root.suggestAnchorY
+        width: Math.max(240, searchBoxRect.width + 40)
+        height: Math.min(280, suggestCol.implicitHeight + 12)
+        radius: 12
+        clip: true
+        color: Theme.surfaceBg
+        border.width: 1
+        border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+        opacity: root.showSuggestPopover ? 1.0 : 0.0
+        scale: root.showSuggestPopover ? 1.0 : 0.96
+        transformOrigin: Item.TopLeft
+        visible: opacity > 0.01
+
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+        Flickable {
+            anchors.fill: parent
+            anchors.margins: 6
+            contentWidth: width
+            contentHeight: suggestCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            ColumnLayout {
+                id: suggestCol
+                width: parent.width
+                spacing: 2
+
+                Repeater {
+                    model: root.smartSuggestEntries
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property bool isHl: root.suggestIndex === index || sItemMouse.containsMouse
+                        Layout.fillWidth: true
+                        height: modelData.kind === "local" ? 38 : 30
+                        radius: 8
+                        clip: true
+                        color: isHl ? Theme.cardHover : "transparent"
+                        scale: sItemMouse.pressed ? 0.98 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                        MouseArea {
+                            id: sItemMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.executeSuggestEntry(modelData)
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 9
+                            anchors.rightMargin: 7
+                            spacing: 8
+
+                            SvgIcon {
+                                sourceName: modelData.kind === "local" ? "play" : (modelData.kind === "history" ? "clock" : "search")
+                                iconSize: 12
+                                color: modelData.kind === "local" ? Theme.accent : Theme.textMuted
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 0
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: modelData.label || ""
+                                    color: isHl ? Theme.text : Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: modelData.kind === "local" ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    visible: modelData.kind === "local" && (modelData.sub || "") !== ""
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: (modelData.sub || "") + " • Library"
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Rectangle {
+                                visible: modelData.kind === "history"
+                                width: 20
+                                height: 20
+                                radius: 6
+                                color: delHistMouse.containsMouse ? Theme.surfaceRaised : "transparent"
+                                scale: delHistMouse.pressed ? 0.90 : 1.0
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+
+                                SvgIcon {
+                                    anchors.centerIn: parent
+                                    sourceName: "close"
+                                    iconSize: 10
+                                    color: Theme.textMuted
+                                }
+
+                                MouseArea {
+                                    id: delHistMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: (m) => {
+                                        m.accepted = true;
+                                        root.mixcloud.removeSearchHistory(modelData.query);
+                                    }
+                                }
                             }
                         }
                     }

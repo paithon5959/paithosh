@@ -2653,6 +2653,15 @@ class MixcloudDaemon:
     # YouTube Music Browse / Search / URL Metadata Workers
     # ------------------------------------------------------------------
 
+    def _yt_suggest_worker(self, seq: int, query: str, limit: int) -> None:
+        suggs = ytmusic_api.get_search_suggestions(query=query, limit=limit)
+        self.emit({
+            "type": "yt_suggestions",
+            "seq": seq,
+            "query": query,
+            "suggestions": suggs,
+        })
+
     def _yt_search_worker(self, seq: int, query: str, continuation: str, limit: int, yt_mode: str) -> None:
         res = ytmusic_api.search_youtube(query=query, mode=yt_mode, continuation=continuation, limit=limit)
         self.emit({
@@ -2941,6 +2950,15 @@ class MixcloudDaemon:
             self._primary.send(["stop"])
             self._emit_state(state="idle", force=True)
             self._duck_eval_event.set()
+        elif cmd == "yt_suggest":
+            seq = int(obj.get("seq", 0))
+            query = str(obj.get("query", "")).strip()
+            limit = max(1, min(10, int(obj.get("limit", 6))))
+            threading.Thread(
+                target=self._yt_suggest_worker,
+                args=(seq, query, limit),
+                daemon=True,
+            ).start()
         elif cmd == "yt_search":
             seq = int(obj.get("seq", 0))
             query = str(obj.get("query", "")).strip()

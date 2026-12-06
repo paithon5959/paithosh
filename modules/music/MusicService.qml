@@ -180,27 +180,33 @@ Scope {
     property int queueIndex: -1
     property var favorites: []
     property var recent: []
+    property var searchHistory: []
+    property var searchSuggestions: []
     property bool prefListView: false
 
     property int _feedSeq: 0
     property int _playSeq: 0
     property int _reqSeq: 0
+    property int _suggestSeq: 0
     property bool _loaded: false
     property bool _needsResumeReload: false
     property var _pendingCmds: []
     property string _lastAutoCueTag: ""
     property var _pendingMixEntry: null
 
-    // Multi-source feed synchronization state
+    // Multi-source feed synchronization & search intelligence state
     property bool _pendingMcDone: true
     property bool _pendingYtDone: true
     property bool _pendingAppend: false
+    property string _pendingRankQuery: ""
+    property string _pendingCacheKey: ""
     property var _pendingMcItems: []
     property var _pendingYtItems: []
     property string _pendingMcErr: ""
     property string _pendingYtErr: ""
     property var _urlCallbacks: ({})
     property var _detailCallbacks: ({})
+    property var _searchCache: ({})
 
     FileView {
         id: stateReader
@@ -230,6 +236,7 @@ Scope {
         if (!d || typeof d !== "object") return;
         if (Array.isArray(d.favorites)) root.favorites = d.favorites;
         if (Array.isArray(d.recent)) root.recent = d.recent.slice(0, 30);
+        if (Array.isArray(d.searchHistory)) root.searchHistory = d.searchHistory.slice(0, 10);
         if (typeof d.volume === "number") root.volume = Math.max(0, Math.min(100, Math.round(d.volume)));
         if (typeof d.muted === "boolean") root.muted = d.muted;
         if (d.repeatMode === "off" || d.repeatMode === "all" || d.repeatMode === "one") root.repeatMode = d.repeatMode;
@@ -521,6 +528,7 @@ Scope {
         return {
             favorites: root.favorites,
             recent: root.recent.slice(0, 30),
+            searchHistory: root.searchHistory.slice(0, 10),
             volume: root.volume,
             muted: root.muted,
             repeatMode: root.repeatMode,
@@ -1176,6 +1184,10 @@ Scope {
             root.errorMessage = String(msg.message || "Failed to play audio stream");
         } else if (msg.type === "yt_feed") {
             root._handleYtFeedResponse(msg);
+        } else if (msg.type === "yt_suggestions") {
+            if (Number(msg.seq || 0) === root._suggestSeq) {
+                root.searchSuggestions = Array.isArray(msg.suggestions) ? msg.suggestions : [];
+            }
         } else if (msg.type === "yt_url_resolved") {
             const rid = String(msg.req_id || 0);
             const cb = root._urlCallbacks[rid];
@@ -1319,6 +1331,189 @@ Scope {
         };
     }
 
+    function _foldText(s) {
+        try {
+            return String(s || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, " ")
+                .trim();
+        } catch (e) {
+            return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        }
+    }
+
+    function recordSearchHistory(query) {
+        const q = String(query || "").trim();
+        if (q.length < 2) return;
+        const low = q.toLowerCase();
+        const next = [q];
+        for (let i = 0; i < root.searchHistory.length; ++i) {
+            const h = String(root.searchHistory[i] || "").trim();
+            if (h !== "" && h.toLowerCase() !== low) {
+                next.push(h);
+                if (next.length >= 10) break;
+            }
+        }
+        root.searchHistory = next;
+        root.scheduleSave();
+    }
+
+    function removeSearchHistory(query) {
+        const low = String(query || "").trim().toLowerCase();
+        const next = [];
+        for (let i = 0; i < root.searchHistory.length; ++i) {
+            const h = String(root.searchHistory[i] || "");
+            if (h.toLowerCase() !== low) next.push(h);
+        }
+        root.searchHistory = next;
+        root.scheduleSave();
+    }
+
+    function clearSearchHistory() {
+        root.searchHistory = [];
+        root.scheduleSave();
+    }
+
+    function requestSuggestions(query) {
+        const q = String(query || "").trim();
+        const seq = ++root._suggestSeq;
+        if (q.length < 2 || isSupportedMusicUrl(q)) {
+            root.searchSuggestions = [];
+            return;
+        }
+        const intent = _parseSearchIntent(q);
+        if (intent.cleanQuery.length < 2) {
+            root.searchSuggestions = [];
+            return;
+        }
+        root._sendDaemon({ cmd: "yt_suggest", seq: seq, query: intent.cleanQuery, limit: 6 });
+    }
+
+    function findLocalMatches(query, limit) {
+        const lim = limit || 3;
+        const folded = _foldText(_parseSearchIntent(query).cleanQuery);
+        if (folded.length < 2) return [];
+        const tokens = folded.split(/\s+/).filter(t => t.length > 0);
+        if (tokens.length === 0) return [];
+
+        const pool = [];
+        const seen = ({});
+        const sources = [root.favorites, root.recent];
+        for (let s = 0; s < sources.length; ++s) {
+            const arr = sources[s] || [];
+            for (let i = 0; i < arr.length; ++i) {
+                const tr = arr[i];
+                if (!tr || !tr.key || seen[tr.key]) continue;
+                seen[tr.key] = true;
+                const hay = _foldText((tr.name || "") + " " + (tr.artist || ""));
+                let hits = 0;
+                for (let k = 0; k < tokens.length; ++k) {
+                    if (hay.indexOf(tokens[k]) !== -1) hits++;
+                }
+                if (hits > 0) {
+                    const score = (hay.indexOf(folded) !== -1 ? 100 : 0) + (hits / tokens.length) * 60 + (s === 0 ? 15 : 0);
+                    pool.push({ track: tr, score: score });
+                }
+            }
+        }
+        pool.sort((a, b) => b.score - a.score);
+        const out = [];
+        for (let i = 0; i < Math.min(lim, pool.length); ++i) out.push(pool[i].track);
+        return out;
+    }
+
+    function _parseSearchIntent(rawQuery) {
+        const raw = String(rawQuery || "").trim();
+        let srcOverride = "";
+        let ytModeOverride = "";
+        let clean = raw;
+        const m = raw.match(/^(mc|mixcloud|yt|ytm|ytv|vid|video):\s*(.+)$/i);
+        if (m) {
+            const p = m[1].toLowerCase();
+            clean = m[2].trim();
+            if (p === "mc" || p === "mixcloud") {
+                srcOverride = "mixcloud";
+            } else if (p === "yt" || p === "ytm") {
+                srcOverride = "youtube";
+                ytModeOverride = "music";
+            } else if (p === "ytv" || p === "vid" || p === "video") {
+                srcOverride = "youtube";
+                ytModeOverride = "video";
+            }
+        }
+        return { raw: raw, cleanQuery: clean, sourceOverride: srcOverride, ytModeOverride: ytModeOverride };
+    }
+
+    function _scoreSearchTrack(track, foldedQuery, tokens, origIndex) {
+        const title = _foldText(track.name || "");
+        const artist = _foldText(track.artist || "");
+        const combined = title + " " + artist;
+        let score = 0;
+
+        if (foldedQuery !== "") {
+            if (title === foldedQuery) score += 140;
+            else if (title.indexOf(foldedQuery) === 0) score += 115;
+            else if (title.indexOf(foldedQuery) !== -1) score += 95;
+
+            if (artist.indexOf(foldedQuery) !== -1) score += 55;
+
+            if (tokens.length > 0) {
+                let titleHits = 0;
+                let anyHits = 0;
+                for (let i = 0; i < tokens.length; ++i) {
+                    const tok = tokens[i];
+                    if (title.indexOf(tok) !== -1) {
+                        titleHits++;
+                        anyHits++;
+                    } else if (combined.indexOf(tok) !== -1) {
+                        anyHits++;
+                    }
+                }
+                score += (anyHits / tokens.length) * 75;
+                score += (titleHits / tokens.length) * 25;
+            }
+        }
+
+        const plays = Number(track.plays || 0);
+        if (plays > 0) {
+            score += Math.min(28, Math.log(plays + 1) / Math.LN10 * 4.0);
+        }
+        // Gentle preservation of upstream rank order as tie-breaker
+        score += Math.max(0, 12 - origIndex * 0.6);
+        return score;
+    }
+
+    function _rankSearchResults(mcItems, ytItems, query) {
+        const folded = _foldText(query);
+        const tokens = folded ? folded.split(/\s+/).filter(t => t.length > 0) : [];
+        const candidates = [];
+        const seenKeys = ({});
+        const seenFps = ({});
+
+        function addList(arr) {
+            if (!Array.isArray(arr)) return;
+            for (let i = 0; i < arr.length; ++i) {
+                const tr = arr[i];
+                if (!tr || !tr.key || seenKeys[tr.key]) continue;
+                const fp = _foldText(tr.name || "") + "|" + _foldText(tr.artist || "");
+                if (fp !== "|" && seenFps[fp]) continue;
+                seenKeys[tr.key] = true;
+                if (fp !== "|") seenFps[fp] = true;
+                candidates.push({
+                    track: tr,
+                    score: _scoreSearchTrack(tr, folded, tokens, i)
+                });
+            }
+        }
+
+        addList(ytItems);
+        addList(mcItems);
+        candidates.sort((a, b) => b.score - a.score);
+        return candidates.map(c => c.track);
+    }
+
     function _interleaveTracks(mcItems, ytItems) {
         const mc = Array.isArray(mcItems) ? mcItems : [];
         const yt = Array.isArray(ytItems) ? ytItems : [];
@@ -1345,7 +1540,10 @@ Scope {
         root.feedLoading = false;
         root.feedLoadingMore = false;
 
-        const merged = _interleaveTracks(root._pendingMcItems, root._pendingYtItems);
+        const merged = (root._pendingRankQuery !== "")
+            ? _rankSearchResults(root._pendingMcItems, root._pendingYtItems, root._pendingRankQuery)
+            : _interleaveTracks(root._pendingMcItems, root._pendingYtItems);
+
         if (root._pendingAppend) {
             const existingKeys = ({});
             for (let i = 0; i < root.feedItems.length; ++i) {
@@ -1361,6 +1559,18 @@ Scope {
             root.feedItems = root.feedItems.concat(deduped);
         } else {
             root.feedItems = merged;
+            if (root._pendingCacheKey !== "" && merged.length > 0) {
+                const nextCache = Object.assign({}, root._searchCache);
+                const keys = Object.keys(nextCache);
+                if (keys.length >= 20) delete nextCache[keys[0]];
+                nextCache[root._pendingCacheKey] = {
+                    ts: Date.now(),
+                    items: merged,
+                    nextPageUrl: root.nextPageUrl,
+                    ytContinuation: root.ytContinuation
+                };
+                root._searchCache = nextCache;
+            }
         }
 
         if (merged.length > 0) {
@@ -1429,6 +1639,8 @@ Scope {
         const wantYt = Boolean(opts.ytCmd);
 
         root._pendingAppend = append;
+        root._pendingRankQuery = String(opts.rankQuery || "");
+        root._pendingCacheKey = String(opts.cacheKey || "");
         root._pendingMcItems = [];
         root._pendingYtItems = [];
         root._pendingMcErr = "";
@@ -1497,21 +1709,47 @@ Scope {
     }
 
     function searchShows(query, append) {
-        const q = String(query || "").trim();
+        const rawQ = String(query || "").trim();
+        if (rawQ === "") {
+            loadDiscover(root.activeGenre, root.sortMode, false);
+            return;
+        }
+        const intent = _parseSearchIntent(rawQ);
+        const q = intent.cleanQuery;
         if (q === "") {
             loadDiscover(root.activeGenre, root.sortMode, false);
             return;
         }
         const isApp = Boolean(append);
         root.activeSection = "search";
-        root.searchQuery = q;
+        root.searchQuery = rawQ;
         if (!isApp) {
+            root.recordSearchHistory(rawQ);
             root.nextPageUrl = "";
             root.ytContinuation = "";
         }
-        const useMc = root.sourceMode !== "youtube";
-        const useYt = root.sourceMode !== "mixcloud";
-        const limitEach = root.sourceMode === "both" ? 12 : 20;
+
+        const effSource = intent.sourceOverride || root.sourceMode;
+        const effYtMode = intent.ytModeOverride || root.ytMode;
+        const cacheKey = effSource + "|" + effYtMode + "|" + q.toLowerCase();
+
+        if (!isApp) {
+            const cached = root._searchCache[cacheKey];
+            if (cached && (Date.now() - cached.ts) < 180000) {
+                root._feedSeq += 1;
+                root.feedLoading = false;
+                root.feedLoadingMore = false;
+                root.feedError = "";
+                root.feedItems = cached.items;
+                root.nextPageUrl = cached.nextPageUrl || "";
+                root.ytContinuation = cached.ytContinuation || "";
+                return;
+            }
+        }
+
+        const useMc = effSource !== "youtube";
+        const useYt = effSource !== "mixcloud";
+        const limitEach = effSource === "both" ? 12 : 20;
 
         let mcUrl = "";
         if (useMc) {
@@ -1526,14 +1764,20 @@ Scope {
         if (useYt) {
             if (isApp) {
                 if (root.ytContinuation !== "") {
-                    ytCmd = { cmd: "yt_search", query: "", continuation: root.ytContinuation, limit: limitEach, yt_mode: root.ytMode };
+                    ytCmd = { cmd: "yt_search", query: "", continuation: root.ytContinuation, limit: limitEach, yt_mode: effYtMode };
                 }
             } else {
-                ytCmd = { cmd: "yt_search", query: q, continuation: "", limit: limitEach, yt_mode: root.ytMode };
+                ytCmd = { cmd: "yt_search", query: q, continuation: "", limit: limitEach, yt_mode: effYtMode };
             }
         }
 
-        _startFeedRequest({ append: isApp, mcUrl: mcUrl, ytCmd: ytCmd });
+        _startFeedRequest({
+            append: isApp,
+            mcUrl: mcUrl,
+            ytCmd: ytCmd,
+            rankQuery: q,
+            cacheKey: isApp ? "" : cacheKey
+        });
     }
 
     function loadCreator(username, displayName, append, source) {

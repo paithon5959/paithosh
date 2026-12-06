@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +30,80 @@ _SONGS_SEARCH_PARAM = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
 _YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _DUR_RE = re.compile(r"^\d{1,2}(?::\d{2}){1,2}$")
 _PLAYS_RE = re.compile(r"^([\d.,]+)\s*([KMB])?\s*(?:plays?|views?)?$", re.IGNORECASE)
+_VIDEO_INTENT_RE = re.compile(
+    r"\b(?:ost|soundtrack|bgm|full\s+album|full\s+ost|piano|cover|nightcore|remix|1\s*hour|10\s*hours?|live|op|ed|opening|ending|theme|vn|anime|touhou|genshin|nier|subahibi)\b",
+    re.IGNORECASE,
+)
+
+_SUGGEST_CACHE: dict[str, tuple[float, list[str]]] = {}
+_SUGGEST_CACHE_LOCK = threading.Lock()
+_SUGGEST_TTL_S = 300.0
+_SUGGEST_MAX_ENTRIES = 64
+
+
+def _norm_fp(text: str) -> str:
+    """Accent-folded lowercase alphanumeric fingerprint for cross-source deduplication."""
+    s = unicodedata.normalize("NFKD", str(text or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    return s
+
+
+def is_video_intent_query(query: str) -> bool:
+    """Return True when a query strongly favors regular YouTube videos (OSTs, covers, full albums)."""
+    return bool(_VIDEO_INTENT_RE.search(query or ""))
+
+
+def parse_search_suggestions(data: dict[str, Any], limit: int = 8) -> list[str]:
+    """Extract clean suggestion strings from Innertube `music/get_search_suggestions` response."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for sec in data.get("contents") or []:
+        sr = sec.get("searchSuggestionsSectionRenderer")
+        if not isinstance(sr, dict):
+            continue
+        for c in sr.get("contents") or []:
+            r = c.get("searchSuggestionRenderer") or c.get("historySuggestionRenderer")
+            if not isinstance(r, dict):
+                continue
+            q = str(
+                r.get("navigationEndpoint", {})
+                .get("searchEndpoint", {})
+                .get("query", "")
+            ).strip()
+            if not q:
+                runs = (r.get("suggestion") or {}).get("runs") or []
+                q = "".join(str(x.get("text", "")) for x in runs).strip()
+            if q and q.lower() not in seen:
+                seen.add(q.lower())
+                out.append(q)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def get_search_suggestions(query: str, limit: int = 8, timeout_s: float = 6.0) -> list[str]:
+    """Fetch live YouTube Music autocomplete suggestions with in-memory TTL cache."""
+    q = (query or "").strip()
+    if len(q) < 2:
+        return []
+    cache_key = q.lower()
+    now = time.monotonic()
+    with _SUGGEST_CACHE_LOCK:
+        cached = _SUGGEST_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) < _SUGGEST_TTL_S:
+            return cached[1][:limit]
+    try:
+        data = _post_innertube("music/get_search_suggestions", {"input": q}, timeout_s=timeout_s)
+        suggs = parse_search_suggestions(data, limit=max(limit, 8))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+    with _SUGGEST_CACHE_LOCK:
+        if len(_SUGGEST_CACHE) >= _SUGGEST_MAX_ENTRIES:
+            oldest = min(_SUGGEST_CACHE, key=lambda k: _SUGGEST_CACHE[k][0])
+            _SUGGEST_CACHE.pop(oldest, None)
+        _SUGGEST_CACHE[cache_key] = (time.monotonic(), suggs)
+    return suggs[:limit]
 
 
 def parse_youtube_video_id(raw_url: str) -> str | None:
@@ -557,21 +633,39 @@ def search_youtube(
     items_m = res_m.get("items") or []
     items_v = res_v.get("items") or []
     merged: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    max_len = max(len(items_m), len(items_v))
-    for i in range(max_len):
-        if i < len(items_m):
-            it = items_m[i]
-            if it["key"] not in seen:
-                seen.add(it["key"])
-                merged.append(it)
-        if i < len(items_v):
-            it = items_v[i]
-            if it["key"] not in seen:
-                seen.add(it["key"])
-                merged.append(it)
-        if len(merged) >= limit:
-            break
+    seen_keys: set[str] = set()
+    seen_fps: set[str] = set()
+
+    def _try_add(it: dict[str, Any]) -> bool:
+        k = it["key"]
+        fp = f"{_norm_fp(it.get('name', ''))}|{_norm_fp(it.get('artist', ''))}"
+        if k in seen_keys or (fp != "|" and fp in seen_fps):
+            return False
+        seen_keys.add(k)
+        if fp != "|":
+            seen_fps.add(fp)
+        merged.append(it)
+        return True
+
+    video_first = is_video_intent_query(query)
+    idx_m = 0
+    idx_v = 0
+    while len(merged) < limit and (idx_m < len(items_m) or idx_v < len(items_v)):
+        if video_first:
+            for _ in range(2):
+                if idx_v < len(items_v) and len(merged) < limit:
+                    _try_add(items_v[idx_v])
+                    idx_v += 1
+            if idx_m < len(items_m) and len(merged) < limit:
+                _try_add(items_m[idx_m])
+                idx_m += 1
+        else:
+            if idx_m < len(items_m) and len(merged) < limit:
+                _try_add(items_m[idx_m])
+                idx_m += 1
+            if idx_v < len(items_v) and len(merged) < limit:
+                _try_add(items_v[idx_v])
+                idx_v += 1
 
     next_m = str(res_m.get("continuation") or "")
     next_v = str(res_v.get("continuation") or "")

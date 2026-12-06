@@ -575,6 +575,23 @@ def test_ytmusic_parsing_and_format_selection() -> None:
     # Live streams without lengthText are skipped safely
     assert yt.parse_youtube_video_renderer({"videoId": "dQ5g1Va7CjI", "title": {"runs": [{"text": "Live"}]}}) is None
 
+    # Smart search intent detection & suggestion parsing
+    assert yt.is_video_intent_query("subahibi ost") is True
+    assert yt.is_video_intent_query("nier automata piano cover") is True
+    assert yt.is_video_intent_query("daft punk get lucky") is False
+    mock_sug = {
+        "contents": [{
+            "searchSuggestionsSectionRenderer": {
+                "contents": [
+                    {"searchSuggestionRenderer": {"navigationEndpoint": {"searchEndpoint": {"query": "subahibi ost"}}}},
+                    {"searchSuggestionRenderer": {"navigationEndpoint": {"searchEndpoint": {"query": "subahibi ost"}}}},
+                    {"searchSuggestionRenderer": {"navigationEndpoint": {"searchEndpoint": {"query": "subahibi piano"}}}},
+                ]
+            }
+        }]
+    }
+    assert yt.parse_search_suggestions(mock_sug, limit=5) == ["subahibi ost", "subahibi piano"]
+
     # Source-aware yt-dlp format selector
     assert mod.select_ytdlp_format("https://music.youtube.com/watch?v=kAw9xGI8vgk").startswith("bestaudio")
     assert mod.select_ytdlp_format("https://www.youtube.com/watch?v=dQ5g1Va7CjI").startswith("bestaudio")
