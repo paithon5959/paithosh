@@ -3187,7 +3187,7 @@ Item {
                                     subtitle: "Customize hold modifier, direction, click, scroll & toggle shortcuts"
                                     CtrlBtn {
                                         text: "Open Binding"
-                                        onClicked: root.openPage("keybinds")
+                                        onClicked: root.openPage("keybind")
                                     }
                                 }
                             }
