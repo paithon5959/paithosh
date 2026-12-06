@@ -71,6 +71,16 @@ const REPO_BRANCH = 'master';
 const API_BASE = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}`;
 
+async function fetchGitHub(type, fallbackPath) {
+  try {
+    const proxyRes = await fetch(`/api/github?type=${encodeURIComponent(type)}`);
+    if (proxyRes.ok || proxyRes.status === 404) return proxyRes;
+  } catch {
+    // Fallback to direct GitHub API when running outside Vercel (e.g. local static server)
+  }
+  return fetch(`${API_BASE}${fallbackPath}`);
+}
+
 const MODULE_ICONS = {
   music: '<path d="M 9 18 L 9 5 L 21 3 L 21 16"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   chess: '<path d="M 8 20 L 16 20 M 9 17 L 15 17 L 14 10 L 16 7 L 13 4 L 11 4 L 8 7 L 10 10 Z"/>',
@@ -173,7 +183,7 @@ async function loadModules() {
   if (!grid) return;
 
   try {
-    const res = await fetch(`${API_BASE}/contents/modules?ref=${REPO_BRANCH}`);
+    const res = await fetchGitHub('modules', `/contents/modules?ref=${REPO_BRANCH}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const entries = await res.json();
     const dirs = entries.filter((e) => e.type === 'dir');
@@ -239,7 +249,7 @@ async function loadLatestCommit() {
   if (!card) return;
 
   try {
-    const res = await fetch(`${API_BASE}/commits/${REPO_BRANCH}`);
+    const res = await fetchGitHub('commit', `/commits/${REPO_BRANCH}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const fullMsg = data.commit?.message || '';
@@ -275,7 +285,7 @@ async function loadChangelog() {
   if (!card) return;
 
   try {
-    const res = await fetch(`${API_BASE}/releases/latest`);
+    const res = await fetchGitHub('release', '/releases/latest');
     if (res.ok) {
       const rel = await res.json();
       const tag = rel.tag_name || rel.name || 'Latest';
@@ -293,7 +303,7 @@ async function loadChangelog() {
       return;
     }
 
-    const tagRes = await fetch(`${API_BASE}/tags?per_page=1`);
+    const tagRes = await fetchGitHub('tags', '/tags?per_page=1');
     if (!tagRes.ok) throw new Error(`HTTP ${tagRes.status}`);
     const tags = await tagRes.json();
     const latestTag = tags[0];
