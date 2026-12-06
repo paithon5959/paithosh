@@ -39,6 +39,9 @@ Singleton {
 
     function refreshCodecs() {
         if (codecProbeProc.running) return;
+        codecProbeProc._out = "";
+        codecProbeProc._outDone = false;
+        codecProbeProc._exited = false;
         codecProbeProc.command = [_scriptPath, "codecs"];
         codecProbeProc.running = true;
     }
@@ -148,8 +151,11 @@ Singleton {
 
             if (finishedPath !== "") {
                 root.phase = "finishing";
-                finishProc.buffer = "";
+                finishProc._out = "";
+                finishProc._outDone = false;
+                finishProc._exited = false;
                 finishProc.command = [root._scriptPath, "finish", finishedPath, root.saveDir];
+                finishWatchdog.restart();
                 finishProc.running = true;
             } else {
                 root.phase = "idle";
@@ -157,13 +163,30 @@ Singleton {
         }
     }
 
+    Timer {
+        id: finishWatchdog
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            if (root.phase !== "finishing") return;
+            if (finishProc.running) {
+                finishProc.running = false;
+            }
+            root.phase = "idle";
+            root.failed("Recording finalize timed out");
+        }
+    }
+
     Process {
         id: finishProc
         property string _out: ""
-        stdout: StdioCollector {
-            onStreamFinished: finishProc._out = (text || "").trim()
-        }
-        onExited: (code, status) => {
+        property bool _outDone: false
+        property bool _exited: false
+
+        function _finalize() {
+            if (!_outDone || !_exited) return;
+            _exited = false;
+            finishWatchdog.stop();
             root.phase = "idle";
             const line = finishProc._out;
             if (!line) {
@@ -180,15 +203,29 @@ Singleton {
                 root.failed("Recording empty");
             }
         }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                finishProc._out = (text || "").trim();
+                finishProc._outDone = true;
+                finishProc._finalize();
+            }
+        }
+        onExited: (code, status) => {
+            finishProc._exited = true;
+            finishProc._finalize();
+        }
     }
 
     Process {
         id: codecProbeProc
         property string _out: ""
-        stdout: StdioCollector {
-            onStreamFinished: codecProbeProc._out = (text || "").trim()
-        }
-        onExited: (code, status) => {
+        property bool _outDone: false
+        property bool _exited: false
+
+        function _finalize() {
+            if (!_outDone || !_exited) return;
+            _exited = false;
             const raw = codecProbeProc._out;
             const found = [];
             if (raw !== "") {
@@ -204,6 +241,18 @@ Singleton {
             if (found.indexOf(root.codec) === -1) {
                 root.codec = "auto";
             }
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                codecProbeProc._out = (text || "").trim();
+                codecProbeProc._outDone = true;
+                codecProbeProc._finalize();
+            }
+        }
+        onExited: (code, status) => {
+            codecProbeProc._exited = true;
+            codecProbeProc._finalize();
         }
     }
 }

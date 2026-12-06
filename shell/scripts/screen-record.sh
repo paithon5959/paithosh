@@ -411,7 +411,7 @@ start_recording() {
                         if is_stopping; then
                             exit 0
                         fi
-                        if [[ -s "$out_path" ]]; then
+                        if [[ "$vaapi_rc" -eq 0 && -s "$out_path" ]]; then
                             exit 0
                         fi
 
@@ -434,7 +434,7 @@ start_recording() {
         exit 0
     fi
 
-    if [[ ! -s "$out_path" ]]; then
+    if [[ "$rec_rc" -ne 0 || ! -s "$out_path" ]]; then
         rm -f "$out_path"
         echo "ERROR|$(extract_error "$rec_rc")"
         exit 1
@@ -490,9 +490,9 @@ finish_recording() {
         mv -f "$tmp_path" "$dest_path"
         echo "SAVED|$dest_path|$size_label"
     else
-        # Copy file URI to Wayland clipboard; redirect stdio so wl-copy daemonizes without blocking callers
+        # Copy file URI to Wayland clipboard; isolate all stdio FDs so wl-copy daemonizes without holding pipes open
         if command -v wl-copy >/dev/null 2>&1; then
-            printf 'file://%s\r\n' "$tmp_path" | wl-copy --type text/uri-list >/dev/null 2>&1 &
+            { printf 'file://%s\r\n' "$tmp_path" | wl-copy --type text/uri-list; } </dev/null >/dev/null 2>&1 &
         fi
         echo "COPIED|$tmp_path|$size_label"
     fi
@@ -524,30 +524,24 @@ list_codecs() {
     local render_dev=""
     render_dev="$(find_render_device || true)"
     if [[ -n "$render_dev" && ( "$has_h264_vaapi" -eq 1 || "$has_hevc_vaapi" -eq 1 ) ]]; then
-        if command -v vainfo >/dev/null 2>&1; then
-            local va_out=""
-            va_out="$(vainfo --display drm --device "$render_dev" 2>/dev/null || true)"
-            if [[ "$has_h264_vaapi" -eq 1 ]] && grep -qE 'VAProfileH264.*VAEntrypointEncSlice' <<< "$va_out"; then
+        local vaapi_cache="${RUNTIME_DIR}/paithosh-rec-vaapi-disabled-$(basename "$render_dev")"
+        if [[ ! -f "$vaapi_cache" ]]; then
+            # Probe with bgra->hwupload to match wf-recorder's Wayland screencopy hwframes requirement
+            # (some drivers such as Intel i965 report VAEntrypointEncSlice via vainfo but reject bgra surfaces).
+            if [[ "$has_h264_vaapi" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -init_hw_device "vaapi=va:${render_dev}" -filter_hw_device va -f lavfi -i color=black:s=64x64:d=0.04 -vf format=bgra,hwupload -c:v h264_vaapi -frames:v 1 -f null - >/dev/null 2>&1; then
                 echo "h264_vaapi"
             fi
-            if [[ "$has_hevc_vaapi" -eq 1 ]] && grep -qE 'VAProfileHEVC.*VAEntrypointEncSlice' <<< "$va_out"; then
-                echo "hevc_vaapi"
-            fi
-        else
-            if [[ "$has_h264_vaapi" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -init_hw_device "vaapi=va:${render_dev}" -filter_hw_device va -f lavfi -i color=black:s=64x64:d=0.04 -vf format=nv12,hwupload -c:v h264_vaapi -frames:v 1 -f null - 2>/dev/null; then
-                echo "h264_vaapi"
-            fi
-            if [[ "$has_hevc_vaapi" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -init_hw_device "vaapi=va:${render_dev}" -filter_hw_device va -f lavfi -i color=black:s=64x64:d=0.04 -vf format=nv12,hwupload -c:v hevc_vaapi -frames:v 1 -f null - 2>/dev/null; then
+            if [[ "$has_hevc_vaapi" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -init_hw_device "vaapi=va:${render_dev}" -filter_hw_device va -f lavfi -i color=black:s=64x64:d=0.04 -vf format=bgra,hwupload -c:v hevc_vaapi -frames:v 1 -f null - >/dev/null 2>&1; then
                 echo "hevc_vaapi"
             fi
         fi
     fi
 
     if [[ -e /dev/nvidiactl ]]; then
-        if [[ "$has_h264_nvenc" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=64x64:d=0.04 -c:v h264_nvenc -frames:v 1 -f null - 2>/dev/null; then
+        if [[ "$has_h264_nvenc" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=64x64:d=0.04 -c:v h264_nvenc -frames:v 1 -f null - >/dev/null 2>&1; then
             echo "h264_nvenc"
         fi
-        if [[ "$has_hevc_nvenc" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=64x64:d=0.04 -c:v hevc_nvenc -frames:v 1 -f null - 2>/dev/null; then
+        if [[ "$has_hevc_nvenc" -eq 1 ]] && ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=64x64:d=0.04 -c:v hevc_nvenc -frames:v 1 -f null - >/dev/null 2>&1; then
             echo "hevc_nvenc"
         fi
     fi
