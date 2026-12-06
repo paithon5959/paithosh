@@ -1789,6 +1789,67 @@ FocusScope {
         return uris.length > 0 ? { "text/uri-list": uris.join("\r\n") + "\r\n" } : ({});
     }
 
+    function parentPathOf(p) {
+        if (!p || p === "/") return "";
+        const idx = p.lastIndexOf("/");
+        return idx <= 0 ? "/" : p.slice(0, idx);
+    }
+
+    function extractDropPaths(drop) {
+        const out = [];
+        const urls = (drop && drop.urls) ? drop.urls : [];
+        for (let i = 0; i < urls.length; ++i) {
+            const s = String(urls[i] || "");
+            if (!s.startsWith("file://")) continue;
+            let p = s.slice(7);
+            try { p = decodeURIComponent(p); } catch (e) {}
+            if (p.length > 1 && p.endsWith("/")) p = p.slice(0, -1);
+            if (p) out.push(p);
+        }
+        return out;
+    }
+
+    function canDropToDir(drop, destDir) {
+        if (!destDir || root.isPicker || root.anyModalOpen || root.archiverActive) return false;
+        if (!drop || !drop.hasUrls) return false;
+        const paths = extractDropPaths(drop);
+        if (paths.length === 0) return false;
+        let hasMovable = false;
+        for (let i = 0; i < paths.length; ++i) {
+            const p = paths[i];
+            if (p === destDir || destDir.startsWith(p + "/")) return false;
+            if (parentPathOf(p) !== destDir) hasMovable = true;
+        }
+        return hasMovable;
+    }
+
+    function handleDropToDir(drop, destDir) {
+        if (!canDropToDir(drop, destDir)) {
+            drop.accepted = false;
+            return;
+        }
+        const paths = extractDropPaths(drop);
+        drop.accept(Qt.MoveAction);
+        const isTrash = destDir === FileService.trashDir;
+        FileService.measureSize(paths, (totalBytes) => {
+            if (!root) return;
+            startTransfer((isTrash ? "Moving to Trash " : "Moving ") + paths.length + " item(s)", "To " + displayPath(destDir), destDir, totalBytes);
+            const doneCb = (ok, err) => {
+                if (!root) return;
+                if (!ok) {
+                    finishTransfer("Error: " + (err || "move failed"));
+                    statusMessage = err || "Move failed";
+                } else {
+                    root.selectedPaths = [];
+                    finishTransfer("Moved to " + displayPath(destDir));
+                    refreshCurrent();
+                }
+            };
+            if (isTrash) FileService.deleteItems(paths, false, doneCb);
+            else FileService.moveItems(paths, destDir, doneCb);
+        });
+    }
+
     // Layered Keyboard Shortcuts
     Keys.onPressed: (event) => {
         if (ctxMenu.isOpen) {
@@ -2183,7 +2244,11 @@ FocusScope {
                                         readonly property bool isActive: root.virtualMode === "" && root.currentPath === modelData.path
                                         visible: !root.isPicker || modelData.key !== "Trash"
                                         Layout.fillWidth: true; height: 26; radius: 7
-                                        color: isActive ? Theme.cardHover : (pMouse.containsMouse ? Theme.cardBg : "transparent")
+                                        color: placeDrop.containsDrag
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                            : (isActive ? Theme.cardHover : (pMouse.containsMouse ? Theme.cardBg : "transparent"))
+                                        border.width: placeDrop.containsDrag ? 1 : 0
+                                        border.color: Theme.accent
                                         scale: pMouse.pressed ? 0.98 : 1.0
                                         Behavior on color { ColorAnimation { duration: 120 } }
                                         Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
@@ -2225,6 +2290,14 @@ FocusScope {
                                                 if (!root.isPicker && mouse.button === Qt.MiddleButton) root.openTab(modelData.path, "", true);
                                                 else root.navigateTo(modelData.path);
                                             }
+                                        }
+
+                                        DropArea {
+                                            id: placeDrop
+                                            anchors.fill: parent
+                                            enabled: root.placesOpen && !root.isPicker
+                                            onEntered: (drag) => { drag.accepted = root.canDropToDir(drag, modelData.path); }
+                                            onDropped: (drop) => root.handleDropToDir(drop, modelData.path)
                                         }
                                     }
                                 }
@@ -2676,9 +2749,18 @@ FocusScope {
                     }
                     PillButton {
                         iconName: "arrow-up"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: !upDrop.containsDrag
+                        active: upDrop.containsDrag
                         enabled: root.archiverActive || root.virtualMode !== "" || root.currentPath !== "/"
                         onClicked: root.goUp()
+
+                        DropArea {
+                            id: upDrop
+                            anchors.fill: parent
+                            enabled: !root.isPicker && !root.archiverActive && root.virtualMode === "" && root.currentPath !== "/"
+                            onEntered: (drag) => { drag.accepted = root.canDropToDir(drag, root.parentPathOf(root.currentPath)); }
+                            onDropped: (drop) => root.handleDropToDir(drop, root.parentPathOf(root.currentPath))
+                        }
                     }
                     PillButton {
                         iconName: "refresh"; iconSize: 14
@@ -2745,9 +2827,13 @@ FocusScope {
                                         Layout.preferredWidth: segText.implicitWidth + (modelData.isArchive ? 28 : 12)
                                         Layout.maximumWidth: Math.min(200, segText.implicitWidth + (modelData.isArchive ? 28 : 12))
                                         radius: 6
-                                        color: modelData.isArchive
-                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                            : ((modelData.clickable && segMouse.containsMouse) ? Theme.cardHover : "transparent")
+                                        color: segDrop.containsDrag
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                            : (modelData.isArchive
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                                : ((modelData.clickable && segMouse.containsMouse) ? Theme.cardHover : "transparent"))
+                                        border.width: segDrop.containsDrag ? 1 : 0
+                                        border.color: Theme.accent
                                         scale: (modelData.clickable && segMouse.pressed) ? 0.95 : 1.0
                                         clip: true
                                         Behavior on color { ColorAnimation { duration: 110 } }
@@ -2801,6 +2887,14 @@ FocusScope {
                                                     pathField.selectAll();
                                                 }
                                             }
+                                        }
+
+                                        DropArea {
+                                            id: segDrop
+                                            anchors.fill: parent
+                                            enabled: !root.isPicker && Boolean(modelData.clickable) && Boolean(modelData.path) && modelData.path !== root.currentPath
+                                            onEntered: (drag) => { drag.accepted = root.canDropToDir(drag, modelData.path); }
+                                            onDropped: (drop) => root.handleDropToDir(drop, modelData.path)
                                         }
                                     }
                                 }
@@ -3590,21 +3684,33 @@ FocusScope {
                                 anchors.bottomMargin: 8
                                 radius: 12
                                 opacity: isCut ? 0.46 : 1.0
-                                color: isSel
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                    : (gMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                border.width: 1
-                                border.color: isSel
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.58)
-                                    : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle)
+                                color: gridFolderDrop.containsDrag
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                    : (isSel
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                        : (gMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
+                                border.width: gridFolderDrop.containsDrag ? 2 : 1
+                                border.color: gridFolderDrop.containsDrag
+                                    ? Theme.accent
+                                    : (isSel
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.58)
+                                        : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle))
                                 scale: gMouse.pressed ? 0.96 : 1.0
 
                                 Drag.active: gridDragHandler.active
                                 Drag.dragType: Drag.Automatic
-                                Drag.supportedActions: Qt.CopyAction
+                                Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
                                 Drag.hotSpot: Qt.point(16, 16)
                                 Drag.imageSource: Qt.resolvedUrl("../assets/icons/" + root.iconFor(gridDelegate.type) + ".svg")
                                 Drag.mimeData: root.buildDragMime(gridDelegate.path)
+
+                                DropArea {
+                                    id: gridFolderDrop
+                                    anchors.fill: parent
+                                    enabled: !root.isPicker && gridDelegate.type === "folder" && !root.archiverActive
+                                    onEntered: (drag) => { drag.accepted = root.canDropToDir(drag, gridDelegate.path); }
+                                    onDropped: (drop) => root.handleDropToDir(drop, gridDelegate.path)
+                                }
 
                                 DragHandler {
                                     id: gridDragHandler
@@ -3920,21 +4026,33 @@ FocusScope {
                                     anchors.fill: parent
                                     radius: 8
                                     opacity: isCut ? 0.46 : 1.0
-                                    color: isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                        : (rowMouse.containsMouse ? Theme.cardHover : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035))
-                                    border.width: 1
-                                    border.color: isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.52)
-                                        : (rowMouse.containsMouse ? Theme.borderSubtle : "transparent")
+                                    color: listFolderDrop.containsDrag
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                        : (isSel
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                            : (rowMouse.containsMouse ? Theme.cardHover : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035)))
+                                    border.width: listFolderDrop.containsDrag ? 2 : 1
+                                    border.color: listFolderDrop.containsDrag
+                                        ? Theme.accent
+                                        : (isSel
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.52)
+                                            : (rowMouse.containsMouse ? Theme.borderSubtle : "transparent"))
                                     scale: rowMouse.pressed ? 0.99 : 1.0
 
                                     Drag.active: listDragHandler.active
                                     Drag.dragType: Drag.Automatic
-                                    Drag.supportedActions: Qt.CopyAction
+                                    Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
                                     Drag.hotSpot: Qt.point(16, 16)
                                     Drag.imageSource: Qt.resolvedUrl("../assets/icons/" + root.iconFor(listDelegate.type) + ".svg")
                                     Drag.mimeData: root.buildDragMime(listDelegate.path)
+
+                                    DropArea {
+                                        id: listFolderDrop
+                                        anchors.fill: parent
+                                        enabled: !root.isPicker && listDelegate.type === "folder" && !root.archiverActive
+                                        onEntered: (drag) => { drag.accepted = root.canDropToDir(drag, listDelegate.path); }
+                                        onDropped: (drop) => root.handleDropToDir(drop, listDelegate.path)
+                                    }
 
                                     Item {
                                         id: listDragArea
