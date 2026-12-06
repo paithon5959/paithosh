@@ -1350,6 +1350,8 @@ Item {
         property bool active: Theme.wallpaperColorEnabled
         property string message: ""
         property real collapseSpacing: 12
+        property color tone: Theme.info
+        property string iconName: "lock"
 
         Layout.fillWidth: true
         Layout.topMargin: active ? 0 : -collapseSpacing
@@ -1366,9 +1368,9 @@ Item {
             width: parent.width
             implicitHeight: lockRow.implicitHeight + 20
             radius: 10
-            color: Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.12)
+            color: Qt.rgba(lockBanner.tone.r, lockBanner.tone.g, lockBanner.tone.b, 0.12)
             border.width: 1
-            border.color: Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.38)
+            border.color: Qt.rgba(lockBanner.tone.r, lockBanner.tone.g, lockBanner.tone.b, 0.38)
             clip: true
 
             RowLayout {
@@ -1380,9 +1382,9 @@ Item {
                 spacing: 8
 
                 SvgIcon {
-                    sourceName: "lock"
+                    sourceName: lockBanner.iconName
                     iconSize: 14
-                    color: Theme.info
+                    color: lockBanner.tone
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 1
                 }
@@ -7839,7 +7841,7 @@ Item {
                             SectionLabel { text: "Wallpaper & Transitions" }
                             SettingGroup {
                                 SettingRow {
-                                    showDivider: false
+                                    showDivider: true
                                     iconName: Theme.wallpapersDisabled ? "eye-off" : "image"
                                     title: "Wallpapers"
                                     subtitle: Theme.wallpapersDisabled
@@ -7855,6 +7857,34 @@ Item {
                                         }
                                     }
                                 }
+                                SettingRow {
+                                    showDivider: false
+                                    enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                    opacity: (!Theme.wallpapersDisabled && !Theme.reduceMotion) ? 1.0 : 0.45
+                                    iconName: "video"
+                                    title: "Live Wallpapers"
+                                    subtitle: Theme.reduceMotion
+                                        ? "Paused while Reduce motion~ is active"
+                                        : (bgLayer.liveWallpaperEnabled
+                                            ? "On • Supports looping video (.mp4, .webm, .mkv, .mov) & animated GIF wallpapers"
+                                            : "Enable animated video and GIF desktop wallpapers")
+                                    searchKeywords: "live wallpaper animated video gif mp4 webm motion background performance"
+
+                                    CtrlSwitch {
+                                        checked: bgLayer.liveWallpaperEnabled
+                                        enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                        onToggled: (v) => {
+                                            if (root.shellState) root.shellState.setLiveWallpaperEnabled(v);
+                                            else bgLayer.liveWallpaperEnabled = v;
+                                        }
+                                    }
+                                }
+                            }
+                            WallpaperLockBanner {
+                                active: bgLayer.liveWallpaperEnabled && !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                tone: Theme.warn
+                                iconName: "alert-triangle"
+                                message: "Live wallpapers continuously decode video/animation on the GPU, which increases power draw and may slightly reduce battery life or graphics performance during heavy workloads. Pauses automatically on lock screen or when Reduce motion~ is enabled."
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -7980,6 +8010,8 @@ Item {
                                             required property string modelData
                                             required property int index
                                             readonly property bool isActive: bgLayer.currentIndex === index
+                                            readonly property bool isVideo: bgLayer.isVideoPath(modelData)
+                                            readonly property bool isGif: bgLayer.isAnimatedImagePath(modelData)
 
                                             Layout.fillWidth: true
                                             implicitHeight: 168
@@ -8010,7 +8042,8 @@ Item {
 
                                                     Image {
                                                         anchors.fill: parent
-                                                        source: wpCard.modelData
+                                                        source: wpCard.isVideo ? "" : wpCard.modelData
+                                                        visible: !wpCard.isVideo
                                                         fillMode: Image.PreserveAspectCrop
                                                         asynchronous: true
                                                         cache: true
@@ -8020,6 +8053,38 @@ Item {
                                                         opacity: status === Image.Ready ? 1.0 : 0.0
                                                         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                                                         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                    }
+
+                                                    SvgIcon {
+                                                        anchors.centerIn: parent
+                                                        visible: wpCard.isVideo
+                                                        sourceName: "video"
+                                                        iconSize: 28
+                                                        color: Theme.textSub
+                                                    }
+
+                                                    Rectangle {
+                                                        visible: wpCard.isVideo || wpCard.isGif
+                                                        anchors.top: parent.top
+                                                        anchors.left: parent.left
+                                                        anchors.margins: 6
+                                                        height: 20
+                                                        implicitWidth: wpKindLbl.implicitWidth + 12
+                                                        radius: 10
+                                                        clip: true
+                                                        color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
+                                                        border.width: 1
+                                                        border.color: Theme.borderSubtle
+
+                                                        Text {
+                                                            id: wpKindLbl
+                                                            anchors.centerIn: parent
+                                                            text: wpCard.isVideo ? "LIVE" : "GIF"
+                                                            color: Theme.text
+                                                            font.family: Theme.fontMono
+                                                            font.pixelSize: 10
+                                                            font.weight: Font.DemiBold
+                                                        }
                                                     }
 
                                                     Rectangle {

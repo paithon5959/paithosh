@@ -24,10 +24,12 @@ ShellRoot {
         property string reloadReason: ""
         property string lastWallpaperPath: ""
         property bool lastWallpapersDisabled: false
+        property bool lastLiveWallpaperEnabled: false
         property bool lastReduceMotion: false
 
         onReloaded: {
             Theme.wallpapersDisabled = lastWallpapersDisabled;
+            bgLayer.liveWallpaperEnabled = lastLiveWallpaperEnabled;
             Theme.reduceMotion = lastReduceMotion;
             if (lastReduceMotion) {
                 Qt.callLater(() => CompositorService.applyReduceMotion(true));
@@ -83,6 +85,7 @@ ShellRoot {
     BackgroundLayer {
         id: bgLayer
         visible: !stateObj.blatantUiSuspended
+        liveWallpaperPaused: LockService.locked || stateObj.blatantUiSuspended
         initialWallpaperPath: reloadState.lastWallpaperPath
         initialVeilOpacity: reloadState.pendingBgReveal ? 1.0 : 0.0
         targetVeilOpacity: (stateObj.sessionPhase === "fading" || stateObj.sessionPhase === "executing")
@@ -187,6 +190,10 @@ ShellRoot {
                     reloadState.lastReduceMotion = Theme.reduceMotion;
                     if (typeof obj.speedMultiplier === "number" && obj.speedMultiplier >= 0.5 && obj.speedMultiplier <= 2.5) Theme.speedMultiplier = obj.speedMultiplier;
                     if (typeof obj.transitionMode === "string") bgLayer.transitionMode = obj.transitionMode;
+                    if (typeof obj.liveWallpaperEnabled === "boolean") {
+                        bgLayer.liveWallpaperEnabled = obj.liveWallpaperEnabled;
+                        reloadState.lastLiveWallpaperEnabled = obj.liveWallpaperEnabled;
+                    }
                     if (typeof obj.wallpaperPath === "string" && obj.wallpaperPath.length > 0) {
                         bgLayer.applyWallpaperPath(obj.wallpaperPath);
                     } else if (typeof obj.wallpaperIndex === "number") {
@@ -724,7 +731,7 @@ ShellRoot {
         function syncWallpaperColors(animate, force) {
             if (!Theme.wallpaperColorEnabled || Theme.wallpapersDisabled) return;
             const path = bgLayer.currentWallpaperPath;
-            if (!path || path === "") return;
+            if (!path || path === "" || bgLayer.isVideoPath(path)) return;
             const mode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
             const key = path + "|" + mode;
             const anim = (animate !== false);
@@ -758,6 +765,14 @@ ShellRoot {
             Theme.setWallpapersDisabled(next);
             syncHyprThemeColors();
             if (!_applyingExternalState) markAppearanceCustomized();
+            saveSettings();
+        }
+
+        function setLiveWallpaperEnabled(enabled) {
+            const next = Boolean(enabled);
+            if (bgLayer.liveWallpaperEnabled === next) return;
+            bgLayer.liveWallpaperEnabled = next;
+            reloadState.lastLiveWallpaperEnabled = next;
             saveSettings();
         }
 
@@ -1437,6 +1452,7 @@ ShellRoot {
                 blatantOptKeepServices: blatantOptKeepServices,
                 speedMultiplier: Theme.speedMultiplier,
                 transitionMode: bgLayer.transitionMode,
+                liveWallpaperEnabled: bgLayer.liveWallpaperEnabled,
                 wallpaperIndex: bgLayer.currentIndex,
                 wallpaperPath: bgLayer.currentWallpaperPath,
                 lockEffectPreset: LockService.effectPreset,
@@ -1693,7 +1709,20 @@ ShellRoot {
                 sourceLabel: "Appearance",
                 initialFolder: FileService.homeDir + "/Pictures",
                 returnSettingsPage: "appearance",
-                filters: [{
+                filters: bgLayer.liveWallpaperEnabled ? [{
+                    label: "Wallpapers & Live (*.png, *.jpg, *.jpeg, *.webp, *.gif, *.mp4, *.webm, *.mkv, *.mov)",
+                    patterns: [
+                        { kind: 0, pattern: "*.png" },
+                        { kind: 0, pattern: "*.jpg" },
+                        { kind: 0, pattern: "*.jpeg" },
+                        { kind: 0, pattern: "*.webp" },
+                        { kind: 0, pattern: "*.gif" },
+                        { kind: 0, pattern: "*.mp4" },
+                        { kind: 0, pattern: "*.webm" },
+                        { kind: 0, pattern: "*.mkv" },
+                        { kind: 0, pattern: "*.mov" }
+                    ]
+                }] : [{
                     label: "Images (*.png, *.jpg, *.jpeg, *.webp)",
                     patterns: [
                         { kind: 0, pattern: "*.png" },
@@ -2849,6 +2878,10 @@ ShellRoot {
 
         function setWallpapersDisabled(disabled: bool): void {
             stateObj.setWallpapersDisabled(disabled);
+        }
+
+        function setLiveWallpaperEnabled(enabled: bool): void {
+            stateObj.setLiveWallpaperEnabled(enabled);
         }
 
         function setReduceMotion(enabled: bool): void {

@@ -28,6 +28,11 @@ PanelWindow {
     property string _pendingPath: ""
     property bool usingA: true
     property bool importing: false
+    property bool liveWallpaperEnabled: false
+    property bool liveWallpaperPaused: false
+    readonly property bool effectiveLiveWallpaper: liveWallpaperEnabled && !Theme.wallpapersDisabled && !Theme.reduceMotion
+    readonly property bool isCurrentVideo: isVideoPath(currentWallpaperPath)
+    readonly property bool isCurrentGif: isAnimatedImagePath(currentWallpaperPath)
     property string transitionMode: "crossfade-scale" // "crossfade-scale" | "crossfade" | "instant"
     readonly property string effectiveTransitionMode: Theme.reduceMotion ? "crossfade" : transitionMode
 
@@ -45,7 +50,7 @@ PanelWindow {
         if (initLocal !== "") {
             // Soft reload: wallpaper is already cached & ready, start from opaque veil and reveal smoothly
             currentWallpaperPath = initLocal;
-            imgA.source = _toUrl(initLocal);
+            if (!isVideoPath(initLocal)) imgA.source = _toUrl(initLocal);
             usingA = true;
             _bootRevealed = true;
             if (initialVeilOpacity > 0.001) {
@@ -94,6 +99,17 @@ PanelWindow {
     function _toLocalPath(path) {
         if (!path || path === "") return "";
         return path.startsWith("file://") ? path.slice(7) : path;
+    }
+
+    function isVideoPath(path) {
+        if (!path) return false;
+        const lower = String(path).toLowerCase();
+        return lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mkv") || lower.endsWith(".mov");
+    }
+
+    function isAnimatedImagePath(path) {
+        if (!path) return false;
+        return String(path).toLowerCase().endsWith(".gif");
     }
 
     function _promoteInList(url) {
@@ -202,7 +218,9 @@ PanelWindow {
     function setWallpaper(path) {
         if (!path || path === "") return;
         const url = _toUrl(path);
-        currentWallpaperPath = _toLocalPath(url);
+        const local = _toLocalPath(url);
+        currentWallpaperPath = local;
+        if (isVideoPath(local)) return;
         const activeUrl = usingA ? imgA.source.toString() : imgB.source.toString();
         if (activeUrl === url) return;
         const startScale = effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0;
@@ -252,10 +270,10 @@ PanelWindow {
         command: [
             "sh", "-c",
             "mkdir -p \"$1\"; " +
-            "if [ -z \"$(find \"$1\" -maxdepth 1 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) -print -quit 2>/dev/null)\" ] && [ -f \"$2\" ]; then " +
+            "if [ -z \"$(find \"$1\" -maxdepth 1 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' \\) -print -quit 2>/dev/null)\" ] && [ -f \"$2\" ]; then " +
             "  cp -- \"$2\" \"$1/paithosh-default.png\" 2>/dev/null || true; " +
             "fi; " +
-            "find \"$1\" -maxdepth 1 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -n 16 | cut -d' ' -f2-",
+            "find \"$1\" -maxdepth 1 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' \\) -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -n 16 | cut -d' ' -f2-",
             "_", root.wallpaperDir, root.defaultWallpaperAsset
         ]
         running: false
@@ -411,6 +429,42 @@ PanelWindow {
                 NumberAnimation {
                     duration: root.effectiveTransitionMode === "instant" ? 0 : Theme.smoothMs * 1.8
                     easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        AnimatedImage {
+            id: liveGifImg
+            anchors.fill: parent
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            cache: false
+            source: (root.effectiveLiveWallpaper && root.isCurrentGif) ? root._toUrl(root.currentWallpaperPath) : ""
+            playing: root.effectiveLiveWallpaper && root.isCurrentGif && !root.liveWallpaperPaused
+            opacity: (root.effectiveLiveWallpaper && root.isCurrentGif && status === AnimatedImage.Ready) ? 1.0 : 0.0
+            visible: opacity > 0.002
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        Loader {
+            id: liveVideoLoader
+            anchors.fill: parent
+            active: root.effectiveLiveWallpaper && root.isCurrentVideo && root.currentWallpaperPath !== ""
+            source: active ? "LiveWallpaperVideo.qml" : ""
+            onLoaded: {
+                if (!item) return;
+                item.source = Qt.binding(function() { return root._toUrl(root.currentWallpaperPath); });
+                item.playing = Qt.binding(function() { return root.effectiveLiveWallpaper && !root.liveWallpaperPaused; });
+                if (!root._bootRevealed) {
+                    bootFallbackTimer.stop();
+                    root._bootRevealed = true;
                 }
             }
         }
