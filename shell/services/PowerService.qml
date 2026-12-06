@@ -30,12 +30,52 @@ Singleton {
         return h + "h " + m + "m " + (charging ? "to full" : "remaining");
     }
 
-    readonly property string powerProfile: {
-        if (typeof PowerProfiles !== "undefined" && PowerProfiles) {
-            if (PowerProfiles.profile === PowerProfile.PowerSaver) return "Power Saver";
-            if (PowerProfiles.profile === PowerProfile.Performance) return "Performance";
+    readonly property bool powerProfilesAvailable: typeof PowerProfiles !== "undefined" && PowerProfiles !== null
+    readonly property bool hasPerformanceProfile: powerProfilesAvailable && Boolean(PowerProfiles.hasPerformanceProfile)
+
+    readonly property string powerProfileKey: {
+        if (powerProfilesAvailable) {
+            if (PowerProfiles.profile === PowerProfile.PowerSaver) return "power-saver";
+            if (PowerProfiles.profile === PowerProfile.Performance) return "performance";
         }
+        return "balanced";
+    }
+
+    readonly property string powerProfile: {
+        if (powerProfileKey === "power-saver") return "Power save";
+        if (powerProfileKey === "performance") return "Performance";
         return "Balanced";
+    }
+
+    readonly property var powerProfileInfo: {
+        if (powerProfileKey === "power-saver") {
+            return {
+                summary: "Caps peak CPU boost and prioritizes battery longevity and quiet thermals.",
+                metrics: [
+                    { label: "Battery life", ratio: 0.92, tag: "High" },
+                    { label: "CPU boost", ratio: 0.30, tag: "Capped" },
+                    { label: "Thermal & fan", ratio: 0.22, tag: "Quiet" }
+                ]
+            };
+        }
+        if (powerProfileKey === "performance") {
+            return {
+                summary: "Unlocks sustained peak clocks and thermal headroom for heavy workloads.",
+                metrics: [
+                    { label: "Battery life", ratio: 0.28, tag: "Lower" },
+                    { label: "CPU boost", ratio: 0.96, tag: "Max" },
+                    { label: "Thermal & fan", ratio: 0.88, tag: "Active" }
+                ]
+            };
+        }
+        return {
+            summary: "Scales CPU frequency on demand to balance responsiveness and power draw.",
+            metrics: [
+                { label: "Battery life", ratio: 0.62, tag: "Adaptive" },
+                { label: "CPU boost", ratio: 0.65, tag: "On-demand" },
+                { label: "Thermal & fan", ratio: 0.50, tag: "Moderate" }
+            ]
+        };
     }
 
     signal chargerChanged(bool charging, int pct, int watts)
@@ -88,11 +128,23 @@ Singleton {
         chargerChanged(fallbackCharging, batteryPct, chargeWatts);
     }
 
-    function setPowerProfile(name) {
-        if (typeof PowerProfiles === "undefined" || !PowerProfiles) return;
-        if (name === "Power Saver") PowerProfiles.profile = PowerProfile.PowerSaver;
-        else if (name === "Performance" && PowerProfiles.hasPerformanceProfile) PowerProfiles.profile = PowerProfile.Performance;
-        else PowerProfiles.profile = PowerProfile.Balanced;
+    function setPowerProfile(mode) {
+        if (!powerProfilesAvailable) return;
+        const norm = String(mode || "").trim().toLowerCase();
+        if (norm === "power-saver" || norm === "power save" || norm === "power saver") {
+            PowerProfiles.profile = PowerProfile.PowerSaver;
+        } else if (norm === "performance" && hasPerformanceProfile) {
+            PowerProfiles.profile = PowerProfile.Performance;
+        } else {
+            PowerProfiles.profile = PowerProfile.Balanced;
+        }
+    }
+
+    function cyclePowerProfile() {
+        if (!powerProfilesAvailable) return;
+        if (powerProfileKey === "power-saver") setPowerProfile("balanced");
+        else if (powerProfileKey === "balanced" && hasPerformanceProfile) setPowerProfile("performance");
+        else setPowerProfile("power-saver");
     }
 
     function executeAction(action) {

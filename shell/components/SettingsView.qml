@@ -363,25 +363,6 @@ Item {
         return res + hz + " (Wayland DRM)";
     }
 
-    function formatPowerProfile(prof) {
-        if (prof === "power-saver") return "Power Saver";
-        if (prof === "performance") return "Performance";
-        return "Balanced";
-    }
-
-    function powerProfileKey(label) {
-        if (label === "Power Saver") return "power-saver";
-        if (label === "Performance") return "performance";
-        return "balanced";
-    }
-
-    function cyclePowerProfile() {
-        const cur = PowerService.powerProfile;
-        if (cur === "power-saver") PowerService.setPowerProfile("balanced");
-        else if (cur === "balanced") PowerService.setPowerProfile("performance");
-        else PowerService.setPowerProfile("power-saver");
-    }
-
     function applyDisplayChange() {
         let targetRes = draftDisplayRes;
         const parts = targetRes.split(" × ");
@@ -2200,9 +2181,9 @@ Item {
                                         ColumnLayout {
                                             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
                                             Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Power Profile"; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.formatPowerProfile(PowerService.powerProfile) + " • Battery " + PowerService.batteryPct + "%"; font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
+                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: PowerService.powerProfile + " • Battery " + PowerService.batteryPct + "%"; font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
                                         }
-                                        CtrlBtn { text: "Cycle"; ghost: true; onClicked: root.cyclePowerProfile() }
+                                        CtrlBtn { text: "Cycle"; ghost: true; enabled: PowerService.powerProfilesAvailable; onClicked: PowerService.cyclePowerProfile() }
                                     }
                                     MouseArea {
                                         id: pwrTileMouse
@@ -2210,7 +2191,7 @@ Item {
                                         z: -1
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.cyclePowerProfile()
+                                        onClicked: PowerService.cyclePowerProfile()
                                     }
                                 }
 
@@ -2384,7 +2365,7 @@ Item {
                                 }
                                 SettingRow {
                                     iconName: "bolt"; title: "Power mode"; subtitle: "Tune CPU governor and thermal profile"
-                                    CtrlSelect { options: ["Power Saver", "Balanced", "Performance"]; currentText: root.formatPowerProfile(PowerService.powerProfile); onSelected: (v) => PowerService.setPowerProfile(root.powerProfileKey(v)) }
+                                    CtrlSelect { options: ["Power save", "Balanced", "Performance"]; currentText: PowerService.powerProfile; onSelected: (v) => PowerService.setPowerProfile(v) }
                                 }
                                 SettingRow {
                                     iconName: "bell-off"; title: "Do Not Disturb"; subtitle: "Silence popups on the Dynamic Island status bar"
@@ -3510,6 +3491,113 @@ Item {
                             active: root.currentPage === "performance"
                             sourceComponent: ColumnLayout {
                             spacing: 10
+                            SectionLabel { text: "Power mode" }
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 3
+                                columnSpacing: 8
+                                rowSpacing: 8
+
+                                Repeater {
+                                    model: [
+                                        { key: "power-saver", title: "Power save", subtitle: "Lower clock & power draw", icon: "shield", kw: "power mode save saver battery eco low power" },
+                                        { key: "balanced", title: "Balanced", subtitle: "Adaptive speed & efficiency", icon: "gauge", kw: "power mode balanced default normal adaptive" },
+                                        { key: "performance", title: "Performance", subtitle: "Maximum CPU & thermal headroom", icon: "bolt", kw: "power mode performance turbo boost high cpu" }
+                                    ]
+                                    delegate: PresetCard {
+                                        required property var modelData
+                                        title: modelData.title
+                                        subtitle: modelData.subtitle
+                                        iconName: modelData.icon
+                                        searchKeywords: modelData.kw
+                                        active: PowerService.powerProfileKey === modelData.key
+                                        badge: active ? "Active" : ((modelData.key === "performance" && !PowerService.hasPerformanceProfile) ? "Unavailable" : "")
+                                        enabled: PowerService.powerProfilesAvailable
+                                            && (modelData.key !== "performance" || PowerService.hasPerformanceProfile)
+                                        onTriggered: PowerService.setPowerProfile(modelData.key)
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: perfProfileCol.implicitHeight + 22
+                                radius: 12
+                                color: Theme.cardBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+                                clip: true
+
+                                ColumnLayout {
+                                    id: perfProfileCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 12
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: PowerService.powerProfileInfo.summary
+                                            color: Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 12
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: 3
+                                        delegate: RowLayout {
+                                            required property int index
+                                            readonly property var metric: PowerService.powerProfileInfo.metrics[index]
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                Layout.preferredWidth: 96
+                                                text: metric.label
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                height: 5
+                                                radius: 2.5
+                                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+                                                clip: true
+
+                                                Rectangle {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    width: Math.max(5, parent.width * metric.ratio)
+                                                    radius: 2.5
+                                                    color: Theme.accent
+                                                    Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 80 : Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                                }
+                                            }
+
+                                            Text {
+                                                Layout.preferredWidth: 72
+                                                horizontalAlignment: Text.AlignRight
+                                                text: metric.tag
+                                                color: Theme.text
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            SectionLabel { text: "Shell optimization" }
                             SettingGroup {
                                 SettingRow {
                                     showDivider: true

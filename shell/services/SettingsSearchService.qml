@@ -33,6 +33,7 @@ QtObject {
             ["input-tablet", "Tablet (osu! \u2022 OpenTabletDriver)", "Interactive tablet area, live pen preview, plugins, filters & pen bindings", "tablet osu opentabletdriver otd area filters hawku plugins pen binding profile import export", "tablet"]
         ]],
         ["performance", "Performance", [
+            ["perf-power-mode", "Power mode", "Switch between Power save, Balanced, and Performance", "power mode power save saver balanced performance cpu governor thermal battery", "bolt"],
             ["perf-reduce-motion", "Reduce motion~", "hacky way to increase performance", "performance reduce motion fps smooth blur shadow gooey animations potato pc", "gauge"],
             ["perf-blatant-optimization", "Blatant optimization", "Suspend Paithosh shell during fullscreen apps or games, then restore automatically", "blatant optimization performance game gaming fullscreen exe suspend shell ram cpu fps", "cpu"],
             ["perf-blatant-keep-services", "Keep service running", "Hide shell interface only while keeping keybinds and background services active", "keep service running keybind blatant optimization background headless shell ui", "layers"]

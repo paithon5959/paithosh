@@ -98,6 +98,31 @@ Item {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: "POWER MODE"
+                color: Theme.textMuted
+                font.family: Theme.fontSans
+                font.pixelSize: 10
+                font.weight: Font.Bold
+                font.letterSpacing: 0.6
+                elide: Text.ElideRight
+            }
+
+            Text {
+                text: PowerService.powerProfilesAvailable ? PowerService.powerProfile : "Unavailable"
+                color: Theme.textSub
+                font.family: Theme.fontMono
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+        }
+
         GridLayout {
             Layout.fillWidth: true
             columns: 3
@@ -105,15 +130,97 @@ Item {
             rowSpacing: 8
 
             Repeater {
-                model: ["Power Saver", "Balanced", "Performance"]
+                model: [
+                    { key: "power-saver", label: "Power save" },
+                    { key: "balanced", label: "Balanced" },
+                    { key: "performance", label: "Performance" }
+                ]
                 delegate: PillButton {
-                    required property string modelData
-                    text: modelData
-                    active: PowerService.powerProfile === modelData
+                    required property var modelData
+                    text: modelData.label
+                    active: PowerService.powerProfileKey === modelData.key
+                    enabled: PowerService.powerProfilesAvailable
+                        && (modelData.key !== "performance" || PowerService.hasPerformanceProfile)
                     fillWidth: true
                     radius: 10
                     verticalPadding: 10
-                    onClicked: PowerService.setPowerProfile(modelData)
+                    onClicked: PowerService.setPowerProfile(modelData.key)
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: dashProfileCol.implicitHeight + 18
+            radius: 14
+            color: Theme.cardBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+            clip: true
+
+            ColumnLayout {
+                id: dashProfileCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 6
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: PowerService.powerProfileInfo.summary
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+
+                Repeater {
+                    model: 3
+                    delegate: RowLayout {
+                        required property int index
+                        readonly property var metric: PowerService.powerProfileInfo.metrics[index]
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.preferredWidth: 84
+                            text: metric.label
+                            color: Theme.textMuted
+                            font.family: Theme.fontSans
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            height: 4
+                            radius: 2
+                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+                            clip: true
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: Math.max(4, parent.width * metric.ratio)
+                                radius: 2
+                                color: Theme.accent
+                                Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 80 : Theme.smoothMs; easing.type: Easing.OutCubic } }
+                            }
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 62
+                            horizontalAlignment: Text.AlignRight
+                            text: metric.tag
+                            color: Theme.textSub
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
             }
         }
