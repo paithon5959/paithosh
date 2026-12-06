@@ -485,6 +485,102 @@ def test_mixtr_eq_modes_in_mpv() -> None:
             proc.wait(timeout=2)
 
 
+def test_ytmusic_parsing_and_format_selection() -> None:
+    yt = mod.ytmusic_api
+    # URL video ID extraction across all supported YouTube / YouTube Music forms
+    assert yt.parse_youtube_video_id("https://music.youtube.com/watch?v=kAw9xGI8vgk&si=abc") == "kAw9xGI8vgk"
+    assert yt.parse_youtube_video_id("https://www.youtube.com/watch?v=1N8hOpMqvYs") == "1N8hOpMqvYs"
+    assert yt.parse_youtube_video_id("youtu.be/suxP321fM5s?t=30") == "suxP321fM5s"
+    assert yt.parse_youtube_video_id("https://youtube.com/shorts/kAw9xGI8vgk") == "kAw9xGI8vgk"
+    assert yt.parse_youtube_video_id("https://www.mixcloud.com/dj/show/") is None
+    assert yt.parse_youtube_video_id("not a url") is None
+
+    # Duration, plays, and thumbnail upscaling
+    assert yt.parse_duration_text("3:45") == 225
+    assert yt.parse_duration_text("1:02:03") == 3723
+    assert yt.parse_duration_text("invalid") == 0
+    assert yt.parse_plays_text("479K plays") == 479_000
+    assert yt.parse_plays_text("1.2M plays") == 1_200_000
+    assert yt.parse_plays_text("12,345 views") == 12_345
+    assert yt.upscale_yt_thumbnail("https://lh3.googleusercontent.com/abc=w60-h60-l90-rj", "kAw9xGI8vgk", 544) == "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj"
+    assert yt.upscale_yt_thumbnail("", "kAw9xGI8vgk", 544) == "https://i.ytimg.com/vi/kAw9xGI8vgk/hqdefault.jpg"
+
+    # Mock Innertube musicResponsiveListItemRenderer parsing
+    mock_item = {
+        "musicResponsiveListItemRenderer": {
+            "playlistItemData": {"videoId": "kAw9xGI8vgk"},
+            "thumbnail": {
+                "musicThumbnailRenderer": {
+                    "thumbnail": {
+                        "thumbnails": [
+                            {"url": "https://lh3.googleusercontent.com/thumb=w60-h60-l90-rj"},
+                            {"url": "https://lh3.googleusercontent.com/thumb=w120-h120-l90-rj"},
+                        ]
+                    }
+                }
+            },
+            "flexColumns": [
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Midnight Lo-Fi"}]}}},
+                {
+                    "musicResponsiveListItemFlexColumnRenderer": {
+                        "text": {
+                            "runs": [
+                                {"text": "Lumosound", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCHyTDJszs60I7FwvJ-2OE4Q"}}},
+                                {"text": " • "},
+                                {"text": "Chill Sessions", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_RbvsarzzPG0"}}},
+                                {"text": " • "},
+                                {"text": "3:03:37"},
+                            ]
+                        }
+                    }
+                },
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "479K plays"}]}}},
+            ],
+        }
+    }
+    parsed = yt.parse_music_list_item(mock_item)
+    assert parsed is not None
+    assert parsed["source"] == "youtube"
+    assert parsed["key"] == "yt:kAw9xGI8vgk"
+    assert parsed["url"] == "https://music.youtube.com/watch?v=kAw9xGI8vgk"
+    assert parsed["name"] == "Midnight Lo-Fi"
+    assert parsed["artist"] == "Lumosound"
+    assert parsed["username"] == "UCHyTDJszs60I7FwvJ-2OE4Q"
+    assert parsed["album"] == "Chill Sessions"
+    assert parsed["duration"] == 11017
+    assert parsed["plays"] == 479_000
+    assert "=w544-h544-" in parsed["artLarge"]
+
+    # Mock standard YouTube videoRenderer parsing (e.g. visual novel OSTs)
+    mock_vr = {
+        "videoId": "dQ5g1Va7CjI",
+        "title": {"runs": [{"text": "SubaHibi OST: Yoru no Himawari"}]},
+        "ownerText": {
+            "runs": [
+                {"text": "Cecelia IsAWeeb", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCtest1234567890"}}}
+            ]
+        },
+        "lengthText": {"simpleText": "2:45"},
+        "viewCountText": {"simpleText": "1,040,950 views"},
+        "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/dQ5g1Va7CjI/hqdefault.jpg"}]},
+    }
+    parsed_v = yt.parse_youtube_video_renderer(mock_vr)
+    assert parsed_v is not None
+    assert parsed_v["source"] == "youtube_video"
+    assert parsed_v["key"] == "yt:dQ5g1Va7CjI"
+    assert parsed_v["url"] == "https://www.youtube.com/watch?v=dQ5g1Va7CjI"
+    assert parsed_v["duration"] == 165
+    assert parsed_v["plays"] == 1_040_950
+    assert parsed_v["username"] == "UCtest1234567890"
+    # Live streams without lengthText are skipped safely
+    assert yt.parse_youtube_video_renderer({"videoId": "dQ5g1Va7CjI", "title": {"runs": [{"text": "Live"}]}}) is None
+
+    # Source-aware yt-dlp format selector
+    assert mod.select_ytdlp_format("https://music.youtube.com/watch?v=kAw9xGI8vgk").startswith("bestaudio")
+    assert mod.select_ytdlp_format("https://www.youtube.com/watch?v=dQ5g1Va7CjI").startswith("bestaudio")
+    assert mod.select_ytdlp_format("https://www.mixcloud.com/dj/show/").startswith("hls-192")
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -495,7 +591,8 @@ def main() -> None:
     test_coupled_tempo_and_pll()
     test_mixtr_eq_modes_in_mpv()
     test_worker_thread_spawn_survives_thread_exit()
-    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr & mpv checks passed.")
+    test_ytmusic_parsing_and_format_selection()
+    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, YT Music & mpv checks passed.")
 
 
 if __name__ == "__main__":

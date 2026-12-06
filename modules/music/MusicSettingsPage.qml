@@ -2348,9 +2348,43 @@ Item {
                     MSettingGroup {
                         MSettingRow {
                             showDivider: false
+                            iconName: "layers"
+                            title: "Music Source"
+                            subtitle: "Stream from Mixcloud, YouTube, or mix both feeds together"
+                            MCtrlSelect {
+                                options: ["Mixcloud", "YouTube", "Mix Both"]
+                                currentText: root.mixcloud.sourceMode === "mixcloud"
+                                    ? "Mixcloud"
+                                    : (root.mixcloud.sourceMode === "youtube" ? "YouTube" : "Mix Both")
+                                onSelected: (label) => {
+                                    if (label === "Mixcloud") root.mixcloud.setSourceMode("mixcloud");
+                                    else if (label === "YouTube") root.mixcloud.setSourceMode("youtube");
+                                    else root.mixcloud.setSourceMode("both");
+                                }
+                            }
+                        }
+
+                        MSettingRow {
+                            iconName: "music"
+                            title: "YouTube Content Type"
+                            subtitle: "Search YouTube Music songs, regular YouTube videos (OSTs/uploads), or both"
+                            MCtrlSelect {
+                                options: ["Songs & Videos", "YT Music Songs", "YouTube Videos"]
+                                currentText: root.mixcloud.ytMode === "music"
+                                    ? "YT Music Songs"
+                                    : (root.mixcloud.ytMode === "video" ? "YouTube Videos" : "Songs & Videos")
+                                onSelected: (label) => {
+                                    if (label === "YT Music Songs") root.mixcloud.setYtMode("music");
+                                    else if (label === "YouTube Videos") root.mixcloud.setYtMode("video");
+                                    else root.mixcloud.setYtMode("all");
+                                }
+                            }
+                        }
+
+                        MSettingRow {
                             iconName: "globe"
                             title: "Default Discover Genre"
-                            subtitle: "Initial Mixcloud genre loaded when launching Music"
+                            subtitle: "Initial genre loaded when launching Music"
                             MCtrlSelect {
                                 options: root.mixcloud.genres.map(g => g.label)
                                 currentText: root.mixcloud.genreLabel(root.mixcloud.activeGenre)
@@ -2369,7 +2403,7 @@ Item {
                         MSettingRow {
                             iconName: "sort"
                             title: "Default Feed Sort"
-                            subtitle: "Order Mixcloud Discover shows by Popular or Latest"
+                            subtitle: "Order Discover results by Popular or Latest"
                             MCtrlSelect {
                                 options: ["Popular", "Latest"]
                                 currentText: root.mixcloud.sortMode === "latest" ? "Latest" : "Popular"

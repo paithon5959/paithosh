@@ -10,16 +10,16 @@ Scope {
     required property string moduleDir
 
     readonly property var genres: [
-        { slug: "lo-fi", label: "Lo-Fi" },
-        { slug: "electronic", label: "Electronic" },
-        { slug: "house", label: "House" },
-        { slug: "deep-house", label: "Deep House" },
-        { slug: "techno", label: "Techno" },
-        { slug: "ambient", label: "Ambient" },
-        { slug: "jazz", label: "Jazz" },
-        { slug: "hip-hop", label: "Hip-Hop" },
-        { slug: "drum-and-bass", label: "Drum & Bass" },
-        { slug: "synthwave", label: "Synthwave" }
+        { slug: "lo-fi", label: "Lo-Fi", ytQuery: "lo-fi beats" },
+        { slug: "electronic", label: "Electronic", ytQuery: "electronic music" },
+        { slug: "house", label: "House", ytQuery: "house music" },
+        { slug: "deep-house", label: "Deep House", ytQuery: "deep house music" },
+        { slug: "techno", label: "Techno", ytQuery: "techno music" },
+        { slug: "ambient", label: "Ambient", ytQuery: "ambient chill music" },
+        { slug: "jazz", label: "Jazz", ytQuery: "jazz instrumental" },
+        { slug: "hip-hop", label: "Hip-Hop", ytQuery: "hip hop beats" },
+        { slug: "drum-and-bass", label: "Drum & Bass", ytQuery: "drum and bass music" },
+        { slug: "synthwave", label: "Synthwave", ytQuery: "synthwave retrowave" }
     ]
 
     readonly property string configDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
@@ -150,6 +150,8 @@ Scope {
     readonly property real progress: effectiveDuration > 0 ? Math.max(0, Math.min(1, position / effectiveDuration)) : 0
 
     // Feed, Browsing & Settings Navigation State
+    property string sourceMode: "both" // "mixcloud" | "youtube" | "both"
+    property string ytMode: "all" // "all" | "music" | "video"
     property string activeSection: "discover" // "discover" | "search" | "creator" | "queue" | "favorites" | "recent" | "settings"
     property string settingsTab: "audio" // "audio" | "mix" | "ducking" | "playback" | "data"
     property string activeGenre: "lo-fi"
@@ -157,11 +159,21 @@ Scope {
     property string searchQuery: ""
     property string creatorUsername: ""
     property string creatorName: ""
+    property string creatorSource: "mixcloud" // "mixcloud" | "youtube"
     property var feedItems: []
     property bool feedLoading: false
     property bool feedLoadingMore: false
     property string feedError: ""
     property string nextPageUrl: ""
+    property string ytContinuation: ""
+    readonly property bool hasMoreFeed: {
+        if (activeSection === "creator") {
+            return creatorSource === "mixcloud" && nextPageUrl !== "";
+        }
+        const hasMc = (sourceMode !== "youtube") && nextPageUrl !== "";
+        const hasYt = (sourceMode !== "mixcloud") && ytContinuation !== "";
+        return hasMc || hasYt;
+    }
 
     // Persisted collections & view preferences
     property var queue: []
@@ -172,11 +184,23 @@ Scope {
 
     property int _feedSeq: 0
     property int _playSeq: 0
+    property int _reqSeq: 0
     property bool _loaded: false
     property bool _needsResumeReload: false
     property var _pendingCmds: []
     property string _lastAutoCueTag: ""
     property var _pendingMixEntry: null
+
+    // Multi-source feed synchronization state
+    property bool _pendingMcDone: true
+    property bool _pendingYtDone: true
+    property bool _pendingAppend: false
+    property var _pendingMcItems: []
+    property var _pendingYtItems: []
+    property string _pendingMcErr: ""
+    property string _pendingYtErr: ""
+    property var _urlCallbacks: ({})
+    property var _detailCallbacks: ({})
 
     FileView {
         id: stateReader
@@ -214,6 +238,8 @@ Scope {
         if (typeof d.duckLevel === "number") root.duckLevel = Math.max(0.08, Math.min(0.75, d.duckLevel));
         if (typeof d.lastGenre === "string" && d.lastGenre !== "") root.activeGenre = d.lastGenre;
         if (d.sortMode === "popular" || d.sortMode === "latest") root.sortMode = d.sortMode;
+        if (d.sourceMode === "mixcloud" || d.sourceMode === "youtube" || d.sourceMode === "both") root.sourceMode = d.sourceMode;
+        if (d.ytMode === "all" || d.ytMode === "music" || d.ytMode === "video") root.ytMode = d.ytMode;
         if (typeof d.prefListView === "boolean") root.prefListView = d.prefListView;
         if (Array.isArray(d.lastQueue)) root.queue = d.lastQueue.slice(0, 50);
         if (typeof d.lastQueueIndex === "number") {
@@ -405,13 +431,24 @@ Scope {
     }
 
     readonly property QtObject mediaProvider: QtObject {
-        readonly property string sourceName: "Mixcloud"
+        readonly property string sourceName: {
+            const s = root.trackSource(root.currentTrack);
+            if (s === "youtube_video") return "YouTube";
+            if (s === "youtube") return "YouTube Music";
+            return "Mixcloud";
+        }
         readonly property string appId: root.moduleId
         readonly property bool hasActiveSession: root.hasActiveSession
         readonly property bool isPlaying: root.isPlaying
         readonly property string trackTitle: root.currentTrack ? (root.currentTrack.name || "") : ""
         readonly property string trackArtist: root.currentTrack ? (root.currentTrack.artist || "") : ""
-        readonly property string trackAlbum: "Mixcloud"
+        readonly property string trackAlbum: {
+            if (!root.currentTrack) return "Music";
+            const s = root.trackSource(root.currentTrack);
+            if (s === "youtube_video") return "YouTube";
+            if (s === "youtube") return root.currentTrack.album || "YouTube Music";
+            return "Mixcloud";
+        }
         readonly property url trackArtUrl: root.currentTrack ? (root.currentTrack.artSmall || "") : ""
         readonly property real progress: root.progress
         readonly property real position: root.position
@@ -492,6 +529,8 @@ Scope {
             duckLevel: root.duckLevel,
             lastGenre: root.activeGenre,
             sortMode: root.sortMode,
+            sourceMode: root.sourceMode,
+            ytMode: root.ytMode,
             prefListView: root.prefListView,
             lastTrack: root.currentTrack,
             lastPosition: (root.rememberPosition && root.currentTrack) ? Math.max(0, Math.floor(root.position)) : 0,
@@ -608,6 +647,12 @@ Scope {
             root.duckGain = 1.0;
             root.duckMonitoredCount = 0;
             root._resetMixTelemetry();
+            if (!root._pendingYtDone) {
+                root._pendingYtItems = [];
+                root._pendingYtErr = "Audio backend stopped unexpectedly";
+                root._pendingYtDone = true;
+                root._finalizeFeedIfReady(root._feedSeq);
+            }
             if (root.playbackState === "playing" || root.playbackState === "buffering" || root.playbackState === "resolving") {
                 root.playbackState = "error";
                 if (root.errorMessage === "") root.errorMessage = "Audio backend stopped unexpectedly";
@@ -1128,7 +1173,31 @@ Scope {
         } else if (msg.type === "error") {
             if (typeof msg.seq === "number" && msg.seq !== root._playSeq) return;
             root.playbackState = "error";
-            root.errorMessage = String(msg.message || "Failed to play Mixcloud stream");
+            root.errorMessage = String(msg.message || "Failed to play audio stream");
+        } else if (msg.type === "yt_feed") {
+            root._handleYtFeedResponse(msg);
+        } else if (msg.type === "yt_url_resolved") {
+            const rid = String(msg.req_id || 0);
+            const cb = root._urlCallbacks[rid];
+            if (cb) {
+                const nextMap = Object.assign({}, root._urlCallbacks);
+                delete nextMap[rid];
+                root._urlCallbacks = nextMap;
+                cb(Boolean(msg.ok), msg.item || null, String(msg.error || ""));
+            }
+        } else if (msg.type === "yt_detail") {
+            const rid = String(msg.req_id || 0);
+            const cb = root._detailCallbacks[rid];
+            if (cb) {
+                const nextMap = Object.assign({}, root._detailCallbacks);
+                delete nextMap[rid];
+                root._detailCallbacks = nextMap;
+                cb(Boolean(msg.ok), {
+                    description: String(msg.description || ""),
+                    plays: Number(msg.plays || 0),
+                    duration: Number(msg.duration || 0)
+                });
+            }
         }
     }
 
@@ -1166,8 +1235,57 @@ Scope {
     }
 
     // ------------------------------------------------------------------
-    // Mixcloud API Browsing
+    // Multi-Source Browsing (Mixcloud + YouTube Music)
     // ------------------------------------------------------------------
+
+    function trackSource(track) {
+        if (!track || typeof track !== "object") return "mixcloud";
+        if (track.source === "youtube_video") return "youtube_video";
+        if (track.source === "youtube") return "youtube";
+        if (typeof track.key === "string" && track.key.indexOf("yt:") === 0) return "youtube";
+        return "mixcloud";
+    }
+
+    function isYoutubeTrack(track) {
+        const s = trackSource(track);
+        return s === "youtube" || s === "youtube_video";
+    }
+
+    function setSourceMode(mode) {
+        const next = (mode === "mixcloud" || mode === "youtube" || mode === "both") ? mode : "both";
+        if (root.sourceMode === next) return;
+        root.sourceMode = next;
+        root.scheduleSave();
+        if (root.activeSection === "discover") {
+            loadDiscover(root.activeGenre, root.sortMode, false);
+        } else if (root.activeSection === "search" && root.searchQuery !== "") {
+            searchShows(root.searchQuery, false);
+        }
+    }
+
+    function setYtMode(mode) {
+        const next = (mode === "music" || mode === "video" || mode === "all") ? mode : "all";
+        if (root.ytMode === next) return;
+        root.ytMode = next;
+        root.scheduleSave();
+        if (root.sourceMode === "mixcloud") return;
+        if (root.activeSection === "discover") {
+            loadDiscover(root.activeGenre, root.sortMode, false);
+        } else if (root.activeSection === "search" && root.searchQuery !== "") {
+            searchShows(root.searchQuery, false);
+        }
+    }
+
+    function genreYtQuery(slug, sort) {
+        let base = String(slug || "lo-fi");
+        for (let i = 0; i < root.genres.length; ++i) {
+            if (root.genres[i].slug === slug && root.genres[i].ytQuery) {
+                base = root.genres[i].ytQuery;
+                break;
+            }
+        }
+        return sort === "latest" ? (base + " new") : base;
+    }
 
     function normalizeCloudcast(raw) {
         if (!raw || typeof raw !== "object") return null;
@@ -1183,11 +1301,13 @@ Scope {
         const url = String(raw.url || (key ? ("https://www.mixcloud.com" + key) : ""));
         if (!key || !url) return null;
         return {
+            source: "mixcloud",
             key: key,
             url: url,
             name: String(raw.name || "Untitled Mix"),
             artist: String(user.name || user.username || "Unknown Creator"),
             username: String(user.username || ""),
+            album: "",
             artSmall: String(pics.medium || pics.large || pics.medium_mobile || ""),
             artLarge: String(pics.large || pics.extra_large || pics["640wx640h"] || pics.medium || ""),
             duration: Number(raw.audio_length || 0),
@@ -1199,33 +1319,88 @@ Scope {
         };
     }
 
-    function _fetchFeed(url, append) {
-        const seq = ++_feedSeq;
-        if (append) {
-            root.feedLoadingMore = true;
+    function _interleaveTracks(mcItems, ytItems) {
+        const mc = Array.isArray(mcItems) ? mcItems : [];
+        const yt = Array.isArray(ytItems) ? ytItems : [];
+        const out = [];
+        const seen = ({});
+        const maxLen = Math.max(mc.length, yt.length);
+        for (let i = 0; i < maxLen; ++i) {
+            if (i < mc.length && mc[i] && mc[i].key && !seen[mc[i].key]) {
+                seen[mc[i].key] = true;
+                out.push(mc[i]);
+            }
+            if (i < yt.length && yt[i] && yt[i].key && !seen[yt[i].key]) {
+                seen[yt[i].key] = true;
+                out.push(yt[i]);
+            }
+        }
+        return out;
+    }
+
+    function _finalizeFeedIfReady(seq) {
+        if (seq !== root._feedSeq) return;
+        if (!root._pendingMcDone || !root._pendingYtDone) return;
+
+        root.feedLoading = false;
+        root.feedLoadingMore = false;
+
+        const merged = _interleaveTracks(root._pendingMcItems, root._pendingYtItems);
+        if (root._pendingAppend) {
+            const existingKeys = ({});
+            for (let i = 0; i < root.feedItems.length; ++i) {
+                if (root.feedItems[i] && root.feedItems[i].key) existingKeys[root.feedItems[i].key] = true;
+            }
+            const deduped = [];
+            for (let j = 0; j < merged.length; ++j) {
+                if (merged[j] && merged[j].key && !existingKeys[merged[j].key]) {
+                    existingKeys[merged[j].key] = true;
+                    deduped.push(merged[j]);
+                }
+            }
+            root.feedItems = root.feedItems.concat(deduped);
         } else {
-            root.feedLoading = true;
-            root.feedError = "";
+            root.feedItems = merged;
         }
 
+        if (merged.length > 0) {
+            root.feedError = "";
+        } else {
+            root.feedError = root._pendingMcErr || root._pendingYtErr || "";
+        }
+    }
+
+    function _handleYtFeedResponse(msg) {
+        const seq = Number(msg.seq || 0);
+        if (seq !== root._feedSeq) return;
+        root._pendingYtItems = Array.isArray(msg.items) ? msg.items : [];
+        root.ytContinuation = String(msg.continuation || "");
+        root._pendingYtErr = String(msg.error || "");
+        root._pendingYtDone = true;
+        root._finalizeFeedIfReady(seq);
+    }
+
+    function _fetchMixcloudFeed(url, seq) {
         const xhr = new XMLHttpRequest();
         xhr.open("GET", url);
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
             if (seq !== root._feedSeq) return;
-            root.feedLoading = false;
-            root.feedLoadingMore = false;
 
             if (xhr.status < 200 || xhr.status >= 300) {
-                if (!append) root.feedItems = [];
-                root.feedError = "Mixcloud API error (HTTP " + xhr.status + ")";
+                root._pendingMcItems = [];
+                root._pendingMcErr = "Mixcloud API error (HTTP " + xhr.status + ")";
+                root._pendingMcDone = true;
+                root._finalizeFeedIfReady(seq);
                 return;
             }
             try {
                 const parsed = JSON.parse(xhr.responseText);
                 if (parsed && parsed.error) {
-                    root.feedError = String(parsed.error.message || "Mixcloud API error");
-                    if (!append) root.feedItems = [];
+                    root._pendingMcItems = [];
+                    root._pendingMcErr = String(parsed.error.message || "Mixcloud API error");
+                    root._pendingMcDone = true;
+                    root._finalizeFeedIfReady(seq);
                     return;
                 }
                 const rows = Array.isArray(parsed.data) ? parsed.data : [];
@@ -1234,31 +1409,91 @@ Scope {
                     const item = root.normalizeCloudcast(rows[i]);
                     if (item) normalized.push(item);
                 }
-                root.feedItems = append ? root.feedItems.concat(normalized) : normalized;
+                root._pendingMcItems = normalized;
                 root.nextPageUrl = (parsed.paging && parsed.paging.next) ? String(parsed.paging.next) : "";
-                root.feedError = "";
+                root._pendingMcErr = "";
             } catch (e) {
-                if (!append) root.feedItems = [];
-                root.feedError = "Failed to parse Mixcloud response";
+                root._pendingMcItems = [];
+                root._pendingMcErr = "Failed to parse Mixcloud response";
             }
+            root._pendingMcDone = true;
+            root._finalizeFeedIfReady(seq);
         };
         xhr.send();
+    }
+
+    function _startFeedRequest(opts) {
+        const seq = ++root._feedSeq;
+        const append = Boolean(opts.append);
+        const wantMc = Boolean(opts.mcUrl);
+        const wantYt = Boolean(opts.ytCmd);
+
+        root._pendingAppend = append;
+        root._pendingMcItems = [];
+        root._pendingYtItems = [];
+        root._pendingMcErr = "";
+        root._pendingYtErr = "";
+        root._pendingMcDone = !wantMc;
+        root._pendingYtDone = !wantYt;
+
+        if (append) {
+            root.feedLoadingMore = true;
+        } else {
+            root.feedLoading = true;
+            root.feedError = "";
+        }
+
+        if (!wantMc && !wantYt) {
+            root.feedLoading = false;
+            root.feedLoadingMore = false;
+            return;
+        }
+        if (wantMc) {
+            _fetchMixcloudFeed(opts.mcUrl, seq);
+        }
+        if (wantYt) {
+            const payload = Object.assign({}, opts.ytCmd, { seq: seq });
+            root._sendDaemon(payload);
+        }
     }
 
     function loadDiscover(genreSlug, sort, append) {
         const g = genreSlug || root.activeGenre || "lo-fi";
         const s = (sort === "latest") ? "latest" : "popular";
+        const isApp = Boolean(append);
         root.activeSection = "discover";
         root.activeGenre = g;
         root.sortMode = s;
-        if (!append) {
+        if (!isApp) {
             root.nextPageUrl = "";
+            root.ytContinuation = "";
             root.scheduleSave();
         }
-        const url = (append && root.nextPageUrl !== "")
-            ? root.nextPageUrl
-            : ("https://api.mixcloud.com/discover/" + encodeURIComponent(g) + "/" + s + "/?limit=20");
-        _fetchFeed(url, Boolean(append));
+        const useMc = root.sourceMode !== "youtube";
+        const useYt = root.sourceMode !== "mixcloud";
+        const limitEach = root.sourceMode === "both" ? 12 : 20;
+
+        let mcUrl = "";
+        if (useMc) {
+            if (isApp) {
+                mcUrl = root.nextPageUrl;
+            } else {
+                mcUrl = "https://api.mixcloud.com/discover/" + encodeURIComponent(g) + "/" + s + "/?limit=" + limitEach;
+            }
+        }
+
+        let ytCmd = null;
+        if (useYt) {
+            if (isApp) {
+                if (root.ytContinuation !== "") {
+                    ytCmd = { cmd: "yt_search", query: "", continuation: root.ytContinuation, limit: limitEach, yt_mode: root.ytMode };
+                }
+            } else {
+                ytCmd = { cmd: "yt_search", query: root.genreYtQuery(g, s), continuation: "", limit: limitEach, yt_mode: root.ytMode };
+            }
+        }
+
+        _startFeedRequest({ append: isApp, mcUrl: mcUrl, ytCmd: ytCmd });
     }
 
     function searchShows(query, append) {
@@ -1267,31 +1502,77 @@ Scope {
             loadDiscover(root.activeGenre, root.sortMode, false);
             return;
         }
+        const isApp = Boolean(append);
         root.activeSection = "search";
         root.searchQuery = q;
-        if (!append) root.nextPageUrl = "";
-        const url = (append && root.nextPageUrl !== "")
-            ? root.nextPageUrl
-            : ("https://api.mixcloud.com/search/?q=" + encodeURIComponent(q) + "&type=cloudcast&limit=20");
-        _fetchFeed(url, Boolean(append));
+        if (!isApp) {
+            root.nextPageUrl = "";
+            root.ytContinuation = "";
+        }
+        const useMc = root.sourceMode !== "youtube";
+        const useYt = root.sourceMode !== "mixcloud";
+        const limitEach = root.sourceMode === "both" ? 12 : 20;
+
+        let mcUrl = "";
+        if (useMc) {
+            if (isApp) {
+                mcUrl = root.nextPageUrl;
+            } else {
+                mcUrl = "https://api.mixcloud.com/search/?q=" + encodeURIComponent(q) + "&type=cloudcast&limit=" + limitEach;
+            }
+        }
+
+        let ytCmd = null;
+        if (useYt) {
+            if (isApp) {
+                if (root.ytContinuation !== "") {
+                    ytCmd = { cmd: "yt_search", query: "", continuation: root.ytContinuation, limit: limitEach, yt_mode: root.ytMode };
+                }
+            } else {
+                ytCmd = { cmd: "yt_search", query: q, continuation: "", limit: limitEach, yt_mode: root.ytMode };
+            }
+        }
+
+        _startFeedRequest({ append: isApp, mcUrl: mcUrl, ytCmd: ytCmd });
     }
 
-    function loadCreator(username, displayName, append) {
+    function loadCreator(username, displayName, append, source) {
         const u = String(username || "").trim().replace(/^\/+|\/+$/g, "");
-        if (u === "") return;
+        if (u === "" && !displayName) return;
+        const src = (source === "youtube" || source === "youtube_video" || u.indexOf("UC") === 0) ? "youtube" : "mixcloud";
+        const isApp = Boolean(append);
         root.activeSection = "creator";
         root.creatorUsername = u;
         root.creatorName = displayName || u;
-        if (!append) root.nextPageUrl = "";
-        const url = (append && root.nextPageUrl !== "")
+        root.creatorSource = src;
+        if (!isApp) {
+            root.nextPageUrl = "";
+            root.ytContinuation = "";
+        }
+        if (src === "youtube") {
+            if (isApp) return;
+            _startFeedRequest({
+                append: false,
+                mcUrl: "",
+                ytCmd: { cmd: "yt_artist", browse_id: u, artist_name: root.creatorName, limit: 20 }
+            });
+            return;
+        }
+        const url = (isApp && root.nextPageUrl !== "")
             ? root.nextPageUrl
             : ("https://api.mixcloud.com/" + encodeURIComponent(u) + "/cloudcasts/?limit=20");
-        _fetchFeed(url, Boolean(append));
+        _startFeedRequest({ append: isApp, mcUrl: url, ytCmd: null });
     }
 
     function loadMore() {
-        if (root.feedLoading || root.feedLoadingMore || root.nextPageUrl === "") return;
-        _fetchFeed(root.nextPageUrl, true);
+        if (root.feedLoading || root.feedLoadingMore || !root.hasMoreFeed) return;
+        if (root.activeSection === "discover") {
+            loadDiscover(root.activeGenre, root.sortMode, true);
+        } else if (root.activeSection === "search") {
+            searchShows(root.searchQuery, true);
+        } else if (root.activeSection === "creator") {
+            loadCreator(root.creatorUsername, root.creatorName, true, root.creatorSource);
+        }
     }
 
     function refreshFeed() {
@@ -1300,7 +1581,7 @@ Scope {
         } else if (root.activeSection === "search") {
             searchShows(root.searchQuery, false);
         } else if (root.activeSection === "creator") {
-            loadCreator(root.creatorUsername, root.creatorName, false);
+            loadCreator(root.creatorUsername, root.creatorName, false, root.creatorSource);
         }
     }
 
@@ -1315,10 +1596,36 @@ Scope {
         return "/" + user + "/" + slug + "/";
     }
 
+    function parseYoutubeUrl(rawUrl) {
+        const s = String(rawUrl || "").trim();
+        let m = s.match(/^(?:https?:\/\/)?(?:www\.|m\.|music\.)?youtube\.com\/watch\?[^#]*\bv=([A-Za-z0-9_-]{11})\b/i);
+        if (m) return m[1];
+        m = s.match(/^(?:https?:\/\/)?(?:www\.)?youtu\.be\/([A-Za-z0-9_-]{11})\b/i);
+        if (m) return m[1];
+        m = s.match(/^(?:https?:\/\/)?(?:www\.|m\.|music\.)?youtube\.com\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})\b/i);
+        if (m) return m[1];
+        return null;
+    }
+
+    function isSupportedMusicUrl(rawUrl) {
+        return parseMixcloudUrl(rawUrl) !== null || parseYoutubeUrl(rawUrl) !== null;
+    }
+
     function resolveAndFetchUrl(rawUrl, callback) {
+        const ytId = parseYoutubeUrl(rawUrl);
+        if (ytId) {
+            const rid = ++root._reqSeq;
+            if (callback) {
+                const nextMap = Object.assign({}, root._urlCallbacks);
+                nextMap[String(rid)] = callback;
+                root._urlCallbacks = nextMap;
+            }
+            root._sendDaemon({ cmd: "yt_resolve_url", req_id: rid, url: String(rawUrl || "").trim() });
+            return;
+        }
         const key = parseMixcloudUrl(rawUrl);
         if (!key) {
-            if (callback) callback(false, null, "Enter a valid mixcloud.com/<creator>/<mix>/ link");
+            if (callback) callback(false, null, "Enter a valid Mixcloud or YouTube Music link");
             return;
         }
         const xhr = new XMLHttpRequest();
@@ -1348,6 +1655,17 @@ Scope {
         const cleanKey = String(key || "").trim();
         if (!cleanKey) {
             if (callback) callback(false, null);
+            return;
+        }
+        if (cleanKey.indexOf("yt:") === 0) {
+            const vid = cleanKey.slice(3);
+            const rid = ++root._reqSeq;
+            if (callback) {
+                const nextMap = Object.assign({}, root._detailCallbacks);
+                nextMap[String(rid)] = callback;
+                root._detailCallbacks = nextMap;
+            }
+            root._sendDaemon({ cmd: "yt_detail", req_id: rid, video_id: vid });
             return;
         }
         const apiKey = cleanKey.startsWith("/") ? cleanKey : ("/" + cleanKey);
@@ -1739,6 +2057,8 @@ Scope {
         root.applyMixPreset("progressive");
         root.activeGenre = "lo-fi";
         root.sortMode = "popular";
+        root.sourceMode = "both";
+        root.ytMode = "all";
         root.prefListView = false;
         root.rememberPosition = true;
         root.bufferPreset = "balanced";

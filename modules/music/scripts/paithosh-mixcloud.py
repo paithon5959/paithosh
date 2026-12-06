@@ -27,6 +27,20 @@ import threading
 import time
 from typing import Any
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+import ytmusic_api  # noqa: E402
+
+
+def select_ytdlp_format(url: str) -> str:
+    """Choose optimal yt-dlp audio format selector per streaming source."""
+    if ytmusic_api.is_youtube_url(url):
+        return "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
+    # Prefer single-stream HLS (192k AAC) over multi-representation DASH MPD
+    # on Mixcloud to avoid FFmpeg sequentially probing 4 DASH streams (~3-4s faster startup).
+    return "hls-192/hls-64/bestaudio/best"
+
 
 _PR_SET_PDEATHSIG = 1
 
@@ -2049,22 +2063,21 @@ class MixcloudDaemon:
         if not self._yt_dlp_path:
             return False, "", "Missing yt-dlp"
         try:
-            # Prefer single-stream HLS (192k AAC) over multi-representation DASH MPD
-            # to avoid FFmpeg sequentially probing 4 DASH streams (~3-4s faster startup).
+            fmt = select_ytdlp_format(url)
             proc = subprocess.run(
-                [self._yt_dlp_path, "--no-playlist", "--no-warnings", "-f", "hls-192/hls-64/bestaudio/best", "-g", url],
+                [self._yt_dlp_path, "--no-playlist", "--no-warnings", "-f", fmt, "-g", url],
                 capture_output=True,
                 text=True,
                 timeout=timeout_s,
             )
         except subprocess.TimeoutExpired:
-            return False, "", "Timed out resolving Mixcloud stream"
+            return False, "", "Timed out resolving audio stream"
         except OSError as exc:
             return False, "", f"yt-dlp error: {exc}"
 
         if proc.returncode != 0:
             err_lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
-            return False, "", (err_lines[0] if err_lines else "Failed to resolve Mixcloud stream")
+            return False, "", (err_lines[0] if err_lines else "Failed to resolve audio stream")
 
         urls = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
         if not urls:
@@ -2637,6 +2650,116 @@ class MixcloudDaemon:
         ).start()
 
     # ------------------------------------------------------------------
+    # YouTube Music Browse / Search / URL Metadata Workers
+    # ------------------------------------------------------------------
+
+    def _yt_search_worker(self, seq: int, query: str, continuation: str, limit: int, yt_mode: str) -> None:
+        res = ytmusic_api.search_youtube(query=query, mode=yt_mode, continuation=continuation, limit=limit)
+        self.emit({
+            "type": "yt_feed",
+            "seq": seq,
+            "items": res.get("items") or [],
+            "continuation": str(res.get("continuation") or ""),
+            "error": str(res.get("error") or ""),
+        })
+
+    def _yt_artist_worker(self, seq: int, browse_id: str, artist_name: str, limit: int) -> None:
+        res = ytmusic_api.browse_artist(browse_id=browse_id, artist_name=artist_name, limit=limit)
+        self.emit({
+            "type": "yt_feed",
+            "seq": seq,
+            "items": res.get("items") or [],
+            "continuation": "",
+            "error": str(res.get("error") or ""),
+        })
+
+    def _yt_resolve_url_worker(self, req_id: int, raw_url: str) -> None:
+        vid = ytmusic_api.parse_youtube_video_id(raw_url)
+        if not vid:
+            self.emit({
+                "type": "yt_url_resolved",
+                "req_id": req_id,
+                "ok": False,
+                "item": None,
+                "error": "Enter a valid YouTube Music or Mixcloud link",
+            })
+            return
+
+        info = ytmusic_api.fetch_track_info(vid)
+        if info:
+            item = {k: v for k, v in info.items() if k != "description"}
+            self.emit({
+                "type": "yt_url_resolved",
+                "req_id": req_id,
+                "ok": True,
+                "item": item,
+                "error": "",
+            })
+            return
+
+        # Fallback: resolve metadata via yt-dlp --dump-single-json
+        ytdlp = _find_bin("yt-dlp")
+        if ytdlp:
+            try:
+                proc = subprocess.run(
+                    [ytdlp, "--no-playlist", "--no-warnings", "--dump-single-json", f"https://music.youtube.com/watch?v={vid}"],
+                    capture_output=True,
+                    text=True,
+                    timeout=18.0,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    meta = json.loads(proc.stdout)
+                    thumb = str(meta.get("thumbnail") or "")
+                    item = {
+                        "source": "youtube",
+                        "key": f"yt:{vid}",
+                        "url": f"https://music.youtube.com/watch?v={vid}",
+                        "name": str(meta.get("title") or "Untitled Track"),
+                        "artist": str(meta.get("artist") or meta.get("uploader") or meta.get("channel") or "Unknown Artist"),
+                        "username": str(meta.get("channel_id") or ""),
+                        "album": str(meta.get("album") or ""),
+                        "artSmall": ytmusic_api.upscale_yt_thumbnail(thumb, vid, 226),
+                        "artLarge": ytmusic_api.upscale_yt_thumbnail(thumb, vid, 544),
+                        "duration": int(meta.get("duration") or 0),
+                        "plays": int(meta.get("view_count") or 0),
+                        "favorites": 0,
+                        "tags": ["YouTube Music"],
+                        "createdTime": "",
+                    }
+                    self.emit({
+                        "type": "yt_url_resolved",
+                        "req_id": req_id,
+                        "ok": True,
+                        "item": item,
+                        "error": "",
+                    })
+                    return
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
+
+        self.emit({
+            "type": "yt_url_resolved",
+            "req_id": req_id,
+            "ok": False,
+            "item": None,
+            "error": "Could not load YouTube Music track metadata",
+        })
+
+    def _yt_detail_worker(self, req_id: int, video_id: str) -> None:
+        info = ytmusic_api.fetch_track_info(video_id)
+        if not info:
+            self.emit({"type": "yt_detail", "req_id": req_id, "ok": False, "description": ""})
+            return
+        self.emit({
+            "type": "yt_detail",
+            "req_id": req_id,
+            "ok": True,
+            "description": str(info.get("description") or ""),
+            "plays": int(info.get("plays") or 0),
+            "duration": int(info.get("duration") or 0),
+        })
+
+    # ------------------------------------------------------------------
     # Command Dispatch
     # ------------------------------------------------------------------
 
@@ -2818,6 +2941,43 @@ class MixcloudDaemon:
             self._primary.send(["stop"])
             self._emit_state(state="idle", force=True)
             self._duck_eval_event.set()
+        elif cmd == "yt_search":
+            seq = int(obj.get("seq", 0))
+            query = str(obj.get("query", "")).strip()
+            cont = str(obj.get("continuation", "")).strip()
+            limit = max(1, min(30, int(obj.get("limit", 20))))
+            yt_mode = str(obj.get("yt_mode", "all")).strip().lower()
+            threading.Thread(
+                target=self._yt_search_worker,
+                args=(seq, query, cont, limit, yt_mode),
+                daemon=True,
+            ).start()
+        elif cmd == "yt_artist":
+            seq = int(obj.get("seq", 0))
+            browse_id = str(obj.get("browse_id", "")).strip()
+            artist_name = str(obj.get("artist_name", "")).strip()
+            limit = max(1, min(30, int(obj.get("limit", 20))))
+            threading.Thread(
+                target=self._yt_artist_worker,
+                args=(seq, browse_id, artist_name, limit),
+                daemon=True,
+            ).start()
+        elif cmd == "yt_resolve_url":
+            req_id = int(obj.get("req_id", 0))
+            raw_url = str(obj.get("url", "")).strip()
+            threading.Thread(
+                target=self._yt_resolve_url_worker,
+                args=(req_id, raw_url),
+                daemon=True,
+            ).start()
+        elif cmd == "yt_detail":
+            req_id = int(obj.get("req_id", 0))
+            vid = str(obj.get("video_id", "")).strip()
+            threading.Thread(
+                target=self._yt_detail_worker,
+                args=(req_id, vid),
+                daemon=True,
+            ).start()
         elif cmd == "quit":
             self._running = False
 

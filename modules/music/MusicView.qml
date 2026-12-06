@@ -129,8 +129,29 @@ FocusScope {
         root.forceActiveFocus();
     }
 
+    readonly property bool showSourceBadges: {
+        const s = root.mixcloud.activeSection;
+        return root.mixcloud.sourceMode === "both"
+            || (root.mixcloud.sourceMode === "youtube" && root.mixcloud.ytMode === "all")
+            || s === "queue" || s === "favorites" || s === "recent";
+    }
+
+    function sourceShortLabel(track) {
+        const src = root.mixcloud.trackSource(track);
+        if (src === "youtube_video") return "YTV";
+        if (src === "youtube") return "YTM";
+        return "MC";
+    }
+
+    function sourceFullLabel(track) {
+        const src = root.mixcloud.trackSource(track);
+        if (src === "youtube_video") return "YouTube";
+        if (src === "youtube") return "YouTube Music";
+        return "Mixcloud";
+    }
+
     function triggerUrlShake(msg) {
-        urlModalError = msg || "Invalid Mixcloud URL";
+        urlModalError = msg || "Invalid music URL";
         urlShakeAnim.restart();
     }
 
@@ -138,7 +159,7 @@ FocusScope {
         if (urlModalBusy) return;
         const raw = urlInput.text.trim();
         if (raw === "") {
-            triggerUrlShake("Paste a Mixcloud show URL first");
+            triggerUrlShake("Paste a Mixcloud or YouTube Music URL first");
             return;
         }
         urlModalBusy = true;
@@ -146,7 +167,7 @@ FocusScope {
         root.mixcloud.resolveAndFetchUrl(raw, (ok, item, err) => {
             urlModalBusy = false;
             if (!ok || !item) {
-                triggerUrlShake(err || "Could not load Mixcloud show");
+                triggerUrlShake(err || "Could not load track metadata");
                 return;
             }
             closeUrlModal();
@@ -181,12 +202,12 @@ FocusScope {
         root.forceActiveFocus();
     }
 
-    function openCreatorSection(username, displayName) {
-        if (!username) return;
+    function openCreatorSection(username, displayName, source) {
+        if (!username && !displayName) return;
         if (root.mixcloud.activeSection !== "creator") {
             prevSectionBeforeCreator = root.mixcloud.activeSection;
         }
-        root.mixcloud.loadCreator(username, displayName, false);
+        root.mixcloud.loadCreator(username, displayName, false, source || "");
     }
 
     function submitSidebarSearch() {
@@ -195,13 +216,13 @@ FocusScope {
             root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
             return;
         }
-        if (q.toLowerCase().indexOf("mixcloud.com/") !== -1) {
+        if (root.mixcloud.isSupportedMusicUrl(q)) {
             root.mixcloud.resolveAndFetchUrl(q, (ok, item, err) => {
                 if (ok && item) {
                     searchField.text = "";
                     root.mixcloud.playTrack(item, null);
                 } else {
-                    root.mixcloud.feedError = err || "Invalid Mixcloud URL";
+                    root.mixcloud.feedError = err || "Invalid music URL";
                 }
             });
             return;
@@ -237,10 +258,10 @@ FocusScope {
             },
             { separator: true },
             {
-                text: "Browse " + (track.artist || "Creator"),
+                text: "Browse " + (track.artist || "Artist"),
                 iconName: "globe",
-                enabled: (track.username || "") !== "",
-                action: () => root.openCreatorSection(track.username, track.artist)
+                enabled: (track.username || "") !== "" || root.mixcloud.isYoutubeTrack(track),
+                action: () => root.openCreatorSection(track.username, track.artist, root.mixcloud.trackSource(track))
             },
             {
                 text: isFav ? "Remove Favorite" : "Add to Favorites",
@@ -248,13 +269,13 @@ FocusScope {
                 action: () => root.mixcloud.toggleFavorite(track)
             },
             {
-                text: "Mix Details",
+                text: "Track Details",
                 iconName: "info",
                 action: () => root.openDetailModal(track)
             },
             { separator: true },
             {
-                text: "Copy Mixcloud Link",
+                text: "Copy Link",
                 iconName: "link",
                 action: () => root.api.copyToClipboard(track.url)
             },
@@ -438,11 +459,92 @@ FocusScope {
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: "Mixcloud • Stream"
+                            text: {
+                                if (root.mixcloud.sourceMode === "mixcloud") return "Mixcloud • Stream";
+                                if (root.mixcloud.sourceMode === "youtube") {
+                                    if (root.mixcloud.ytMode === "music") return "YT Music • Songs";
+                                    if (root.mixcloud.ytMode === "video") return "YouTube • Videos";
+                                    return "YouTube • Songs & Videos";
+                                }
+                                return "Mixcloud + YouTube";
+                            }
                             color: Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 11
                             elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                // Concentric 3-Way Source Switcher (Mixcloud / YT Music / Both)
+                Rectangle {
+                    id: sourceSegTrack
+                    Layout.fillWidth: true
+                    height: 28
+                    radius: 9
+                    color: Theme.cardBg
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    clip: true
+
+                    readonly property int activeIdx: root.mixcloud.sourceMode === "mixcloud" ? 0 : (root.mixcloud.sourceMode === "youtube" ? 1 : 2)
+                    readonly property real segW: Math.max(0, (width - 4) / 3)
+
+                    Rectangle {
+                        x: 2 + sourceSegTrack.activeIdx * sourceSegTrack.segW
+                        y: 2
+                        width: sourceSegTrack.segW
+                        height: parent.height - 4
+                        radius: 7
+                        color: Theme.surfaceRaised
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        Behavior on x { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
+                    }
+
+                    Row {
+                        anchors.fill: parent
+                        anchors.margins: 2
+
+                        Repeater {
+                            model: [
+                                { key: "mixcloud", label: "Mixcloud" },
+                                { key: "youtube", label: "YouTube" },
+                                { key: "both", label: "Both" }
+                            ]
+                            delegate: Item {
+                                required property var modelData
+                                readonly property bool isSel: root.mixcloud.sourceMode === modelData.key
+                                width: sourceSegTrack.segW
+                                height: parent.height
+                                clip: true
+                                scale: srcSegMouse.pressed ? 0.95 : 1.0
+                                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 4
+                                    anchors.rightMargin: 4
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: modelData.label
+                                    color: isSel ? Theme.text : (srcSegMouse.containsMouse ? Theme.text : Theme.textSub)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: isSel ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                }
+
+                                MouseArea {
+                                    id: srcSegMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.mixcloud.setSourceMode(modelData.key)
+                                }
+                            }
                         }
                     }
                 }
@@ -493,7 +595,7 @@ FocusScope {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Search mixes or URL..."
+                                text: "Search music or URL..."
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
                                 font.pixelSize: 11
@@ -1060,11 +1162,86 @@ FocusScope {
                         Text {
                             id: countLbl
                             anchors.centerIn: parent
-                            text: String(root.activeListItems.length) + " mixes"
+                            text: String(root.activeListItems.length) + " tracks"
                             color: Theme.textSub
                             font.family: Theme.fontMono
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
+                        }
+                    }
+
+                    // Concentric YouTube Content Filter (Songs / Videos / All)
+                    Rectangle {
+                        id: ytModeTrack
+                        visible: (root.mixcloud.activeSection === "discover" || root.mixcloud.activeSection === "search")
+                            && root.mixcloud.sourceMode !== "mixcloud"
+                        width: 156
+                        height: 30
+                        radius: 9
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+                        clip: true
+
+                        readonly property int activeIdx: root.mixcloud.ytMode === "music" ? 0 : (root.mixcloud.ytMode === "video" ? 1 : 2)
+                        readonly property real segW: Math.max(0, (width - 4) / 3)
+
+                        Rectangle {
+                            x: 2 + ytModeTrack.activeIdx * ytModeTrack.segW
+                            y: 2
+                            width: ytModeTrack.segW
+                            height: parent.height - 4
+                            radius: 7
+                            color: Theme.surfaceRaised
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            Behavior on x { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
+                        }
+
+                        Row {
+                            anchors.fill: parent
+                            anchors.margins: 2
+
+                            Repeater {
+                                model: [
+                                    { key: "music", label: "Songs" },
+                                    { key: "video", label: "Videos" },
+                                    { key: "all", label: "All" }
+                                ]
+                                delegate: Item {
+                                    required property var modelData
+                                    readonly property bool isSel: root.mixcloud.ytMode === modelData.key
+                                    width: ytModeTrack.segW
+                                    height: parent.height
+                                    clip: true
+                                    scale: ytSegMouse.pressed ? 0.95 : 1.0
+                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                    Text {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 3
+                                        anchors.rightMargin: 3
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: modelData.label
+                                        color: isSel ? Theme.text : (ytSegMouse.containsMouse ? Theme.text : Theme.textSub)
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: isSel ? Font.DemiBold : Font.Normal
+                                        elide: Text.ElideRight
+                                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                    }
+
+                                    MouseArea {
+                                        id: ytSegMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.mixcloud.setYtMode(modelData.key)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1420,7 +1597,9 @@ FocusScope {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "Loading Mixcloud shows..."
+                            text: root.mixcloud.sourceMode === "youtube"
+                                ? "Loading YouTube Music..."
+                                : (root.mixcloud.sourceMode === "mixcloud" ? "Loading Mixcloud shows..." : "Loading Mixcloud & YouTube Music...")
                             color: Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 13
@@ -1466,9 +1645,9 @@ FocusScope {
                                 const s = root.mixcloud.activeSection;
                                 if (s === "queue") return "Queue is empty";
                                 if (s === "favorites") return "No favorites yet";
-                                if (s === "recent") return "No recently played mixes";
-                                if (s === "search") return "No matching Mixcloud shows";
-                                return "No mixes loaded";
+                                if (s === "recent") return "No recently played tracks";
+                                if (s === "search") return "No matching tracks found";
+                                return "No tracks loaded";
                             }
                             color: Theme.text
                             font.family: Theme.fontSans
@@ -1484,10 +1663,10 @@ FocusScope {
                             wrapMode: Text.WordWrap
                             text: {
                                 const s = root.mixcloud.activeSection;
-                                if (s === "queue") return "Play a mix from Discover or paste a Mixcloud URL to build your queue.";
-                                if (s === "favorites") return "Star any DJ set or show to keep it ready here.";
-                                if (s === "recent") return "Shows you play will appear here automatically.";
-                                return "Try another genre, search term, or paste a direct Mixcloud link.";
+                                if (s === "queue") return "Play a track from Discover or paste a Mixcloud / YouTube Music URL to build your queue.";
+                                if (s === "favorites") return "Star any track or DJ set to keep it ready here.";
+                                if (s === "recent") return "Tracks you play will appear here automatically.";
+                                return "Try another genre, source, search term, or paste a direct Mixcloud / YouTube Music link.";
                             }
                             color: Theme.textSub
                             font.family: Theme.fontSans
@@ -1542,11 +1721,11 @@ FocusScope {
 
                     footer: Item {
                         width: mixGrid.width
-                        height: (root.isFeedSection && root.mixcloud.nextPageUrl !== "") ? 48 : 4
+                        height: (root.isFeedSection && root.mixcloud.hasMoreFeed) ? 48 : 4
 
                         PillButton {
                             anchors.centerIn: parent
-                            visible: root.isFeedSection && root.mixcloud.nextPageUrl !== ""
+                            visible: root.isFeedSection && root.mixcloud.hasMoreFeed
                             text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
                             iconName: "refresh"
                             enabled: !root.mixcloud.feedLoadingMore
@@ -1653,6 +1832,31 @@ FocusScope {
                                         }
                                     }
 
+                                    // Monochrome Source Chip (top-left in Both / Library views)
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.margins: 7
+                                        height: 18
+                                        width: srcChipLbl.implicitWidth + 10
+                                        radius: 5
+                                        clip: true
+                                        color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.84)
+                                        border.width: 1
+                                        border.color: Theme.borderSubtle
+                                        visible: root.showSourceBadges
+
+                                        Text {
+                                            id: srcChipLbl
+                                            anchors.centerIn: parent
+                                            text: root.sourceShortLabel(modelData)
+                                            color: Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 9
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+
                                     // Duration Mono Chip
                                     Rectangle {
                                         anchors.left: parent.left
@@ -1711,7 +1915,7 @@ FocusScope {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.openCreatorSection(modelData.username, modelData.artist)
+                                            onClicked: root.openCreatorSection(modelData.username, modelData.artist, root.mixcloud.trackSource(modelData))
                                         }
                                     }
 
@@ -1753,11 +1957,11 @@ FocusScope {
 
                     footer: Item {
                         width: mixList.width
-                        height: (root.isFeedSection && root.mixcloud.nextPageUrl !== "") ? 48 : 4
+                        height: (root.isFeedSection && root.mixcloud.hasMoreFeed) ? 48 : 4
 
                         PillButton {
                             anchors.centerIn: parent
-                            visible: root.isFeedSection && root.mixcloud.nextPageUrl !== ""
+                            visible: root.isFeedSection && root.mixcloud.hasMoreFeed
                             text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
                             iconName: "refresh"
                             enabled: !root.mixcloud.feedLoadingMore
@@ -1844,16 +2048,43 @@ FocusScope {
                                 Layout.minimumWidth: 0
                                 spacing: 2
 
-                                Text {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: modelData.name || "Untitled"
-                                    color: isCurrent ? Theme.accent : Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                    font.weight: Font.Medium
-                                    elide: Text.ElideRight
-                                    Behavior on color { ColorAnimation { duration: 130 } }
+                                    spacing: 6
+
+                                    Rectangle {
+                                        visible: root.showSourceBadges
+                                        Layout.preferredHeight: 16
+                                        Layout.preferredWidth: listSrcLbl.implicitWidth + 8
+                                        Layout.alignment: Qt.AlignVCenter
+                                        radius: 5
+                                        clip: true
+                                        color: Theme.surfaceRaised
+                                        border.width: 1
+                                        border.color: Theme.borderSubtle
+
+                                        Text {
+                                            id: listSrcLbl
+                                            anchors.centerIn: parent
+                                            text: root.sourceShortLabel(modelData)
+                                            color: Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 9
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: modelData.name || "Untitled"
+                                        color: isCurrent ? Theme.accent : Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                        Behavior on color { ColorAnimation { duration: 130 } }
+                                    }
                                 }
 
                                 Text {
@@ -2192,14 +2423,15 @@ FocusScope {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: {
-                                                if (!root.mixcloud.currentTrack) return "Choose a Mixcloud set to start";
+                                                if (!root.mixcloud.currentTrack) return "Choose a track to start";
                                                 if (root.mixcloud.playbackState === "resolving") return "Resolving stream...";
                                                 if (root.mixcloud.playbackState === "buffering") return "Buffering audio...";
                                                 if (root.mixcloud.playbackState === "error") return "Playback error • Retry";
+                                                const srcLbl = root.sourceFullLabel(root.mixcloud.currentTrack);
                                                 if (root.mixcloud.isDucking && root.mixcloud.duckSource !== "") {
-                                                    return root.mixcloud.duckSource + " • " + (root.mixcloud.currentTrack.artist || "Mixcloud");
+                                                    return root.mixcloud.duckSource + " • " + (root.mixcloud.currentTrack.artist || srcLbl);
                                                 }
-                                                return root.mixcloud.currentTrack.artist || "Mixcloud";
+                                                return root.mixcloud.currentTrack.artist || srcLbl;
                                             }
                                             color: root.mixcloud.playbackState === "error"
                                                 ? Theme.dangerText
@@ -2580,7 +2812,7 @@ FocusScope {
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: "Open Mixcloud URL"
+                            text: "Open Music URL"
                             color: Theme.text
                             font.family: Theme.fontSans
                             font.pixelSize: 15
@@ -2590,7 +2822,7 @@ FocusScope {
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: "Paste a Mixcloud show link to stream or queue"
+                            text: "Paste a Mixcloud or YouTube Music link to stream or queue"
                             color: Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 11
@@ -2639,7 +2871,7 @@ FocusScope {
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
-                            text: "https://www.mixcloud.com/creator/show-name/"
+                            text: "https://music.youtube.com/watch?v=... or mixcloud.com/..."
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 11
@@ -2795,7 +3027,9 @@ FocusScope {
                                     onClicked: {
                                         const tr = root.detailTrack;
                                         root.closeDetailModal();
-                                        if (tr && tr.username) root.openCreatorSection(tr.username, tr.artist);
+                                        if (tr && (tr.username || root.mixcloud.isYoutubeTrack(tr))) {
+                                            root.openCreatorSection(tr.username, tr.artist, root.mixcloud.trackSource(tr));
+                                        }
                                     }
                                 }
                             }
@@ -2803,11 +3037,20 @@ FocusScope {
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: root.detailTrack
-                                    ? (root.mixcloud.formatDuration(root.detailTrack.duration)
-                                       + " • " + root.mixcloud.formatCount(root.detailTrack.plays) + " plays"
-                                       + " • " + root.mixcloud.formatCount(root.detailTrack.favorites) + " favs")
-                                    : ""
+                                text: {
+                                    if (!root.detailTrack) return "";
+                                    const parts = [
+                                        root.sourceFullLabel(root.detailTrack),
+                                        root.mixcloud.formatDuration(root.detailTrack.duration)
+                                    ];
+                                    if (root.detailTrack.plays > 0) {
+                                        parts.push(root.mixcloud.formatCount(root.detailTrack.plays) + " plays");
+                                    }
+                                    if (root.detailTrack.favorites > 0) {
+                                        parts.push(root.mixcloud.formatCount(root.detailTrack.favorites) + " favs");
+                                    }
+                                    return parts.join(" • ");
+                                }
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
