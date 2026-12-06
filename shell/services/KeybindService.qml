@@ -46,6 +46,7 @@ Singleton {
         { id: "toggleOverview",    label: "Workspace Overview",         desc: "Show all workspaces & window overview",   lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleOverview")',          opts: "" },
         { id: "toggleClipboard",   label: "Clipboard History",          desc: "Open clipboard history manager",          lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleClipboard")',         opts: "" },
         { id: "macroClipboard",    label: "Macro Clipboard",            desc: "Toggle multi copy-paste capture",         lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMacroClipboard")',    opts: "" },
+        { id: "toggleMouseEmu",    label: "Toggle Mouse Emulation",     desc: "Enable or disable keyboard mouse control", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMouseEmu")',          opts: "" },
         { id: "openFiles",         label: "Open Files Drawer",          desc: "Open quick file browser in Island",       lua: 'hl.dsp.exec_cmd(qsIpc .. "openFiles")',               opts: "" },
         { id: "openSettings",      label: "Open Settings",              desc: "Open Paithosh Settings panel",            lua: 'hl.dsp.exec_cmd(qsIpc .. "openSettings home")',       opts: "" },
         { id: "dashMission",       label: "Dashboard: Mission Control", desc: "Open Mission Control tab in Island",      lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard mission")', opts: "" },

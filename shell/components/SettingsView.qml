@@ -2352,7 +2352,7 @@ Item {
                                 onTriggered: root.openPage("storage")
                             }
                             HubCard {
-                                iconName: "hard-drive"; title: "Accessibility"; subtitle: "Input indicators, macro clipboard & screen recording"
+                                iconName: "hard-drive"; title: "Accessibility"; subtitle: "Recording, mouse emulation, indicators & macro clipboard"
                                 pillText: ScreenRecordService.preset === "low" ? "Low Storage" : (ScreenRecordService.preset === "high" ? "High Quality" : (ScreenRecordService.preset === "custom" ? "Custom" : "Standard"))
                                 onTriggered: root.openPage("accessibility")
                             }
@@ -2889,6 +2889,404 @@ Item {
                                         onToggled: (v) => {
                                             ClipboardService.macroEnabled = v;
                                             if (root.shellState) root.shellState.macroClipboardEnabled = v;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 7. Mouse Emulation (Hold-Modifier Keyboard Pointer)
+                            SectionLabel { text: "Mouse Emulation" }
+
+                            // 7a. Live Curve & Trajectory Preview
+                            SettingGroup {
+                                Item {
+                                    Layout.fillWidth: true
+                                    implicitHeight: mousePreviewCol.implicitHeight + 24
+
+                                    ColumnLayout {
+                                        id: mousePreviewCol
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+                                        spacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                                                Text {
+                                                    text: "Curve & Trajectory Preview"
+                                                    color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                                }
+                                                Text {
+                                                    text: (MouseEmuService.modifier || "ALT") + " + " + (MouseEmuService.keyLeft + MouseEmuService.keyDown + MouseEmuService.keyUp + MouseEmuService.keyRight).toUpperCase()
+                                                        + " • " + Math.round(MouseEmuService.baseSpeed) + "–" + Math.round(MouseEmuService.maxSpeed) + " px/s"
+                                                    color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 11
+                                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                                }
+                                            }
+                                            Rectangle {
+                                                height: 22; radius: 11; clip: true
+                                                width: emuStateLbl.implicitWidth + 16
+                                                color: MouseEmuService.enabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
+                                                border.width: 1
+                                                border.color: MouseEmuService.enabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle
+                                                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                Text {
+                                                    id: emuStateLbl
+                                                    anchors.centerIn: parent
+                                                    text: MouseEmuService.enabled ? "ACTIVE" : "OFF"
+                                                    color: MouseEmuService.enabled ? Theme.accent : Theme.textMuted
+                                                    font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            height: 132
+                                            radius: 10
+                                            clip: true
+                                            color: Theme.surfaceBg
+                                            border.width: 1
+                                            border.color: Theme.borderSubtle
+
+                                            property real animPhase: 0
+                                            Timer {
+                                                interval: 33
+                                                running: accessibilityPage.visible
+                                                repeat: true
+                                                onTriggered: {
+                                                    parent.animPhase = (parent.animPhase + 0.018) % 1.0;
+                                                    accelCanvas.requestPaint();
+                                                    trajCanvas.requestPaint();
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.margins: 10
+                                                anchors.bottomMargin: 32
+                                                spacing: 10
+
+                                                // Left: Acceleration Curve
+                                                Canvas {
+                                                    id: accelCanvas
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    function evalCurve(u) {
+                                                        const c = MouseEmuService.accelCurve;
+                                                        if (c === "linear") return u;
+                                                        if (c === "ease_in") return u * u;
+                                                        if (c === "exponential") return (Math.exp(3 * u) - 1) / (Math.exp(3) - 1);
+                                                        return u * u * (3 - 2 * u);
+                                                    }
+                                                    onPaint: {
+                                                        const ctx = getContext("2d");
+                                                        ctx.clearRect(0, 0, width, height);
+                                                        const pad = 8;
+                                                        const w = Math.max(10, width - pad * 2);
+                                                        const h = Math.max(10, height - pad * 2);
+                                                        ctx.strokeStyle = Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14);
+                                                        ctx.lineWidth = 1;
+                                                        ctx.beginPath();
+                                                        ctx.moveTo(pad, pad + h); ctx.lineTo(pad + w, pad + h);
+                                                        ctx.moveTo(pad, pad); ctx.lineTo(pad, pad + h);
+                                                        ctx.stroke();
+
+                                                        ctx.strokeStyle = Theme.accent;
+                                                        ctx.lineWidth = 2;
+                                                        ctx.beginPath();
+                                                        for (let i = 0; i <= 32; ++i) {
+                                                            const u = i / 32;
+                                                            const x = pad + u * w;
+                                                            const y = pad + h - evalCurve(u) * h;
+                                                            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                                                        }
+                                                        ctx.stroke();
+
+                                                        const p = accelCanvas.parent.parent.animPhase;
+                                                        const dx = pad + p * w;
+                                                        const dy = pad + h - evalCurve(p) * h;
+                                                        ctx.fillStyle = Theme.accent;
+                                                        ctx.beginPath();
+                                                        ctx.arc(dx, dy, 3.5, 0, Math.PI * 2);
+                                                        ctx.fill();
+                                                    }
+                                                }
+
+                                                Rectangle { width: 1; Layout.fillHeight: true; color: Theme.borderSubtle }
+
+                                                // Right: Curved Trajectory Preview (Right -> Up -> Left)
+                                                Canvas {
+                                                    id: trajCanvas
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    onPaint: {
+                                                        const ctx = getContext("2d");
+                                                        ctx.clearRect(0, 0, width, height);
+                                                        const pad = 12;
+                                                        const w = Math.max(10, width - pad * 2);
+                                                        const h = Math.max(10, height - pad * 2);
+                                                        const mode = MouseEmuService.curveMode;
+                                                        const str = Math.max(0.05, Math.min(1.0, MouseEmuService.curveStrength));
+                                                        const r = mode === "crisp" ? 2 : (mode === "fluid" ? Math.min(w, h) * 0.42 * str : Math.min(w, h) * 0.30 * str);
+
+                                                        const x0 = pad, y0 = pad + h;
+                                                        const x1 = pad + w, y1 = pad + h;
+                                                        const x2 = pad + w, y2 = pad;
+                                                        const x3 = pad + w * 0.22, y3 = pad;
+
+                                                        // Ghost crisp reference
+                                                        ctx.strokeStyle = Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14);
+                                                        ctx.lineWidth = 1;
+                                                        ctx.beginPath();
+                                                        ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
+                                                        ctx.stroke();
+
+                                                        // Sampled curved path
+                                                        const pts = [];
+                                                        const segs = 40;
+                                                        for (let i = 0; i <= segs; ++i) {
+                                                            const t = i / segs;
+                                                            let px = x0, py = y0;
+                                                            if (t < 0.4) {
+                                                                const u = t / 0.4;
+                                                                px = x0 + (x1 - r - x0) * u;
+                                                                py = y0;
+                                                            } else if (t < 0.6) {
+                                                                const u = (t - 0.4) / 0.2;
+                                                                const om = 1 - u;
+                                                                px = om * om * (x1 - r) + 2 * om * u * x1 + u * u * x1;
+                                                                py = om * om * y1 + 2 * om * u * y1 + u * u * (y1 - r);
+                                                            } else if (t < 0.8) {
+                                                                const u = (t - 0.6) / 0.2;
+                                                                const om = 1 - u;
+                                                                px = om * om * x2 + 2 * om * u * x2 + u * u * (x2 - r);
+                                                                py = om * om * (y1 - r) + 2 * om * u * y2 + u * u * y2;
+                                                            } else {
+                                                                const u = (t - 0.8) / 0.2;
+                                                                px = (x2 - r) + (x3 - (x2 - r)) * u;
+                                                                py = y3;
+                                                            }
+                                                            pts.push({ x: px, y: py });
+                                                        }
+
+                                                        ctx.strokeStyle = Theme.accent;
+                                                        ctx.lineWidth = 2;
+                                                        ctx.beginPath();
+                                                        for (let j = 0; j < pts.length; ++j) {
+                                                            if (j === 0) ctx.moveTo(pts[j].x, pts[j].y);
+                                                            else ctx.lineTo(pts[j].x, pts[j].y);
+                                                        }
+                                                        ctx.stroke();
+
+                                                        const idx = Math.min(pts.length - 1, Math.floor(trajCanvas.parent.parent.animPhase * pts.length));
+                                                        ctx.fillStyle = Theme.accent;
+                                                        ctx.beginPath();
+                                                        ctx.arc(pts[idx].x, pts[idx].y, 3.5, 0, Math.PI * 2);
+                                                        ctx.fill();
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                                anchors.margins: 8; height: 22; radius: 6; clip: true
+                                                color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
+                                                border.width: 1; border.color: Theme.borderSubtle
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                                    Text {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                        text: MouseEmuService.accelCurve.replace("_", "-").toUpperCase()
+                                                            + " • " + (MouseEmuService.curveMode === "arc" ? "SMOOTH ARC" : (MouseEmuService.curveMode === "fluid" ? "FLUID SPRING" : "CRISP"))
+                                                            + " • SMOOTH " + Math.round(MouseEmuService.smoothness * 100) + "% • 120 HZ"
+                                                        color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 7b. Mouse Emulation Presets (2x2 grid)
+                            GridLayout {
+                                Layout.fillWidth: true; columns: 2; columnSpacing: 10; rowSpacing: 10
+                                Repeater {
+                                    model: [
+                                        { key: "precise",  name: "Precise",    subtitle: "Ease-In • Crisp • 180–650 px/s" },
+                                        { key: "balanced", name: "Balanced",   subtitle: "S-Curve • Smooth Arc • 260–1100 px/s" },
+                                        { key: "fast",     name: "Fast Glide", subtitle: "Exponential • Fluid • 360–1700 px/s" },
+                                        { key: "custom",   name: "Custom",     subtitle: "Tune curves, speeds & keys in Advanced" }
+                                    ]
+                                    delegate: PresetCard {
+                                        required property var modelData
+                                        title: modelData.name
+                                        subtitle: modelData.subtitle
+                                        active: MouseEmuService.preset === modelData.key
+                                        onTriggered: {
+                                            MouseEmuService.applyPreset(modelData.key);
+                                            if (modelData.key === "custom") mouseEmuAdvancedSection.expanded = true;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 7c. Core Mouse Emulation Controls
+                            SettingGroup {
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "pointer"
+                                    title: "Enable Mouse Emulation"
+                                    subtitle: "Hold modifier + keys to move cursor, click, and scroll at 120 Hz"
+                                    CtrlSwitch {
+                                        checked: MouseEmuService.enabled
+                                        onToggled: (v) => { MouseEmuService.enabled = v; }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "activity"
+                                    title: "Acceleration Curve"
+                                    subtitle: "How cursor speed ramps up while holding direction keys"
+                                    CtrlSelect {
+                                        options: ["Linear", "Ease-In", "S-Curve", "Exponential"]
+                                        currentText: MouseEmuService.accelCurve === "linear" ? "Linear"
+                                            : (MouseEmuService.accelCurve === "ease_in" ? "Ease-In"
+                                            : (MouseEmuService.accelCurve === "exponential" ? "Exponential" : "S-Curve"))
+                                        onSelected: (v) => {
+                                            MouseEmuService.accelCurve = v === "Linear" ? "linear"
+                                                : (v === "Ease-In" ? "ease_in"
+                                                : (v === "Exponential" ? "exponential" : "s_curve"));
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "sliders"
+                                    title: "Curved Movement Style"
+                                    subtitle: "Arc or spring steering when changing cursor direction"
+                                    CtrlSelect {
+                                        options: ["Crisp (Off)", "Smooth Arc", "Fluid Spring"]
+                                        currentText: MouseEmuService.curveMode === "crisp" ? "Crisp (Off)"
+                                            : (MouseEmuService.curveMode === "fluid" ? "Fluid Spring" : "Smooth Arc")
+                                        onSelected: (v) => {
+                                            MouseEmuService.curveMode = v === "Crisp (Off)" ? "crisp"
+                                                : (v === "Fluid Spring" ? "fluid" : "arc");
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "keyboard"
+                                    title: "Mouse Emulation Keybinds"
+                                    subtitle: "Customize hold modifier, direction, click, scroll & toggle shortcuts"
+                                    CtrlBtn {
+                                        text: "Open Binding"
+                                        onClicked: root.openPage("keybinds")
+                                    }
+                                }
+                            }
+
+                            // 7d. Advanced Tuning (collapsed by default)
+                            AdvancedSection {
+                                id: mouseEmuAdvancedSection
+                                title: "Mouse Emulation Tuning"
+                                subtitle: "Speed, acceleration ramp, smoothness & curve strength"
+
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "gauge"
+                                    title: "Base Speed"
+                                    subtitle: "Initial cursor speed on tap"
+                                    CtrlSlider {
+                                        from: 80; to: 600
+                                        value: Math.round(MouseEmuService.baseSpeed)
+                                        unit: " px/s"
+                                        onMoved: (v) => {
+                                            MouseEmuService.baseSpeed = v;
+                                            if (MouseEmuService.maxSpeed < v) MouseEmuService.maxSpeed = v;
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "gauge"
+                                    title: "Max Speed"
+                                    subtitle: "Peak cursor speed at full acceleration"
+                                    CtrlSlider {
+                                        from: 400; to: 2600
+                                        value: Math.round(MouseEmuService.maxSpeed)
+                                        unit: " px/s"
+                                        onMoved: (v) => {
+                                            MouseEmuService.maxSpeed = Math.max(MouseEmuService.baseSpeed, v);
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "activity"
+                                    title: "Acceleration Time"
+                                    subtitle: "Hold duration to reach peak speed"
+                                    CtrlSlider {
+                                        from: 120; to: 1000
+                                        value: Math.round(MouseEmuService.accelTimeMs)
+                                        unit: " ms"
+                                        onMoved: (v) => {
+                                            MouseEmuService.accelTimeMs = v;
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "sliders"
+                                    title: "Smoothness"
+                                    subtitle: "Velocity damping and gentle glide stop"
+                                    CtrlSlider {
+                                        from: 0; to: 100
+                                        value: Math.round(MouseEmuService.smoothness * 100)
+                                        unit: "%"
+                                        onMoved: (v) => {
+                                            MouseEmuService.smoothness = v / 100.0;
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "sliders"
+                                    title: "Curve Strength"
+                                    subtitle: "Arc radius and steering fluidity on direction changes"
+                                    CtrlSlider {
+                                        from: 0; to: 100
+                                        value: Math.round(MouseEmuService.curveStrength * 100)
+                                        unit: "%"
+                                        onMoved: (v) => {
+                                            MouseEmuService.curveStrength = v / 100.0;
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "move-vertical"
+                                    title: "Scroll Speed"
+                                    subtitle: "Wheel speed when holding scroll keys"
+                                    CtrlSlider {
+                                        from: 4; to: 40
+                                        value: Math.round(MouseEmuService.scrollSpeed)
+                                        unit: " /s"
+                                        onMoved: (v) => {
+                                            MouseEmuService.scrollSpeed = v;
+                                            MouseEmuService.preset = "custom";
+                                            MouseEmuService.notifyConfigChanged();
                                         }
                                     }
                                 }

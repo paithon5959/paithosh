@@ -106,7 +106,8 @@ QtObject {
         ]],
         ["accessibility", "Accessibility", [
             ["accessibility-recording-codec", "Video Codec", "Choose hardware (VAAPI / NVENC) or software (CPU) encoder for screen recording", "record recording codec encoder h264 h265 hevc vaapi nvenc libx264 libx265 software hardware gpu cpu wf-recorder", "video"],
-            ["accessibility-macro-clipboard", "Macro Clipboard", "Collect multiple screenshots, text, or files and paste them together with Ctrl+V", "macro clipboard multi copy paste batch ctrl click accessibility", "layers"]
+            ["accessibility-macro-clipboard", "Macro Clipboard", "Collect multiple screenshots, text, or files and paste them together with Ctrl+V", "macro clipboard multi copy paste batch ctrl click accessibility", "layers"],
+            ["accessibility-mouse-emu", "Mouse Emulation", "Control cursor, clicks, and scroll from keyboard with acceleration and curved steering", "mouse emulation keyboard cursor hjkl alt acceleration curve smooth arc fluid steering pointer accessibility", "pointer"]
         ]],
         ["about", "About", [
             ["about-system", "About", "Paithosh shell version, OS & hardware info", "version os kernel info about", "info"]

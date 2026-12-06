@@ -24,6 +24,7 @@ singleton LockService 1.0 LockService.qml
 singleton DiscordRpcService 1.0 DiscordRpcService.qml
 singleton CursorService 1.0 CursorService.qml
 singleton InputIndicatorService 1.0 InputIndicatorService.qml
+singleton MouseEmuService 1.0 MouseEmuService.qml
 singleton ModuleApi 1.0 ModuleApi.qml
 singleton ModuleService 1.0 ModuleService.qml
 singleton SoftwareService 1.0 SoftwareService.qml

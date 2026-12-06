@@ -9,6 +9,7 @@ mod input_indicator;
 mod macro_clip;
 mod module_watch;
 mod mouse_ctl;
+mod mouse_emu;
 mod paish;
 mod pak;
 mod search;
@@ -43,6 +44,7 @@ fn print_help() {
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
            hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
            mouse-ctl         Virtual pointer injector via /dev/uinput\n\
+           mouse-emu         Hold-modifier keyboard mouse emulation daemon\n\
            search            Smart fuzzy/diacritic/acronym search engine & file finder\n\
            software          Software Manager & Internal Module registry/installer\n\
            wallpaper-color   OKLab/OKLCH adaptive wallpaper palette extractor\n\n\
@@ -86,6 +88,7 @@ fn main() {
         "cursor-daemon" => cursor_daemon::run(rest),
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),
+        "mouse-emu" => mouse_emu::run(rest),
         "search" => search::run(rest),
         "software" => software::run(rest),
         "wallpaper-color" => wallpaper_color::run(rest),

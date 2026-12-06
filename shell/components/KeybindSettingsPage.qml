@@ -14,6 +14,34 @@ ColumnLayout {
     property string searchQuery: ""
     property bool systemExpanded: false
     property bool confirmReset: false
+    property string capturingMouseField: ""
+
+    readonly property var mouseEmuKeyDefs: [
+        { field: "keyLeft",        label: "Move Left",    sub: "Hold with modifier to move cursor left",    icon: "pointer" },
+        { field: "keyDown",        label: "Move Down",    sub: "Hold with modifier to move cursor down",    icon: "pointer" },
+        { field: "keyUp",          label: "Move Up",      sub: "Hold with modifier to move cursor up",      icon: "pointer" },
+        { field: "keyRight",       label: "Move Right",   sub: "Hold with modifier to move cursor right",   icon: "pointer" },
+        { field: "keyLeftClick",   label: "Left Click",   sub: "Press & hold to drag",                      icon: "pointer" },
+        { field: "keyRightClick",  label: "Right Click",  sub: "Context menu click",                        icon: "pointer" },
+        { field: "keyMiddleClick", label: "Middle Click", sub: "Middle button / open tab",                  icon: "pointer" },
+        { field: "keyScrollUp",    label: "Scroll Up",    sub: "Smooth wheel up",                           icon: "move-vertical" },
+        { field: "keyScrollDown",  label: "Scroll Down",  sub: "Smooth wheel down",                         icon: "move-vertical" }
+    ]
+
+    readonly property var visibleMouseEmuItems: {
+        if (root.selectedCategory !== "all" && root.selectedCategory !== "mouse") return [];
+        const q = root.searchQuery.trim().toLowerCase();
+        const mod = (MouseEmuService.modifier || "ALT").toLowerCase();
+        const out = [];
+        for (let i = 0; i < mouseEmuKeyDefs.length; ++i) {
+            const d = mouseEmuKeyDefs[i];
+            const k = String(MouseEmuService[d.field] || "").toLowerCase();
+            if (q === "" || (d.label + " " + d.sub + " mouse emulation " + mod + " " + k).toLowerCase().indexOf(q) !== -1) {
+                out.push(d);
+            }
+        }
+        return out;
+    }
 
     signal editRequested(var bindObj, int comboIndex, string defaultTab)
 
@@ -71,6 +99,7 @@ ColumnLayout {
     }
 
     function visibleCategories() {
+        if (root.selectedCategory === "mouse") return [];
         if (root.selectedCategory === "all") return KeybindService.categoryOrder;
         return [root.selectedCategory];
     }
@@ -101,7 +130,7 @@ ColumnLayout {
     }
 
     readonly property int totalVisibleCount: {
-        let n = root.systemItems.length;
+        let n = root.systemItems.length + root.visibleMouseEmuItems.length;
         const cats = visibleCategories();
         for (let i = 0; i < cats.length; ++i) {
             n += coreBindsForCategory(cats[i]).length;
@@ -524,12 +553,17 @@ ColumnLayout {
                 { key: "screenshot", label: "Capture" },
                 { key: "apps",       label: "Apps" },
                 { key: "window",     label: "Window" },
-                { key: "command",    label: "Custom" }
+                { key: "command",    label: "Custom" },
+                { key: "mouse",      label: "Mouse" }
             ]
             delegate: Rectangle {
                 required property var modelData
                 readonly property bool active: root.selectedCategory === modelData.key
-                readonly property int count: KeybindService.categoryCounts[modelData.key] || 0
+                readonly property int count: modelData.key === "mouse"
+                    ? root.mouseEmuKeyDefs.length
+                    : (modelData.key === "all"
+                        ? ((KeybindService.categoryCounts.all || 0) + root.mouseEmuKeyDefs.length)
+                        : (KeybindService.categoryCounts[modelData.key] || 0))
 
                 height: 28
                 implicitWidth: catRow.implicitWidth + 16
@@ -619,6 +653,252 @@ ColumnLayout {
                             required property int index
                             bindData: modelData
                             showDivider: index > 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== 4b. MOUSE EMULATION KEYBINDS ====================
+    Item {
+        id: mouseKeyCatcher
+        visible: false
+        focus: root.capturingMouseField !== ""
+
+        function qtKeyToHypr(ev) {
+            const k = ev.key;
+            if (k === Qt.Key_Space) return "space";
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) return "Return";
+            if (k === Qt.Key_Tab) return "Tab";
+            if (k === Qt.Key_Backspace) return "BackSpace";
+            if (k === Qt.Key_Left) return "left";
+            if (k === Qt.Key_Right) return "right";
+            if (k === Qt.Key_Up) return "up";
+            if (k === Qt.Key_Down) return "down";
+            if (k === Qt.Key_Comma) return "comma";
+            if (k === Qt.Key_Period) return "period";
+            if (k === Qt.Key_Slash) return "slash";
+            if (k === Qt.Key_Semicolon) return "semicolon";
+            if (k === Qt.Key_Apostrophe) return "apostrophe";
+            if (k === Qt.Key_BracketLeft) return "bracketleft";
+            if (k === Qt.Key_BracketRight) return "bracketright";
+            if (k >= Qt.Key_A && k <= Qt.Key_Z) return String.fromCharCode(97 + (k - Qt.Key_A));
+            if (k >= Qt.Key_0 && k <= Qt.Key_9) return String.fromCharCode(48 + (k - Qt.Key_0));
+            return "";
+        }
+
+        Keys.onPressed: (ev) => {
+            if (root.capturingMouseField === "") return;
+            ev.accepted = true;
+            if (ev.key === Qt.Key_Escape) {
+                root.capturingMouseField = "";
+                return;
+            }
+            const mapped = qtKeyToHypr(ev);
+            if (mapped !== "") {
+                MouseEmuService[root.capturingMouseField] = mapped;
+                MouseEmuService.notifyConfigChanged();
+                root.capturingMouseField = "";
+            }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        visible: root.visibleMouseEmuItems.length > 0
+
+        Text {
+            Layout.topMargin: 2
+            text: "MOUSE EMULATION"
+            color: Theme.textMuted
+            font.family: Theme.fontSans
+            font.pixelSize: 10
+            font.weight: Font.Bold
+            font.letterSpacing: 0.6
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: mouseEmuCol.implicitHeight
+            radius: 12
+            clip: true
+            color: Theme.cardBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            ColumnLayout {
+                id: mouseEmuCol
+                width: parent.width
+                spacing: 0
+
+                // Hold Modifier & Reset header row
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: 52
+                    clip: true
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Rectangle {
+                            width: 28; height: 28; radius: 8
+                            color: Theme.surfaceRaised
+                            border.width: 1; border.color: Theme.borderSubtle
+                            SvgIcon { anchors.centerIn: parent; sourceName: "keyboard"; iconSize: 14; color: root.iconColorFor("island") }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                            Text {
+                                text: "Hold Modifier"
+                                color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
+                                elide: Text.ElideRight; Layout.fillWidth: true
+                            }
+                            Text {
+                                text: "Held while steering cursor (+Shift slow, +Ctrl fast)"
+                                color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                                elide: Text.ElideRight; Layout.fillWidth: true
+                            }
+                        }
+
+                        Row {
+                            spacing: 4
+                            Repeater {
+                                model: ["ALT", "SUPER", "CTRL", "ALT SHIFT"]
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    readonly property bool active: MouseEmuService.modifier === modelData
+                                    height: 26; implicitWidth: modLbl.implicitWidth + 14; radius: 7; clip: true
+                                    color: active ? Theme.accent : (modM.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
+                                    border.width: 1
+                                    border.color: active ? Theme.accent : Theme.borderSubtle
+                                    scale: modM.pressed ? 0.94 : 1.0
+                                    Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+                                    Text {
+                                        id: modLbl; anchors.centerIn: parent
+                                        text: modelData
+                                        color: active ? Theme.accentFg : Theme.text
+                                        font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        id: modM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            MouseEmuService.modifier = modelData;
+                                            MouseEmuService.notifyConfigChanged();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 26; implicitWidth: mouseRstLbl.implicitWidth + 14; radius: 7; clip: true
+                            color: mouseRstM.containsMouse ? Theme.cardHover : Theme.surfaceRaised
+                            border.width: 1; border.color: Theme.borderSubtle
+                            scale: mouseRstM.pressed ? 0.94 : 1.0
+                            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+                            Text {
+                                id: mouseRstLbl; anchors.centerIn: parent; text: "Reset"
+                                color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Medium
+                            }
+                            MouseArea {
+                                id: mouseRstM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.capturingMouseField = "";
+                                    MouseEmuService.resetKeybinds();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Individual Mouse Emulation key rows
+                Repeater {
+                    model: root.visibleMouseEmuItems
+                    delegate: Item {
+                        required property var modelData
+                        readonly property bool isCap: root.capturingMouseField === modelData.field
+                        Layout.fillWidth: true
+                        implicitHeight: 50
+                        clip: true
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: mRowMouse.containsMouse ? Theme.cardHover : "transparent"
+                            scale: mRowMouse.pressed ? 0.99 : 1.0
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+                            MouseArea {
+                                id: mRowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.capturingMouseField = isCap ? "" : modelData.field;
+                                    if (root.capturingMouseField !== "") mouseKeyCatcher.forceActiveFocus();
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                            height: 1; color: Theme.borderSubtle
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 10
+
+                            Rectangle {
+                                width: 28; height: 28; radius: 8
+                                color: Theme.surfaceRaised
+                                border.width: 1; border.color: Theme.borderSubtle
+                                SvgIcon { anchors.centerIn: parent; sourceName: modelData.icon; iconSize: 14; color: root.iconColorFor("island") }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                Text {
+                                    text: modelData.label
+                                    color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: modelData.sub
+                                    color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
+                            }
+
+                            Rectangle {
+                                height: 26
+                                implicitWidth: keyCapLbl.implicitWidth + 18
+                                radius: 7
+                                clip: true
+                                color: isCap ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : Theme.pillBg
+                                border.width: 1
+                                border.color: isCap ? Theme.accent : Theme.borderSubtle
+                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                Text {
+                                    id: keyCapLbl
+                                    anchors.centerIn: parent
+                                    text: isCap
+                                        ? "PRESS KEY..."
+                                        : ((MouseEmuService.modifier || "ALT") + " + " + String(MouseEmuService[modelData.field] || "").toUpperCase())
+                                    color: isCap ? Theme.accent : Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                }
+                            }
                         }
                     }
                 }

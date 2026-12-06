@@ -162,6 +162,9 @@ ShellRoot {
                         stateObj.macroClipboardEnabled = obj.macroClipboardEnabled;
                         ClipboardService.macroEnabled = obj.macroClipboardEnabled;
                     }
+                    if (obj.mouseEmu && typeof obj.mouseEmu === "object") {
+                        MouseEmuService.importConfig(obj.mouseEmu);
+                    }
                     if (typeof obj.recordSaveDir === "string") {
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
@@ -1436,6 +1439,7 @@ ShellRoot {
                 capsLockIndicatorEnabled: capsLockIndicatorEnabled,
                 fcitxIndicatorEnabled: fcitxIndicatorEnabled,
                 macroClipboardEnabled: macroClipboardEnabled,
+                mouseEmu: MouseEmuService.exportConfig(),
                 islandCornerRadius: islandCornerRadius,
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
@@ -2533,6 +2537,13 @@ ShellRoot {
         }
     }
 
+    Connections {
+        target: MouseEmuService
+        function onConfigChanged() {
+            if (!stateObj._applyingExternalState) stateObj.saveSettings();
+        }
+    }
+
     // Hyprland GlobalShortcuts (loaded only when running under Hyprland)
     Loader {
         active: CompositorService.isHyprland
@@ -2992,6 +3003,15 @@ ShellRoot {
 
         function toggleMacroClipboard(): void {
             ClipboardService.toggleMacro();
+        }
+
+        function toggleMouseEmu(): void {
+            MouseEmuService.enabled = !MouseEmuService.enabled;
+            const mod = (MouseEmuService.modifier || "ALT").toUpperCase();
+            const keys = (MouseEmuService.keyLeft + MouseEmuService.keyDown + MouseEmuService.keyUp + MouseEmuService.keyRight).toUpperCase();
+            stateObj.notifyStatus(
+                MouseEmuService.enabled ? ("Mouse Emulation ON (" + mod + "+" + keys + ")") : "Mouse Emulation OFF"
+            );
         }
 
         function pasteMacroClipboard(): void {
