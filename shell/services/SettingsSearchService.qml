@@ -19,7 +19,8 @@ QtObject {
         ["display", "Display", [
             ["display-scale", "Scale", "Change the size of text, apps, and other items", "hidpi dpi zoom fractional scaling", "maximize"],
             ["display-resolution", "Display resolution", "Adjust the resolution to fit your connected display", "monitor screen 1080p 1440p 4k refresh rate", "monitor"],
-            ["display-orientation", "Display orientation", "Rotate screen layout for Wayland output", "rotate portrait landscape", "refresh"]
+            ["display-orientation", "Display orientation", "Rotate screen layout for Wayland output", "rotate portrait landscape", "refresh"],
+            ["display-external-virtual", "External & Virtual Display", "Configure 2nd screen arrangement, mirror or extend layout for remote desktop", "external display virtual display dual screen extend mirror sunshine moonlight", "monitor"]
         ]],
         ["sound", "Sound & Audio", [
             ["sound-output", "Output volume", "Master playback volume and output devices", "speaker headphone pipewire sink audio", "volume"],
@@ -107,7 +108,8 @@ QtObject {
         ["accessibility", "Accessibility", [
             ["accessibility-recording-codec", "Video Codec", "Choose hardware (VAAPI / NVENC) or software (CPU) encoder for screen recording", "record recording codec encoder h264 h265 hevc vaapi nvenc libx264 libx265 software hardware gpu cpu wf-recorder", "video"],
             ["accessibility-macro-clipboard", "Macro Clipboard", "Collect multiple screenshots, text, or files and paste them together with Ctrl+V", "macro clipboard multi copy paste batch ctrl click accessibility", "layers"],
-            ["accessibility-mouse-emu", "Mouse Emulation", "Control cursor, clicks, and scroll from keyboard with acceleration and curved steering", "mouse emulation keyboard cursor hjkl alt acceleration curve smooth arc fluid steering pointer accessibility", "pointer"]
+            ["accessibility-mouse-emu", "Mouse Emulation", "Control cursor, clicks, and scroll from keyboard with acceleration and curved steering", "mouse emulation keyboard cursor hjkl alt acceleration curve smooth arc fluid steering pointer accessibility", "pointer"],
+            ["accessibility-remote-desktop", "Remote Desktop", "Stream a 2nd virtual display via Sunshine & Moonlight, pair devices with PIN, and manage security", "remote desktop sunshine moonlight pair pin encryption virtual display dual screen", "monitor"]
         ]],
         ["about", "About", [
             ["about-system", "About", "Paithosh shell version, OS & hardware info", "version os kernel info about", "info"]

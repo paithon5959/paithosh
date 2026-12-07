@@ -12,6 +12,7 @@ mod mouse_ctl;
 mod mouse_emu;
 mod paish;
 mod pak;
+mod remote_desktop;
 mod search;
 mod software;
 mod storage;
@@ -35,6 +36,7 @@ fn print_help() {
            paish             Paithosh paish: v5 bit-packed theme codec\n\
            storage           Storage Sight & Shredder backend\n\
            pak               .pak user data backup, verify, and safe restore tool\n\
+           remote-desktop    Sunshine remote desktop & virtual display manager\n\
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
            dir-watch         Single-directory inotify watcher for live File Manager updates\n\
@@ -79,6 +81,7 @@ fn main() {
         "paish" => paish::run(rest),
         "storage" => storage::run(rest),
         "pak" => pak::run(rest),
+        "remote-desktop" => remote_desktop::run(rest),
         "theme-sync" => theme_sync::run(rest),
         "discord-rpc" => discord_rpc::run(rest),
         "dir-watch" => dir_watch::run(rest),

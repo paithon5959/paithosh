@@ -909,5 +909,60 @@ class TestBlatantOpt(unittest.TestCase):
             self.assertEqual(stop_res.returncode, 0, stop_res.stdout + stop_res.stderr)
 
 
+class TestRemoteDesktop(unittest.TestCase):
+    def test_remote_desktop_status_apply_config_and_pin_validation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="paithosh_rd_") as tmp:
+            env = dict(os.environ)
+            env["HOME"] = tmp
+            env["XDG_CONFIG_HOME"] = str(Path(tmp) / ".config")
+            env["XDG_RUNTIME_DIR"] = str(Path(tmp) / "run")
+            Path(env["XDG_RUNTIME_DIR"]).mkdir(parents=True, exist_ok=True)
+
+            st = run_rust("remote-desktop", ["status"], env=env)
+            self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+            st_data = json.loads(st.stdout)
+            self.assertIn("available", st_data)
+            self.assertIn("running", st_data)
+            self.assertEqual(st_data["virtualOutput"], "PAITHOSH-VIRTUAL")
+
+            cfg_payload = json.dumps({
+                "autoStart": True,
+                "preset": "high_quality",
+                "requireLanEncryption": True,
+                "webUiLocalOnly": True,
+                "upnpEnabled": False,
+                "lockOnDisconnect": True,
+                "encoder": "vaapi",
+                "capture": "wlr",
+                "port": 47989,
+                "maxBitrateMbps": 60,
+                "vdLayoutMode": "extend-left",
+                "vdResolutionMode": "fixed",
+                "vdResolution": "2560x1440",
+                "vdRefreshRate": 90,
+                "vdScale": 1.25,
+                "vdOrientation": "portrait",
+            })
+            ap = run_rust("remote-desktop", ["apply-config", cfg_payload], env=env)
+            self.assertEqual(ap.returncode, 0, ap.stdout + ap.stderr)
+            self.assertTrue(json.loads(ap.stdout)["ok"])
+
+            sun_conf = Path(env["XDG_CONFIG_HOME"]) / "sunshine" / "sunshine.conf"
+            self.assertTrue(sun_conf.is_file())
+            conf_txt = sun_conf.read_text(encoding="utf-8")
+            self.assertIn("output_name = PAITHOSH-VIRTUAL", conf_txt)
+            self.assertIn("capture = wlr", conf_txt)
+            self.assertIn("lan_encryption_mode = 2", conf_txt)
+            self.assertIn("origin_web_ui_allowed = pc", conf_txt)
+            self.assertIn("upnp = disabled", conf_txt)
+            self.assertIn("max_bitrate = 60000", conf_txt)
+            self.assertIn("remote-desktop prep-connect", conf_txt)
+            self.assertIn("remote-desktop prep-disconnect", conf_txt)
+
+            bad_pin = run_rust("remote-desktop", ["pair", "--pin", "12a4", "--name", "Phone"], env=env)
+            self.assertEqual(bad_pin.returncode, 2)
+            self.assertFalse(json.loads(bad_pin.stdout)["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

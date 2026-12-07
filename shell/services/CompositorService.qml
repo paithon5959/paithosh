@@ -571,40 +571,52 @@ Singleton {
         return slots;
     }
 
-    function applyMonitorLayout(mode) {
+    function applyMonitorLayout(mode, primaryOverride, extOverride) {
         previewMonitorMode = mode;
         if (!isHyprland) return;
         const mons = monitorsList();
-        if (mons.length < 2) return;
-        const primary = mons[0].name;
-        const ext = mons[1].name;
+        const physical = [];
+        for (let i = 0; i < mons.length; ++i) {
+            if (mons[i].name !== "PAITHOSH-VIRTUAL") physical.push(mons[i]);
+        }
+        const primary = primaryOverride || (physical.length > 0 ? physical[0].name : (mons.length > 0 ? mons[0].name : ""));
+        const ext = extOverride || (physical.length > 1 ? physical[1].name : (mons.length > 1 ? mons[1].name : ""));
+        if (!primary || !ext || primary === ext) return;
         const rules = {
             "extend-right": [primary + ",preferred,0x0,1", ext + ",preferred,auto-right,1"],
-            "extend-left": [ext + ",preferred,0x0,1", primary + ",preferred,auto-right,1"],
+            "extend-left": [primary + ",preferred,0x0,1", ext + ",preferred,auto-left,1"],
+            "extend-up": [primary + ",preferred,0x0,1", ext + ",preferred,auto-up,1"],
+            "extend-down": [primary + ",preferred,0x0,1", ext + ",preferred,auto-down,1"],
             "mirror": [ext + ",preferred,auto,1,mirror," + primary],
             "ext-only": [primary + ",disable", ext + ",preferred,0x0,1"]
         };
         const list = rules[mode];
         if (list) {
             Quickshell.execDetached(["hyprctl", "--batch", list.map(r => "keyword monitor " + r).join(" ; ")]);
+            refreshDelayTimer.restart();
         }
     }
 
-    function applyDisplaySettings(output, mode, scale, transform) {
+    function applyDisplaySettings(output, mode, scale, transform, posOverride, persist) {
         if (!isHyprland || !output) return;
-        let pos = "auto";
-        for (let i = 0; i < monitorDetails.length; ++i) {
-            if (monitorDetails[i].name === output) {
-                const m = monitorDetails[i];
-                if (typeof m.x === "number" && typeof m.y === "number") {
-                    pos = m.x + "x" + m.y;
+        const shouldPersist = (persist === undefined) ? true : Boolean(persist);
+        let pos = posOverride ? String(posOverride) : "auto";
+        if (!posOverride) {
+            for (let i = 0; i < monitorDetails.length; ++i) {
+                if (monitorDetails[i].name === output) {
+                    const m = monitorDetails[i];
+                    if (typeof m.x === "number" && typeof m.y === "number") {
+                        pos = m.x + "x" + m.y;
+                    }
+                    break;
                 }
-                break;
             }
         }
         const monitorRule = output + "," + mode + "," + pos + "," + scale + ",transform," + transform;
         Quickshell.execDetached(["hyprctl", "keyword", "monitor", monitorRule]);
-        Quickshell.execDetached(["python3", root._hyprCfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
+        if (shouldPersist && output !== "PAITHOSH-VIRTUAL") {
+            Quickshell.execDetached(["python3", root._hyprCfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
+        }
         refreshDelayTimer.restart();
     }
 

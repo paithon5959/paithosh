@@ -25,6 +25,7 @@ Item {
     property bool personalizationOpen: false
 
     // Display (live applied state)
+    property string selectedDisplayKey: ""
     property string activeMonitorName: "eDP-1"
     property string displayScale: "100%"
     property string displayRes: "1920 × 1080"
@@ -204,6 +205,12 @@ Item {
         }
     }
 
+    Binding {
+        target: RemoteDesktopService
+        property: "settingsPageOpen"
+        value: root.visible && (root.currentPage === "accessibility" || root.currentPage === "display")
+    }
+
     Component.onCompleted: {
         root.syncDisplayFromCompositor();
         root.syncPersonalizationFromShellState();
@@ -230,14 +237,36 @@ Item {
         }
     }
 
-    function syncDisplayFromCompositor() {
+    function selectDisplay(key) {
+        selectedDisplayKey = key || "";
+        if (selectedDisplayKey !== "__virtual__") {
+            if (hasPendingDisplayChanges) resetDisplayDraft();
+            syncDisplayFromCompositor(selectedDisplayKey);
+        }
+    }
+
+    function syncDisplayFromCompositor(preferredName) {
         const details = CompositorService.monitorDetails;
         if (!details || details.length === 0) return;
         const hadPending = hasPendingDisplayChanges;
-        let mon = details[0];
-        for (let i = 0; i < details.length; ++i) {
-            if (details[i].focused) { mon = details[i]; break; }
+        const target = preferredName || (selectedDisplayKey !== "__virtual__" ? selectedDisplayKey : "");
+        let mon = null;
+        if (target !== "") {
+            for (let i = 0; i < details.length; ++i) {
+                if (details[i].name === target) { mon = details[i]; break; }
+            }
         }
+        if (!mon) {
+            for (let i = 0; i < details.length; ++i) {
+                if (details[i].name !== "PAITHOSH-VIRTUAL" && details[i].focused) { mon = details[i]; break; }
+            }
+        }
+        if (!mon) {
+            for (let i = 0; i < details.length; ++i) {
+                if (details[i].name !== "PAITHOSH-VIRTUAL") { mon = details[i]; break; }
+            }
+        }
+        if (!mon) mon = details[0];
         activeMonitorName = mon.name || "eDP-1";
 
         const opts = [];
@@ -3291,6 +3320,382 @@ Item {
                                     }
                                 }
                             }
+
+                            // 8. Remote Desktop (Sunshine + Virtual Display)
+                            SectionLabel { text: "Remote Desktop" }
+                            SettingGroup {
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "monitor"
+                                    title: "Remote Desktop"
+                                    subtitle: !RemoteDesktopService.available
+                                        ? "Remote streaming engine is not installed"
+                                        : (RemoteDesktopService.running
+                                            ? (RemoteDesktopService.virtualActive
+                                                ? "Streaming active • 2nd virtual screen connected"
+                                                : "Ready for Moonlight connections")
+                                            : "Stopped — enable to stream a 2nd virtual display")
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.running
+                                        enabled: RemoteDesktopService.available && !RemoteDesktopService.busy
+                                        onToggled: (v) => RemoteDesktopService.setRunning(v)
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "power"
+                                    title: "Start on login"
+                                    subtitle: "Launch remote desktop automatically with your session"
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.autoStart
+                                        enabled: RemoteDesktopService.available
+                                        onToggled: (v) => {
+                                            RemoteDesktopService.autoStart = v;
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
+                                }
+                                // Connection address row (smoothly revealed when running)
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: RemoteDesktopService.running ? 54 : 0
+                                    opacity: RemoteDesktopService.running ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                    Rectangle {
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        anchors.leftMargin: 16; anchors.rightMargin: 16; height: 1
+                                        color: Theme.borderSubtle
+                                    }
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 12
+                                        Rectangle {
+                                            width: 30; height: 30; radius: 8; color: Theme.surfaceRaised
+                                            SvgIcon { anchors.centerIn: parent; sourceName: "globe"; iconSize: 15; color: Theme.textSub }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                            Text {
+                                                text: "Connection Address"
+                                                color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
+                                                elide: Text.ElideRight; Layout.fillWidth: true
+                                            }
+                                            Text {
+                                                text: RemoteDesktopService.hostIp + ":" + RemoteDesktopService.port
+                                                color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 11
+                                                elide: Text.ElideRight; Layout.fillWidth: true
+                                            }
+                                        }
+                                        CtrlBtn {
+                                            text: "Copy"
+                                            iconName: "copy"
+                                            ghost: true
+                                            onClicked: Quickshell.execDetached(["wl-copy", RemoteDesktopService.hostIp])
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 8a. Streaming Quality Presets
+                            SectionLabel { text: "Streaming presets" }
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 3
+                                columnSpacing: 10
+                                rowSpacing: 10
+
+                                PresetCard {
+                                    title: "Low Latency"
+                                    subtitle: "Fast encode • 25 Mbps cap"
+                                    iconName: "bolt"
+                                    active: RemoteDesktopService.preset === "low_latency"
+                                    onTriggered: RemoteDesktopService.applyPreset("low_latency")
+                                }
+                                PresetCard {
+                                    title: "Balanced"
+                                    subtitle: "Crisp text • Auto bitrate"
+                                    iconName: "sliders"
+                                    active: RemoteDesktopService.preset === "balanced"
+                                    onTriggered: RemoteDesktopService.applyPreset("balanced")
+                                }
+                                PresetCard {
+                                    title: "High Quality"
+                                    subtitle: "80 Mbps • Sharp dual-screen"
+                                    iconName: "sparkles"
+                                    active: RemoteDesktopService.preset === "high_quality"
+                                    onTriggered: RemoteDesktopService.applyPreset("high_quality")
+                                }
+                            }
+
+                            // 8b. Pair & Manage Devices
+                            SectionLabel { text: "Paired devices" }
+                            SettingGroup {
+                                Item {
+                                    Layout.fillWidth: true
+                                    implicitHeight: rdPairCol.implicitHeight + 24
+
+                                    ColumnLayout {
+                                        id: rdPairCol
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+                                        spacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Rectangle {
+                                                width: 110; height: 34; radius: 9; clip: true
+                                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, rdPinInput.activeFocus ? 0.11 : 0.07)
+                                                border.width: 1
+                                                border.color: rdPinInput.activeFocus ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40) : Theme.borderSubtle
+                                                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                AnimatedTextInput {
+                                                    id: rdPinInput
+                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                                    textColor: Theme.text
+                                                    font.family: Theme.fontMono; font.pixelSize: 13
+                                                    maximumLength: 4
+                                                    enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy
+                                                    Keys.onReturnPressed: rdPairBtn.clicked()
+                                                    Text {
+                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                                                        text: "4-digit PIN"; color: Theme.textMuted
+                                                        font.family: Theme.fontSans; font.pixelSize: 12
+                                                        visible: rdPinInput.text.length === 0; elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                height: 34; radius: 9; clip: true
+                                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, rdNameInput.activeFocus ? 0.11 : 0.07)
+                                                border.width: 1
+                                                border.color: rdNameInput.activeFocus ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40) : Theme.borderSubtle
+                                                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                AnimatedTextInput {
+                                                    id: rdNameInput
+                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                                    textColor: Theme.text
+                                                    font.family: Theme.fontSans; font.pixelSize: 12
+                                                    maximumLength: 32
+                                                    enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy
+                                                    Keys.onReturnPressed: rdPairBtn.clicked()
+                                                    Text {
+                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                                                        text: "Device name (e.g. Tablet)"; color: Theme.textMuted
+                                                        font: rdNameInput.font
+                                                        visible: rdNameInput.text.length === 0; elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
+
+                                            CtrlBtn {
+                                                id: rdPairBtn
+                                                text: RemoteDesktopService.pairBusy ? "Pairing…" : "Pair"
+                                                iconName: "link"
+                                                enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy && rdPinInput.text.length === 4
+                                                onClicked: {
+                                                    RemoteDesktopService.pairDevice(rdPinInput.text, rdNameInput.text);
+                                                    rdPinInput.text = "";
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            visible: RemoteDesktopService.pairError !== "" || RemoteDesktopService.pairMessage !== "" || RemoteDesktopService.lastError !== ""
+                                            text: RemoteDesktopService.pairError || RemoteDesktopService.lastError || RemoteDesktopService.pairMessage
+                                            color: (RemoteDesktopService.pairError !== "" || RemoteDesktopService.lastError !== "") ? Theme.dangerText : Theme.ok
+                                            font.family: Theme.fontSans; font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+
+                                SettingRow {
+                                    visible: RemoteDesktopService.pairedClients.length === 0
+                                    iconName: "smartphone"
+                                    title: "No paired devices"
+                                    subtitle: RemoteDesktopService.running
+                                        ? "Open Moonlight on your device and enter the 4-digit PIN above"
+                                        : "Start Remote Desktop to pair or manage devices"
+                                }
+
+                                Repeater {
+                                    model: RemoteDesktopService.pairedClients
+                                    delegate: SettingRow {
+                                        required property var modelData
+                                        iconName: "smartphone"
+                                        title: modelData.name || "Moonlight Client"
+                                        subtitle: String(modelData.uuid || "").slice(0, 12)
+                                        CtrlBtn {
+                                            text: "Unpair"
+                                            ghost: true
+                                            enabled: !RemoteDesktopService.busy
+                                            onClicked: RemoteDesktopService.unpairClient(modelData.uuid)
+                                        }
+                                    }
+                                }
+
+                                SettingRow {
+                                    visible: RemoteDesktopService.pairedClients.length > 1
+                                    iconName: "trash"
+                                    title: "Revoke all paired devices"
+                                    subtitle: "Disconnect and require re-pairing for every client"
+                                    CtrlBtn {
+                                        text: "Revoke All"
+                                        danger: true
+                                        enabled: !RemoteDesktopService.busy
+                                        onClicked: RemoteDesktopService.unpairAll()
+                                    }
+                                }
+                            }
+
+                            // 8c. Security & Privacy
+                            SectionLabel { text: "Security & Virtual Display" }
+                            SettingGroup {
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "shield"
+                                    title: "Require LAN encryption"
+                                    subtitle: "Encrypt video and input streams on local network"
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.requireLanEncryption
+                                        onToggled: (v) => {
+                                            RemoteDesktopService.requireLanEncryption = v;
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "lock"
+                                    title: "Restrict Web UI to this PC"
+                                    subtitle: "Block remote browsers from accessing the local management port"
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.webUiLocalOnly
+                                        onToggled: (v) => {
+                                            RemoteDesktopService.webUiLocalOnly = v;
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "globe"
+                                    title: "UPnP port forwarding"
+                                    subtitle: "Automatically open router ports for internet streaming"
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.upnpEnabled
+                                        onToggled: (v) => {
+                                            RemoteDesktopService.upnpEnabled = v;
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "lock"
+                                    title: "Lock screen on disconnect"
+                                    subtitle: "Lock this desktop automatically when a remote session ends"
+                                    CtrlSwitch {
+                                        checked: RemoteDesktopService.lockOnDisconnect
+                                        onToggled: (v) => {
+                                            RemoteDesktopService.lockOnDisconnect = v;
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "monitor"
+                                    title: "Virtual Display layout"
+                                    subtitle: "Configure 2nd screen position, resolution, scale & orientation"
+                                    CtrlBtn {
+                                        text: "Open Display"
+                                        onClicked: root.openPage("display")
+                                    }
+                                }
+                            }
+
+                            // 8d. Advanced Streaming Options (collapsed by default)
+                            AdvancedSection {
+                                id: remoteDesktopAdvancedSection
+                                title: "Advanced streaming options"
+                                subtitle: "Encoder, capture backend, bitrate limit & local credentials"
+
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "cpu"
+                                    title: "Video encoder"
+                                    subtitle: "Hardware acceleration reduces CPU load during dual-screen streaming"
+                                    CtrlSelect {
+                                        options: ["Auto", "VAAPI (Hardware)", "Software (CPU)"]
+                                        currentText: RemoteDesktopService.encoder === "vaapi" ? "VAAPI (Hardware)"
+                                            : (RemoteDesktopService.encoder === "software" ? "Software (CPU)" : "Auto")
+                                        onSelected: (v) => {
+                                            RemoteDesktopService.encoder = v === "VAAPI (Hardware)" ? "vaapi"
+                                                : (v === "Software (CPU)" ? "software" : "auto");
+                                            RemoteDesktopService.preset = "custom";
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "video"
+                                    title: "Capture method"
+                                    subtitle: "Wayland screen capture backend for virtual outputs"
+                                    CtrlSelect {
+                                        options: ["Wayland (wlr)", "Auto", "KMS"]
+                                        currentText: RemoteDesktopService.capture === "wlr" ? "Wayland (wlr)"
+                                            : (RemoteDesktopService.capture === "kms" ? "KMS" : "Auto")
+                                        onSelected: (v) => {
+                                            RemoteDesktopService.capture = v === "Wayland (wlr)" ? "wlr"
+                                                : (v === "KMS" ? "kms" : "auto");
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "gauge"
+                                    title: "Max bitrate"
+                                    subtitle: "Upper bandwidth limit per stream"
+                                    CtrlSelect {
+                                        options: ["Auto (Client)", "20 Mbps", "40 Mbps", "80 Mbps", "120 Mbps"]
+                                        currentText: RemoteDesktopService.maxBitrateMbps <= 0 ? "Auto (Client)" : (RemoteDesktopService.maxBitrateMbps + " Mbps")
+                                        onSelected: (v) => {
+                                            const n = parseInt(v, 10);
+                                            RemoteDesktopService.maxBitrateMbps = isNaN(n) ? 0 : n;
+                                            RemoteDesktopService.preset = "custom";
+                                            RemoteDesktopService.applyConfig(true);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "refresh"
+                                    title: "Local API credentials"
+                                    subtitle: "Rotate the auto-generated password used to pair devices"
+                                    CtrlBtn {
+                                        text: "Reset Credentials"
+                                        ghost: true
+                                        enabled: !RemoteDesktopService.busy
+                                        onClicked: RemoteDesktopService.resetCredentials()
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "external-link"
+                                    title: "Sunshine Web UI"
+                                    subtitle: "Open advanced web dashboard in your browser"
+                                    CtrlBtn {
+                                        text: "Open Web UI"
+                                        ghost: true
+                                        enabled: RemoteDesktopService.running
+                                        onClicked: RemoteDesktopService.openWebUi()
+                                    }
+                                }
+                            }
                         }
                         }
 
@@ -3301,21 +3706,72 @@ Item {
                             visible: root.currentPage === "display"
                             active: root.currentPage === "display"
                             sourceComponent: ColumnLayout {
+                            id: displayPage
                             spacing: 12
 
-                            // 1. Live Display Preview (mirrors Personalization main page)
+                            readonly property var physicalMonitors: {
+                                const list = [];
+                                const details = CompositorService.monitorDetails || [];
+                                for (let i = 0; i < details.length; ++i) {
+                                    if (details[i].name !== "PAITHOSH-VIRTUAL") list.push(details[i]);
+                                }
+                                if (list.length === 0) {
+                                    list.push({ name: root.activeMonitorName || "eDP-1", width: 1920, height: 1080, refreshRate: 60 });
+                                }
+                                return list;
+                            }
+                            readonly property bool hasExternalPhysical: physicalMonitors.length > 1
+                            readonly property bool isVirtualSelected: root.selectedDisplayKey === "__virtual__"
+                            readonly property string primaryName: physicalMonitors[0].name || "eDP-1"
+                            readonly property string secondaryLabel: hasExternalPhysical
+                                ? (physicalMonitors[1].name || "External")
+                                : "Virtual Display"
+                            readonly property string activeArrangementMode: (!hasExternalPhysical || isVirtualSelected)
+                                ? RemoteDesktopService.vdLayoutMode
+                                : CompositorService.previewMonitorMode
+
+                            function arrangementLabel(mode) {
+                                switch (mode) {
+                                    case "extend-left": return "Extend Left";
+                                    case "extend-up": return "Extend Above";
+                                    case "extend-down": return "Extend Below";
+                                    case "mirror": return "Mirror";
+                                    case "ext-only": return "External Only";
+                                    default: return "Extend Right";
+                                }
+                            }
+                            function arrangementKeyFromLabel(lbl) {
+                                switch (lbl) {
+                                    case "Extend Left": return "extend-left";
+                                    case "Extend Above": return "extend-up";
+                                    case "Extend Below": return "extend-down";
+                                    case "Mirror": return "mirror";
+                                    case "External Only": return "ext-only";
+                                    default: return "extend-right";
+                                }
+                            }
+                            function virtualScaleLabel(sc) {
+                                if (Math.abs(sc - 1.25) < 0.05) return "125%";
+                                if (Math.abs(sc - 1.5) < 0.05) return "150%";
+                                if (Math.abs(sc - 2.0) < 0.05) return "200%";
+                                return "100%";
+                            }
+
+                            // 1. Live Multi-Monitor & Display Preview
                             SectionLabel { text: "Display preview" }
                             SettingGroup {
                                 Item {
                                     Layout.fillWidth: true
-                                    implicitHeight: 210
+                                    implicitHeight: 224
+                                    clip: true
 
                                     // Monitor info badge (top-left)
                                     Rectangle {
-                                        z: 2
+                                        z: 3
                                         anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 12
                                         height: 22; radius: 11
-                                        width: displayBadgeRow.implicitWidth + 16
+                                        width: Math.min(parent.width - 120, displayBadgeRow.implicitWidth + 16)
+                                        clip: true
                                         color: Theme.pillBg
                                         border.width: 1; border.color: Theme.borderSubtle
                                         RowLayout {
@@ -3323,24 +3779,27 @@ Item {
                                             anchors.centerIn: parent; spacing: 6
                                             Rectangle { width: 6; height: 6; radius: 3; color: Theme.accent }
                                             Text {
-                                                text: root.draftDisplayRes + " • " + root.draftDisplayRefreshRate + " • " + root.draftDisplayScale.replace(" (Recommended)", "") + " • " + root.draftDisplayOrient
+                                                text: displayPage.isVirtualSelected
+                                                    ? ("Virtual • " + (RemoteDesktopService.vdResolutionMode === "auto" ? "Match Client" : (RemoteDesktopService.vdResolution.replace("x", " × ") + " @ " + RemoteDesktopService.vdRefreshRate + "Hz")) + " • " + displayPage.virtualScaleLabel(RemoteDesktopService.vdScale))
+                                                    : (root.activeMonitorName + " • " + root.draftDisplayRes + " • " + root.draftDisplayRefreshRate + " • " + root.draftDisplayScale.replace(" (Recommended)", ""))
                                                 color: Theme.text
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: 10
                                                 font.weight: Font.Medium
+                                                elide: Text.ElideRight
                                             }
                                         }
                                     }
 
                                     // Pending preview indicator (top-right)
                                     Rectangle {
-                                        z: 2
+                                        z: 3
                                         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
                                         height: 22; radius: 11
                                         width: previewBadgeRow.implicitWidth + 16
                                         color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
                                         border.width: 1; border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
-                                        opacity: root.hasPendingDisplayChanges ? 1.0 : 0.0
+                                        opacity: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 1.0 : 0.0
                                         visible: opacity > 0.01
                                         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                         RowLayout {
@@ -3357,31 +3816,51 @@ Item {
                                         }
                                     }
 
-                                    // Monitor frame centered in preview
+                                    // Multi-monitor arrangement stage
                                     Item {
+                                        id: monitorStage
                                         anchors.fill: parent
                                         anchors.margins: 14
-                                        anchors.topMargin: 28
+                                        anchors.topMargin: 36
 
-                                        readonly property bool isPortrait: root.draftDisplayOrient === "Portrait"
-                                        readonly property real scaleFactor: {
-                                            const s = parseFloat(root.draftDisplayScale);
-                                            return isNaN(s) ? 1.0 : Math.max(0.85, Math.min(1.45, s / 100.0));
-                                        }
+                                        readonly property string mode: displayPage.activeArrangementMode
+                                        readonly property bool isVert: mode === "extend-up" || mode === "extend-down"
+                                        readonly property bool isMirror: mode === "mirror"
+                                        readonly property real pW: (!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 72 : (isVert ? 156 : 164)
+                                        readonly property real pH: (!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 116 : (isVert ? 74 : 100)
+                                        readonly property real sW: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 64 : (isVert ? 140 : 136)
+                                        readonly property real sH: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 102 : (isVert ? 66 : 84)
+                                        readonly property real gap: 10
+                                        readonly property real totalW: isMirror ? Math.max(pW, sW) + 14 : (isVert ? Math.max(pW, sW) : (pW + gap + sW))
+                                        readonly property real totalH: isMirror ? Math.max(pH, sH) + 12 : (isVert ? (pH + gap + sH) : Math.max(pH, sH))
+                                        readonly property real baseX: Math.round((width - totalW) / 2)
+                                        readonly property real baseY: Math.round((height - totalH) / 2)
 
+                                        // Primary Monitor Card
                                         Rectangle {
                                             id: displayMonitorFrame
-                                            anchors.centerIn: parent
-                                            width: parent.isPortrait ? 96 : Math.min(parent.width - 24, 280)
-                                            height: parent.isPortrait ? Math.min(parent.height - 4, 164) : Math.min(parent.height - 8, 158)
-                                            radius: Math.max(6, Math.min(14, CompositorService.cornerRounding * 0.55))
+                                            readonly property bool selected: !displayPage.isVirtualSelected && (root.activeMonitorName === displayPage.primaryName || !displayPage.hasExternalPhysical)
+                                            x: monitorStage.mode === "extend-left"
+                                                ? (monitorStage.baseX + monitorStage.sW + monitorStage.gap)
+                                                : (monitorStage.isVert ? Math.round((monitorStage.width - width) / 2) : monitorStage.baseX)
+                                            y: monitorStage.mode === "extend-up"
+                                                ? (monitorStage.baseY + monitorStage.sH + monitorStage.gap)
+                                                : (monitorStage.isVert ? monitorStage.baseY : Math.round((monitorStage.height - height) / 2))
+                                            width: monitorStage.pW
+                                            height: monitorStage.pH
+                                            radius: Math.max(6, Math.min(12, CompositorService.cornerRounding * 0.45))
                                             color: Theme.cardBg
-                                            border.width: 2
-                                            border.color: Theme.accent
+                                            border.width: selected ? 2 : 1
+                                            border.color: selected ? Theme.accent : Theme.borderSubtle
                                             clip: true
+                                            scale: priMouse.pressed ? 0.97 : 1.0
+                                            z: selected ? 2 : 1
 
+                                            Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                            Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                                             Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                                             Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                             ThemeGradientFill {
                                                 anchors.fill: parent
@@ -3393,103 +3872,128 @@ Item {
                                                 angle: Theme.gradientAngle
                                             }
 
-                                            // Live Wallpaper
                                             Image {
                                                 anchors.fill: parent
                                                 source: (typeof bgLayer !== "undefined" && bgLayer.wallpapers && bgLayer.wallpapers.length > 0)
                                                     ? bgLayer.wallpapers[Math.max(0, Math.min(bgLayer.currentIndex, bgLayer.wallpapers.length - 1))]
                                                     : ""
                                                 fillMode: Image.PreserveAspectCrop
-                                                asynchronous: true
-                                                smooth: true
-                                                sourceSize.width: Theme.reduceMotion ? 360 : 960
-                                                sourceSize.height: Theme.reduceMotion ? 202 : 540
-                                                opacity: (!Theme.wallpapersDisabled && status === Image.Ready) ? 1.0 : 0.0
+                                                asynchronous: true; smooth: true
+                                                sourceSize.width: 480; sourceSize.height: 270
+                                                opacity: (!Theme.wallpapersDisabled && status === Image.Ready) ? 0.85 : 0.0
                                                 visible: opacity > 0.002
-                                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                             }
 
-                                            // Subtle vignette for contrast
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                color: Qt.rgba(0, 0, 0, 0.22)
-                                                opacity: Theme.wallpapersDisabled ? 0.0 : 1.0
-                                                visible: opacity > 0.002
-                                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                            }
-
-                                            // Simulated Dynamic Island (scales with displayScale)
                                             Rectangle {
                                                 id: displayPreviewIsland
                                                 readonly property bool isBottomPreview: (root.shellState ? root.shellState.barPosition : root.barPosition) === "bottom"
-                                                readonly property real edgeMargin: 5
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                y: isBottomPreview ? (parent.height - height - edgeMargin) : edgeMargin
-                                                width: Math.min(parent.width - 16, Math.round(130 * displayMonitorFrame.parent.scaleFactor))
-                                                height: Math.round(18 * displayMonitorFrame.parent.scaleFactor)
-                                                radius: height / 2
+                                                y: isBottomPreview ? (parent.height - height - 4) : 4
+                                                width: Math.min(parent.width - 14, 72)
+                                                height: 11; radius: 5.5
                                                 color: Theme.pillBg
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                                border.width: 1; border.color: Theme.borderSubtle
+                                            }
 
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 4
-                                                    Rectangle { width: 4; height: 4; radius: 2; color: Theme.accent }
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        horizontalAlignment: Text.AlignHCenter
-                                                        text: "Paithosh"
-                                                        color: Theme.text
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: Math.round(8 * displayMonitorFrame.parent.scaleFactor)
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
-                                                    }
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                height: 20; radius: 6; width: priLbl.implicitWidth + 14; clip: true
+                                                color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.82)
+                                                border.width: 1; border.color: Theme.borderSubtle
+                                                Text {
+                                                    id: priLbl
+                                                    anchors.centerIn: parent
+                                                    text: "1 • " + displayPage.primaryName
+                                                    color: Theme.text
+                                                    font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
                                                 }
                                             }
 
-                                            // Simulated Tiled Windows
-                                            RowLayout {
-                                                readonly property real islandClearance: displayPreviewIsland.edgeMargin + displayPreviewIsland.height + 6
-                                                anchors.left: parent.left; anchors.right: parent.right
-                                                anchors.top: parent.top; anchors.bottom: parent.bottom
-                                                anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                anchors.topMargin: displayPreviewIsland.isBottomPreview ? 8 : islandClearance
-                                                anchors.bottomMargin: displayPreviewIsland.isBottomPreview ? islandClearance : 8
-                                                spacing: 6
+                                            MouseArea {
+                                                id: priMouse
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.selectDisplay(displayPage.primaryName)
+                                            }
+                                        }
 
-                                                Rectangle {
-                                                    Layout.fillWidth: true; Layout.fillHeight: true
-                                                    Layout.preferredWidth: 1.3
-                                                    radius: Math.max(2, Math.min(12, CompositorService.cornerRounding * 0.4))
-                                                    color: Qt.rgba(Theme.surfaceBg.r, Theme.surfaceBg.g, Theme.surfaceBg.b, CompositorService.blurEnabled ? 0.80 : 0.96)
-                                                    border.width: 1; border.color: Theme.accent
-                                                    ColumnLayout {
-                                                        anchors.fill: parent; anchors.margins: 7; spacing: 4
-                                                        Text {
-                                                            text: "Display"
-                                                            color: Theme.text
-                                                            font.family: Theme.fontSans
-                                                            font.pixelSize: Math.round(9 * displayMonitorFrame.parent.scaleFactor)
-                                                            font.weight: Font.DemiBold
-                                                            elide: Text.ElideRight
-                                                        }
-                                                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: Math.round(4 * displayMonitorFrame.parent.scaleFactor); radius: 2; color: Theme.cardHover }
-                                                        Rectangle { width: Math.min(parent.width, Math.round(44 * displayMonitorFrame.parent.scaleFactor)); height: Math.round(4 * displayMonitorFrame.parent.scaleFactor); radius: 2; color: Theme.cardBg }
-                                                        Item { Layout.fillHeight: true }
-                                                    }
+                                        // Secondary Display Card (External Physical or Virtual Remote)
+                                        Rectangle {
+                                            id: secondaryMonitorFrame
+                                            readonly property bool selected: displayPage.hasExternalPhysical
+                                                ? (!displayPage.isVirtualSelected && root.activeMonitorName === displayPage.physicalMonitors[1].name)
+                                                : displayPage.isVirtualSelected
+                                            x: monitorStage.mode === "extend-left"
+                                                ? monitorStage.baseX
+                                                : (monitorStage.isMirror
+                                                    ? (displayMonitorFrame.x + 14)
+                                                    : (monitorStage.isVert
+                                                        ? Math.round((monitorStage.width - width) / 2)
+                                                        : (monitorStage.baseX + monitorStage.pW + monitorStage.gap)))
+                                            y: monitorStage.mode === "extend-up"
+                                                ? monitorStage.baseY
+                                                : (monitorStage.mode === "extend-down"
+                                                    ? (monitorStage.baseY + monitorStage.pH + monitorStage.gap)
+                                                    : (monitorStage.isMirror
+                                                        ? (displayMonitorFrame.y + 12)
+                                                        : Math.round((monitorStage.height - height) / 2)))
+                                            width: monitorStage.sW
+                                            height: monitorStage.sH
+                                            radius: Math.max(6, Math.min(12, CompositorService.cornerRounding * 0.45))
+                                            color: (displayPage.hasExternalPhysical || RemoteDesktopService.virtualActive)
+                                                ? Theme.surfaceRaised
+                                                : Qt.rgba(Theme.surfaceRaised.r, Theme.surfaceRaised.g, Theme.surfaceRaised.b, 0.55)
+                                            border.width: selected ? 2 : 1
+                                            border.color: selected ? Theme.accent : Theme.borderSubtle
+                                            clip: true
+                                            scale: secMouse.pressed ? 0.97 : 1.0
+                                            z: selected ? 2 : 1
+
+                                            Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                            Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                            Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                            Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                            ColumnLayout {
+                                                anchors.centerIn: parent
+                                                spacing: 3
+                                                width: parent.width - 12
+                                                SvgIcon {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    sourceName: displayPage.hasExternalPhysical ? "monitor" : "tablet"
+                                                    iconSize: 15
+                                                    color: secondaryMonitorFrame.selected ? Theme.accent : Theme.textSub
                                                 }
+                                                Text {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: "2 • " + displayPage.secondaryLabel
+                                                    color: Theme.text
+                                                    font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    visible: !displayPage.hasExternalPhysical
+                                                    text: RemoteDesktopService.virtualActive ? "Active" : "Standby"
+                                                    color: RemoteDesktopService.virtualActive ? Theme.accent : Theme.textMuted
+                                                    font.family: Theme.fontSans; font.pixelSize: 9
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
 
-                                                Rectangle {
-                                                    visible: !displayMonitorFrame.parent.isPortrait
-                                                    Layout.fillWidth: true; Layout.fillHeight: true
-                                                    Layout.preferredWidth: 0.85
-                                                    radius: Math.max(2, Math.min(12, CompositorService.cornerRounding * 0.4))
-                                                    color: Qt.rgba(Theme.surfaceRaised.r, Theme.surfaceRaised.g, Theme.surfaceRaised.b, (CompositorService.blurEnabled ? 0.74 : 0.95) * CompositorService.inactiveOpacity)
-                                                    border.width: 1; border.color: Theme.borderSubtle
+                                            MouseArea {
+                                                id: secMouse
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (displayPage.hasExternalPhysical) {
+                                                        root.selectDisplay(displayPage.physicalMonitors[1].name);
+                                                    } else {
+                                                        root.selectDisplay("__virtual__");
+                                                    }
                                                 }
                                             }
                                         }
@@ -3497,8 +4001,40 @@ Item {
                                 }
                             }
 
-                            SectionLabel { text: "Brightness" }
+                            // Display Target Selector Strip
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Repeater {
+                                    model: displayPage.physicalMonitors
+                                    delegate: CtrlBtn {
+                                        required property var modelData
+                                        readonly property bool isSel: !displayPage.isVirtualSelected && root.activeMonitorName === modelData.name
+                                        text: modelData.name
+                                        iconName: "monitor"
+                                        ghost: !isSel
+                                        onClicked: root.selectDisplay(modelData.name)
+                                    }
+                                }
+
+                                CtrlBtn {
+                                    text: RemoteDesktopService.virtualActive ? "Virtual Display (Active)" : "Virtual Display"
+                                    iconName: "tablet"
+                                    ghost: !displayPage.isVirtualSelected
+                                    onClicked: root.selectDisplay("__virtual__")
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            // Physical Monitor Brightness (built-in panel only)
+                            SectionLabel {
+                                text: "Brightness"
+                                visible: !displayPage.isVirtualSelected && root.activeMonitorName.indexOf("eDP") === 0
+                            }
                             SettingGroup {
+                                visible: !displayPage.isVirtualSelected && root.activeMonitorName.indexOf("eDP") === 0
                                 SettingRow {
                                     showDivider: false
                                     iconName: "monitor"
@@ -3513,13 +4049,37 @@ Item {
                                 }
                             }
 
-                            SectionLabel { text: "Scale & layout" }
+                            // External Physical Monitor Arrangement (when 2+ physical monitors are connected)
+                            SectionLabel {
+                                text: "External display"
+                                visible: !displayPage.isVirtualSelected && displayPage.hasExternalPhysical
+                            }
+                            SettingGroup {
+                                visible: !displayPage.isVirtualSelected && displayPage.hasExternalPhysical
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "layers"
+                                    title: "Display arrangement"
+                                    subtitle: "Choose how your external monitor relates to " + displayPage.primaryName
+                                    CtrlSelect {
+                                        options: ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror", "External Only"]
+                                        currentText: displayPage.arrangementLabel(CompositorService.previewMonitorMode)
+                                        onSelected: (v) => CompositorService.applyMonitorLayout(displayPage.arrangementKeyFromLabel(v))
+                                    }
+                                }
+                            }
+
+                            // Physical Monitor Scale & Layout
+                            SectionLabel {
+                                text: "Scale & layout"
+                                visible: !displayPage.isVirtualSelected
+                            }
 
                             // Pending Display Changes Action Bar (Apply / Reset)
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: root.hasPendingDisplayChanges ? 52 : 0
-                                opacity: root.hasPendingDisplayChanges ? 1.0 : 0.0
+                                Layout.preferredHeight: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 52 : 0
+                                opacity: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 1.0 : 0.0
                                 visible: Layout.preferredHeight > 0.5
                                 clip: true
 
@@ -3547,6 +4107,7 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
                                             text: "Previewing display changes — click Apply to save"
                                             color: Theme.text
                                             font.family: Theme.fontSans
@@ -3573,6 +4134,7 @@ Item {
                             }
 
                             SettingGroup {
+                                visible: !displayPage.isVirtualSelected
                                 SettingRow {
                                     showDivider: false; iconName: "monitor"; title: "Scale"; subtitle: "Change the size of text, apps, and other items"
                                     CtrlSelect { options: ["100%", "125% (Recommended)", "150%", "200%"]; currentText: root.draftDisplayScale; onSelected: (v) => { root.draftDisplayScale = v; } }
@@ -3588,6 +4150,122 @@ Item {
                                 SettingRow {
                                     iconName: "monitor"; title: "Display orientation"; subtitle: "Rotate screen layout for Wayland output"
                                     CtrlSelect { options: ["Landscape", "Portrait"]; currentText: root.draftDisplayOrient; onSelected: (v) => { root.draftDisplayOrient = v; } }
+                                }
+                            }
+
+                            // Virtual Display (Remote Desktop 2nd Screen) Settings
+                            SectionLabel {
+                                text: "Virtual Display (Remote)"
+                                visible: displayPage.isVirtualSelected
+                            }
+                            SettingGroup {
+                                visible: displayPage.isVirtualSelected
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "tablet"
+                                    title: "Virtual Display status"
+                                    subtitle: RemoteDesktopService.virtualActive
+                                        ? ("Active • " + (RemoteDesktopService.virtualMode || "Connected"))
+                                        : "Standby — created automatically as a 2nd screen when Moonlight connects"
+                                    CtrlBtn {
+                                        text: "Remote Settings"
+                                        ghost: true
+                                        onClicked: root.openPage("accessibility")
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "layers"
+                                    title: "Arrangement"
+                                    subtitle: "Position of the 2nd virtual screen relative to " + displayPage.primaryName
+                                    CtrlSelect {
+                                        options: ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror"]
+                                        currentText: displayPage.arrangementLabel(RemoteDesktopService.vdLayoutMode)
+                                        onSelected: (v) => {
+                                            RemoteDesktopService.vdLayoutMode = displayPage.arrangementKeyFromLabel(v);
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "monitor"
+                                    title: "Resolution mode"
+                                    subtitle: "Match the Moonlight client screen automatically or force a fixed size"
+                                    CtrlSelect {
+                                        options: ["Match client (Auto)", "Fixed resolution"]
+                                        currentText: RemoteDesktopService.vdResolutionMode === "fixed" ? "Fixed resolution" : "Match client (Auto)"
+                                        onSelected: (v) => {
+                                            RemoteDesktopService.vdResolutionMode = (v === "Fixed resolution") ? "fixed" : "auto";
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
+                                }
+                                // Fixed resolution & refresh rate (smoothly revealed when Fixed is selected)
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: RemoteDesktopService.vdResolutionMode === "fixed" ? 114 : 0
+                                    opacity: RemoteDesktopService.vdResolutionMode === "fixed" ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                    ColumnLayout {
+                                        anchors.left: parent.left; anchors.right: parent.right
+                                        spacing: 0
+                                        SettingRow {
+                                            iconName: "monitor"
+                                            title: "Virtual resolution"
+                                            subtitle: "Fixed output dimensions for the virtual screen"
+                                            CtrlSelect {
+                                                options: ["2560 × 1440", "1920 × 1200", "1920 × 1080", "1600 × 900", "1280 × 720"]
+                                                currentText: RemoteDesktopService.vdResolution.replace("x", " × ")
+                                                onSelected: (v) => {
+                                                    RemoteDesktopService.vdResolution = v.replace(" × ", "x");
+                                                    RemoteDesktopService.applyConfig(false);
+                                                }
+                                            }
+                                        }
+                                        SettingRow {
+                                            iconName: "activity"
+                                            title: "Virtual refresh rate"
+                                            subtitle: "Target frame rate for the virtual output"
+                                            CtrlSelect {
+                                                options: ["60 Hz", "90 Hz", "120 Hz"]
+                                                currentText: RemoteDesktopService.vdRefreshRate + " Hz"
+                                                onSelected: (v) => {
+                                                    RemoteDesktopService.vdRefreshRate = parseInt(v, 10) || 60;
+                                                    RemoteDesktopService.applyConfig(false);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "maximize"
+                                    title: "Scale"
+                                    subtitle: "UI and text scaling on the virtual screen"
+                                    CtrlSelect {
+                                        options: ["100%", "125%", "150%", "200%"]
+                                        currentText: displayPage.virtualScaleLabel(RemoteDesktopService.vdScale)
+                                        onSelected: (v) => {
+                                            const n = parseFloat(v);
+                                            RemoteDesktopService.vdScale = isNaN(n) ? 1.0 : (n / 100.0);
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "refresh"
+                                    title: "Orientation"
+                                    subtitle: "Rotate virtual screen for landscape or portrait clients"
+                                    CtrlSelect {
+                                        options: ["Landscape", "Portrait"]
+                                        currentText: RemoteDesktopService.vdOrientation === "portrait" ? "Portrait" : "Landscape"
+                                        onSelected: (v) => {
+                                            RemoteDesktopService.vdOrientation = (v === "Portrait") ? "portrait" : "landscape";
+                                            RemoteDesktopService.applyConfig(false);
+                                        }
+                                    }
                                 }
                             }
                         }

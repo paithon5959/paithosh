@@ -165,6 +165,9 @@ ShellRoot {
                     if (obj.mouseEmu && typeof obj.mouseEmu === "object") {
                         MouseEmuService.importConfig(obj.mouseEmu);
                     }
+                    if (obj.remoteDesktop && typeof obj.remoteDesktop === "object") {
+                        RemoteDesktopService.importConfig(obj.remoteDesktop);
+                    }
                     if (typeof obj.recordSaveDir === "string") {
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
@@ -1440,6 +1443,7 @@ ShellRoot {
                 fcitxIndicatorEnabled: fcitxIndicatorEnabled,
                 macroClipboardEnabled: macroClipboardEnabled,
                 mouseEmu: MouseEmuService.exportConfig(),
+                remoteDesktop: RemoteDesktopService.exportConfig(),
                 islandCornerRadius: islandCornerRadius,
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
@@ -2539,6 +2543,13 @@ ShellRoot {
 
     Connections {
         target: MouseEmuService
+        function onConfigChanged() {
+            if (!stateObj._applyingExternalState) stateObj.saveSettings();
+        }
+    }
+
+    Connections {
+        target: RemoteDesktopService
         function onConfigChanged() {
             if (!stateObj._applyingExternalState) stateObj.saveSettings();
         }
