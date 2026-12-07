@@ -5,10 +5,10 @@ import QtQuick
 import ".."
 import "common"
 
-PanelWindow {
+Scope {
     id: root
-    reloadableId: "paithoshBackground"
 
+    property bool visible: true
     readonly property string wallpaperDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh/wallpapers"
     readonly property string defaultWallpaperAsset: Quickshell.shellDir + "/assets/wallpapers/default.png"
     readonly property int maxWallpapers: 16
@@ -26,6 +26,8 @@ PanelWindow {
     property string currentWallpaperPath: ""
     property int _pendingIndex: -1
     property string _pendingPath: ""
+    property url imgASource: ""
+    property url imgBSource: ""
     property bool usingA: true
     property bool importing: false
     property bool liveWallpaperEnabled: false
@@ -50,7 +52,7 @@ PanelWindow {
         if (initLocal !== "") {
             // Soft reload: wallpaper is already cached & ready, start from opaque veil and reveal smoothly
             currentWallpaperPath = initLocal;
-            if (!isVideoPath(initLocal)) imgA.source = _toUrl(initLocal);
+            if (!isVideoPath(initLocal)) imgASource = _toUrl(initLocal);
             usingA = true;
             _bootRevealed = true;
             if (initialVeilOpacity > 0.001) {
@@ -78,18 +80,6 @@ PanelWindow {
         repeat: false
         onTriggered: root._bootRevealed = true
     }
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.layer: WlrLayer.Background
-    WlrLayershell.namespace: "paithosh-background"
-    exclusionMode: ExclusionMode.Ignore
-    color: Theme.surfaceBg
 
     function _toUrl(path) {
         if (!path || path === "") return "";
@@ -165,8 +155,8 @@ PanelWindow {
         } else {
             _pendingPath = local;
             currentWallpaperPath = local;
-            if (imgA.source.toString() === "" && imgB.source.toString() === "") {
-                imgA.source = url;
+            if (imgASource.toString() === "" && imgBSource.toString() === "") {
+                imgASource = url;
                 usingA = true;
             }
         }
@@ -221,16 +211,13 @@ PanelWindow {
         const local = _toLocalPath(url);
         currentWallpaperPath = local;
         if (isVideoPath(local)) return;
-        const activeUrl = usingA ? imgA.source.toString() : imgB.source.toString();
+        const activeUrl = usingA ? imgASource.toString() : imgBSource.toString();
         if (activeUrl === url) return;
-        const startScale = effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0;
         if (usingA) {
-            imgB.source = url;
-            imgB.scale = startScale;
+            imgBSource = url;
             usingA = false;
         } else {
-            imgA.source = url;
-            imgA.scale = startScale;
+            imgASource = url;
             usingA = true;
         }
     }
@@ -294,8 +281,8 @@ PanelWindow {
                         } else {
                             root.currentIndex = 0;
                             root.currentWallpaperPath = root._toLocalPath(targetUrl);
-                            if (imgA.source.toString() === "" && imgB.source.toString() === "") {
-                                imgA.source = targetUrl;
+                            if (root.imgASource.toString() === "" && root.imgBSource.toString() === "") {
+                                root.imgASource = targetUrl;
                             } else {
                                 root.setWallpaper(targetUrl);
                             }
@@ -308,8 +295,8 @@ PanelWindow {
                     }
                     root.currentIndex = cl;
                     root.currentWallpaperPath = root._toLocalPath(list[cl]);
-                    if (imgA.source.toString() === "" && imgB.source.toString() === "") {
-                        imgA.source = list[cl];
+                    if (root.imgASource.toString() === "" && root.imgBSource.toString() === "") {
+                        root.imgASource = list[cl];
                     } else {
                         root.setWallpaper(list[cl]);
                     }
@@ -317,173 +304,198 @@ PanelWindow {
                     root.currentIndex = 0;
                     root._pendingIndex = -1;
                     root._pendingPath = "";
-                    if (imgA.source.toString() === "" && imgB.source.toString() === "") {
+                    if (root.imgASource.toString() === "" && root.imgBSource.toString() === "") {
                         root.currentWallpaperPath = root.defaultWallpaperAsset;
-                        imgA.source = root._toUrl(root.defaultWallpaperAsset);
+                        root.imgASource = root._toUrl(root.defaultWallpaperAsset);
                     }
                 }
             }
         }
     }
 
-    // Theme-colored background layer (always beneath wallpaperStage; becomes the active desktop backdrop when wallpapers are disabled)
-    Rectangle {
-        id: themeBackdrop
-        anchors.fill: parent
-        color: Theme.surfaceBg
+    Variants {
+        reloadableId: "paithoshBackgroundVariants"
+        model: root.visible ? Quickshell.screens : []
 
-        ThemeGradientFill {
-            anchors.fill: parent
-            enabled: Theme.surfaceGradientEnabled
-            color1: Theme.surfaceBg
-            colorMid: Theme.surfaceBgMid
-            color2: Theme.surfaceBg2
-            angle: Theme.gradientAngle
-        }
-    }
+        PanelWindow {
+            id: bgWin
+            required property var modelData
+            screen: modelData
 
-    Item {
-        id: wallpaperStage
-        anchors.fill: parent
-        opacity: (root._bootRevealed && !Theme.wallpapersDisabled) ? 1.0 : 0.0
-        visible: opacity > 0.002
-        scale: (Theme.wallpapersDisabled && root.effectiveTransitionMode === "crossfade-scale")
-            ? 1.03
-            : (Theme.reduceMotion ? 1.0 : root.effectiveStageScale)
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.effectiveTransitionMode === "instant"
-                    ? 0
-                    : (Theme.reduceMotion ? 120 : (Theme.wallpapersDisabled ? root.exitFadeMs : root.enterFadeMs))
-                easing.type: Easing.OutCubic
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
             }
-        }
-        Behavior on scale {
-            enabled: !Theme.reduceMotion
-            NumberAnimation {
-                duration: root.effectiveTransitionMode === "instant"
-                    ? 0
-                    : ((Theme.wallpapersDisabled || root.targetVeilOpacity > 0.01) ? root.exitFadeMs : root.enterFadeMs)
-                easing.type: (Theme.wallpapersDisabled || root.targetVeilOpacity > 0.01) ? Easing.InOutCubic : Easing.OutCubic
-            }
-        }
 
-        Image {
-            id: imgA
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            smooth: true
-            sourceSize.width: Theme.reduceMotion ? Math.max(1, root.width) : 0
-            sourceSize.height: Theme.reduceMotion ? Math.max(1, root.height) : 0
-            opacity: root.usingA ? 1.0 : 0.0
-            scale: root.usingA ? 1.0 : (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0)
-            onStatusChanged: {
-                if (status === Image.Ready && !root._bootRevealed) {
-                    bootFallbackTimer.stop();
-                    root._bootRevealed = true;
+            WlrLayershell.layer: WlrLayer.Background
+            WlrLayershell.namespace: "paithosh-background"
+            exclusionMode: ExclusionMode.Ignore
+            color: Theme.surfaceBg
+
+            // Theme-colored background layer (always beneath wallpaperStage; becomes the active desktop backdrop when wallpapers are disabled)
+            Rectangle {
+                id: themeBackdrop
+                anchors.fill: parent
+                color: Theme.surfaceBg
+
+                ThemeGradientFill {
+                    anchors.fill: parent
+                    enabled: Theme.surfaceGradientEnabled
+                    color1: Theme.surfaceBg
+                    colorMid: Theme.surfaceBgMid
+                    color2: Theme.surfaceBg2
+                    angle: Theme.gradientAngle
                 }
             }
 
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
-                    easing.type: Easing.OutCubic
+            Item {
+                id: wallpaperStage
+                anchors.fill: parent
+                opacity: (root._bootRevealed && !Theme.wallpapersDisabled) ? 1.0 : 0.0
+                visible: opacity > 0.002
+                scale: (Theme.wallpapersDisabled && root.effectiveTransitionMode === "crossfade-scale")
+                    ? 1.03
+                    : (Theme.reduceMotion ? 1.0 : root.effectiveStageScale)
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: root.effectiveTransitionMode === "instant"
+                            ? 0
+                            : (Theme.reduceMotion ? 120 : (Theme.wallpapersDisabled ? root.exitFadeMs : root.enterFadeMs))
+                        easing.type: Easing.OutCubic
+                    }
+                }
+                Behavior on scale {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: root.effectiveTransitionMode === "instant"
+                            ? 0
+                            : ((Theme.wallpapersDisabled || root.targetVeilOpacity > 0.01) ? root.exitFadeMs : root.enterFadeMs)
+                        easing.type: (Theme.wallpapersDisabled || root.targetVeilOpacity > 0.01) ? Easing.InOutCubic : Easing.OutCubic
+                    }
+                }
+
+                Image {
+                    id: imgA
+                    anchors.fill: parent
+                    source: root.imgASource
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    sourceSize.width: Theme.reduceMotion ? Math.max(1, bgWin.width) : 0
+                    sourceSize.height: Theme.reduceMotion ? Math.max(1, bgWin.height) : 0
+                    opacity: root.usingA ? 1.0 : 0.0
+                    scale: root.usingA ? 1.0 : (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0)
+                    onStatusChanged: {
+                        if (status === Image.Ready && !root._bootRevealed) {
+                            bootFallbackTimer.stop();
+                            root._bootRevealed = true;
+                        }
+                    }
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on scale {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation {
+                            duration: root.effectiveTransitionMode === "instant" ? 0 : Theme.smoothMs * 1.8
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
+
+                Image {
+                    id: imgB
+                    anchors.fill: parent
+                    source: root.imgBSource
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    sourceSize.width: Theme.reduceMotion ? Math.max(1, bgWin.width) : 0
+                    sourceSize.height: Theme.reduceMotion ? Math.max(1, bgWin.height) : 0
+                    opacity: root.usingA ? 0.0 : 1.0
+                    scale: root.usingA ? (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0) : 1.0
+                    onStatusChanged: {
+                        if (status === Image.Ready && !root._bootRevealed) {
+                            bootFallbackTimer.stop();
+                            root._bootRevealed = true;
+                        }
+                    }
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on scale {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation {
+                            duration: root.effectiveTransitionMode === "instant" ? 0 : Theme.smoothMs * 1.8
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
+
+                AnimatedImage {
+                    id: liveGifImg
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    cache: false
+                    source: (root.effectiveLiveWallpaper && root.isCurrentGif) ? root._toUrl(root.currentWallpaperPath) : ""
+                    playing: root.effectiveLiveWallpaper && root.isCurrentGif && !root.liveWallpaperPaused
+                    opacity: (root.effectiveLiveWallpaper && root.isCurrentGif && status === AnimatedImage.Ready) ? 1.0 : 0.0
+                    visible: opacity > 0.002
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
+
+                Loader {
+                    id: liveVideoLoader
+                    anchors.fill: parent
+                    active: root.effectiveLiveWallpaper && root.isCurrentVideo && root.currentWallpaperPath !== ""
+                    source: active ? "LiveWallpaperVideo.qml" : ""
+                    onLoaded: {
+                        if (!item) return;
+                        item.source = Qt.binding(function() { return root._toUrl(root.currentWallpaperPath); });
+                        item.playing = Qt.binding(function() { return root.effectiveLiveWallpaper && !root.liveWallpaperPaused; });
+                        if (!root._bootRevealed) {
+                            bootFallbackTimer.stop();
+                            root._bootRevealed = true;
+                        }
+                    }
                 }
             }
-            Behavior on scale {
-                enabled: !Theme.reduceMotion
-                NumberAnimation {
-                    duration: root.effectiveTransitionMode === "instant" ? 0 : Theme.smoothMs * 1.8
-                    easing.type: Easing.OutCubic
+
+            // Cohesive OLED fade veil for Reload & Logout/Reboot/Shutdown lifecycle transitions
+            Rectangle {
+                id: transitionVeil
+                anchors.fill: parent
+                color: Theme.pillBg
+                opacity: root.effectiveVeilOpacity
+                visible: opacity > 0.002
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: root.effectiveVeilOpacity > transitionVeil.opacity
+                            ? root.exitFadeMs
+                            : root.enterFadeMs
+                        easing.type: root.effectiveVeilOpacity > transitionVeil.opacity ? Easing.InOutCubic : Easing.OutCubic
+                    }
                 }
-            }
-        }
-
-        Image {
-            id: imgB
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            smooth: true
-            sourceSize.width: Theme.reduceMotion ? Math.max(1, root.width) : 0
-            sourceSize.height: Theme.reduceMotion ? Math.max(1, root.height) : 0
-            opacity: root.usingA ? 0.0 : 1.0
-            scale: root.usingA ? (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0) : 1.0
-            onStatusChanged: {
-                if (status === Image.Ready && !root._bootRevealed) {
-                    bootFallbackTimer.stop();
-                    root._bootRevealed = true;
-                }
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
-                    easing.type: Easing.OutCubic
-                }
-            }
-            Behavior on scale {
-                enabled: !Theme.reduceMotion
-                NumberAnimation {
-                    duration: root.effectiveTransitionMode === "instant" ? 0 : Theme.smoothMs * 1.8
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
-
-        AnimatedImage {
-            id: liveGifImg
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            smooth: true
-            cache: false
-            source: (root.effectiveLiveWallpaper && root.isCurrentGif) ? root._toUrl(root.currentWallpaperPath) : ""
-            playing: root.effectiveLiveWallpaper && root.isCurrentGif && !root.liveWallpaperPaused
-            opacity: (root.effectiveLiveWallpaper && root.isCurrentGif && status === AnimatedImage.Ready) ? 1.0 : 0.0
-            visible: opacity > 0.002
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.effectiveTransitionMode === "instant" ? 0 : (Theme.reduceMotion ? 120 : Theme.smoothMs * 1.5)
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
-
-        Loader {
-            id: liveVideoLoader
-            anchors.fill: parent
-            active: root.effectiveLiveWallpaper && root.isCurrentVideo && root.currentWallpaperPath !== ""
-            source: active ? "LiveWallpaperVideo.qml" : ""
-            onLoaded: {
-                if (!item) return;
-                item.source = Qt.binding(function() { return root._toUrl(root.currentWallpaperPath); });
-                item.playing = Qt.binding(function() { return root.effectiveLiveWallpaper && !root.liveWallpaperPaused; });
-                if (!root._bootRevealed) {
-                    bootFallbackTimer.stop();
-                    root._bootRevealed = true;
-                }
-            }
-        }
-    }
-
-    // Cohesive OLED fade veil for Reload & Logout/Reboot/Shutdown lifecycle transitions
-    Rectangle {
-        id: transitionVeil
-        anchors.fill: parent
-        color: Theme.pillBg
-        opacity: root.effectiveVeilOpacity
-        visible: opacity > 0.002
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.effectiveVeilOpacity > transitionVeil.opacity
-                    ? root.exitFadeMs
-                    : root.enterFadeMs
-                easing.type: root.effectiveVeilOpacity > transitionVeil.opacity ? Easing.InOutCubic : Easing.OutCubic
             }
         }
     }
