@@ -153,11 +153,13 @@ PanelWindow {
     }
     readonly property bool hasAlert: alertMode > 0 && !isAppExpandedOnScreen
     readonly property bool hasMacro: ClipboardService.macroActive && !isAppExpandedOnScreen
+    readonly property bool hasModSplit: ModuleApi.hasSplitPill && !isAppExpandedOnScreen
 
     // Balanced auto-placement around mainPill: prefer right side first; balance left & right counts
     property string mediaSide: "right"
     property string alertSide: "right"
     property string macroSide: "right"
+    property string modSplitSide: "right"
 
     function _pickBalancedSide(excludeSlot) {
         let leftCount = 0;
@@ -171,6 +173,9 @@ PanelWindow {
         if (excludeSlot !== "macro" && macroSlotWrap.bgVisible) {
             if (macroSide === "left") leftCount++; else rightCount++;
         }
+        if (excludeSlot !== "modSplit" && modSplitSlotWrap.bgVisible) {
+            if (modSplitSide === "left") leftCount++; else rightCount++;
+        }
         return (rightCount > leftCount) ? "left" : "right";
     }
 
@@ -182,6 +187,9 @@ PanelWindow {
     }
     onHasMacroChanged: {
         if (hasMacro) macroSide = _pickBalancedSide("macro");
+    }
+    onHasModSplitChanged: {
+        if (hasModSplit) modSplitSide = _pickBalancedSide("modSplit");
     }
 
     readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus
@@ -654,6 +662,26 @@ PanelWindow {
                     cornerRadius: macroBg.radius
                 }
             }
+
+            Rectangle {
+                id: modSplitBg
+                x: Theme.shaderPad + modSplitSlotWrap.x + modSplitSlotWrap.bgX
+                y: Theme.shaderPad + modSplitSlotWrap.y + (Theme.islandHeight - height) / 2
+                width: modSplitSlotWrap.bgWidth
+                height: Theme.islandHeight
+                radius: Theme.islandRadius
+                color: Theme.pillBg
+                opacity: modSplitSlotWrap.bgOpacity
+                visible: modSplitSlotWrap.bgVisible && width > 1 && opacity > 0.01
+                ThemeGradientFill {
+                    anchors.fill: parent
+                    enabled: Theme.shellGradientEnabled && !gooSource.layer.enabled
+                    color1: Theme.pillBg
+                    colorMid: Theme.pillBgMid
+                    color2: Theme.pillBg2
+                    cornerRadius: modSplitBg.radius
+                }
+            }
         }
 
         // Perimeter Progress Ring (runs clockwise around mainPill for KDE Connect transfers & Package updates)
@@ -766,9 +794,11 @@ PanelWindow {
             readonly property real leftWidth: (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0)
                 + (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0)
                 + (macroSlotWrap.side === "left" ? macroSlotWrap.width : 0)
+                + (modSplitSlotWrap.side === "left" ? modSplitSlotWrap.width : 0)
             readonly property real rightWidth: (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0)
                 + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0)
                 + (macroSlotWrap.side === "right" ? macroSlotWrap.width : 0)
+                + (modSplitSlotWrap.side === "right" ? modSplitSlotWrap.width : 0)
             width: leftWidth + mainPill.width + rightWidth
             height: mainPill.height
 
@@ -2336,6 +2366,122 @@ PanelWindow {
                                 ClipboardService.toggleMacro();
                             } else if (ClipboardService.macroPhase === "ready") {
                                 ClipboardService.cancelMacro(false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Liquid Split Pill 4: Generic Internal Module Split Pill (populated via ModuleApi.setSplitPill)
+            LiquidSplitSlot {
+                id: modSplitSlotWrap
+                z: 0
+                readonly property var st: ModuleApi.activeSplitPill
+                readonly property string stTone: st ? String(st.tone || "accent") : "accent"
+                readonly property color stTint: stTone === "warn" ? Theme.warn : (stTone === "danger" ? Theme.dangerText : (stTone === "ok" ? Theme.ok : Theme.accent))
+                side: root.modSplitSide
+                x: side === "left"
+                    ? (contentRow.leftWidth - width - (mediaSlotWrap.side === "left" ? mediaSlotWrap.width : 0) - (alertSlotWrap.side === "left" ? alertSlotWrap.width : 0) - (macroSlotWrap.side === "left" ? macroSlotWrap.width : 0))
+                    : (mainPill.x + mainPill.width + (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0) + (alertSlotWrap.side === "right" ? alertSlotWrap.width : 0) + (macroSlotWrap.side === "right" ? macroSlotWrap.width : 0))
+                y: root.isBottom ? (contentRow.height - height) : 0
+                open: root.hasModSplit
+                gooeyActive: gooSource.layer.enabled
+                targetWidth: Math.min(230, Math.max(108, Math.ceil(modSplitRow.implicitWidth) + 28))
+                fallbackBorderColor: Qt.rgba(stTint.r, stTint.g, stTint.b, 0.42)
+
+                Item {
+                    id: modSplitWrap
+                    anchors.fill: parent
+                    clip: true
+
+                    Row {
+                        id: modSplitRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Item {
+                            id: modSplitLabelBtn
+                            width: modSplitLabelRow.implicitWidth + 8
+                            height: 30
+                            anchors.verticalCenter: parent.verticalCenter
+                            scale: modSplitLabelMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on scale {
+                                NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 15
+                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, modSplitLabelMouse.containsMouse ? 0.08 : 0.0)
+                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            }
+
+                            Row {
+                                id: modSplitLabelRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                SvgIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    sourceName: (modSplitSlotWrap.st && modSplitSlotWrap.st.icon) ? modSplitSlotWrap.st.icon : "layers"
+                                    iconSize: 15
+                                    color: modSplitSlotWrap.stTint
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, 128)
+                                    text: modSplitSlotWrap.st ? (modSplitSlotWrap.st.text || "") : ""
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: modSplitLabelMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.hovered = true
+                                onExited: root.hovered = false
+                                onClicked: ModuleApi.triggerActiveSplitPillClick()
+                            }
+                        }
+
+                        Rectangle {
+                            id: modSplitActionBtn
+                            visible: modSplitSlotWrap.st !== null && String(modSplitSlotWrap.st.actionIcon || "") !== ""
+                            width: 26
+                            height: 26
+                            radius: 13
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: modSplitActionMouse.containsMouse
+                                ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22)
+                                : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                            scale: modSplitActionMouse.pressed ? 0.90 : 1.0
+
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: (modSplitSlotWrap.st && modSplitSlotWrap.st.actionIcon) ? modSplitSlotWrap.st.actionIcon : "close"
+                                iconSize: 12
+                                color: modSplitActionMouse.containsMouse ? Theme.dangerText : Theme.textSub
+                            }
+
+                            MouseArea {
+                                id: modSplitActionMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.hovered = true
+                                onExited: root.hovered = false
+                                onClicked: ModuleApi.triggerActiveSplitPillAction()
                             }
                         }
                     }

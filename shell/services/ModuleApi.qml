@@ -130,6 +130,82 @@ Singleton {
     }
 
     // ------------------------------------------------------------------
+    // Channel 1b: Dynamic Island Horizontal Split Pill
+    // ------------------------------------------------------------------
+    property var _splitPills: ({})
+    property int splitPillRevision: 0
+
+    readonly property var activeSplitPill: {
+        void splitPillRevision;
+        const keys = Object.keys(_splitPills);
+        let best = null;
+        for (let i = 0; i < keys.length; ++i) {
+            const st = _splitPills[keys[i]];
+            if (!st || !st.text) continue;
+            if (!best || (st.updatedAt || 0) >= (best.updatedAt || 0)) {
+                best = st;
+            }
+        }
+        return best;
+    }
+    readonly property bool hasSplitPill: activeSplitPill !== null
+
+    function setSplitPill(moduleId, opts) {
+        const id = String(moduleId || "").trim();
+        if (id === "") return;
+        const cfg = (opts && typeof opts === "object") ? opts : {};
+        const text = String(cfg.text || "").trim();
+        if (text === "") {
+            clearSplitPill(id);
+            return;
+        }
+        const next = Object.assign({}, _splitPills);
+        next[id] = {
+            moduleId: id,
+            icon: String(cfg.icon || "layers"),
+            text: text,
+            tone: String(cfg.tone || "accent"),
+            actionIcon: String(cfg.actionIcon || ""),
+            onClick: typeof cfg.onClick === "function" ? cfg.onClick : null,
+            onActionClick: typeof cfg.onActionClick === "function" ? cfg.onActionClick : null,
+            updatedAt: Date.now()
+        };
+        _splitPills = next;
+        splitPillRevision += 1;
+    }
+
+    function clearSplitPill(moduleId) {
+        const id = String(moduleId || "").trim();
+        if (id === "" || !_splitPills[id]) return;
+        const next = Object.assign({}, _splitPills);
+        delete next[id];
+        _splitPills = next;
+        splitPillRevision += 1;
+    }
+
+    function triggerActiveSplitPillClick() {
+        const st = activeSplitPill;
+        if (st && typeof st.onClick === "function") {
+            try {
+                st.onClick();
+            } catch (e) {
+                console.warn("[ModuleApi] splitPill onClick error:", e);
+            }
+        }
+    }
+
+    function triggerActiveSplitPillAction() {
+        const st = activeSplitPill;
+        if (st && typeof st.onActionClick === "function") {
+            try {
+                st.onActionClick();
+            } catch (e) {
+                console.warn("[ModuleApi] splitPill onActionClick error:", e);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Channel 2: Generic Media Provider Hook
     // ------------------------------------------------------------------
     property var _mediaProviders: ({})
@@ -287,10 +363,17 @@ Singleton {
         return false;
     }
 
+    readonly property string shellDir: Quickshell.shellDir
+
+    function listDesktopApps() {
+        return AppService.allApps("All", false);
+    }
+
     function cleanupModule(moduleId) {
         const id = String(moduleId || "").trim();
         if (id === "") return;
         clearStatus(id);
+        clearSplitPill(id);
         unregisterMediaProvider(id);
         offAll(id);
     }

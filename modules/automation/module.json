@@ -1,0 +1,22 @@
+{
+  "id": "automation",
+  "name": "Automation",
+  "version": "1.0.0",
+  "description": "Launch and isolate workspace application presets with one shortcut, then restore your original windows.",
+  "category": "Productivity",
+  "icon": "bolt",
+  "keywords": "automation preset workspace workflow launch layout windows hyprland",
+  "entryView": "AutomationView.qml",
+  "entryService": "AutomationService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [],
+  "configFiles": [
+    "appconfig/automation/presets.json",
+    "appconfig/automation/session.json"
+  ]
+}

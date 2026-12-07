@@ -3076,6 +3076,10 @@ ShellRoot {
         function sessionAction(action: string): void {
             stateObj.requestSessionAction(action, false);
         }
+
+        function moduleEmit(eventName: string, payload: string): void {
+            ModuleApi.emit(eventName, payload);
+        }
     }
 
     IpcHandler {
