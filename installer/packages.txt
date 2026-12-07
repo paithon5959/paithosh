@@ -41,6 +41,7 @@ git
 rust                  # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf               # Bat buoc cho Rust native builds (pkg-config)
+sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland] Screenshot, clipboard, quay man hinh, XDG Portal
 grim
@@ -128,6 +129,7 @@ git
 cargo                 # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf-pkg-config    # Bat buoc cho Rust native builds (pkg-config)
+sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland]
 grim
@@ -215,6 +217,7 @@ git
 cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)
 build-essential       # Bat buoc lam C linker (cc) cho Rust build
 pkg-config            # Bat buoc cho Rust native builds (pkg-config)
+sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland]
 grim

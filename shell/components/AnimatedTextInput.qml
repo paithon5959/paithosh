@@ -23,6 +23,7 @@ TextInput {
     color: (Theme.reduceMotion || preeditText.length > 0) ? textColor : "transparent"
     selectedTextColor: Theme.reduceMotion ? Theme.accentFg : "transparent"
     selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.32)
+    verticalAlignment: TextInput.AlignVCenter
     cursorDelegate: Item { width: 0; height: 0; visible: false }
 
     ListModel {
@@ -98,6 +99,7 @@ TextInput {
                 const _t = root.text;
                 const _c = root.cursorPosition;
                 const _w = root.width;
+                const _h = root.height;
                 const _i = index;
                 return root.positionToRectangle(_i);
             }

@@ -16,6 +16,7 @@ Singleton {
     property string hostIp: "127.0.0.1"
     property int webUiPort: 47990
     property var pairedClients: []
+    property var pendingPairings: []
 
     property bool busy: false
     property bool pairBusy: false
@@ -146,8 +147,12 @@ Singleton {
         pairBusy = true;
         pairError = "";
         pairMessage = "";
-        const devName = String(name || "").trim() || "Moonlight";
-        pairProc.command = BackendService.cmd("remote-desktop", ["pair", "--pin", cleanPin, "--name", devName]);
+        const devName = String(name || "").trim();
+        const args = ["pair", "--pin", cleanPin];
+        if (devName !== "") {
+            args.push("--name", devName);
+        }
+        pairProc.command = BackendService.cmd("remote-desktop", args);
         pairProc.running = true;
     }
 
@@ -211,7 +216,7 @@ Singleton {
 
     Timer {
         id: pollTimer
-        interval: 5000
+        interval: (root.settingsPageOpen && root.running) ? 2000 : 5000
         repeat: true
         running: BackendService.ready && (root.running || root.settingsPageOpen)
         onTriggered: root.refreshStatus()
@@ -232,6 +237,7 @@ Singleton {
                     if (d.hostIp) root.hostIp = String(d.hostIp);
                     if (typeof d.webUiPort === "number") root.webUiPort = d.webUiPort;
                     root.pairedClients = Array.isArray(d.pairedClients) ? d.pairedClients : [];
+                    root.pendingPairings = Array.isArray(d.pendingPairings) ? d.pendingPairings : [];
                     root._maybeAutoStart();
                 } catch (e) {}
             }

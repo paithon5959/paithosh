@@ -72,6 +72,13 @@ struct PairedClient {
     name: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingPairing {
+    id: String,
+    name: String,
+    address: String,
+}
+
 fn paithosh_config_dir() -> PathBuf {
     util::config_home().join("paithosh")
 }
@@ -488,6 +495,34 @@ fn fetch_clients(port: u16, creds: &LocalCreds) -> Result<Vec<PairedClient>, Str
     Ok(list)
 }
 
+fn fetch_pending_pairings(port: u16, creds: &LocalCreds) -> Result<Vec<PendingPairing>, String> {
+    let val = api_call(port, creds, "GET", "/api/pin", None)?;
+    let mut list = Vec::new();
+    if let Some(arr) = val.get("pairings").and_then(|v| v.as_array()) {
+        for item in arr {
+            let id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let address = item
+                .get("address")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !id.is_empty() {
+                list.push(PendingPairing { id, name, address });
+            }
+        }
+    }
+    Ok(list)
+}
+
 pub fn validate_pin(pin: &str) -> Result<(), String> {
     if pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()) {
         Ok(())
@@ -551,12 +586,16 @@ fn cmd_status() -> i32 {
 
     let mut api_ready = false;
     let mut paired_clients = Vec::new();
+    let mut pending_pairings = Vec::new();
     if running
         && let Ok(creds) = ensure_creds(sunshine_bin.as_deref())
         && let Ok(clients) = fetch_clients(cfg.port, &creds)
     {
         api_ready = true;
         paired_clients = clients;
+        if let Ok(pending) = fetch_pending_pairings(cfg.port, &creds) {
+            pending_pairings = pending;
+        }
     }
 
     let out = json!({
@@ -571,6 +610,7 @@ fn cmd_status() -> i32 {
         "port": cfg.port,
         "webUiPort": cfg.port.saturating_add(1),
         "pairedClients": paired_clients,
+        "pendingPairings": pending_pairings,
         "config": cfg,
     });
     println!("{out}");
@@ -768,7 +808,8 @@ fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
 
 fn cmd_pair(args: &[String]) -> i32 {
     let pin = parse_flag_value(args, "--pin").unwrap_or_default();
-    let name = parse_flag_value(args, "--name").unwrap_or_else(|| "Moonlight".to_string());
+    let custom_name = parse_flag_value(args, "--name").unwrap_or_default();
+    let mut pairing_id = parse_flag_value(args, "--pairing-id").unwrap_or_default();
     if let Err(e) = validate_pin(&pin) {
         println!("{}", json!({ "ok": false, "error": e }));
         return 2;
@@ -782,7 +823,49 @@ fn cmd_pair(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let payload = json!({ "pin": pin, "name": name.trim() });
+
+    let mut fallback_name = String::new();
+    if pairing_id.trim().is_empty() {
+        match fetch_pending_pairings(cfg.port, &creds) {
+            Ok(pending) if !pending.is_empty() => {
+                let latest = &pending[pending.len() - 1];
+                pairing_id = latest.id.clone();
+                if !latest.name.trim().is_empty() {
+                    fallback_name = latest.name.trim().to_string();
+                } else if !latest.address.trim().is_empty() {
+                    fallback_name = format!("Moonlight ({})", latest.address.trim());
+                }
+            }
+            Ok(_) => {
+                println!(
+                    "{}",
+                    json!({
+                        "ok": false,
+                        "error": "No device waiting to pair — tap this PC in Moonlight first to get a PIN"
+                    })
+                );
+                return 1;
+            }
+            Err(e) => {
+                println!("{}", json!({ "ok": false, "error": e }));
+                return 1;
+            }
+        }
+    }
+
+    let resolved_name = if !custom_name.trim().is_empty() {
+        custom_name.trim().to_string()
+    } else if !fallback_name.is_empty() {
+        fallback_name
+    } else {
+        "Moonlight Device".to_string()
+    };
+
+    let payload = json!({
+        "pairing_id": pairing_id.trim(),
+        "pin": pin,
+        "name": resolved_name
+    });
     match api_call(cfg.port, &creds, "POST", "/api/pin", Some(&payload)) {
         Ok(resp) => {
             let status_ok = resp
@@ -790,13 +873,13 @@ fn cmd_pair(args: &[String]) -> i32 {
                 .map(|v| v == true || v == "true")
                 .unwrap_or(true);
             if status_ok {
-                println!("{}", json!({ "ok": true }));
+                println!("{}", json!({ "ok": true, "name": resolved_name }));
                 0
             } else {
                 let msg = resp
                     .get("error")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("Pairing rejected by Sunshine");
+                    .unwrap_or("PIN did not match or pairing request expired");
                 println!("{}", json!({ "ok": false, "error": msg }));
                 1
             }
@@ -928,6 +1011,16 @@ fn cmd_prep_connect() -> i32 {
         .args(["keyword", "monitor", &rule])
         .output();
 
+    let mode_label = if cfg.vd_resolution_mode == "fixed" {
+        format!("{} @ {}Hz", cfg.vd_resolution.replace('x', " × "), cfg.vd_refresh_rate)
+    } else {
+        format!("{client_w} × {client_h} @ {client_fps}Hz")
+    };
+    notify_island(
+        "Client Connected",
+        &format!("{mode_label} • Virtual display active"),
+    );
+
     // Kill stale inhibitor if any, then start fresh idle/sleep inhibitor
     kill_inhibit_pid();
     if let Some(inhibit_bin) = util::which("systemd-inhibit") {
@@ -987,8 +1080,54 @@ fn cleanup_virtual_and_inhibit(lock_if_configured: bool) {
     }
 }
 
+fn notify_island(title: &str, body: &str) {
+    let mut tried_repo = false;
+    if let Some(root) = util::resolve_repo_root() {
+        let shell_dir = root.join("shell");
+        if shell_dir.is_dir() {
+            tried_repo = true;
+            let ok = Command::new("qs")
+                .args([
+                    "ipc",
+                    "-p",
+                    &shell_dir.to_string_lossy(),
+                    "call",
+                    "paithosh",
+                    "triggerNotif",
+                    "Remote Desktop",
+                    title,
+                    body,
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok {
+                return;
+            }
+        }
+    }
+    if !tried_repo {
+        let _ = Command::new("qs")
+            .args([
+                "ipc",
+                "call",
+                "paithosh",
+                "triggerNotif",
+                "Remote Desktop",
+                title,
+                body,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 fn cmd_prep_disconnect() -> i32 {
     cleanup_virtual_and_inhibit(true);
+    notify_island("Client Disconnected", "Virtual display removed");
     0
 }
 

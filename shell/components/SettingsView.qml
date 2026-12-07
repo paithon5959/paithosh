@@ -3442,12 +3442,39 @@ Item {
                                         anchors.margins: 12
                                         spacing: 10
 
+                                        // Clear pairing guidance or live incoming Moonlight request
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            readonly property bool hasPending: RemoteDesktopService.pendingPairings && RemoteDesktopService.pendingPairings.length > 0
+                                            readonly property var latestPending: hasPending ? RemoteDesktopService.pendingPairings[RemoteDesktopService.pendingPairings.length - 1] : null
+
+                                            SvgIcon {
+                                                sourceName: parent.hasPending ? "link" : "info"
+                                                iconSize: 14
+                                                color: parent.hasPending ? Theme.accent : Theme.textSub
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                text: !RemoteDesktopService.running
+                                                    ? "Turn on Remote Desktop above to pair a Moonlight device."
+                                                    : (parent.hasPending
+                                                        ? ("Pairing request from " + (parent.latestPending.address || parent.latestPending.name || "Moonlight") + " — enter the 4-digit PIN shown on your device")
+                                                        : "1. Open Moonlight and tap this PC to show a 4-digit PIN  •  2. Enter the PIN below")
+                                                color: parent.hasPending ? Theme.accent : Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                                font.weight: parent.hasPending ? Font.DemiBold : Font.Normal
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
 
                                             Rectangle {
-                                                width: 110; height: 34; radius: 9; clip: true
+                                                width: 132; height: 34; radius: 9; clip: true
                                                 color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, rdPinInput.activeFocus ? 0.11 : 0.07)
                                                 border.width: 1
                                                 border.color: rdPinInput.activeFocus ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40) : Theme.borderSubtle
@@ -3458,6 +3485,7 @@ Item {
                                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                                     textColor: Theme.text
                                                     font.family: Theme.fontMono; font.pixelSize: 13
+                                                    verticalAlignment: TextInput.AlignVCenter
                                                     maximumLength: 4
                                                     enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy
                                                     Keys.onReturnPressed: rdPairBtn.clicked()
@@ -3483,12 +3511,13 @@ Item {
                                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                                     textColor: Theme.text
                                                     font.family: Theme.fontSans; font.pixelSize: 12
+                                                    verticalAlignment: TextInput.AlignVCenter
                                                     maximumLength: 32
                                                     enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy
                                                     Keys.onReturnPressed: rdPairBtn.clicked()
                                                     Text {
                                                         anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "Device name (e.g. Tablet)"; color: Theme.textMuted
+                                                        text: "Device label (optional)"; color: Theme.textMuted
                                                         font: rdNameInput.font
                                                         visible: rdNameInput.text.length === 0; elide: Text.ElideRight
                                                     }
@@ -3503,6 +3532,7 @@ Item {
                                                 onClicked: {
                                                     RemoteDesktopService.pairDevice(rdPinInput.text, rdNameInput.text);
                                                     rdPinInput.text = "";
+                                                    rdNameInput.text = "";
                                                 }
                                             }
                                         }
@@ -3721,7 +3751,8 @@ Item {
                                 return list;
                             }
                             readonly property bool hasExternalPhysical: physicalMonitors.length > 1
-                            readonly property bool isVirtualSelected: root.selectedDisplayKey === "__virtual__"
+                            readonly property bool showSecondaryDisplay: hasExternalPhysical || RemoteDesktopService.virtualActive
+                            readonly property bool isVirtualSelected: RemoteDesktopService.virtualActive && root.selectedDisplayKey === "__virtual__"
                             readonly property string primaryName: physicalMonitors[0].name || "eDP-1"
                             readonly property string secondaryLabel: hasExternalPhysical
                                 ? (physicalMonitors[1].name || "External")
@@ -3729,6 +3760,15 @@ Item {
                             readonly property string activeArrangementMode: (!hasExternalPhysical || isVirtualSelected)
                                 ? RemoteDesktopService.vdLayoutMode
                                 : CompositorService.previewMonitorMode
+
+                            Connections {
+                                target: RemoteDesktopService
+                                function onVirtualActiveChanged() {
+                                    if (!RemoteDesktopService.virtualActive && root.selectedDisplayKey === "__virtual__") {
+                                        root.selectDisplay(displayPage.primaryName);
+                                    }
+                                }
+                            }
 
                             function arrangementLabel(mode) {
                                 switch (mode) {
@@ -3816,23 +3856,28 @@ Item {
                                         }
                                     }
 
-                                    // Multi-monitor arrangement stage
+                                    // Multi-monitor arrangement stage (single centered display when only primary is active)
                                     Item {
                                         id: monitorStage
                                         anchors.fill: parent
                                         anchors.margins: 14
                                         anchors.topMargin: 36
 
+                                        readonly property bool dualMode: displayPage.showSecondaryDisplay
                                         readonly property string mode: displayPage.activeArrangementMode
-                                        readonly property bool isVert: mode === "extend-up" || mode === "extend-down"
-                                        readonly property bool isMirror: mode === "mirror"
-                                        readonly property real pW: (!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 72 : (isVert ? 156 : 164)
-                                        readonly property real pH: (!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 116 : (isVert ? 74 : 100)
+                                        readonly property bool isVert: dualMode && (mode === "extend-up" || mode === "extend-down")
+                                        readonly property bool isMirror: dualMode && (mode === "mirror")
+                                        readonly property real pW: !dualMode
+                                            ? (root.draftDisplayOrient === "Portrait" ? 88 : Math.min(width - 24, 240))
+                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 72 : (isVert ? 156 : 164))
+                                        readonly property real pH: !dualMode
+                                            ? (root.draftDisplayOrient === "Portrait" ? Math.min(height - 4, 152) : Math.min(height - 8, 136))
+                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 116 : (isVert ? 74 : 100))
                                         readonly property real sW: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 64 : (isVert ? 140 : 136)
                                         readonly property real sH: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 102 : (isVert ? 66 : 84)
                                         readonly property real gap: 10
-                                        readonly property real totalW: isMirror ? Math.max(pW, sW) + 14 : (isVert ? Math.max(pW, sW) : (pW + gap + sW))
-                                        readonly property real totalH: isMirror ? Math.max(pH, sH) + 12 : (isVert ? (pH + gap + sH) : Math.max(pH, sH))
+                                        readonly property real totalW: !dualMode ? pW : (isMirror ? Math.max(pW, sW) + 14 : (isVert ? Math.max(pW, sW) : (pW + gap + sW)))
+                                        readonly property real totalH: !dualMode ? pH : (isMirror ? Math.max(pH, sH) + 12 : (isVert ? (pH + gap + sH) : Math.max(pH, sH)))
                                         readonly property real baseX: Math.round((width - totalW) / 2)
                                         readonly property real baseY: Math.round((height - totalH) / 2)
 
@@ -3840,12 +3885,16 @@ Item {
                                         Rectangle {
                                             id: displayMonitorFrame
                                             readonly property bool selected: !displayPage.isVirtualSelected && (root.activeMonitorName === displayPage.primaryName || !displayPage.hasExternalPhysical)
-                                            x: monitorStage.mode === "extend-left"
-                                                ? (monitorStage.baseX + monitorStage.sW + monitorStage.gap)
-                                                : (monitorStage.isVert ? Math.round((monitorStage.width - width) / 2) : monitorStage.baseX)
-                                            y: monitorStage.mode === "extend-up"
-                                                ? (monitorStage.baseY + monitorStage.sH + monitorStage.gap)
-                                                : (monitorStage.isVert ? monitorStage.baseY : Math.round((monitorStage.height - height) / 2))
+                                            x: !monitorStage.dualMode
+                                                ? Math.round((monitorStage.width - width) / 2)
+                                                : (monitorStage.mode === "extend-left"
+                                                    ? (monitorStage.baseX + monitorStage.sW + monitorStage.gap)
+                                                    : (monitorStage.isVert ? Math.round((monitorStage.width - width) / 2) : monitorStage.baseX))
+                                            y: !monitorStage.dualMode
+                                                ? Math.round((monitorStage.height - height) / 2)
+                                                : (monitorStage.mode === "extend-up"
+                                                    ? (monitorStage.baseY + monitorStage.sH + monitorStage.gap)
+                                                    : (monitorStage.isVert ? monitorStage.baseY : Math.round((monitorStage.height - height) / 2)))
                                             width: monitorStage.pW
                                             height: monitorStage.pH
                                             radius: Math.max(6, Math.min(12, CompositorService.cornerRounding * 0.45))
@@ -3917,9 +3966,11 @@ Item {
                                             }
                                         }
 
-                                        // Secondary Display Card (External Physical or Virtual Remote)
+                                        // Secondary Display Card (only shown when external physical monitor OR remote client is connected)
                                         Rectangle {
                                             id: secondaryMonitorFrame
+                                            visible: opacity > 0.01
+                                            opacity: monitorStage.dualMode ? 1.0 : 0.0
                                             readonly property bool selected: displayPage.hasExternalPhysical
                                                 ? (!displayPage.isVirtualSelected && root.activeMonitorName === displayPage.physicalMonitors[1].name)
                                                 : displayPage.isVirtualSelected
@@ -3940,15 +3991,14 @@ Item {
                                             width: monitorStage.sW
                                             height: monitorStage.sH
                                             radius: Math.max(6, Math.min(12, CompositorService.cornerRounding * 0.45))
-                                            color: (displayPage.hasExternalPhysical || RemoteDesktopService.virtualActive)
-                                                ? Theme.surfaceRaised
-                                                : Qt.rgba(Theme.surfaceRaised.r, Theme.surfaceRaised.g, Theme.surfaceRaised.b, 0.55)
+                                            color: Theme.surfaceRaised
                                             border.width: selected ? 2 : 1
                                             border.color: selected ? Theme.accent : Theme.borderSubtle
                                             clip: true
                                             scale: secMouse.pressed ? 0.97 : 1.0
                                             z: selected ? 2 : 1
 
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                             Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                                             Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                                             Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -3999,33 +4049,6 @@ Item {
                                         }
                                     }
                                 }
-                            }
-
-                            // Display Target Selector Strip
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Repeater {
-                                    model: displayPage.physicalMonitors
-                                    delegate: CtrlBtn {
-                                        required property var modelData
-                                        readonly property bool isSel: !displayPage.isVirtualSelected && root.activeMonitorName === modelData.name
-                                        text: modelData.name
-                                        iconName: "monitor"
-                                        ghost: !isSel
-                                        onClicked: root.selectDisplay(modelData.name)
-                                    }
-                                }
-
-                                CtrlBtn {
-                                    text: RemoteDesktopService.virtualActive ? "Virtual Display (Active)" : "Virtual Display"
-                                    iconName: "tablet"
-                                    ghost: !displayPage.isVirtualSelected
-                                    onClicked: root.selectDisplay("__virtual__")
-                                }
-
-                                Item { Layout.fillWidth: true }
                             }
 
                             // Physical Monitor Brightness (built-in panel only)

@@ -161,6 +161,7 @@ audit_json() {
         "core|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
         "core|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
         "core|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
+        "core|sunshine|bin:sunshine|Sunshine (Remote Desktop)"
         "wayland|grim|bin:grim|Grim (Screenshots)"
         "wayland|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|wl-copy|bin:wl-copy|wl-clipboard"
@@ -253,6 +254,7 @@ def pkg_name(fam, mgr, item_id):
         "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
         "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
         "pkg-config": {"arch": "pkgconf", "fedora": "pkgconf-pkg-config", "debian": "pkg-config"},
+        "sunshine": {"arch": "sunshine", "fedora": "sunshine", "debian": "sunshine"},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},
         "wl-copy": {"arch": "wl-clipboard", "fedora": "wl-clipboard", "debian": "wl-clipboard"},
