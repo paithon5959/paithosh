@@ -26,11 +26,27 @@ ShellRoot {
         property bool lastWallpapersDisabled: false
         property bool lastLiveWallpaperEnabled: false
         property bool lastReduceMotion: false
+        property bool lastWallpaperColorEnabled: false
+        property string lastWallpaperColorMode: "Solid"
+        property string lastWallpaperPaletteJson: ""
+        property string lastWallpaperPalettePath: ""
+        property string lastWallpaperPaletteMode: ""
 
         onReloaded: {
             Theme.wallpapersDisabled = lastWallpapersDisabled;
             bgLayer.liveWallpaperEnabled = lastLiveWallpaperEnabled;
             Theme.reduceMotion = lastReduceMotion;
+            Theme.wallpaperColorMode = (lastWallpaperColorMode === "Gradient") ? "Gradient" : "Solid";
+            Theme.wallpaperColorEnabled = !lastWallpapersDisabled && lastWallpaperColorEnabled;
+            if (Theme.wallpaperColorEnabled && lastWallpaperPaletteJson !== "") {
+                try {
+                    const cachedPal = JSON.parse(lastWallpaperPaletteJson);
+                    if (cachedPal && cachedPal.ok) {
+                        stateObj.cacheWallpaperColors(lastWallpaperPalettePath, lastWallpaperPaletteMode, cachedPal);
+                        Theme.applyWallpaperPalette(cachedPal, lastWallpaperPalettePath, false);
+                    }
+                } catch (e) {}
+            }
             if (lastReduceMotion) {
                 Qt.callLater(() => CompositorService.applyReduceMotion(true));
             }
@@ -185,7 +201,7 @@ ShellRoot {
                     if (typeof obj.themePreset === "string") Theme.applyPreset(obj.themePreset, wpColorOn);
                     if (!wpColorOn) Theme.applySurfaceTheme(stateObj.globalSurfaceTheme);
                     else Theme.surfaceTheme = stateObj.globalSurfaceTheme;
-                    Theme.applyPaletteState(obj, false);
+                    Theme.applyPaletteState(obj, wpColorOn);
                     if (typeof obj.masterRatio === "number") Theme.masterRatio = obj.masterRatio;
                     if (typeof obj.preserveSplit === "boolean") Theme.preserveSplit = obj.preserveSplit;
                     if (typeof obj.shadowRange === "number") Theme.shadowRange = obj.shadowRange;
@@ -1228,6 +1244,22 @@ ShellRoot {
             if (detachedApp !== "") detachedApp = "";
 
             reloadState.lastWallpaperPath = bgLayer.currentWallpaperPath || reloadState.lastWallpaperPath;
+            reloadState.lastWallpaperColorEnabled = Theme.wallpaperColorEnabled;
+            reloadState.lastWallpaperColorMode = Theme.wallpaperColorMode;
+            const _reloadWpPath = bgLayer.currentWallpaperPath || reloadState.lastWallpaperPath;
+            const _reloadWpMode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
+            const _reloadWpKey = _reloadWpPath + "|" + _reloadWpMode;
+            if (Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled && _wpColorCache[_reloadWpKey] !== undefined) {
+                try {
+                    reloadState.lastWallpaperPaletteJson = JSON.stringify(_wpColorCache[_reloadWpKey]);
+                    reloadState.lastWallpaperPalettePath = _reloadWpPath;
+                    reloadState.lastWallpaperPaletteMode = _reloadWpMode;
+                } catch (e) {
+                    reloadState.lastWallpaperPaletteJson = "";
+                }
+            } else {
+                reloadState.lastWallpaperPaletteJson = "";
+            }
             reloadState.pendingEntrance = true;
             reloadState.pendingBgReveal = true;
             reloadState.pendingOverlayReveal = true;
