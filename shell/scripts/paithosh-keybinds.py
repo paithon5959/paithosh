@@ -363,6 +363,10 @@ def cmd_read(args):
             nice = app_id.replace(".desktop", "").split(".")[-1].replace("-", " ").title()
             return ("apps", "Launch " + nice, app_id)
         if al.startswith(("hl.dsp.window.", "hl.dsp.focus", "hl.dsp.layout")) or "hyprshutdown" in c:
+            if "window.drag" in al:
+                return ("window", "Drag Window (Mouse)", "Hold & drag mouse to move")
+            if "window.resize" in al:
+                return ("window", "Resize Window (Mouse)", "Hold & drag mouse to resize")
             if "window.close" in al:
                 return ("window", "Close Active Window", "")
             if "window.kill" in al:
@@ -407,7 +411,6 @@ def cmd_read(args):
     block_depth = 0
     in_long_comment = False
     has_ws_loop = False
-    has_mouse_drag = False
 
     for raw_line in txt.splitlines():
         stripped = raw_line.strip()
@@ -438,10 +441,8 @@ def cmd_read(args):
             continue
         combo_str = resolve_key(hl_args[0])
         action_lua = hl_args[1].strip()
-        if "mouse:272" in combo_str or "mouse:273" in combo_str:
-            has_mouse_drag = True
-            continue
-        if "mouse:" in combo_str or "mouse_" in combo_str:
+        is_mouse_combo = bool(re.search(r"\bmouse:(?:272|273|274)\b", combo_str))
+        if ("mouse:" in combo_str or "mouse_" in combo_str) and not is_mouse_combo:
             continue
         if re.search(r"\bfunction\s*\(", strip_lua_strings_and_comments(action_lua)):
             continue
@@ -526,21 +527,6 @@ def cmd_read(args):
             "readOnly": True,
             "mainMod": main_mod,
         })
-    if has_mouse_drag:
-        res.append({
-            "id": "builtin_mouse_drag",
-            "category": "window",
-            "title": "Mouse Drag & Resize",
-            "subtitle": "Move or resize windows",
-            "actionType": "window",
-            "actionLua": "",
-            "command": "",
-            "appId": "",
-            "groupTier": "system",
-            "combos": [{"combo": f"{main_mod} + LMB", "opts": ""}, {"combo": f"{main_mod} + RMB", "opts": ""}],
-            "readOnly": True,
-            "mainMod": main_mod,
-        })
 
     print(json.dumps(res))
     return 0
@@ -553,8 +539,6 @@ def cmd_write(args):
 
     main_mod = "SUPER"
     has_ws_loop = not os.path.exists(binds_path)
-    has_mouse_272 = not os.path.exists(binds_path)
-    has_mouse_273 = not os.path.exists(binds_path)
     preserved_custom = []
 
     if os.path.exists(binds_path):
@@ -614,20 +598,15 @@ def cmd_write(args):
             if hl_args:
                 k_expr = hl_args[0].strip()
                 a_expr = hl_args[1].strip()
+                is_managed_mouse = bool(re.search(r"\bmouse:(?:272|273|274)\b", k_expr))
                 is_managed = (
-                    "mouse:272" in k_expr
-                    or "mouse:273" in k_expr
-                    or (
-                        "mouse:" not in k_expr
-                        and "mouse_" not in k_expr
-                        and not re.search(r"\bfunction\s*\(", strip_lua_strings_and_comments(a_expr))
+                    (
+                        is_managed_mouse
+                        or ("mouse:" not in k_expr and "mouse_" not in k_expr)
                     )
+                    and not re.search(r"\bfunction\s*\(", strip_lua_strings_and_comments(a_expr))
                 )
                 if is_managed:
-                    if "mouse:272" in k_expr:
-                        has_mouse_272 = True
-                    elif "mouse:273" in k_expr:
-                        has_mouse_273 = True
                     i += 1
                     continue
 
@@ -671,9 +650,6 @@ def cmd_write(args):
     has_super_tap = any(b.get("id") == "builtin_super_tap" for b in binds)
     if any(b.get("id") == "builtin_ws_loop" for b in binds):
         has_ws_loop = True
-    if any(b.get("id") == "builtin_mouse_drag" for b in binds) and not (has_mouse_272 or has_mouse_273):
-        has_mouse_272 = True
-        has_mouse_273 = True
 
     for cat_key, cat_header in cat_titles:
         cat_items = [b for b in binds if not b.get("readOnly") and b.get("category") == cat_key]
@@ -689,8 +665,15 @@ def cmd_write(args):
             if not action_lua or action_lua == "__BUILTIN_SUPER_TAP__":
                 continue
             for c in b.get("combos", []):
-                k_expr = fmt_key(c.get("combo", ""))
+                combo_val = c.get("combo", "")
+                k_expr = fmt_key(combo_val)
                 opts = c.get("opts", "").strip()
+                if "mouse:" in combo_val and "mouse" not in opts:
+                    if opts.startswith("{") and opts.endswith("}"):
+                        inner = opts[1:-1].strip()
+                        opts = f"{{ mouse = true, {inner} }}" if inner else "{ mouse = true }"
+                    else:
+                        opts = "{ mouse = true }"
                 lines.append(f"hl.bind({k_expr}, {action_lua}, {opts})" if opts else f"hl.bind({k_expr}, {action_lua})")
         lines.append("")
 
@@ -704,14 +687,6 @@ def cmd_write(args):
             "end",
             "",
         ])
-
-    if has_mouse_272 or has_mouse_273:
-        lines.append("-- Mouse drag & resize")
-        if has_mouse_272:
-            lines.append('hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })')
-        if has_mouse_273:
-            lines.append('hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })')
-        lines.append("")
 
     if preserved_custom:
         lines.append("-- Custom Lua (preserved)")

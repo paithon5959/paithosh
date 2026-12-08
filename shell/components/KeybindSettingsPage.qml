@@ -76,10 +76,10 @@ ColumnLayout {
     function iconNameForBind(bindObj) {
         if (!bindObj) return "terminal";
         if (bindObj.id === "builtin_ws_loop") return "grid";
-        if (bindObj.id === "builtin_mouse_drag") return "edit";
         if (bindObj.id === "builtin_super_tap") return "bolt";
         const title = (bindObj.title || "").toLowerCase();
         const cmd = (bindObj.command || "").toLowerCase();
+        if (title.indexOf("drag") !== -1 || title.indexOf("resize") !== -1) return "edit";
         if (cmd.indexOf("playerctl") !== -1) return "music";
         if (cmd.indexOf("wpctl") !== -1 || title.indexOf("volume") !== -1 || title.indexOf("mute") !== -1) return "volume";
         if (title.indexOf("brightness") !== -1) return "sun";
@@ -970,7 +970,7 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: "Workspaces, mouse drag, Super tap & media keys"
+                        text: "Workspaces, Super tap & media keys"
                         color: Theme.textSub
                         font.family: Theme.fontSans
                         font.pixelSize: 11

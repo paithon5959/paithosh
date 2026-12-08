@@ -95,9 +95,11 @@ Singleton {
         { id: "moveRight",     label: "Move Window Right",   desc: "", lua: 'hl.dsp.window.move({ direction = "right" })' },
         { id: "moveUp",        label: "Move Window Up",      desc: "", lua: 'hl.dsp.window.move({ direction = "up" })' },
         { id: "moveDown",      label: "Move Window Down",    desc: "", lua: 'hl.dsp.window.move({ direction = "down" })' },
-        { id: "wsNext",        label: "Next Workspace",      desc: "", lua: 'hl.dsp.focus({ workspace = "e+1" })' },
-        { id: "wsPrev",        label: "Previous Workspace",  desc: "", lua: 'hl.dsp.focus({ workspace = "e-1" })' },
-        { id: "exitHypr",      label: "Exit Hyprland",       desc: "hyprshutdown / exit", lua: 'hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit")' }
+        { id: "wsNext",        label: "Next Workspace",       desc: "", lua: 'hl.dsp.focus({ workspace = "e+1" })', opts: "" },
+        { id: "wsPrev",        label: "Previous Workspace",   desc: "", lua: 'hl.dsp.focus({ workspace = "e-1" })', opts: "" },
+        { id: "winDragMouse",  label: "Drag Window (Mouse)",  desc: "Hold & drag mouse to move",   lua: "hl.dsp.window.drag()",   opts: "{ mouse = true }" },
+        { id: "winResizeMouse",label: "Resize Window (Mouse)",desc: "Hold & drag mouse to resize", lua: "hl.dsp.window.resize()", opts: "{ mouse = true }" },
+        { id: "exitHypr",      label: "Exit Hyprland",        desc: "hyprshutdown / exit", lua: 'hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit")', opts: "" }
     ]
 
     function ensureLoaded() {
@@ -128,18 +130,24 @@ Singleton {
         return { cmd: cmd, lua: buildExecCmdLua(cmd) };
     }
 
-    function buildOptsLua(existingOpts, locked, repeating) {
+    function buildOptsLua(existingOpts, locked, repeating, isMouse) {
         const raw = String(existingOpts || "").trim();
         const extra = [];
+        let hasMouse = false;
         if (raw.startsWith("{") && raw.endsWith("}")) {
             const inner = raw.slice(1, -1).split(",");
             for (let i = 0; i < inner.length; ++i) {
                 const tok = inner[i].trim();
                 if (!tok) continue;
                 if (/^(locked|repeating)\s*=/.test(tok)) continue;
+                if (/^mouse\s*=/.test(tok)) {
+                    hasMouse = true;
+                    if (isMouse === false) continue;
+                }
                 extra.push(tok);
             }
         }
+        if (isMouse === true && !hasMouse) extra.push("mouse = true");
         if (locked) extra.unshift("locked = true");
         if (repeating) {
             const insertAt = locked ? 1 : 0;
@@ -183,7 +191,8 @@ Singleton {
         delete: "DEL", insert: "INS", prior: "PGUP", next: "PGDN", print: "PRTSC",
         grave: "`", minus: "-", equal: "=", bracketleft: "[", bracketright: "]",
         backslash: "\\", semicolon: ";", apostrophe: "'", comma: ",", period: ".", slash: "/",
-        left: "LEFT", right: "RIGHT", up: "UP", down: "DOWN"
+        left: "LEFT", right: "RIGHT", up: "UP", down: "DOWN",
+        "mouse:272": "LMB", "mouse:273": "RMB", "mouse:274": "MMB"
     })
     readonly property var _xf86KeyMap: ({
         XF86AudioRaiseVolume: "VOL +", XF86AudioLowerVolume: "VOL -",

@@ -231,7 +231,7 @@ FocusScope {
             selectPresetAction("screenshot", a.label, a.desc, a.lua, "", a.opts || "");
         } else if (tab === "window" && KeybindService.windowActions.length > 0) {
             const a = KeybindService.windowActions[0];
-            selectPresetAction("window", a.label, a.desc, a.lua, "", "");
+            selectPresetAction("window", a.label, a.desc, a.lua, "", a.opts || "");
         } else if (tab === "apps") {
             const defs = KeybindService.defaultAppActions || [];
             if (defs.length > 0) {
@@ -321,6 +321,7 @@ FocusScope {
         if (root.activeComboIdx < 0 || root.activeComboIdx >= copy.length) return;
         const item = Object.assign({}, copy[root.activeComboIdx]);
         item.combo = root.recordedKey !== "" ? root.currentDraftCombo() : "";
+        item.opts = KeybindService.buildOptsLua(item.opts, item.locked, item.repeating, item.combo.indexOf("mouse:") !== -1);
         copy[root.activeComboIdx] = item;
         root.workingCombos = copy;
         root.validationError = "";
@@ -356,7 +357,7 @@ FocusScope {
         const item = Object.assign({}, copy[root.activeComboIdx]);
         if (flagName === "locked") item.locked = !item.locked;
         else if (flagName === "repeating") item.repeating = !item.repeating;
-        item.opts = KeybindService.buildOptsLua(item.opts, item.locked, item.repeating);
+        item.opts = KeybindService.buildOptsLua(item.opts, item.locked, item.repeating, (item.combo || "").indexOf("mouse:") !== -1);
         copy[root.activeComboIdx] = item;
         root.workingCombos = copy;
     }
@@ -819,7 +820,7 @@ FocusScope {
                                         opts = KeybindService.windowActions.map(a => ({
                                             text: a.label,
                                             checked: root.selectedActionLua === a.lua,
-                                            action: () => root.selectPresetAction("window", a.label, a.desc, a.lua, "", "")
+                                            action: () => root.selectPresetAction("window", a.label, a.desc, a.lua, "", a.opts || "")
                                         }));
                                     }
                                     root.openMenuFor("action", actionDropBox, opts, actionDropBox.width, false, 232);
@@ -1314,7 +1315,7 @@ FocusScope {
                                         onClicked: {
                                             const makeOpt = (k) => ({
                                                 text: KeybindService.prettyKeyLabel(k),
-                                                shortcut: k.indexOf("XF86") === 0 ? "Media" : "",
+                                                shortcut: k.indexOf("mouse:") === 0 ? "Mouse" : (k.indexOf("XF86") === 0 ? "Media" : ""),
                                                 checked: root.recordedKey === k,
                                                 action: () => {
                                                     if (k.indexOf("XF86") === 0) {
@@ -1327,6 +1328,9 @@ FocusScope {
                                                     root.syncControlsToActiveSlot();
                                                 }
                                             });
+                                            const mouseKeys = [
+                                                "mouse:272", "mouse:273", "mouse:274"
+                                            ];
                                             const navKeys = [
                                                 "space", "Return", "Escape", "Tab", "Print",
                                                 "left", "right", "up", "down"
@@ -1336,7 +1340,9 @@ FocusScope {
                                                 "XF86MonBrightnessUp", "XF86MonBrightnessDown",
                                                 "XF86AudioPlay", "XF86AudioPause", "XF86AudioNext", "XF86AudioPrev"
                                             ];
-                                            const opts = navKeys.map(makeOpt)
+                                            const opts = mouseKeys.map(makeOpt)
+                                                .concat([{ separator: true }])
+                                                .concat(navKeys.map(makeOpt))
                                                 .concat([{ separator: true }])
                                                 .concat(mediaKeys.map(makeOpt));
                                             root.openMenuFor("keys", specialKeyBtn, opts, 200, true, 216);
