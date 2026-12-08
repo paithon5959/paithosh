@@ -309,10 +309,34 @@ fn parse_otd_device_report(msg: &Value, max_pressure: f64) -> Option<f64> {
     None
 }
 
+/// Detect OpenTabletDriver `Message` notifications that indicate `SetTabletDebug(true)`
+/// may have been cleared globally (e.g. another IPC client disconnected or tablet re-initialized).
+fn is_otd_debug_reset_message(msg: &Value) -> bool {
+    if msg.get("method").and_then(Value::as_str) != Some("Message") {
+        return false;
+    }
+    let item = match msg.get("params") {
+        Some(Value::Array(arr)) => match arr.first() {
+            Some(v) => v,
+            None => return false,
+        },
+        Some(v @ Value::Object(_)) => v,
+        _ => return false,
+    };
+    let group = item.get("Group").and_then(Value::as_str).unwrap_or("");
+    let text = item.get("Message").and_then(Value::as_str).unwrap_or("");
+    let text_lower = text.to_ascii_lowercase();
+    (group.eq_ignore_ascii_case("Tablet") && text_lower.contains("disabled"))
+        || (group.eq_ignore_ascii_case("IPC") && text_lower.contains("disconnected"))
+        || (group.eq_ignore_ascii_case("Settings") && text_lower.contains("driver is enabled"))
+}
+
 struct OtdPenMonitor {
     stream: Option<UnixStream>,
     buf: Vec<u8>,
     last_connect_try: Option<Instant>,
+    last_debug_reenable: Option<Instant>,
+    rpc_id: u64,
     max_pressure: f64,
 }
 
@@ -322,7 +346,37 @@ impl OtdPenMonitor {
             stream: None,
             buf: Vec::with_capacity(4096),
             last_connect_try: None,
+            last_debug_reenable: None,
+            rpc_id: 1,
             max_pressure: 8191.0,
+        }
+    }
+
+    fn next_rpc_id(&mut self) -> u64 {
+        let id = self.rpc_id;
+        self.rpc_id = self.rpc_id.wrapping_add(1).max(1);
+        id
+    }
+
+    fn re_enable_debug(&mut self, now: Instant) {
+        if let Some(prev) = self.last_debug_reenable
+            && now.duration_since(prev).as_secs_f64() < 0.25
+        {
+            return;
+        }
+        let id = self.next_rpc_id();
+        let Some(ref mut stream) = self.stream else {
+            return;
+        };
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(120)));
+        let ok = send_jsonrpc(stream, id, "SetTabletDebug", json!([true]));
+        let nb_ok = stream.set_nonblocking(true).is_ok();
+        if ok && nb_ok {
+            self.last_debug_reenable = Some(now);
+        } else {
+            self.stream = None;
+            self.buf.clear();
         }
     }
 
@@ -343,13 +397,15 @@ impl OtdPenMonitor {
             return;
         };
         let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
-        if !send_jsonrpc(&mut stream, 1, "SetTabletDebug", json!([true])) {
+        let id = self.next_rpc_id();
+        if !send_jsonrpc(&mut stream, id, "SetTabletDebug", json!([true])) {
             return;
         }
         if stream.set_nonblocking(true).is_err() {
             return;
         }
         self.buf.clear();
+        self.last_debug_reenable = Some(now);
         self.stream = Some(stream);
     }
 
@@ -357,7 +413,8 @@ impl OtdPenMonitor {
         if let Some(mut s) = self.stream.take() {
             let _ = s.set_nonblocking(false);
             let _ = s.set_write_timeout(Some(Duration::from_millis(120)));
-            let _ = send_jsonrpc(&mut s, 2, "SetTabletDebug", json!([false]));
+            let id = self.next_rpc_id();
+            let _ = send_jsonrpc(&mut s, id, "SetTabletDebug", json!([false]));
         }
         self.buf.clear();
     }
@@ -399,6 +456,7 @@ impl OtdPenMonitor {
 
         let mut got_pen = false;
         let mut latest_pressure = 0.0f64;
+        let mut need_reenable = false;
 
         while let Some(hdr_end) = self.buf.windows(4).position(|w| w == b"\r\n\r\n") {
             let hdr_str = String::from_utf8_lossy(&self.buf[..hdr_end]);
@@ -422,16 +480,23 @@ impl OtdPenMonitor {
                 break;
             }
             let body = &self.buf[body_start..body_start + content_len];
-            if let Ok(val) = serde_json::from_slice::<Value>(body)
-                && let Some(p) = parse_otd_device_report(&val, self.max_pressure)
-            {
-                got_pen = true;
-                latest_pressure = p;
+            if let Ok(val) = serde_json::from_slice::<Value>(body) {
+                if let Some(p) = parse_otd_device_report(&val, self.max_pressure) {
+                    got_pen = true;
+                    latest_pressure = p;
+                    need_reenable = false;
+                } else if is_otd_debug_reset_message(&val) {
+                    need_reenable = true;
+                }
             }
             self.buf.drain(..body_start + content_len);
         }
 
-        (got_pen, latest_pressure, true)
+        if need_reenable {
+            self.re_enable_debug(now);
+        }
+
+        (got_pen, latest_pressure, self.stream.is_some())
     }
 }
 
@@ -1115,5 +1180,50 @@ mod tests {
         })));
         // Maximized-with-bar (fullscreen == 1) should keep tablet cursor active
         assert!(!should_suppress_pen_cursor(&json!({ "fullscreen": 1 })));
+    }
+
+    #[test]
+    fn detects_otd_debug_reset_messages() {
+        let disabled = json!({
+            "jsonrpc": "2.0",
+            "method": "Message",
+            "params": [{ "Group": "Tablet", "Message": "Tablet debugging is disabled" }]
+        });
+        assert!(is_otd_debug_reset_message(&disabled));
+
+        let enabled = json!({
+            "jsonrpc": "2.0",
+            "method": "Message",
+            "params": [{ "Group": "Tablet", "Message": "Tablet debugging is enabled" }]
+        });
+        assert!(!is_otd_debug_reset_message(&enabled));
+
+        let disconnected = json!({
+            "jsonrpc": "2.0",
+            "method": "Message",
+            "params": [{ "Group": "IPC", "Message": "Disconnected from a client." }]
+        });
+        assert!(is_otd_debug_reset_message(&disconnected));
+
+        let connected = json!({
+            "jsonrpc": "2.0",
+            "method": "Message",
+            "params": [{ "Group": "IPC", "Message": "Connected to a client." }]
+        });
+        assert!(!is_otd_debug_reset_message(&connected));
+
+        let driver_enabled = json!({
+            "jsonrpc": "2.0",
+            "method": "Message",
+            "params": [{ "Group": "Settings", "Message": "Driver is enabled." }]
+        });
+        assert!(is_otd_debug_reset_message(&driver_enabled));
+
+        let report = json!({
+            "jsonrpc": "2.0",
+            "method": "DeviceReport",
+            "params": []
+        });
+        assert!(!is_otd_debug_reset_message(&report));
     }
 }

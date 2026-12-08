@@ -336,7 +336,7 @@ Variants {
             }
         }
 
-        // Osu-style tablet pen cursor (compact ring + bold solid fill + precision dot + pressure pop)
+        // Osu-style tablet pen cursor (compact ring + bold solid fill + pressure pop)
         Item {
             id: osuCursor
             readonly property bool shown: CursorService.penCursorActive && overlayWin.activeOnScreen
@@ -376,15 +376,6 @@ Variants {
                 color: Qt.rgba(overlayWin.osuRingColor.r, overlayWin.osuRingColor.g, overlayWin.osuRingColor.b, 0.78)
                 border.width: 2
                 border.color: overlayWin.osuRingColor
-            }
-
-            // Center precision dot
-            Rectangle {
-                anchors.centerIn: parent
-                width: 4
-                height: 4
-                radius: 2
-                color: Theme.accentFg
             }
         }
     }
