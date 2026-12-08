@@ -10156,8 +10156,27 @@ Item {
                                                 width: 64; height: 44; radius: 6; color: Theme.surfaceRaised
                                                 border.width: 1; border.color: (selected || layoutMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
                                                 Behavior on border.color { ColorAnimation { duration: 140 } }
-                                                Rectangle { x: 4; y: 4; width: 26; height: 36; radius: 3; color: Theme.accent; opacity: (selected || layoutMouse.containsMouse) ? 0.95 : 0.78; Behavior on opacity { NumberAnimation { duration: 140 } } }
-                                                Rectangle { x: 34; y: 4; width: 26; height: 16; radius: 3; color: Theme.textSub; opacity: 0.65 }
+
+                                                // Dwindle: recursive binary space partitioning (alternating vertical/horizontal splits)
+                                                Item {
+                                                    anchors.fill: parent
+                                                    visible: modelData.id === "dwindle"
+                                                    Rectangle { x: 4; y: 4; width: 26; height: 36; radius: 3; color: Theme.accent; opacity: (selected || layoutMouse.containsMouse) ? 0.95 : 0.78; Behavior on opacity { NumberAnimation { duration: 140 } } }
+                                                    Rectangle { x: 33; y: 4; width: 27; height: 17; radius: 3; color: Theme.textSub; opacity: 0.65 }
+                                                    Rectangle { x: 33; y: 24; width: 12; height: 16; radius: 2; color: Theme.textSub; opacity: 0.48 }
+                                                    Rectangle { x: 48; y: 24; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.34 }
+                                                    Rectangle { x: 48; y: 33; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.22 }
+                                                }
+
+                                                // Master: wider primary workspace on the left + uniformly stacked auxiliaries on the right
+                                                Item {
+                                                    anchors.fill: parent
+                                                    visible: modelData.id === "master"
+                                                    Rectangle { x: 4; y: 4; width: 32; height: 36; radius: 3; color: Theme.accent; opacity: (selected || layoutMouse.containsMouse) ? 0.95 : 0.78; Behavior on opacity { NumberAnimation { duration: 140 } } }
+                                                    Rectangle { x: 39; y: 4; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.65 }
+                                                    Rectangle { x: 39; y: 17; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.48 }
+                                                    Rectangle { x: 39; y: 30; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.32 }
+                                                }
                                             }
                                             ColumnLayout {
                                                 Layout.fillWidth: true; spacing: 3
