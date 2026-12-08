@@ -1011,6 +1011,8 @@ ShellRoot {
         property var pickerFilters: []
         property int pickerRequestId: 0
         property string pickerReturnSettingsPage: ""
+        property string pickerReturnApp: ""
+        property string pickerReturnSoftwareFocus: ""
         property bool pickerReturnDetached: false
         property string appChooserResultPath: ""
         property string appChooserUri: ""
@@ -1692,10 +1694,18 @@ ShellRoot {
         function _openPicker(opts) {
             const o = opts || {};
             const fromSettings = (islandApp === "settings" || detachedApp === "settings");
+            const fromSoftware = (islandApp === "software" || detachedApp === "software");
             const retPage = o.returnSettingsPage !== undefined
                 ? String(o.returnSettingsPage)
                 : (fromSettings ? (settingsPage !== "" ? settingsPage : "home") : "");
-            const wasDetached = (detachedApp === "settings" && islandApp !== "settings");
+            const retApp = o.returnApp !== undefined
+                ? String(o.returnApp)
+                : (fromSoftware ? "software" : "");
+            const retSoftwareFocus = o.returnSoftwareFocus !== undefined
+                ? String(o.returnSoftwareFocus)
+                : (fromSoftware ? softwareFocusModule : "");
+            const wasDetached = (detachedApp === "settings" && islandApp !== "settings")
+                || (detachedApp === "software" && islandApp !== "software");
 
             cancelPendingPortalPicker();
             resetFilePickerState();
@@ -1711,6 +1721,8 @@ ShellRoot {
             pickerFilters = Array.isArray(o.filters) ? o.filters : [];
             pickerResultPath = "";
             pickerReturnSettingsPage = retPage;
+            pickerReturnApp = retApp;
+            pickerReturnSoftwareFocus = retSoftwareFocus;
             pickerReturnDetached = wasDetached;
             pickerRequestId += 1;
             showIslandApp("picker", null);
@@ -1886,6 +1898,8 @@ ShellRoot {
             if (islandApp === "picker" && detachedApp !== "picker") {
                 cancelPendingPortalPicker();
                 const retPage = pickerReturnSettingsPage;
+                const retApp = pickerReturnApp;
+                const retSwFocus = pickerReturnSoftwareFocus;
                 const retDetached = pickerReturnDetached;
                 resetFilePickerState();
                 if (retPage !== "") {
@@ -1895,6 +1909,16 @@ ShellRoot {
                         detachedApp = "settings";
                     } else {
                         islandApp = "settings";
+                    }
+                    return;
+                }
+                if (retApp !== "") {
+                    if (retApp === "software") softwareFocusModule = retSwFocus;
+                    if (retDetached) {
+                        islandApp = "";
+                        detachedApp = retApp;
+                    } else {
+                        islandApp = retApp;
                     }
                     return;
                 }
@@ -1924,6 +1948,8 @@ ShellRoot {
             if (detachedApp === "picker" && islandApp !== "picker") {
                 cancelPendingPortalPicker();
                 const retPage = pickerReturnSettingsPage;
+                const retApp = pickerReturnApp;
+                const retSwFocus = pickerReturnSoftwareFocus;
                 const retDetached = pickerReturnDetached;
                 resetFilePickerState();
                 detachedApp = "";
@@ -1934,6 +1960,14 @@ ShellRoot {
                     } else {
                         openPopover = "";
                         islandApp = "settings";
+                    }
+                } else if (retApp !== "") {
+                    if (retApp === "software") softwareFocusModule = retSwFocus;
+                    if (retDetached) {
+                        detachedApp = retApp;
+                    } else {
+                        openPopover = "";
+                        islandApp = retApp;
                     }
                 }
                 return;
@@ -2025,6 +2059,8 @@ ShellRoot {
             pickerAppId = "";
             pickerFilters = [];
             pickerReturnSettingsPage = "";
+            pickerReturnApp = "";
+            pickerReturnSoftwareFocus = "";
             pickerReturnDetached = false;
         }
 

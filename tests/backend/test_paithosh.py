@@ -963,6 +963,47 @@ class TestRemoteDesktop(unittest.TestCase):
             self.assertEqual(bad_pin.returncode, 2)
             self.assertFalse(json.loads(bad_pin.stdout)["ok"])
 
+    def test_software_local_apps(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            env = os.environ.copy()
+            env["HOME"] = str(td_p)
+            env["XDG_CONFIG_HOME"] = str(td_p / "config")
+            env["XDG_DATA_HOME"] = str(td_p / "share")
+
+            src_file = td_p / "Demo_App.sh"
+            src_file.write_text("#!/bin/sh\necho demo\n", encoding="utf-8")
+
+            add_res = run_rust("software", ["local-add", str(src_file)], env=env)
+            self.assertEqual(add_res.returncode, 0, add_res.stdout + add_res.stderr)
+            add_data = json.loads(add_res.stdout)
+            self.assertTrue(add_data["ok"])
+            item = add_data["item"]
+            self.assertEqual(item["id"], "demo-app")
+            self.assertEqual(item["name"], "Demo App")
+            expected_exec = td_p / "config" / "paithosh" / "apps" / "demo-app" / "Demo_App.sh"
+            self.assertEqual(Path(item["execPath"]), expected_exec)
+            self.assertTrue(expected_exec.is_file())
+            self.assertTrue(os.access(expected_exec, os.X_OK))
+            self.assertTrue(Path(item["desktopPath"]).is_file())
+
+            list_res = run_rust("software", ["local-list"], env=env)
+            self.assertEqual(list_res.returncode, 0, list_res.stdout + list_res.stderr)
+            listed = json.loads(list_res.stdout)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["id"], "demo-app")
+
+            inst_res = run_rust("software", ["list", "--source", "local"], env=env)
+            self.assertEqual(inst_res.returncode, 0, inst_res.stdout + inst_res.stderr)
+            inst_items = json.loads(inst_res.stdout)
+            self.assertEqual(len(inst_items), 1)
+            self.assertEqual(inst_items[0]["source"], "local")
+
+            rm_res = run_rust("software", ["remove", "--source", "local", "demo-app"], env=env)
+            self.assertEqual(rm_res.returncode, 0, rm_res.stdout + rm_res.stderr)
+            self.assertFalse(expected_exec.parent.exists())
+            self.assertFalse(Path(item["desktopPath"]).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

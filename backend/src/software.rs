@@ -173,6 +173,22 @@ pub struct SoftwareItem {
     pub keywords: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAppEntry {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub exec_path: String,
+    pub desktop_path: String,
+    pub icon: String,
+    pub category: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub source: String,
+    pub installed: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FlatpakRemote {
@@ -241,12 +257,14 @@ fn print_help() {
          ACTIONS:\n\
            info                                              Show distro, package manager, flatpak & module paths\n\
            modules [--repo <path>]                           List Paithosh modules with dependency probe status\n\
-           list [--source all|modules|flatpak|system]        List installed software across sources\n\
+           list [--source all|modules|flatpak|system|local]  List installed software across sources\n\
+           local-list                                        List managed local AppImages / executables\n\
+           local-add <file>                                  Copy executable into ~/.config/paithosh/apps/<app>/ and create .desktop\n\
            featured [--source ...] [--sort popular|updated|name] [--limit N]\n\
                                                              List featured/popular apps for Discover\n\
            search <query> [--source ...] [--limit N]         Search modules, Flatpak, and system packages\n\
            install --source <src> <id> [OPTIONS]             Install module, Flatpak app, or system package\n\
-           remove --source <src> <id> [OPTIONS]              Remove module, Flatpak app, or system package\n\
+           remove --source <src> <id> [OPTIONS]              Remove module, Flatpak app, system package, or local app\n\
            --self-test                                       Run built-in validation & parser checks"
     );
 }
@@ -2268,6 +2286,530 @@ fn action_modules(repo_root: &Path, runtime_dir: &Path) -> i32 {
     }
 }
 
+fn local_apps_dir() -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("paithosh").join("apps");
+        }
+    }
+    util::home_dir()
+        .join(".config")
+        .join("paithosh")
+        .join("apps")
+}
+
+fn user_applications_dir() -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_DATA_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("applications");
+        }
+    }
+    util::home_dir()
+        .join(".local")
+        .join("share")
+        .join("applications")
+}
+
+pub fn is_valid_local_app_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > 48 {
+        return false;
+    }
+    let mut chars = id.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+fn strip_executable_suffix(name: &str) -> &str {
+    let lower = name.to_lowercase();
+    for ext in [".appimage", ".sh", ".bin", ".run", ".exe"] {
+        if lower.ends_with(ext) && name.len() > ext.len() {
+            return &name[..name.len() - ext.len()];
+        }
+    }
+    name
+}
+
+fn slugify_app_name(raw: &str) -> String {
+    let base = strip_executable_suffix(raw.trim());
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in base.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.len() > 48 {
+        out.truncate(48);
+        while out.ends_with('-') {
+            out.pop();
+        }
+    }
+    if out.is_empty() || !out.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) {
+        "local-app".to_string()
+    } else {
+        out
+    }
+}
+
+fn humanize_app_name(raw: &str) -> String {
+    let base = strip_executable_suffix(raw.trim());
+    let parts: Vec<String> = base
+        .split(|c: char| c == '-' || c == '_' || c == '.' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        "Local App".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn run_bounded_in_dir(bin: &Path, args: &[&str], dir: &Path, timeout_secs: u64) -> bool {
+    let mut child = match Command::new(bin)
+        .args(args)
+        .current_dir(dir)
+        .env("APPIMAGE_EXTRACT_AND_RUN", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+fn extract_appimage_metadata(
+    exec_path: &Path,
+    app_dir: &Path,
+) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+    let is_appimage = exec_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase().ends_with(".appimage"))
+        .unwrap_or(false);
+    if !is_appimage {
+        return (None, None, None, None);
+    }
+
+    let tmp_dir = env::temp_dir().join(format!(
+        "paithosh-appimage-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    if fs::create_dir_all(&tmp_dir).is_err() {
+        return (None, None, None, None);
+    }
+
+    let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", "*.desktop"], &tmp_dir, 8);
+    let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", ".DirIcon"], &tmp_dir, 6);
+
+    let root = tmp_dir.join("squashfs-root");
+    let mut name: Option<String> = None;
+    let mut comment: Option<String> = None;
+    let mut categories: Option<String> = None;
+    let mut icon_key: Option<String> = None;
+
+    if let Ok(entries) = fs::read_dir(&root) {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("desktop") {
+                if let Ok(text) = fs::read_to_string(&p) {
+                    let mut in_entry = false;
+                    for raw_line in text.lines() {
+                        let line = raw_line.trim();
+                        if line.starts_with('[') && line.ends_with(']') {
+                            in_entry = line == "[Desktop Entry]";
+                            continue;
+                        }
+                        if !in_entry {
+                            continue;
+                        }
+                        if let Some((k, v)) = line.split_once('=') {
+                            let val = v.trim();
+                            if val.is_empty() {
+                                continue;
+                            }
+                            match k.trim() {
+                                "Name" if name.is_none() => name = Some(val.to_string()),
+                                "Comment" if comment.is_none() => comment = Some(val.to_string()),
+                                "Categories" if categories.is_none() => {
+                                    categories = Some(val.to_string())
+                                }
+                                "Icon" if icon_key.is_none() => icon_key = Some(val.to_string()),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    if let Some(ref ik) = icon_key {
+        let pat = format!("{ik}.*");
+        let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", &pat], &tmp_dir, 6);
+    }
+
+    let mut icon_path: Option<String> = None;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let dir_icon = root.join(".DirIcon");
+    if dir_icon.exists() {
+        candidates.push(dir_icon);
+    }
+    if let Some(ref ik) = icon_key {
+        candidates.push(root.join(format!("{ik}.svg")));
+        candidates.push(root.join(format!("{ik}.png")));
+    }
+    if let Ok(entries) = fs::read_dir(&root) {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                let ext_l = ext.to_lowercase();
+                if ext_l == "svg" || ext_l == "png" {
+                    candidates.push(p);
+                }
+            }
+        }
+    }
+
+    for cand in candidates {
+        if let Ok(meta) = fs::metadata(&cand) {
+            if meta.is_file() && meta.len() > 0 {
+                let ext = cand
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_lowercase())
+                    .filter(|e| e == "svg" || e == "png")
+                    .unwrap_or_else(|| "png".to_string());
+                let dest_icon = app_dir.join(format!("icon.{ext}"));
+                if fs::copy(&cand, &dest_icon).is_ok() {
+                    icon_path = Some(dest_icon.to_string_lossy().to_string());
+                    break;
+                }
+            }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+    (name, comment, categories, icon_path)
+}
+
+fn refresh_desktop_database(desktop_root: &Path) {
+    let _ = Command::new("update-desktop-database")
+        .arg(desktop_root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn unquote_exec_path(exec_val: &str) -> String {
+    let trimmed = exec_val.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        if let Some(end) = rest.find('"') {
+            return rest[..end].to_string();
+        }
+    }
+    trimmed
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn add_local_app_in(
+    src_path: &Path,
+    apps_root: &Path,
+    desktop_root: &Path,
+) -> Result<LocalAppEntry, String> {
+    if !src_path.exists() {
+        return Err(format!("file not found: {}", src_path.display()));
+    }
+    let src_meta = fs::metadata(src_path)
+        .map_err(|e| format!("failed to inspect {}: {e}", src_path.display()))?;
+    if !src_meta.is_file() {
+        return Err("dropped item must be a regular file, not a directory".to_string());
+    }
+
+    let file_name = src_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid file name".to_string())?
+        .to_string();
+    let slug = slugify_app_name(&file_name);
+    let fallback_name = humanize_app_name(&file_name);
+
+    let app_dir = apps_root.join(&slug);
+    fs::create_dir_all(&app_dir)
+        .map_err(|e| format!("failed to create {}: {e}", app_dir.display()))?;
+    fs::create_dir_all(desktop_root)
+        .map_err(|e| format!("failed to create {}: {e}", desktop_root.display()))?;
+
+    let dest_exec = app_dir.join(&file_name);
+    let tmp_exec = app_dir.join(format!(".{file_name}.tmp-{}", std::process::id()));
+    fs::copy(src_path, &tmp_exec)
+        .map_err(|e| format!("failed to copy file to {}: {e}", dest_exec.display()))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(&tmp_exec, perms)
+            .map_err(|e| format!("failed to mark executable: {e}"))?;
+    }
+
+    fs::rename(&tmp_exec, &dest_exec)
+        .map_err(|e| format!("failed to finalize {}: {e}", dest_exec.display()))?;
+
+    let (ext_name, ext_comment, ext_cats, ext_icon) =
+        extract_appimage_metadata(&dest_exec, &app_dir);
+
+    let display_name = ext_name.unwrap_or(fallback_name);
+    let summary = ext_comment.unwrap_or_else(|| format!("Local executable ({file_name})"));
+    let raw_cats = ext_cats.unwrap_or_else(|| "Utility;".to_string());
+    let category = map_desktop_category(&raw_cats);
+    let icon = ext_icon.unwrap_or_else(|| "application-x-executable".to_string());
+
+    let desktop_path = desktop_root.join(format!("paithosh-app-{slug}.desktop"));
+    let exec_str = dest_exec.to_string_lossy().to_string();
+    let escaped_exec = exec_str.replace('"', "\\\"");
+    let desktop_content = format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name={display_name}\n\
+         Comment={summary}\n\
+         Exec=\"{escaped_exec}\" %U\n\
+         Icon={icon}\n\
+         Terminal=false\n\
+         Categories={raw_cats}\n\
+         X-Paithosh-Managed=true\n\
+         X-Paithosh-AppId={slug}\n"
+    );
+    fs::write(&desktop_path, desktop_content)
+        .map_err(|e| format!("failed to write {}: {e}", desktop_path.display()))?;
+
+    refresh_desktop_database(desktop_root);
+
+    let size_bytes = fs::metadata(&dest_exec).map(|m| m.len()).unwrap_or(0);
+    Ok(LocalAppEntry {
+        id: slug,
+        name: display_name,
+        summary,
+        exec_path: exec_str,
+        desktop_path: desktop_path.to_string_lossy().to_string(),
+        icon,
+        category,
+        file_name,
+        size_bytes,
+        source: "local".to_string(),
+        installed: true,
+    })
+}
+
+fn list_local_apps_in(_apps_root: &Path, desktop_root: &Path) -> Vec<LocalAppEntry> {
+    let mut out = Vec::new();
+    let entries = match fs::read_dir(desktop_root) {
+        Ok(e) => e,
+        Err(_) => return out,
+    };
+    for ent in entries.flatten() {
+        let p = ent.path();
+        let fname = match p.file_name().and_then(|s| s.to_str()) {
+            Some(s) if s.starts_with("paithosh-app-") && s.ends_with(".desktop") => s,
+            _ => continue,
+        };
+        let text = match fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        let mut in_entry = false;
+        let mut managed = false;
+        let mut id = String::new();
+        let mut name = String::new();
+        let mut summary = String::new();
+        let mut exec_raw = String::new();
+        let mut icon = String::new();
+        let mut cats = String::new();
+
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if line.starts_with('[') && line.ends_with(']') {
+                in_entry = line == "[Desktop Entry]";
+                continue;
+            }
+            if !in_entry {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                match k.trim() {
+                    "X-Paithosh-Managed" => managed = v.trim().eq_ignore_ascii_case("true"),
+                    "X-Paithosh-AppId" => id = v.trim().to_string(),
+                    "Name" if name.is_empty() => name = v.trim().to_string(),
+                    "Comment" if summary.is_empty() => summary = v.trim().to_string(),
+                    "Exec" if exec_raw.is_empty() => exec_raw = v.trim().to_string(),
+                    "Icon" if icon.is_empty() => icon = v.trim().to_string(),
+                    "Categories" if cats.is_empty() => cats = v.trim().to_string(),
+                    _ => {}
+                }
+            }
+        }
+        if !managed {
+            continue;
+        }
+        if id.is_empty() {
+            id = fname
+                .trim_start_matches("paithosh-app-")
+                .trim_end_matches(".desktop")
+                .to_string();
+        }
+        let exec_path = unquote_exec_path(&exec_raw);
+        let exec_pb = PathBuf::from(&exec_path);
+        let file_name = exec_pb
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        let size_bytes = fs::metadata(&exec_pb).map(|m| m.len()).unwrap_or(0);
+        if name.is_empty() {
+            name = humanize_app_name(&id);
+        }
+        out.push(LocalAppEntry {
+            id,
+            name,
+            summary,
+            exec_path,
+            desktop_path: p.to_string_lossy().to_string(),
+            icon,
+            category: map_desktop_category(&cats),
+            file_name,
+            size_bytes,
+            source: "local".to_string(),
+            installed: true,
+        });
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+fn local_apps_to_items(entries: &[LocalAppEntry]) -> Vec<SoftwareItem> {
+    entries
+        .iter()
+        .map(|e| SoftwareItem {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            summary: e.summary.clone(),
+            version: String::new(),
+            source: "local".to_string(),
+            origin: "Local App".to_string(),
+            installed: true,
+            icon: e.icon.clone(),
+            category: e.category.clone(),
+            missing_packages: Vec::new(),
+            keywords: format!("{} {} local appimage", e.name, e.file_name),
+        })
+        .collect()
+}
+
+fn remove_local_app_in(id: &str, apps_root: &Path, desktop_root: &Path) -> Result<(), String> {
+    if !is_valid_local_app_id(id) {
+        return Err(format!("invalid local app id '{id}'"));
+    }
+    let desktop_path = desktop_root.join(format!("paithosh-app-{id}.desktop"));
+    if desktop_path.exists() {
+        fs::remove_file(&desktop_path)
+            .map_err(|e| format!("failed to remove {}: {e}", desktop_path.display()))?;
+    }
+    let app_dir = apps_root.join(id);
+    if app_dir.exists() {
+        fs::remove_dir_all(&app_dir)
+            .map_err(|e| format!("failed to remove {}: {e}", app_dir.display()))?;
+    }
+    refresh_desktop_database(desktop_root);
+    Ok(())
+}
+
+fn action_local_list() -> i32 {
+    let apps_root = local_apps_dir();
+    let desktop_root = user_applications_dir();
+    let items = list_local_apps_in(&apps_root, &desktop_root);
+    match serde_json::to_string(&items) {
+        Ok(s) => {
+            println!("{s}");
+            0
+        }
+        Err(e) => {
+            eprintln!("paithosh software: serialization failed: {e}");
+            1
+        }
+    }
+}
+
+fn action_local_add(args: &[String]) -> i32 {
+    let file_arg = args.iter().find(|a| !a.starts_with("--")).cloned();
+    let Some(raw_path) = file_arg else {
+        println!(
+            "{}",
+            json!({ "ok": false, "error": "usage: paithosh software local-add <file>" })
+        );
+        return 2;
+    };
+    let apps_root = local_apps_dir();
+    let desktop_root = user_applications_dir();
+    match add_local_app_in(Path::new(&raw_path), &apps_root, &desktop_root) {
+        Ok(item) => {
+            println!("{}", json!({ "ok": true, "item": item }));
+            0
+        }
+        Err(err) => {
+            println!("{}", json!({ "ok": false, "error": err }));
+            1
+        }
+    }
+}
+
 fn action_list(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let mut source = "all".to_string();
     let mut i = 0;
@@ -2280,7 +2822,7 @@ fn action_list(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
             _ => i += 1,
         }
     }
-    if !matches!(source.as_str(), "all" | "modules" | "flatpak" | "system") {
+    if !matches!(source.as_str(), "all" | "modules" | "flatpak" | "system" | "local") {
         eprintln!("paithosh software: invalid --source '{source}'");
         return 2;
     }
@@ -2290,6 +2832,10 @@ fn action_list(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     if source == "all" || source == "modules" {
         let mods = collect_modules(repo_root, runtime_dir, &distro);
         out.extend(modules_to_items(&mods, true));
+    }
+    if source == "all" || source == "local" {
+        let locals = list_local_apps_in(&local_apps_dir(), &user_applications_dir());
+        out.extend(local_apps_to_items(&locals));
     }
     if source == "all" || source == "flatpak" {
         out.extend(list_installed_flatpaks());
@@ -2733,6 +3279,12 @@ fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
                 )
             }
         }
+        "local" => {
+            emit_stage(40, &format!("Removing local app {id}..."));
+            remove_local_app_in(&id, &local_apps_dir(), &user_applications_dir()).map(|_| {
+                emit_stage(100, &format!("Local app {id} removed"));
+            })
+        }
         "system" => {
             if !is_valid_pkg_name(&id) {
                 Err(format!("invalid package name '{id}'"))
@@ -2831,6 +3383,8 @@ pub fn run(args: &[String]) -> i32 {
         "info" => action_info(&repo_root, &runtime_dir),
         "modules" => action_modules(&repo_root, &runtime_dir),
         "list" => action_list(&forwarded[1..], &repo_root, &runtime_dir),
+        "local-list" => action_local_list(),
+        "local-add" => action_local_add(&forwarded[1..]),
         "featured" => action_featured(&forwarded[1..], &repo_root, &runtime_dir),
         "search" => action_search(&forwarded[1..], &repo_root, &runtime_dir),
         "install" => action_install(&forwarded[1..], &repo_root, &runtime_dir),
@@ -3092,6 +3646,47 @@ mod tests {
         assert!(err.contains("refusing"), "{err}");
         let err2 = atomic_install_dir(&cat_mod, &cat_mod, "sub").unwrap_err();
         assert!(err2.contains("refusing"), "{err2}");
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn test_local_app_add_list_and_remove() {
+        let tmp = temp_dir("local_apps");
+        let src_dir = tmp.join("downloads");
+        let apps_root = tmp.join("config").join("paithosh").join("apps");
+        let desktop_root = tmp.join("share").join("applications");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let src_file = src_dir.join("My_Cool_Tool.sh");
+        fs::write(&src_file, "#!/bin/sh\necho hi\n").unwrap();
+
+        let added = add_local_app_in(&src_file, &apps_root, &desktop_root).unwrap();
+        assert_eq!(added.id, "my-cool-tool");
+        assert_eq!(added.name, "My Cool Tool");
+        assert_eq!(added.source, "local");
+        assert!(Path::new(&added.exec_path).is_file());
+        assert_eq!(
+            Path::new(&added.exec_path),
+            apps_root.join("my-cool-tool").join("My_Cool_Tool.sh")
+        );
+        assert!(Path::new(&added.desktop_path).is_file());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&added.exec_path).unwrap().permissions().mode();
+            assert_ne!(mode & 0o111, 0, "copied file must be executable");
+        }
+
+        let listed = list_local_apps_in(&apps_root, &desktop_root);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "my-cool-tool");
+
+        remove_local_app_in("my-cool-tool", &apps_root, &desktop_root).unwrap();
+        assert!(!apps_root.join("my-cool-tool").exists());
+        assert!(!Path::new(&added.desktop_path).exists());
+        assert!(list_local_apps_in(&apps_root, &desktop_root).is_empty());
+
         let _ = fs::remove_dir_all(tmp);
     }
 }

@@ -19,13 +19,18 @@ Singleton {
         hasPkexec: false
     })
     property var installedItems: []
+    property var localApps: []
     property var featuredItems: []
     property var searchResults: []
     property string lastQuery: ""
-    property string activeSourceFilter: "all" // "all" | "modules" | "flatpak" | "system"
+    property string activeSourceFilter: "all" // "all" | "modules" | "flatpak" | "system" | "local"
     property string discoverSort: "popular" // "popular" | "updated" | "name"
     property bool infoLoaded: false
     property bool loadingInstalled: false
+    property bool loadingLocalApps: false
+    property bool addingLocalApp: false
+    property string localAppError: ""
+    property string localAppSuccess: ""
     property bool loadingFeatured: false
     property bool searching: false
     property string busyId: ""
@@ -97,6 +102,61 @@ Singleton {
         const src = source || "all";
         loadingInstalled = true;
         _runListQuery("list", 0, ["list", "--source", src, "--repo", BackendService.repoRoot]);
+    }
+
+    function refreshLocalApps() {
+        if (!BackendService.ready) return;
+        loadingLocalApps = true;
+        _runListQuery("local-list", 0, ["local-list", "--repo", BackendService.repoRoot]);
+    }
+
+    function _normalizeLocalPath(raw) {
+        let p = String(raw || "").trim();
+        if (p.startsWith("file://")) {
+            p = p.slice(7);
+            try { p = decodeURIComponent(p); } catch (e) {}
+        }
+        return p;
+    }
+
+    property var _localAddQueue: []
+    property var _localAddCallback: null
+
+    function addLocalApp(filePath, onDone) {
+        const normalized = _normalizeLocalPath(filePath);
+        if (normalized === "") {
+            localAppError = "Invalid file path";
+            if (typeof onDone === "function") onDone(false, "Invalid file path");
+            return;
+        }
+        if (!BackendService.ready) {
+            localAppError = "Backend not ready";
+            if (typeof onDone === "function") onDone(false, "Backend not ready");
+            return;
+        }
+        _localAddQueue.push({ path: normalized, cb: onDone || null });
+        if (!addingLocalApp) {
+            _pumpLocalAddQueue();
+        }
+    }
+
+    function _pumpLocalAddQueue() {
+        if (addingLocalApp || _localAddQueue.length === 0) return;
+        const next = _localAddQueue.shift();
+        addingLocalApp = true;
+        localAppError = "";
+        localAppSuccess = "";
+        _localAddCallback = next.cb;
+        localAddProc.outBuf = "";
+        localAddProc.errBuf = "";
+        localAddProc.command = BackendService.cmd("software", ["local-add", next.path, "--repo", BackendService.repoRoot]);
+        localAddProc.running = false;
+        localAddProc.running = true;
+    }
+
+    function launchLocalApp(item) {
+        if (!item || !item.execPath) return;
+        Quickshell.execDetached([String(item.execPath)]);
     }
 
     function refreshFeatured(source, sort, limit) {
@@ -315,6 +375,7 @@ Singleton {
             onExited: function(code) {
                 if (root._listProcs[qp.kind] === qp) delete root._listProcs[qp.kind];
                 if (qp.kind === "list") root.loadingInstalled = false;
+                else if (qp.kind === "local-list") root.loadingLocalApps = false;
                 else if (qp.kind === "search") {
                     if (qp.seq !== root._searchSeq) { qp.destroy(); return; }
                     root.searching = false;
@@ -327,6 +388,7 @@ Singleton {
                         const parsed = JSON.parse((qp.outBuf || "").trim() || "[]");
                         if (Array.isArray(parsed)) {
                             if (qp.kind === "list") root.installedItems = parsed;
+                            else if (qp.kind === "local-list") root.localApps = parsed;
                             else if (qp.kind === "search") root.searchResults = parsed;
                             else root.featuredItems = parsed;
                         }
@@ -457,6 +519,9 @@ Singleton {
             if (source === "modules") {
                 ModuleService.refresh(null);
             }
+            if (source === "local" || root.localApps.length > 0) {
+                root.refreshLocalApps();
+            }
             if (root.installedItems.length > 0) {
                 root.refreshInstalled("all");
             }
@@ -473,6 +538,63 @@ Singleton {
                 try {
                     cbs[i](ok, err);
                 } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: localAddProc
+        property string outBuf: ""
+        property string errBuf: ""
+        running: false
+
+        stdout: StdioCollector { onStreamFinished: localAddProc.outBuf = text || "" }
+        stderr: StdioCollector { onStreamFinished: localAddProc.errBuf = text || "" }
+
+        onExited: function(code) {
+            root.addingLocalApp = false;
+            let ok = false;
+            let err = "";
+            let addedName = "";
+            try {
+                const parsed = JSON.parse((localAddProc.outBuf || "").trim() || "{}");
+                ok = Boolean(parsed && parsed.ok);
+                if (ok && parsed.item) {
+                    addedName = String(parsed.item.name || parsed.item.id || "App");
+                } else {
+                    err = String((parsed && parsed.error) || localAddProc.errBuf.trim() || "Failed to add app");
+                }
+            } catch (e) {
+                ok = (code === 0);
+                err = ok ? "" : (localAddProc.errBuf.trim() || "Failed to add app");
+            }
+
+            if (ok) {
+                root.localAppError = "";
+                root.localAppSuccess = "Added " + addedName + " to launcher";
+                root.refreshLocalApps();
+                if (root.installedItems.length > 0) {
+                    root.refreshInstalled("all");
+                }
+                ModuleApi.setStatus("paithosh-software", {
+                    icon: "check",
+                    text: "Added " + addedName,
+                    tone: "ok",
+                    autoHideMs: 3000,
+                    onClick: function() { ModuleApi.openSoftware(""); }
+                });
+            } else {
+                root.localAppSuccess = "";
+                root.localAppError = err;
+            }
+
+            const cb = root._localAddCallback;
+            root._localAddCallback = null;
+            if (typeof cb === "function") {
+                try { cb(ok, ok ? addedName : err); } catch (e) {}
+            }
+            if (root._localAddQueue.length > 0) {
+                root._pumpLocalAddQueue();
             }
         }
     }

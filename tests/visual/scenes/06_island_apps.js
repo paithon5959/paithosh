@@ -53,6 +53,18 @@ var SUITE = {
             ]
         },
         {
+            id: "software.make-executable",
+            title: "SoftwareView (Make App Executable)",
+            source: "shell/components/SoftwareView.qml",
+            description: "Opens Software Manager directly to the Make App Executable drop zone and registered local apps list.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Make App Executable", cmds: [{ target: "paithosh", fn: "openSoftware", args: ["__section:executable"] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === software", prop: "islandApp", expect: "software", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "app.picker-modes",
             title: "PickerView (Upload / Download / Folder)",
             source: "shell/components/PickerView.qml",

@@ -14,9 +14,9 @@ FocusScope {
     implicitWidth: 900
     implicitHeight: 580
 
-    // "modules" | "discover" | "installed"
+    // "modules" | "discover" | "installed" | "executable"
     property string activeSection: "modules"
-    property string sourceFilter: "all" // "all" | "modules" | "flatpak" | "system"
+    property string sourceFilter: "all" // "all" | "modules" | "flatpak" | "system" | "local"
     property string searchQuery: ""
     property bool sourcesExpanded: true
 
@@ -55,9 +55,21 @@ FocusScope {
         });
     }
 
+    readonly property var filteredLocalApps: {
+        const list = SoftwareService.localApps || [];
+        const q = searchQuery.trim().toLowerCase();
+        if (q === "") return list;
+        return list.filter(function(item) {
+            if (!item) return false;
+            const hay = (item.id + " " + item.name + " " + (item.fileName || "") + " " + (item.summary || "")).toLowerCase();
+            return hay.indexOf(q) !== -1;
+        });
+    }
+
     readonly property string sectionTitle: {
         if (activeSection === "discover") return "Discover";
         if (activeSection === "installed") return "Installed";
+        if (activeSection === "executable") return "Make App Executable";
         return "Paithosh Modules";
     }
 
@@ -72,13 +84,26 @@ FocusScope {
             if (SoftwareService.loadingInstalled && SoftwareService.installedItems.length === 0) return "Loading installed apps...";
             return filteredInstalled.length + (filteredInstalled.length === 1 ? " installed item" : " installed items");
         }
+        if (activeSection === "executable") {
+            const count = SoftwareService.localApps ? SoftwareService.localApps.length : 0;
+            return count + (count === 1 ? " local app registered" : " local apps registered");
+        }
         return installedModuleCount + " of " + totalModuleCount + " installed";
     }
 
     function sourceDisplayName(src) {
         if (src === "modules") return "Paithosh";
         if (src === "flatpak") return "Flatpak";
+        if (src === "local") return "Local App";
         return "System";
+    }
+
+    function formatBytes(bytes) {
+        const b = Number(bytes || 0);
+        if (b <= 0) return "";
+        if (b < 1024) return b + " B";
+        if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB";
+        return (b / (1024 * 1024)).toFixed(1) + " MB";
     }
 
     function iconForItem(item) {
@@ -174,6 +199,8 @@ FocusScope {
         ModuleService.refresh(null);
         if (activeSection === "installed") {
             SoftwareService.refreshInstalled("all");
+        } else if (activeSection === "executable") {
+            SoftwareService.refreshLocalApps();
         } else if (activeSection === "discover") {
             if (searchQuery.trim() !== "") {
                 SoftwareService.search(searchQuery, sourceFilter, 32);
@@ -185,9 +212,14 @@ FocusScope {
 
     Component.onCompleted: {
         SoftwareService.refreshInfo();
+        SoftwareService.refreshLocalApps();
         ModuleService.refresh(null);
         if (root.shellState && root.shellState.softwareFocusModule !== "") {
-            activeSection = "modules";
+            if (root.shellState.softwareFocusModule === "__section:executable") {
+                activeSection = "executable";
+            } else {
+                activeSection = "modules";
+            }
         }
     }
 
@@ -201,7 +233,9 @@ FocusScope {
     Connections {
         target: root.shellState
         function onSoftwareFocusModuleChanged() {
-            if (root.shellState.softwareFocusModule !== "") {
+            if (root.shellState.softwareFocusModule === "__section:executable") {
+                root.activeSection = "executable";
+            } else if (root.shellState.softwareFocusModule !== "") {
                 root.activeSection = "modules";
             }
         }
@@ -231,6 +265,8 @@ FocusScope {
             }
         } else if (activeSection === "installed" && SoftwareService.installedItems.length === 0 && !SoftwareService.loadingInstalled) {
             SoftwareService.refreshInstalled("all");
+        } else if (activeSection === "executable" && !SoftwareService.loadingLocalApps) {
+            SoftwareService.refreshLocalApps();
         }
     }
 
@@ -286,24 +322,35 @@ FocusScope {
 
         readonly property bool isModule: Boolean(itemData && itemData.source === "modules")
         readonly property string rawIcon: (itemData && itemData.icon) ? String(itemData.icon) : ""
-        readonly property string resolvedPath: (!isModule && rawIcon !== "") ? Quickshell.iconPath(rawIcon, true) : ""
+        readonly property bool isFilePath: rawIcon.startsWith("/") || rawIcon.startsWith("file://")
+        readonly property string resolvedPath: (!isModule && rawIcon !== "" && !isFilePath) ? Quickshell.iconPath(rawIcon, true) : ""
+
+        Image {
+            anchors.fill: parent
+            source: sai.isFilePath ? (sai.rawIcon.startsWith("file://") ? sai.rawIcon : ("file://" + sai.rawIcon)) : ""
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+            smooth: true
+            visible: sai.isFilePath && status === Image.Ready
+        }
 
         IconImage {
             anchors.fill: parent
             implicitSize: 22
             mipmap: true
             source: sai.resolvedPath
-            visible: sai.resolvedPath !== ""
+            visible: !sai.isFilePath && sai.resolvedPath !== ""
         }
 
         SvgIcon {
             anchors.centerIn: parent
             sourceName: sai.isModule
                 ? (sai.rawIcon !== "" ? sai.rawIcon : "layers")
-                : (sai.itemData && sai.itemData.source === "flatpak" ? "grid" : "settings")
+                : (sai.itemData && sai.itemData.source === "flatpak" ? "grid"
+                    : (sai.itemData && sai.itemData.source === "local" ? "terminal" : "settings"))
             iconSize: 16
             color: sai.accentTint ? Theme.accent : Theme.textSub
-            visible: sai.resolvedPath === ""
+            visible: sai.resolvedPath === "" && !sai.isFilePath
         }
     }
 
@@ -584,10 +631,12 @@ FocusScope {
                         { key: "modules", label: "Paithosh Modules", kind: "section", sub: false, hasChildren: false },
                         { key: "discover", label: "Discover", kind: "section", sub: false, hasChildren: false },
                         { key: "installed", label: "Installed", kind: "section", sub: false, hasChildren: false },
+                        { key: "executable", label: "Make app executable", kind: "section", sub: false, hasChildren: false },
                         { key: "sources", label: "Sources", kind: "group", sub: false, hasChildren: true },
                         { key: "all", label: "All Sources", kind: "source", sub: true, hasChildren: false },
                         { key: "modules", label: "Paithosh", kind: "source", sub: true, hasChildren: false },
                         { key: "flatpak", label: "Flatpak", kind: "source", sub: true, hasChildren: false },
+                        { key: "local", label: "Local Apps", kind: "source", sub: true, hasChildren: false },
                         { key: "system", label: "System Apps", kind: "source", sub: true, hasChildren: false }
                     ]
 
@@ -608,6 +657,9 @@ FocusScope {
                             }
                             if (modelData.key === "installed" && modelData.kind === "section" && SoftwareService.installedItems.length > 0) {
                                 return String(SoftwareService.installedItems.length);
+                            }
+                            if (modelData.key === "executable" && modelData.kind === "section" && SoftwareService.localApps.length > 0) {
+                                return String(SoftwareService.localApps.length);
                             }
                             return "";
                         }
@@ -947,6 +999,14 @@ FocusScope {
                         active: root.activeSection === "installed"
                         visible: active
                         sourceComponent: installedPageComp
+                    }
+
+                    Loader {
+                        id: executablePageLoader
+                        Layout.fillWidth: true
+                        active: root.activeSection === "executable"
+                        visible: active
+                        sourceComponent: executablePageComp
                     }
                 }
             }
@@ -1539,6 +1599,365 @@ FocusScope {
                     color: Theme.textSub
                     font.family: Theme.fontSans
                     font.pixelSize: 13
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // LAZY PAGE 4: Make App Executable (AppImage / Local Executables)
+    // ============================================================
+    Component {
+        id: executablePageComp
+
+        ColumnLayout {
+            id: execPage
+            width: parent ? parent.width : 0
+            spacing: 12
+
+            function openAppPicker() {
+                if (!root.shellState || typeof root.shellState.openFilePicker !== "function") return;
+                root.shellState.openFilePicker({
+                    mode: "upload",
+                    multiple: true,
+                    title: "Select AppImage or Executable",
+                    acceptLabel: "Make Executable",
+                    sourceLabel: "Software",
+                    returnApp: "software",
+                    returnSoftwareFocus: "__section:executable",
+                    filters: [
+                        { label: "AppImages (*.AppImage)", patterns: ["*.AppImage", "*.appimage"] },
+                        { label: "All Files (*)", patterns: ["*"] }
+                    ],
+                    onSelected: function(firstPath, allPaths) {
+                        const list = (allPaths && allPaths.length > 0) ? allPaths : (firstPath ? [firstPath] : []);
+                        for (let i = 0; i < list.length; ++i) {
+                            SoftwareService.addLocalApp(String(list[i]), null);
+                        }
+                    }
+                });
+            }
+
+            // Drop Zone Card
+            Rectangle {
+                id: dropZone
+                Layout.fillWidth: true
+                implicitHeight: dropCol.implicitHeight + 32
+                radius: 12
+                clip: true
+                color: dropArea.containsDrag
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                    : (dropMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
+                border.width: dropArea.containsDrag ? 1.5 : 1
+                border.color: dropArea.containsDrag
+                    ? Theme.accent
+                    : (dropMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle)
+                scale: dropMouse.pressed ? 0.985 : 1.0
+
+                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                MouseArea {
+                    id: dropMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: !SoftwareService.addingLocalApp
+                    onClicked: execPage.openAppPicker()
+                }
+
+                DropArea {
+                    id: dropArea
+                    anchors.fill: parent
+                    onEntered: function(drag) {
+                        if (drag.hasUrls) drag.accept(Qt.CopyAction);
+                        else drag.accepted = false;
+                    }
+                    onDropped: function(drop) {
+                        if (!drop.hasUrls) return;
+                        const urls = drop.urls;
+                        for (let i = 0; i < urls.length; ++i) {
+                            SoftwareService.addLocalApp(String(urls[i]), null);
+                        }
+                        drop.accept(Qt.CopyAction);
+                    }
+                }
+
+                ColumnLayout {
+                    id: dropCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 20
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 44
+                        height: 44
+                        radius: 12
+                        clip: true
+                        color: dropArea.containsDrag
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                            : Theme.surfaceRaised
+                        border.width: 1
+                        border.color: dropArea.containsDrag
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                            : Theme.borderSubtle
+
+                        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "upload"
+                            iconSize: 20
+                            color: dropArea.containsDrag ? Theme.accent : Theme.textSub
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        horizontalAlignment: Text.AlignHCenter
+                        text: SoftwareService.addingLocalApp
+                            ? "Copying and creating launcher entry..."
+                            : (dropArea.containsDrag ? "Release to add to launcher" : "Drop an AppImage or executable here")
+                        color: Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "~/.config/paithosh/apps/<app>/<file>"
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 11
+                        elide: Text.ElideMiddle
+                    }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: 4
+                        spacing: 8
+
+                        SoftBtn {
+                            iconName: "folder"
+                            text: SoftwareService.addingLocalApp ? "Adding..." : "Browse..."
+                            active: true
+                            enabled: !SoftwareService.addingLocalApp
+                            onClicked: execPage.openAppPicker()
+                        }
+                    }
+                }
+            }
+
+            // Inline Local App Feedback Banner (Zero Dead Animations)
+            Item {
+                id: localFeedback
+                readonly property bool shown: SoftwareService.localAppError !== "" || SoftwareService.localAppSuccess !== ""
+                readonly property bool isErr: SoftwareService.localAppError !== ""
+                readonly property color tint: isErr ? Theme.danger : Theme.ok
+                readonly property color textTint: isErr ? Theme.dangerText : Theme.ok
+
+                Layout.fillWidth: true
+                implicitHeight: shown ? (localFeedbackRow.implicitHeight + 16) : 0
+                opacity: shown ? 1.0 : 0.0
+                visible: implicitHeight > 0.5 || opacity > 0.01
+                clip: true
+
+                Behavior on implicitHeight { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 10
+                    clip: true
+                    color: Qt.rgba(localFeedback.tint.r, localFeedback.tint.g, localFeedback.tint.b, 0.12)
+                    border.width: 1
+                    border.color: Qt.rgba(localFeedback.tint.r, localFeedback.tint.g, localFeedback.tint.b, 0.38)
+
+                    RowLayout {
+                        id: localFeedbackRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 8
+
+                        SvgIcon {
+                            sourceName: localFeedback.isErr ? "alert-triangle" : "check"
+                            iconSize: 14
+                            color: localFeedback.textTint
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: localFeedback.isErr ? SoftwareService.localAppError : SoftwareService.localAppSuccess
+                            color: localFeedback.textTint
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+
+                        SoftBtn {
+                            iconName: "close"
+                            ghost: true
+                            onClicked: {
+                                SoftwareService.localAppError = "";
+                                SoftwareService.localAppSuccess = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Registered Local Apps List
+            Rectangle {
+                visible: root.filteredLocalApps.length > 0
+                Layout.fillWidth: true
+                implicitHeight: localListCol.implicitHeight + 2
+                radius: 12
+                clip: true
+                color: Theme.cardBg
+                border.width: 1
+                border.color: Theme.borderSubtle
+
+                ColumnLayout {
+                    id: localListCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 1
+                    spacing: 0
+
+                    Repeater {
+                        model: root.filteredLocalApps
+
+                        Rectangle {
+                            id: localRow
+                            required property var modelData
+                            required property int index
+
+                            Layout.fillWidth: true
+                            implicitHeight: 58
+                            clip: true
+                            color: localRowMouse.containsMouse ? Theme.cardHover : "transparent"
+
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                            Rectangle {
+                                visible: localRow.index > 0
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            MouseArea {
+                                id: localRowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: 9
+                                    clip: true
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+
+                                    SoftAppIcon {
+                                        anchors.centerIn: parent
+                                        itemData: localRow.modelData
+                                        accentTint: true
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: localRow.modelData.name || localRow.modelData.id
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: (localRow.modelData.fileName || localRow.modelData.id)
+                                            + (localRow.modelData.sizeBytes > 0 ? (" • " + root.formatBytes(localRow.modelData.sizeBytes)) : "")
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+
+                                RowLayout {
+                                    spacing: 6
+
+                                    SoftBtn {
+                                        iconName: "play"
+                                        text: "Launch"
+                                        onClicked: SoftwareService.launchLocalApp(localRow.modelData)
+                                    }
+
+                                    SoftBtn {
+                                        iconName: "trash"
+                                        text: "Remove"
+                                        danger: true
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: root.requestRemoveItem("local", localRow.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                visible: root.filteredLocalApps.length === 0
+                Layout.fillWidth: true
+                implicitHeight: 96
+                Text {
+                    anchors.centerIn: parent
+                    text: SoftwareService.loadingLocalApps
+                        ? "Loading registered apps..."
+                        : (root.searchQuery.trim() !== "" ? "No local apps match the current filter" : "No local apps added yet")
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
                 }
             }
         }
