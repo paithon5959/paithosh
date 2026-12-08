@@ -799,8 +799,8 @@ impl UiEngine {
                 let wm_w = (view_w - 16.0) / 3.0;
                 let wms = [
                     (WmChoice::Hyprland, "Hyprland", "Full effects & Lua"),
-                    (WmChoice::Labwc, "Labwc", "wlroots stacking"),
-                    (WmChoice::MangoWm, "MangoWM", "wlroots + SceneFX"),
+                    (WmChoice::Labwc, "Labwc", "Experimental • stacking"),
+                    (WmChoice::MangoWm, "MangoWM", "Experimental • SceneFX"),
                 ];
                 for (wi, (wval, wt, ws)) in wms.iter().enumerate() {
                     let wr = FRect::new(body_r.x + wi as f32 * (wm_w + 8.0), y, wm_w, 50.0);
@@ -819,6 +819,24 @@ impl UiEngine {
                     self.push_hit(wr, HitAction::SetWm(*wval), wid, false);
                 }
                 y += 60.0;
+
+                if state.opt_wm != WmChoice::Hyprland {
+                    let eg_h = 58.0;
+                    let eg = FRect::new(body_r.x, y, view_w, eg_h);
+                    c.push_clip(eg, 12.0);
+                    c.fill_rounded_rect(eg, 12.0, t.card_bg);
+                    c.stroke_rounded_rect(eg, 12.0, 1.0, WARN.with_alpha_f(0.36));
+                    let eiw = FRect::new(eg.x + 14.0, eg.y + 14.0, 30.0, 30.0);
+                    c.fill_rounded_rect(eiw, 8.0, WARN.with_alpha_f(0.14));
+                    c.stroke_rounded_rect(eiw, 8.0, 1.0, WARN.with_alpha_f(0.32));
+                    c.draw_icon(icons, "alert-triangle", eiw.x + 7.5, eiw.y + 7.5, 15.0, Some(WARN), 0.0);
+                    let etw = (eg.w - 72.0).max(10.0);
+                    let etitle = format!("{} support is experimental", state.opt_wm.label());
+                    c.draw_text(fonts, &fonts.elide_right(&etitle, FontFamily::Sans, FontWeight::DemiBold, 13.0, etw), eg.x + 56.0, eg.y + 12.0, FontFamily::Sans, FontWeight::DemiBold, 13.0, t.text);
+                    c.draw_text(fonts, &fonts.elide_right("Visual effects, dynamic tiling, or automation may be limited compared to Hyprland.", FontFamily::Sans, FontWeight::Regular, 11.0, etw), eg.x + 56.0, eg.y + 30.0, FontFamily::Sans, FontWeight::Regular, 11.0, t.text_sub);
+                    c.pop_clip();
+                    y += eg_h + 10.0;
+                }
 
                 c.draw_text(fonts, &format!("{} Configuration & Backup", state.opt_wm.label()), body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
                 y += 20.0;

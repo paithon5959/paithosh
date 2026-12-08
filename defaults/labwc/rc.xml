@@ -11,6 +11,10 @@
     <dropShadows>no</dropShadows>
   </theme>
 
+  <windowRules>
+    <windowRule title="*(Detached)" serverDecoration="no" />
+  </windowRules>
+
   <desktops>
     <number>4</number>
     <popupTime>0</popupTime>

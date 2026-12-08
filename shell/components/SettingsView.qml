@@ -2423,9 +2423,9 @@ Item {
                                 rowSpacing: 10
                                 Repeater {
                                     model: [
-                                        { id: "hyprland", name: "Hyprland", desc: "Dynamic tiling • Full visual effects & motion" },
-                                        { id: "mangowm",  name: "MangoWM",  desc: "wlroots + SceneFX tiling • Tag workspaces" },
-                                        { id: "labwc",    name: "Labwc",    desc: "wlroots lightweight stacking • Openbox style" }
+                                        { id: "hyprland", name: "Hyprland", desc: "Dynamic tiling • Full visual effects & motion", experimental: false },
+                                        { id: "mangowm",  name: "MangoWM",  desc: "Experimental • wlroots + SceneFX tiling • Tag workspaces", experimental: true },
+                                        { id: "labwc",    name: "Labwc",    desc: "Experimental • wlroots lightweight stacking • Openbox style", experimental: true }
                                     ]
                                     delegate: PresetCard {
                                         required property var modelData
@@ -2434,13 +2434,14 @@ Item {
                                         readonly property bool isInstalled: Boolean(CompositorService.installedCompositors && CompositorService.installedCompositors[modelData.id])
                                         Layout.fillWidth: true
                                         active: isConfigured
+                                        badge: (!isConfigured && modelData.experimental) ? "Experimental" : ""
                                         iconName: "layers"
                                         title: modelData.name
-                                        searchKeywords: "session compositor hyprland labwc mangowm wlroots " + modelData.id
+                                        searchKeywords: "session compositor hyprland labwc mangowm mangowc wlroots experimental " + modelData.id
                                         subtitle: isRunningNow
-                                            ? "Active session"
+                                            ? (modelData.experimental ? "Active session • Experimental" : "Active session")
                                             : (isConfigured
-                                                ? "Selected • Log out to switch"
+                                                ? (modelData.experimental ? "Selected • Experimental • Log out to switch" : "Selected • Log out to switch")
                                                 : (isInstalled ? "Installed • " + modelData.desc : "Not installed • " + modelData.desc))
                                         onTriggered: {
                                             if (isInstalled) {
@@ -2468,6 +2469,88 @@ Item {
                                         visible: !PackageService.installingDeps && CompositorService.configuredCompositor !== CompositorService.compositorId
                                         text: "Log Out to Switch"
                                         onClicked: root.shellState.requestSessionAction("logout", false)
+                                    }
+                                }
+                            }
+                            SettingGroup {
+                                id: labwcSubahibiCard
+                                visible: CompositorService.configuredCompositor === "labwc"
+                                property int quoteIndex: 0
+                                readonly property var quotes: [
+                                    {
+                                        tag: "Proposition 1.1 • Down the Rabbit-Hole",
+                                        quote: "1. The world is all that is the case. 1.1. The world is the totality of facts, not of things.",
+                                        note: "Labwc treats the desktop as dead facts: no tiling, no automation, no will of its own. Every window stays where you were forced to drag it, and that rigid pragmatism suffocates."
+                                    },
+                                    {
+                                        tag: "Proposition 5.6 • Limits of Language",
+                                        quote: "5.6. The limits of my language mean the limits of my world. 5.61. What we cannot think we cannot think; so what we cannot think we cannot say either.",
+                                        note: "When a compositor strips away IPC, dynamic rules, and automation, it shrinks the language you are allowed to speak to your own screen. What frustrates me most is being rendered mute."
+                                    },
+                                    {
+                                        tag: "Proposition 4.1212 • What Can Only Be Shown",
+                                        quote: "4.024. To understand a proposition means to know what is the case if it is true. 4.1212. What can be shown, cannot be said.",
+                                        note: "Labwc speaks only in static XML and refuses every living command. You cannot ask it to adapt or automate — you can only swallow the irritation and place every piece by hand."
+                                    },
+                                    {
+                                        tag: "Proposition 6.43 • Wonderful Everyday",
+                                        quote: "6.43. If good or bad willing changes the world, it can only change the limits of the world, not the facts. The world of the happy man is a different one from that of the unhappy man.",
+                                        note: "Pragmatism without automation turns everyday use into quiet resentment. The pixels stay the same, yet the world inside them feels cramped when nothing moves unless you force it."
+                                    },
+                                    {
+                                        tag: "Proposition 7 • Whereof One Cannot Speak",
+                                        quote: "6.522. There are, indeed, things that cannot be put into words. They make themselves manifest. 7. Whereof one cannot speak, thereof one must be silent.",
+                                        note: "A compositor that refuses automation leaves no room for dialogue — only silence, manual repetition, and the urge to log back out into a world that actually listens."
+                                    }
+                                ]
+                                readonly property var currentQuote: quotes[quoteIndex % quotes.length]
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.margins: 14
+                                    spacing: 8
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        SvgIcon {
+                                            sourceName: "sun"
+                                            iconSize: 15
+                                            color: Theme.textSub
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: labwcSubahibiCard.currentQuote.tag
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+                                        CtrlBtn {
+                                            text: "Next"
+                                            ghost: true
+                                            onClicked: labwcSubahibiCard.quoteIndex = (labwcSubahibiCard.quoteIndex + 1) % labwcSubahibiCard.quotes.length
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "\u201C" + labwcSubahibiCard.currentQuote.quote + "\u201D"
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        font.italic: true
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: labwcSubahibiCard.currentQuote.note
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
                                     }
                                 }
                             }

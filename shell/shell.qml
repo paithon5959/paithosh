@@ -995,6 +995,7 @@ ShellRoot {
         property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
         property string detachedApp: "" // "" | "settings" | "files" | "software" | "picker" | <moduleId>
         property bool detachedDragNearIsland: false
+        property bool detachedWindowDragging: false
         property string dashboardTab: "mission" // "mission" | "tasks" | "kde" | "power"
         property string settingsPage: "home"
         property string settingsSpotlight: ""
@@ -1931,12 +1932,14 @@ ShellRoot {
         function detachIslandApp(appKind) {
             if (!appKind || appKind === "") return;
             detachedDragNearIsland = false;
+            detachedWindowDragging = false;
             detachedApp = appKind;
             islandApp = "";
         }
 
         function reattachIslandApp(appKind) {
             detachedDragNearIsland = false;
+            detachedWindowDragging = false;
             if (appKind && appKind !== "") {
                 openPopover = "";
                 islandApp = appKind;
@@ -1946,6 +1949,7 @@ ShellRoot {
 
         function closeDetachedApp() {
             detachedDragNearIsland = false;
+            detachedWindowDragging = false;
             if (detachedApp === "picker" && islandApp !== "picker") {
                 cancelPendingPortalPicker();
                 const retPage = pickerReturnSettingsPage;

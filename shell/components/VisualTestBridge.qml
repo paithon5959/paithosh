@@ -165,6 +165,7 @@ Scope {
             st.superPeekBar = false;
             st.superHeld = false;
             st.detachedDragNearIsland = false;
+            st.detachedWindowDragging = false;
             st.searchQuery = "";
             st.settingsSpotlight = "";
             st.reloadPhase = "idle";

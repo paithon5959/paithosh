@@ -84,8 +84,22 @@ PanelWindow {
         CompositorService.setIslandDragSuppressedFor(modelData ? modelData.name : "default", false);
     }
 
+    function _tryWlrootsDragAttach() {
+        if (!CompositorService.isHyprland && CompositorService.caps.detachedDragReattach
+            && shellState.detachedWindowDragging && shellState.detachedApp !== "") {
+            shellState.reattachIslandApp(shellState.detachedApp);
+            return true;
+        }
+        return false;
+    }
+
+    onHoveredChanged: {
+        if (hovered) _tryWlrootsDragAttach();
+    }
+
     onPointerOverIslandChanged: {
         if (pointerOverIsland) {
+            if (_tryWlrootsDragAttach()) return;
             if (dodgeEligible) {
                 isDodged = true;
             } else if (shellState.superHeld) {

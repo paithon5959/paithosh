@@ -52,7 +52,7 @@ Singleton {
         penCursorHide: isHyprland,
         dodgeCursor: isHyprland,
         autoHideOnOverlap: isHyprland,
-        detachedDragReattach: isHyprland,
+        detachedDragReattach: isHyprland || isLabwc,
         virtualHeadlessMonitor: isHyprland,
         mouseEmulation: isHyprland,
         automationModule: isHyprland,

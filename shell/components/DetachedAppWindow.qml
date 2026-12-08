@@ -51,8 +51,10 @@ FloatingWindow {
         _lastWinX = NaN;
         _lastWinY = NaN;
         _lastMoveMs = 0;
-        if (shellState && shellState.detachedDragNearIsland) {
-            shellState.detachedDragNearIsland = false;
+        wlrootsDragTimeout.stop();
+        if (shellState) {
+            if (shellState.detachedDragNearIsland) shellState.detachedDragNearIsland = false;
+            if (shellState.detachedWindowDragging) shellState.detachedWindowDragging = false;
         }
     }
 
@@ -80,10 +82,18 @@ FloatingWindow {
         id: dragAttachPollTimer
         interval: root._draggingWindow ? 70 : 350
         repeat: true
-        running: root.visible && CompositorService.caps.detachedDragReattach
+        running: root.visible && CompositorService.isHyprland && CompositorService.caps.detachedDragReattach
         onTriggered: {
             if (!dragAttachProc.running) dragAttachProc.running = true;
         }
+    }
+
+    // ponytail: wlroots/labwc has no global window-position IPC; clear drag state if user cancels or drops elsewhere
+    Timer {
+        id: wlrootsDragTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: root._resetDragState()
     }
 
     Process {
@@ -159,6 +169,13 @@ FloatingWindow {
         border.width: 1
         border.color: Theme.borderSubtle
 
+        HoverHandler {
+            enabled: !CompositorService.isHyprland && CompositorService.caps.detachedDragReattach && root.shellState.detachedWindowDragging
+            onHoveredChanged: {
+                if (hovered && (Date.now() - root._lastMoveMs) > 120) root._resetDragState();
+            }
+        }
+
         ThemeGradientFill {
             anchors.fill: parent
             anchors.margins: 1
@@ -195,31 +212,73 @@ FloatingWindow {
                     onPressed: {
                         root._draggingWindow = true;
                         root._lastMoveMs = Date.now();
+                        if (!CompositorService.isHyprland && CompositorService.caps.detachedDragReattach) {
+                            root.shellState.detachedWindowDragging = true;
+                            root.shellState.detachedDragNearIsland = true;
+                            wlrootsDragTimeout.restart();
+                        }
                         root.startSystemMove();
+                    }
+                    onDoubleClicked: {
+                        root._resetDragState();
+                        root.shellState.reattachIslandApp(root.appKind);
                     }
                 }
 
                 Item {
                     anchors.fill: parent
                     anchors.leftMargin: 14
-                    anchors.rightMargin: 14
+                    anchors.rightMargin: 8
 
                     Text {
                         anchors.left: parent.left
+                        anchors.right: grabPill.left
+                        anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.title
                         color: Theme.textSub
                         font.family: Theme.fontSans
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                     }
 
                     Rectangle {
+                        id: grabPill
                         anchors.centerIn: parent
                         width: 44
                         height: 4
                         radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.25)
+                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
+                    }
+
+                    Row {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+
+                        PillButton {
+                            text: root.shellState.barPosition === "bottom" ? "Attach ↓" : "Attach ↑"
+                            radius: 8
+                            fixedHeight: 26
+                            horizontalPadding: 10
+                            fontSize: 11
+                            onClicked: {
+                                root._resetDragState();
+                                root.shellState.reattachIslandApp(root.appKind);
+                            }
+                        }
+
+                        PillButton {
+                            iconName: "close"
+                            iconSize: 12
+                            subtle: true
+                            radius: 8
+                            fixedWidth: 26
+                            fixedHeight: 26
+                            horizontalPadding: 0
+                            onClicked: root.shellState.closeDetachedApp()
+                        }
                     }
                 }
             }
