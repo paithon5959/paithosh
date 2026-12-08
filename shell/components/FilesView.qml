@@ -2082,6 +2082,28 @@ FocusScope {
         } else if (!isPicker && event.key === Qt.Key_Delete && selectedPaths.length > 0) {
             requestDelete(selectedPaths, shift || isInTrash);
             event.accepted = true;
+        } else if (!alt && !ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
+            if (!archiverActive && viewModel.count > 0) {
+                const count = viewModel.count;
+                const step = event.key === Qt.Key_Right ? 1
+                    : event.key === Qt.Key_Left ? -1
+                    : event.key === Qt.Key_Down ? (isListView ? 1 : filesGrid.cols)
+                    : event.key === Qt.Key_Up ? (isListView ? -1 : -filesGrid.cols)
+                    : event.key === Qt.Key_Home ? -count : count;
+                const nextIdx = (lastSelectedIdx < 0 || lastSelectedIdx >= count)
+                    ? (step < 0 ? count - 1 : 0)
+                    : Math.max(0, Math.min(count - 1, lastSelectedIdx + step));
+                const nextPath = viewModel.get(nextIdx).path;
+                if (shift && (!isPicker || pickerMultiple)) {
+                    selectedPaths = selectedPaths.indexOf(nextPath) >= 0 ? selectedPaths : selectedPaths.concat([nextPath]);
+                } else {
+                    selectedPaths = [nextPath];
+                }
+                lastSelectedIdx = nextIdx;
+                if (isListView) filesList.positionViewAtIndex(nextIdx, ListView.Contain);
+                else filesGrid.positionViewAtIndex(nextIdx, GridView.Contain);
+                event.accepted = true;
+            }
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             const p = getPrimarySelectedItem();
             if (p) {
