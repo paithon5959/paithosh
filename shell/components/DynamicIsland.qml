@@ -1538,6 +1538,8 @@ PanelWindow {
                         id: slotPkgUpdate
                         readonly property bool hasActiveOp: PackageService.activeOpText !== ""
                         readonly property int badgeCount: PackageService.updateCount + (PackageService.shellUpdateBehind > 0 ? 1 : 0)
+                        readonly property real opProgress: PackageService.activeOpProgress
+                        readonly property bool showProgress: hasActiveOp && (opProgress >= 0 || opProgress === -2) && (!PackageService.statusEventOpen || PackageService.statusEventKind === "info")
                         open: ((PackageService.statusEventOpen || hasActiveOp) && !root.isSearchOnThisScreen) || (badgeCount > 0 && !root.anyTransientSlot && !root.isAppExpandedOnScreen)
                         maxSlotWidth: (PackageService.statusEventOpen || hasActiveOp) ? 340 : 76
 
@@ -1552,24 +1554,74 @@ PanelWindow {
 
                         Item { width: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 10; height: 1 }
 
-                        SvgIcon {
+                        Column {
+                            id: pkgStatusCol
                             anchors.verticalCenter: parent.verticalCenter
-                            sourceName: StorageService.activeOpText !== "" ? "hard-drive" : "package-update"
-                            iconSize: 16
-                            color: slotPkgUpdate.pkgTint
-                        }
+                            spacing: slotPkgUpdate.showProgress ? 3 : 0
 
-                        Item { width: 6; height: 1 }
+                            Row {
+                                id: pkgStatusRow
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: 6
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: PackageService.statusEventOpen ? PackageService.statusEventText : (slotPkgUpdate.hasActiveOp ? PackageService.activeOpText : String(slotPkgUpdate.badgeCount))
-                            color: slotPkgUpdate.pkgTint
-                            font.family: Theme.fontSans
-                            font.pixelSize: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 15 : 14
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            width: Math.min(implicitWidth, 275)
+                                SvgIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    sourceName: StorageService.activeOpText !== "" ? "hard-drive" : "package-update"
+                                    iconSize: 16
+                                    color: slotPkgUpdate.pkgTint
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: PackageService.statusEventOpen ? PackageService.statusEventText : (slotPkgUpdate.hasActiveOp ? PackageService.activeOpText : String(slotPkgUpdate.badgeCount))
+                                    color: slotPkgUpdate.pkgTint
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 14
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: Math.min(implicitWidth, 275)
+                                }
+                            }
+
+                            Rectangle {
+                                id: pkgProgressTrack
+                                visible: slotPkgUpdate.showProgress
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(260, Math.max(110, pkgStatusRow.implicitWidth))
+                                height: 3
+                                radius: 1.5
+                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+                                clip: true
+
+                                Rectangle {
+                                    id: pkgProgressFill
+                                    height: parent.height
+                                    radius: 1.5
+                                    color: slotPkgUpdate.pkgTint
+                                    readonly property bool indeterminate: slotPkgUpdate.opProgress === -2
+                                    width: indeterminate
+                                        ? Math.max(28, parent.width * 0.36)
+                                        : parent.width * Math.max(0.05, Math.min(1.0, slotPkgUpdate.opProgress))
+                                    x: indeterminate ? (Theme.reduceMotion ? 0 : _sweepX) : 0
+                                    property real _sweepX: 0
+
+                                    Behavior on width {
+                                        enabled: !pkgProgressFill.indeterminate
+                                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                    }
+
+                                    SequentialAnimation on _sweepX {
+                                        running: slotPkgUpdate.open && slotPkgUpdate.showProgress && pkgProgressFill.indeterminate && !Theme.reduceMotion
+                                        loops: Animation.Infinite
+                                        NumberAnimation {
+                                            from: -pkgProgressFill.width
+                                            to: pkgProgressTrack.width
+                                            duration: 1250
+                                            easing.type: Easing.InOutQuad
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         Item { width: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 10; height: 1 }

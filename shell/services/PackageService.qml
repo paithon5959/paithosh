@@ -103,12 +103,20 @@ Singleton {
         if (updating) return "Updating " + selectedCount + (selectedCount === 1 ? " pkg" : " pkgs") + (updateProgress > 0 ? (" " + updateProgress + "%") : "...");
         if (cleaningCache) return "Cleaning cache... " + cleanCacheProgress + "%";
         if (shellUpdating) return (shellUpdateStage !== "" ? shellUpdateStage : "Updating shell...") + (shellUpdateProgress > 0 ? (" " + shellUpdateProgress + "%") : "");
-        if (hyprSyncing) return "Syncing Hyprland...";
+        if (hyprSyncing) return "Syncing " + CompositorService.compositorLabel + "...";
         if (installingDeps) return "Installing required packages...";
         if (buildingCoreBackends) return "Building core backend...";
         if (otdBusy) return otdInstalled ? "Updating tablet driver..." : "Installing tablet driver...";
         if (StorageService.activeOpText !== "") return StorageService.activeOpText;
         return "";
+    }
+    // -1 = no progress bar, -2 = indeterminate animated bar, 0.0..1.0 = determinate progress
+    readonly property real activeOpProgress: {
+        if (updating) return updateProgress > 0 ? (updateProgress / 100.0) : -2;
+        if (cleaningCache) return cleanCacheProgress > 0 ? (cleanCacheProgress / 100.0) : -2;
+        if (shellUpdating) return shellUpdateProgress > 0 ? (shellUpdateProgress / 100.0) : -2;
+        if (backingUpBeforeUpdate || hyprSyncing || installingDeps || buildingCoreBackends || otdBusy || StorageService.activeOpText !== "") return -2;
+        return -1;
     }
 
     // Synchronized Pre-Update System Backup state
