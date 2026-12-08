@@ -107,12 +107,12 @@ var SUITE = {
         },
         {
             id: "overlay.cursor-motion-and-pen",
-            title: "CursorMotionOverlay (Blur & osu! Pen)",
+            title: "CursorMotionOverlay (Curved Blur & osu! Pen)",
             source: "shell/components/CursorMotionOverlay.qml",
-            description: "Drives synthetic high-velocity figure-8 cursor motion blur and osu! tablet pen pressure ring.",
+            description: "Drives synthetic figure-8 cursor motion blur along a curved cubic Bezier path and osu! tablet pen pressure ring.",
             steps: [
                 { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
-                { type: "action", label: "Start Motion Blur Figure-8 Sweep", cmds: [{ target: "visualtest", fn: "cursorPreview", args: ["motion-blur", "0.85", "100"] }], afterMs: 1400 },
+                { type: "action", label: "Start Curved Motion Blur Figure-8 Sweep", cmds: [{ target: "visualtest", fn: "cursorPreview", args: ["motion-blur", "0.90", "100"] }], afterMs: 2200 },
                 { type: "action", label: "Switch → osu! Tablet Pen Ring", cmds: [{ target: "visualtest", fn: "cursorPreview", args: ["pen", "0.75", "100"] }], afterMs: 1400 },
                 { type: "reset", label: "Stop cursor overlay", cmds: [{ target: "visualtest", fn: "cursorPreview", args: ["off", "0.65", "600"] }] }
             ]

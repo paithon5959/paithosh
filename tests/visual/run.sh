@@ -57,9 +57,14 @@ done
 
 SANDBOX="$(mktemp -d /tmp/paithosh-vtest-XXXXXX)"
 HYPR_PID=""
+BROWSER_PID=""
 
 cleanup() {
     set +e
+    if [[ -n "$BROWSER_PID" ]]; then
+        kill "$BROWSER_PID" 2>/dev/null || true
+        wait "$BROWSER_PID" 2>/dev/null || true
+    fi
     if [[ -f "$SANDBOX/rec.pid" ]]; then
         kill "$(cat "$SANDBOX/rec.pid" 2>/dev/null)" 2>/dev/null || true
     fi
@@ -266,22 +271,12 @@ import "tests/visual/sandbox"
 DummyClient {}
 QML
 
-# 5. Auto-adjust host Hyprland dwindle splitratio (~70% Nested Stage / ~30% Browser) once Browser maps
+# 5. Ensure host Hyprland opens Visual Test Browser as a floating 926x536 window (never tiled)
 if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    (
-        for _ in $(seq 1 40); do
-            if hyprctl clients -j 2>/dev/null | grep -q "Paithosh Visual Test Browser"; then
-                sleep 0.2
-                hyprctl dispatch 'hl.dsp.focus({ window = "class:^(Hyprland)$" })' >/dev/null 2>&1 || true
-                hyprctl dispatch 'hl.dsp.layout("splitratio exact 1.40")' >/dev/null 2>&1 || true
-                break
-            fi
-            sleep 0.1
-        done
-    ) &
+    hyprctl eval 'hl.window_rule({ name = "paithosh-vtest-browser", match = { title = "^(Paithosh Visual Test Browser)$" }, float = true, size = "926 536", center = true })' >/dev/null 2>&1 || true
 fi
 
-# 6. Launch Host Visual Test Browser (foreground; exiting closes nested stage cleanly)
+# 6. Launch Host Visual Test Browser; closing either window closes both and exits
 PVT_SANDBOX_DIR="$SANDBOX" \
 PVT_NESTED_WAYLAND="$NESTED_WAYLAND_DISPLAY" \
 PVT_NESTED_HYPR_SIG="$NESTED_HYPR_SIG" \
@@ -290,4 +285,7 @@ PVT_REPO_ROOT="$REPO_ROOT" \
 PVT_PAITHOSH_BIN="$PAITHOSH_BIN" \
 PVT_INITIAL_SCENE="$INITIAL_SCENE" \
 QS_NO_RELOAD_POPUP=1 \
-qs -p "$SANDBOX/qs-root/browser.qml"
+qs -p "$SANDBOX/qs-root/browser.qml" &
+BROWSER_PID=$!
+
+wait -n "$HYPR_PID" "$BROWSER_PID" 2>/dev/null || true

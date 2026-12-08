@@ -25,3 +25,11 @@ hl.window_rule({
     move  = "20 monitor_h-120",
     float = true,
 })
+
+hl.window_rule({
+    name   = "visual-test-browser",
+    match  = { title = "^(Paithosh Visual Test Browser)$" },
+    float  = true,
+    size   = "926 536",
+    center = true,
+})

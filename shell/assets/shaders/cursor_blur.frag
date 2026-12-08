@@ -9,19 +9,19 @@ layout(std140, binding = 0) uniform buf {
     float blurOpacity;
     vec2 cursorUvSize;
     vec2 velUv;
-    vec2 prevVelUv;
+    vec2 ctrl1Uv;
+    vec2 ctrl2Uv;
+    vec2 ctrl3Uv;
     float leadFactor;
 };
 
 layout(binding = 1) uniform sampler2D source;
 
 void main() {
-    // 32-tap continuous directional shutter integration along curved quadratic trajectory.
+    // 32-tap continuous directional shutter integration along actual curved cubic Bezier trajectory.
     // Head sits at +leadFactor * velUv (compensating IPC + Wayland overlay latency) and trails
-    // smoothly along -velUv bending into -prevVelUv for curved mouse arcs.
+    // smoothly along the real recent cursor path (0 -> ctrl1Uv -> ctrl2Uv -> ctrl3Uv).
     vec2 headOff = velUv * leadFactor;
-    vec2 p1 = -velUv * 0.52;
-    vec2 p2 = -(velUv + prevVelUv * 0.42);
 
     vec4 accum = vec4(0.0);
     float totalW = 0.0;
@@ -30,8 +30,11 @@ void main() {
     for (int i = 0; i < SAMPLES; ++i) {
         float t = (float(i) + 0.5) / float(SAMPLES);
         float invT = 1.0 - t;
-        // Quadratic Bezier from (0,0) -> p1 -> p2, shifted by predictive headOff
-        vec2 trailOff = headOff + (2.0 * invT * t * p1) + (t * t * p2);
+        // Cubic Bezier from (0,0) -> ctrl1Uv -> ctrl2Uv -> ctrl3Uv, shifted by predictive headOff
+        vec2 trailOff = headOff
+            + (3.0 * invT * invT * t) * ctrl1Uv
+            + (3.0 * invT * t * t) * ctrl2Uv
+            + (t * t * t) * ctrl3Uv;
         vec2 sUv = (qt_TexCoord0 - vec2(0.5) - trailOff) / cursorUvSize + vec2(0.5);
 
         // Smooth optical shutter falloff (strongest right behind cursor head, silky feathered tail)

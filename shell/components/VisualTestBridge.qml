@@ -16,6 +16,8 @@ Scope {
     }
 
     property real _sweepPhase: 0.0
+    property real _lastSweepX: -1.0
+    property real _lastSweepY: -1.0
     property real _penPhase: 0.0
 
     Timer {
@@ -23,14 +25,19 @@ Scope {
         interval: 16
         repeat: true
         onTriggered: {
-            bridge._sweepPhase += 0.075 * Math.max(0.25, Theme.speedMultiplier);
+            const step = 0.075 * Math.max(0.25, Theme.speedMultiplier);
+            bridge._sweepPhase += step;
             const scr = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
             const sw = scr ? scr.width : 1360;
             const sh = scr ? scr.height : 820;
             const cx = sw * 0.5 + Math.sin(bridge._sweepPhase) * (sw * 0.28);
             const cy = sh * 0.5 + Math.sin(bridge._sweepPhase * 2.0) * (sh * 0.18);
-            const vx = Math.cos(bridge._sweepPhase) * 2600.0;
-            const vy = Math.cos(bridge._sweepPhase * 2.0) * 1800.0;
+            // Match cursor_daemon.rs px/frame velocity units along the true figure-8 tangent
+            const vx = bridge._lastSweepX >= 0 ? (cx - bridge._lastSweepX) : (Math.cos(bridge._sweepPhase) * (sw * 0.28) * step);
+            const vy = bridge._lastSweepY >= 0 ? (cy - bridge._lastSweepY) : (Math.cos(bridge._sweepPhase * 2.0) * (sh * 0.18) * 2.0 * step);
+            bridge._lastSweepX = cx;
+            bridge._lastSweepY = cy;
+            CursorService.cursorRefreshHz = 60.0;
             CursorService.cursorPrevVx = CursorService.cursorVx;
             CursorService.cursorPrevVy = CursorService.cursorVy;
             CursorService.cursorX = cx;
@@ -504,6 +511,9 @@ Scope {
             cursorSweepTimer.stop();
             penPulseTimer.stop();
             if (mode === "motion-blur") {
+                bridge._sweepPhase = 0.0;
+                bridge._lastSweepX = -1.0;
+                bridge._lastSweepY = -1.0;
                 CursorService.penCursorActive = false;
                 CursorService.motionBlur = true;
                 CursorService.motionBlurStrength = Math.max(0.3, Math.min(1.0, strength || 0.75));

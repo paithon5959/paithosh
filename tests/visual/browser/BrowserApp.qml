@@ -11,10 +11,11 @@ FloatingWindow {
     id: root
 
     title: "Paithosh Visual Test Browser"
-    implicitWidth: 560
-    implicitHeight: 760
+    implicitWidth: 926
+    implicitHeight: 536
     minimumSize: Qt.size(440, 500)
     color: Theme.surfaceBg
+    onVisibleChanged: if (!visible) Qt.quit()
 
     // Global Quick Matrix State
     property bool sidebarVisible: true

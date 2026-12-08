@@ -55,6 +55,13 @@ Variants {
         property real renderVy: 0
         property real renderPrevVx: 0
         property real renderPrevVy: 0
+        property real ctrl1X: 0
+        property real ctrl1Y: 0
+        property real ctrl2X: 0
+        property real ctrl2Y: 0
+        property real ctrl3X: 0
+        property real ctrl3Y: 0
+        property var _posHist: []
         property real renderBlurOpacity: 0
         property bool activeOnScreen: false
 
@@ -123,6 +130,76 @@ Variants {
             return [vx * k, vy * k];
         }
 
+        function _pushPosHist(lx, ly) {
+            const hist = _posHist;
+            if (hist.length > 0) {
+                const dist = Math.hypot(lx - hist[0].x, ly - hist[0].y);
+                if (dist > quadSize * 1.5) {
+                    _posHist = [{ x: lx, y: ly }];
+                    return;
+                }
+                if (dist < 0.5) return;
+            }
+            const next = [{ x: lx, y: ly }];
+            const cap = Math.min(hist.length, 15);
+            for (let i = 0; i < cap; ++i) next.push(hist[i]);
+            _posHist = next;
+        }
+
+        function _sampleHistAtDist(targetDist) {
+            const hist = _posHist;
+            if (hist.length < 2) return [0, 0];
+            let accum = 0.0;
+            for (let i = 0; i < hist.length - 1; ++i) {
+                const a = hist[i];
+                const b = hist[i + 1];
+                const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+                if (segLen > 0.0001 && accum + segLen >= targetDist) {
+                    const u = (targetDist - accum) / segLen;
+                    return [
+                        a.x + (b.x - a.x) * u - renderX,
+                        a.y + (b.y - a.y) * u - renderY
+                    ];
+                }
+                accum += segLen;
+            }
+            const last = hist[hist.length - 1];
+            return [last.x - renderX, last.y - renderY];
+        }
+
+        function _updateCurveControls() {
+            const speed = Math.hypot(renderVx, renderVy);
+            const shutterScale = 0.55 + 0.85 * CursorService.motionBlurStrength;
+            const desiredLen = Math.min(maxStreakPx * 1.35, speed * shutterScale * 1.42);
+            if (desiredLen < 0.5) {
+                ctrl1X = 0; ctrl1Y = 0;
+                ctrl2X = 0; ctrl2Y = 0;
+                ctrl3X = 0; ctrl3Y = 0;
+                return;
+            }
+            if (_posHist.length < 2) {
+                const dirX = -renderVx / Math.max(0.0001, speed);
+                const dirY = -renderVy / Math.max(0.0001, speed);
+                ctrl1X = dirX * desiredLen / 3.0;
+                ctrl1Y = dirY * desiredLen / 3.0;
+                ctrl2X = dirX * desiredLen * 2.0 / 3.0;
+                ctrl2Y = dirY * desiredLen * 2.0 / 3.0;
+                ctrl3X = dirX * desiredLen;
+                ctrl3Y = dirY * desiredLen;
+                return;
+            }
+            const q1 = _sampleHistAtDist(desiredLen / 3.0);
+            const q2 = _sampleHistAtDist(desiredLen * 2.0 / 3.0);
+            const q3 = _sampleHistAtDist(desiredLen);
+            // Exact cubic Bezier control points interpolating (0,0) -> q1 (t=1/3) -> q2 (t=2/3) -> q3 (t=1)
+            ctrl1X = (18.0 * q1[0] - 9.0 * q2[0] + 2.0 * q3[0]) / 6.0;
+            ctrl1Y = (18.0 * q1[1] - 9.0 * q2[1] + 2.0 * q3[1]) / 6.0;
+            ctrl2X = (-9.0 * q1[0] + 18.0 * q2[0] - 5.0 * q3[0]) / 6.0;
+            ctrl2Y = (-9.0 * q1[1] + 18.0 * q2[1] - 5.0 * q3[1]) / 6.0;
+            ctrl3X = q3[0];
+            ctrl3Y = q3[1];
+        }
+
         Connections {
             target: CursorService
             function onCursorSampleSeqChanged() {
@@ -142,6 +219,8 @@ Variants {
                 overlayWin.renderVy = CursorService.cursorVy;
                 overlayWin.renderPrevVx = CursorService.cursorPrevVx;
                 overlayWin.renderPrevVy = CursorService.cursorPrevVy;
+                overlayWin._pushPosHist(lx, ly);
+                overlayWin._updateCurveControls();
                 if (CursorService.penCursorActive) {
                     overlayWin._emitTrailSegment(lx, ly);
                 }
@@ -185,13 +264,19 @@ Variants {
                 const dt = Math.max(0.002, Math.min(0.05, frameTime));
                 const hz = Math.max(30.0, Math.min(360.0, CursorService.cursorRefreshHz || 60.0));
 
-                // Exponentially collapse velocity into cursor as soon as pointer stops (~2 frames)
+                // Exponentially collapse velocity and curved trail into cursor as soon as pointer stops (~2 frames)
                 if (!CursorService.cursorMoving) {
                     const decay = Math.exp(-dt * hz * 1.45);
                     overlayWin.renderVx *= decay;
                     overlayWin.renderVy *= decay;
                     overlayWin.renderPrevVx *= decay;
                     overlayWin.renderPrevVy *= decay;
+                    overlayWin.ctrl1X *= decay;
+                    overlayWin.ctrl1Y *= decay;
+                    overlayWin.ctrl2X *= decay;
+                    overlayWin.ctrl2Y *= decay;
+                    overlayWin.ctrl3X *= decay;
+                    overlayWin.ctrl3Y *= decay;
                 }
 
                 const speed = Math.hypot(overlayWin.renderVx, overlayWin.renderVy);
@@ -229,6 +314,13 @@ Variants {
                     overlayWin.renderVy = 0;
                     overlayWin.renderPrevVx = 0;
                     overlayWin.renderPrevVy = 0;
+                    overlayWin.ctrl1X = 0;
+                    overlayWin.ctrl1Y = 0;
+                    overlayWin.ctrl2X = 0;
+                    overlayWin.ctrl2Y = 0;
+                    overlayWin.ctrl3X = 0;
+                    overlayWin.ctrl3Y = 0;
+                    overlayWin._posHist = [];
                     overlayWin.renderBlurOpacity = 0;
                     frameAnim.running = false;
                 }
@@ -304,9 +396,17 @@ Variants {
                 clampedV[0] / overlayWin.quadSize,
                 clampedV[1] / overlayWin.quadSize
             )
-            property vector2d prevVelUv: Qt.vector2d(
-                clampedPrevV[0] / overlayWin.quadSize,
-                clampedPrevV[1] / overlayWin.quadSize
+            property vector2d ctrl1Uv: Qt.vector2d(
+                overlayWin.ctrl1X / overlayWin.quadSize,
+                overlayWin.ctrl1Y / overlayWin.quadSize
+            )
+            property vector2d ctrl2Uv: Qt.vector2d(
+                overlayWin.ctrl2X / overlayWin.quadSize,
+                overlayWin.ctrl2Y / overlayWin.quadSize
+            )
+            property vector2d ctrl3Uv: Qt.vector2d(
+                overlayWin.ctrl3X / overlayWin.quadSize,
+                overlayWin.ctrl3Y / overlayWin.quadSize
             )
             // Predictive lead compensates ~0.65 frame of IPC + Wayland overlay latency so smear stays glued to real cursor
             property real leadFactor: 0.65
