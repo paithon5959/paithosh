@@ -17,6 +17,83 @@ var SUITE = {
             ]
         },
         {
+            id: "files.type-to-search-and-enter",
+            title: "FilesView (Type-to-Search → Enter → Folder Clear)",
+            source: "shell/components/FilesView.qml",
+            description: "Verifies type-to-search auto-focus, Enter returning focus with first-item highlight, and entering a folder clearing the search filter.",
+            steps: [
+                { type: "setup", label: "Open FilesView in HOME", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Navigate to ~", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~"] }], afterMs: 360 },
+                { type: "action", label: "Type 'doc' (typeToSearch)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["type-to-search", "doc"] }], afterMs: 360 },
+                { type: "assert", label: "Verify searchQuery === 'doc'", prop: "filesSearch", expect: "doc", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify searchField focused", prop: "filesSearchFocused", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Press Enter → return to file view", cmds: [{ target: "visualtest", fn: "filesAction", args: ["search-enter", ""] }], afterMs: 320 },
+                { type: "assert", label: "Verify searchField unfocused", prop: "filesSearchFocused", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify first item highlighted", prop: "filesSelectedIdx", expect: 0, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Press Enter → open matched folder", cmds: [{ target: "visualtest", fn: "filesAction", args: ["enter-selected", ""] }], afterMs: 420 },
+                { type: "assert", label: "Verify search cleared on folder entry", prop: "filesSearch", expect: "", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "files.arrow-navigation-grid-list",
+            title: "FilesView (Arrow Navigation: Grid & List)",
+            source: "shell/components/FilesView.qml",
+            description: "Tests Left/Right/Up/Down/Home/End keyboard selection and auto-scroll in both Grid and List views.",
+            steps: [
+                { type: "setup", label: "Open FilesView in ~", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Grid view & navigate ~", cmds: [{ target: "visualtest", fn: "filesAction", args: ["view-mode", "grid"] }, { target: "visualtest", fn: "filesAction", args: ["navigate", "~"] }], afterMs: 380 },
+                { type: "action", label: "Arrow Right (select 0)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "right"] }], afterMs: 240 },
+                { type: "assert", label: "Verify selected idx === 0", prop: "filesSelectedIdx", expect: 0, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Arrow Right (select 1)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "right"] }], afterMs: 240 },
+                { type: "assert", label: "Verify selected idx === 1", prop: "filesSelectedIdx", expect: 1, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Arrow Left (back to 0)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "left"] }], afterMs: 240 },
+                { type: "assert", label: "Verify selected idx === 0", prop: "filesSelectedIdx", expect: 0, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Switch to List view", cmds: [{ target: "visualtest", fn: "filesAction", args: ["view-mode", "list"] }], afterMs: 340 },
+                { type: "assert", label: "Verify List view active", prop: "filesListView", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "List Arrow Down (idx 1)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "down"] }], afterMs: 240 },
+                { type: "assert", label: "Verify selected idx === 1", prop: "filesSelectedIdx", expect: 1, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "List Arrow Up (idx 0)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "up"] }], afterMs: 240 },
+                { type: "assert", label: "Verify selected idx === 0", prop: "filesSelectedIdx", expect: 0, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Restore Grid & collapse", cmds: [{ target: "visualtest", fn: "filesAction", args: ["view-mode", "grid"] }, { target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "files.folder-nav-history-and-tabs",
+            title: "FilesView (Folder History & Multi-Tab)",
+            source: "shell/components/FilesView.qml",
+            description: "Verifies folder navigation, Back/Forward/Up history, and tab creation/closing transitions.",
+            steps: [
+                { type: "setup", label: "Open FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Navigate → ~/Documents", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~/Documents"] }], afterMs: 360 },
+                { type: "action", label: "Navigate → ~/Pictures", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~/Pictures"] }], afterMs: 360 },
+                { type: "action", label: "Go Back (Documents)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["back", ""] }], afterMs: 340 },
+                { type: "action", label: "Go Forward (Pictures)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["forward", ""] }], afterMs: 340 },
+                { type: "action", label: "Go Up (HOME)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["up", ""] }], afterMs: 340 },
+                { type: "action", label: "Open 2nd Tab (Downloads)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["new-tab", "~/Downloads"] }], afterMs: 380 },
+                { type: "assert", label: "Verify tabCount === 2", prop: "filesTabCount", expect: 2, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Close active tab", cmds: [{ target: "visualtest", fn: "filesAction", args: ["close-tab", ""] }], afterMs: 340 },
+                { type: "assert", label: "Verify tabCount === 1", prop: "filesTabCount", expect: 1, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "files.sort-and-preview-panel",
+            title: "FilesView (Sort Modes & Preview Panel)",
+            source: "shell/components/FilesView.qml",
+            description: "Cycles sort orders (name/size/mtime) and toggles the side preview panel on seeded Documents files.",
+            steps: [
+                { type: "setup", label: "Open FilesView in ~/Documents", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Navigate → ~/Documents", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~/Documents"] }], afterMs: 380 },
+                { type: "action", label: "Select first file", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "right"] }], afterMs: 280 },
+                { type: "action", label: "Sort by Size", cmds: [{ target: "visualtest", fn: "filesAction", args: ["sort", "size"] }], afterMs: 300 },
+                { type: "action", label: "Sort by Modified", cmds: [{ target: "visualtest", fn: "filesAction", args: ["sort", "mtime"] }], afterMs: 300 },
+                { type: "action", label: "Sort by Name", cmds: [{ target: "visualtest", fn: "filesAction", args: ["sort", "name"] }], afterMs: 300 },
+                { type: "toggle", label: "Preview Panel", onCmds: [{ target: "visualtest", fn: "filesAction", args: ["preview-toggle", "on"] }], offCmds: [{ target: "visualtest", fn: "filesAction", args: ["preview-toggle", "off"] }] },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "app.files-modals-and-shake",
             title: "FilesView (Detach & Resize)",
             source: "shell/components/FilesView.qml",

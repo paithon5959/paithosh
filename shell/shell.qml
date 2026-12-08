@@ -733,6 +733,8 @@ ShellRoot {
         property var _wpColorCache: ({})
         property var _wpColorCacheOrder: []
         property int _wpColorSeq: 0
+        property bool _vtestActive: false
+        property var _vtestFilesView: null
 
         function cacheWallpaperColors(path, mode, parsed) {
             const key = String(path || "") + "|" + String(mode || "Solid");

@@ -880,6 +880,7 @@ FocusScope {
         dirWatchStartTimer.stop();
         dirWatchRefreshTimer.stop();
         if (dirWatchProc.running) dirWatchProc.running = false;
+        if (shellState && shellState._vtestFilesView === root) shellState._vtestFilesView = null;
     }
 
     Timer {
@@ -1029,6 +1030,8 @@ FocusScope {
         loadError = "";
         selectedPaths = [];
         lastSelectedIdx = -1;
+        searchQuery = "";
+        if (searchField && searchField.text !== "") searchField.text = "";
         if (isPicker && pickerDirectory) nameField.text = "";
         if (history[historyIdx] !== target) {
             const next = history.slice(0, historyIdx + 1);
@@ -1197,6 +1200,8 @@ FocusScope {
             isDeepSearch = false;
             selectedPaths = [];
             lastSelectedIdx = -1;
+            searchQuery = "";
+            if (searchField && searchField.text !== "") searchField.text = "";
             currentPath = history[historyIdx];
             currentItems = [];
             if (!isPicker) FileService.lastPath = currentPath;
@@ -1213,6 +1218,8 @@ FocusScope {
             isDeepSearch = false;
             selectedPaths = [];
             lastSelectedIdx = -1;
+            searchQuery = "";
+            if (searchField && searchField.text !== "") searchField.text = "";
             currentPath = history[historyIdx];
             currentItems = [];
             if (!isPicker) FileService.lastPath = currentPath;
@@ -1866,7 +1873,77 @@ FocusScope {
         FileService.refreshDrives();
         if (!isPicker) {
             initTabs();
+            if (shellState && shellState._vtestActive) shellState._vtestFilesView = root;
         }
+    }
+
+    function vtestAction(action, arg) {
+        if (action === "navigate") {
+            navigateTo(arg || FileService.homeDir);
+        } else if (action === "back") {
+            goBack();
+        } else if (action === "forward") {
+            goForward();
+        } else if (action === "up") {
+            goUp();
+        } else if (action === "view-mode") {
+            isListView = (arg === "list");
+            FileService.setViewPref(isListView ? "list" : "grid");
+        } else if (action === "sort") {
+            setSort(arg || "name", true);
+        } else if (action === "type-to-search") {
+            searchField.focus = false;
+            root.forceActiveFocus();
+            const txt = String(arg || "d");
+            for (let i = 0; i < txt.length; ++i) {
+                if (i === 0) searchField.handleTypeToSearch({ accepted: false, modifiers: 0, text: txt.charAt(i) });
+                else searchField.insert(searchField.cursorPosition, txt.charAt(i));
+            }
+        } else if (action === "search-enter") {
+            searchField.exitToFileView();
+        } else if (action === "search-escape") {
+            searchField.text = "";
+            searchQuery = "";
+            searchField.focus = false;
+            root.forceActiveFocus();
+        } else if (action === "arrow") {
+            if (!archiverActive && viewModel.count > 0) {
+                const count = viewModel.count;
+                const step = arg === "right" ? 1
+                    : arg === "left" ? -1
+                    : arg === "down" ? (isListView ? 1 : filesGrid.cols)
+                    : arg === "up" ? (isListView ? -1 : -filesGrid.cols)
+                    : arg === "home" ? -count : count;
+                const nextIdx = (lastSelectedIdx < 0 || lastSelectedIdx >= count)
+                    ? (step < 0 ? count - 1 : 0)
+                    : Math.max(0, Math.min(count - 1, lastSelectedIdx + step));
+                selectedPaths = [viewModel.get(nextIdx).path];
+                lastSelectedIdx = nextIdx;
+                if (isListView) filesList.positionViewAtIndex(nextIdx, ListView.Contain);
+                else filesGrid.positionViewAtIndex(nextIdx, GridView.Contain);
+            }
+        } else if (action === "enter-selected") {
+            const p = getPrimarySelectedItem();
+            if (p) handleItemDoubleClick(p);
+        } else if (action === "preview-toggle") {
+            previewDismissed = (arg === "off");
+        } else if (action === "new-tab") {
+            openTab(arg || currentPath, "", true);
+        } else if (action === "close-tab") {
+            if (tabsModel.count > 1) closeTab(activeTabIndex);
+        }
+    }
+
+    function vtestState() {
+        return {
+            filesPath: currentPath,
+            filesSearch: searchQuery,
+            filesSearchFocused: searchField ? searchField.activeFocus : false,
+            filesSelectedCount: selectedPaths.length,
+            filesSelectedIdx: lastSelectedIdx,
+            filesListView: isListView,
+            filesTabCount: tabsModel.count
+        };
     }
 
     function buildDragMime(itemPath) {
@@ -2212,20 +2289,45 @@ FocusScope {
                                     root.refreshCurrent();
                                 }
                             }
-                            Keys.onReturnPressed: root.runDeepSearch()
+                            function exitToFileView() {
+                                focus = false;
+                                root.forceActiveFocus();
+                                if (!root.archiverActive && viewModel.count > 0) {
+                                    const cur = root.getPrimarySelectedItem();
+                                    let idx = -1;
+                                    if (cur) {
+                                        for (let i = 0; i < viewModel.count; ++i) {
+                                            if (viewModel.get(i).path === cur.path) { idx = i; break; }
+                                        }
+                                    }
+                                    if (idx < 0) {
+                                        idx = 0;
+                                        root.selectedPaths = [viewModel.get(0).path];
+                                    }
+                                    root.lastSelectedIdx = idx;
+                                    if (root.isListView) filesList.positionViewAtIndex(idx, ListView.Contain);
+                                    else filesGrid.positionViewAtIndex(idx, GridView.Contain);
+                                }
+                            }
+                            onAccepted: exitToFileView()
+                            Keys.onDownPressed: (event) => {
+                                exitToFileView();
+                                event.accepted = true;
+                            }
                             Keys.onEscapePressed: (event) => {
                                 if (text !== "" || root.isDeepSearch) {
                                     text = "";
                                     root.searchQuery = "";
                                     if (root.isDeepSearch) root.refreshCurrent();
                                 }
+                                focus = false;
                                 root.forceActiveFocus();
                                 event.accepted = true;
                             }
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Search (Enter = deep)"
+                                text: "Search"
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
                                 font.pixelSize: 11

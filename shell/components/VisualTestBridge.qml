@@ -13,6 +13,7 @@ Scope {
     Component.onCompleted: {
         SoundService.enabled = false;
         CompositorService.previewTitle = "";
+        bridge.shellState._vtestActive = true;
     }
 
     property real _sweepPhase: 0.0
@@ -568,8 +569,16 @@ Scope {
             }
         }
 
+        function filesAction(action: string, arg: string): void {
+            Qt.callLater(function() {
+                const fv = bridge.shellState._vtestFilesView;
+                if (fv) fv.vtestAction(action, arg);
+            });
+        }
+
         function getState(): string {
             const st = bridge.shellState;
+            const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
             return JSON.stringify({
                 islandApp: st.islandApp,
                 detachedApp: st.detachedApp,
@@ -584,7 +593,14 @@ Scope {
                 focusTitle: CompositorService.previewTitle,
                 mediaActive: MediaService.active,
                 notifBadge: NotificationService.hasUnreadBadge,
-                alertMode: st.previewAlertMode
+                alertMode: st.previewAlertMode,
+                filesPath: fv ? fv.filesPath : "",
+                filesSearch: fv ? fv.filesSearch : "",
+                filesSearchFocused: fv ? fv.filesSearchFocused : false,
+                filesSelectedCount: fv ? fv.filesSelectedCount : 0,
+                filesSelectedIdx: fv ? fv.filesSelectedIdx : -1,
+                filesListView: fv ? fv.filesListView : false,
+                filesTabCount: fv ? fv.filesTabCount : 0
             });
         }
     }
