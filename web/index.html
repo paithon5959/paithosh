@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Paithosh — a monochrome Hyprland &amp; Quickshell desktop shell built around a single floating island.">
+  <meta name="description" content="Paithosh — a monochrome Wayland &amp; Quickshell desktop shell built around a single floating island for Hyprland, MangoWM, and Labwc.">
   <title>Paithosh — Monochrome Desktop Shell</title>
   <link rel="icon" type="image/svg+xml" href="paithosh.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -104,10 +104,42 @@
       <p class="hint">Modules live in <code>modules/</code> and attach directly to the Dynamic Island.</p>
     </section>
 
+    <section id="wms" class="section" aria-labelledby="wms-title">
+      <div class="section-head">
+        <h2 id="wms-title">Window Managers</h2>
+        <span class="meta">Wayland • 3 Compositors</span>
+      </div>
+      <div class="info-card">
+        <div class="distro-grid">
+          <div class="distro-item">
+            <div class="distro-head">
+              <strong>Hyprland</strong>
+              <span class="module-badge">Native</span>
+            </div>
+            <p class="distro-note">Original target compositor with full IPC, dynamic island integration, animations, and keybind sync.</p>
+          </div>
+          <div class="distro-item">
+            <div class="distro-head">
+              <strong>MangoWM</strong>
+              <span class="module-badge">Port</span>
+            </div>
+            <p class="distro-note">Supported compositor port with adapted layout rules, keybinds, and floating island support.</p>
+          </div>
+          <div class="distro-item">
+            <div class="distro-head">
+              <strong>Labwc</strong>
+              <span class="module-badge">Port</span>
+            </div>
+            <p class="distro-note">Supported <code>labwc</code> compositor port with cross-WM keybinds and detached window re-attach.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="distros" class="section" aria-labelledby="distros-title">
       <div class="section-head">
         <h2 id="distros-title">Supported Distros</h2>
-        <span class="meta">Wayland • Hyprland</span>
+        <span class="meta">Wayland • Hyprland • MangoWM • Labwc</span>
       </div>
       <div class="info-card">
         <div class="distro-grid">
@@ -125,12 +157,12 @@
             </div>
             <p class="distro-note">Automatically enables the <code>lionheartp/Hyprland</code> COPR repository for Hyprland and Quickshell packages.</p>
           </div>
-          <div class="distro-item">
+          <div class="distro-item distro-item--unsupported">
             <div class="distro-head">
               <strong>Debian / Ubuntu</strong>
-              <span class="module-badge">apt</span>
+              <span class="module-badge module-badge--warn">apt • unsupported</span>
             </div>
-            <p class="distro-note">Supported for Debian, Ubuntu, Pop!_OS, and Linux Mint. Requires installing Quickshell manually (not in official apt repos).</p>
+            <p class="distro-note">Not yet fully supported on <code>apt</code>-based distros (Debian, Ubuntu, Pop!_OS, Linux Mint). Please do not install yet.</p>
           </div>
         </div>
         <p class="hint">Review <code>install.sh</code> before running on your system.</p>

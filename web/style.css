@@ -767,6 +767,16 @@ a {
   border: 1px solid var(--border-subtle);
 }
 
+.distro-item--unsupported {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.module-badge--warn {
+  color: var(--text-sub);
+  border-color: var(--border-subtle);
+}
+
 .distro-head {
   display: flex;
   align-items: center;
