@@ -3,6 +3,7 @@ use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::mem::{size_of, zeroed};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::slice;
@@ -442,6 +443,23 @@ fn event_file_path() -> PathBuf {
     PathBuf::from(dir).join("paithosh-mouse-emu.ev")
 }
 
+fn daemon_event_file_path(pid: u32) -> PathBuf {
+    let dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    PathBuf::from(dir).join(format!("paithosh-mouse-emu-{pid}.ev"))
+}
+
+fn open_hypr_socket2() -> Option<UnixStream> {
+    let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
+    if sig.is_empty() {
+        return None;
+    }
+    let rt = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    let sock2 = PathBuf::from(rt).join("hypr").join(sig).join(".socket2.sock");
+    let s = UnixStream::connect(&sock2).ok()?;
+    s.set_nonblocking(true).ok()?;
+    Some(s)
+}
+
 fn sanitize_token(raw: &str) -> String {
     raw.chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == ' ')
@@ -506,7 +524,7 @@ fn lua_key_check(key_raw: &str) -> String {
     }
 }
 
-fn build_hypr_binds(cfg: &MouseEmuConfig, ev_path: &str) -> (Vec<String>, Vec<String>) {
+fn build_hypr_binds(cfg: &MouseEmuConfig, ev_path: &str, owner_pid: u32) -> (Vec<String>, Vec<String>) {
     let mut lua_lines = Vec::new();
     let mut registered: Vec<String> = Vec::new();
 
@@ -529,6 +547,7 @@ fn build_hypr_binds(cfg: &MouseEmuConfig, ev_path: &str) -> (Vec<String>, Vec<St
 
     // In-process Lua state poller using hl.is_key_down + 8ms oneshot timer while hold modifier is down.
     // Eliminates Hyprland bindr single-slot release drops on overlapping/rolling key presses.
+    lua_lines.push(format!("_G._pmu_owner = {owner_pid}"));
     lua_lines.push("_G._pmu_gen = (_G._pmu_gen or 0) + 1".into());
     lua_lines.push("local _gen = _G._pmu_gen".into());
     lua_lines.push("local _pumping = false".into());
@@ -630,16 +649,34 @@ fn run_hyprctl_eval(lines: &[String]) {
         .status();
 }
 
+fn build_hypr_unbind_script(registered: &[String], owner_pid: u32) -> Vec<String> {
+    if registered.is_empty() {
+        return Vec::new();
+    }
+    let mut cmds: Vec<String> = Vec::with_capacity(registered.len() + 3);
+    cmds.push(format!("if _G._pmu_owner == {owner_pid} then"));
+    cmds.push("_G._pmu_gen = (_G._pmu_gen or 0) + 1".into());
+    cmds.extend(
+        registered
+            .iter()
+            .map(|combo| format!("hl.unbind(\"{combo}\")")),
+    );
+    cmds.push("end".into());
+    cmds
+}
+
 struct HyprBindGuard {
     registered: Vec<String>,
     ev_path: String,
+    owner_pid: u32,
 }
 
 impl HyprBindGuard {
-    fn new(ev_path: PathBuf) -> Self {
+    fn new(ev_path: PathBuf, owner_pid: u32) -> Self {
         Self {
             registered: Vec::new(),
             ev_path: ev_path.to_string_lossy().into_owned(),
+            owner_pid,
         }
     }
 
@@ -647,18 +684,14 @@ impl HyprBindGuard {
         if self.registered.is_empty() {
             return;
         }
-        let mut cmds: Vec<String> = vec!["_G._pmu_gen = (_G._pmu_gen or 0) + 1".into()];
-        cmds.extend(
-            self.registered
-                .drain(..)
-                .map(|combo| format!("hl.unbind(\"{combo}\")")),
-        );
+        let cmds = build_hypr_unbind_script(&self.registered, self.owner_pid);
+        self.registered.clear();
         run_hyprctl_eval(&cmds);
     }
 
     fn apply(&mut self, cfg: &MouseEmuConfig) {
         self.unbind_all();
-        let (cmds, reg) = build_hypr_binds(cfg, &self.ev_path);
+        let (cmds, reg) = build_hypr_binds(cfg, &self.ev_path, self.owner_pid);
         run_hyprctl_eval(&cmds);
         self.registered = reg;
     }
@@ -796,7 +829,8 @@ fn run_daemon() -> i32 {
         }
     };
 
-    let ev_path = event_file_path();
+    let pid = std::process::id();
+    let ev_path = daemon_event_file_path(pid);
     let _ = fs::write(&ev_path, b"");
     let mut ev_file = match OpenOptions::new()
         .read(true)
@@ -847,11 +881,49 @@ fn run_daemon() -> i32 {
         }
     });
 
-    let mut bind_guard = HyprBindGuard::new(ev_path.clone());
+    let mut bind_guard = HyprBindGuard::new(ev_path.clone(), pid);
+    let mut hypr_sock = open_hypr_socket2();
+    let mut hypr_buf = String::new();
+    let mut hypr_raw = [0u8; 2048];
     let mut physics = PhysicsState::default();
     let mut last_tick = Instant::now();
 
     while !term.load(Ordering::Relaxed) {
+        // Re-apply Hyprland binds whenever Hyprland reloads its config
+        if let Some(ref mut sock) = hypr_sock {
+            let mut drop_sock = false;
+            loop {
+                match sock.read(&mut hypr_raw) {
+                    Ok(0) => {
+                        drop_sock = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        hypr_buf.push_str(&String::from_utf8_lossy(&hypr_raw[..n]));
+                        let mut reloaded = false;
+                        while let Some(pos) = hypr_buf.find('\n') {
+                            let line = hypr_buf[..pos].trim();
+                            if line.starts_with("configreloaded>>") {
+                                reloaded = true;
+                            }
+                            hypr_buf.drain(..=pos);
+                        }
+                        if reloaded && let Ok(mut st) = shared.lock() {
+                            st.cfg_dirty = true;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        drop_sock = true;
+                        break;
+                    }
+                }
+            }
+            if drop_sock {
+                hypr_sock = None;
+            }
+        }
+
         // Drain newly appended lines from tmpfs event file in strict FIFO order
         if ev_file.seek(SeekFrom::Start(ev_offset)).is_ok() {
             let mut chunk = String::new();
@@ -1013,8 +1085,9 @@ mod tests {
     #[test]
     fn hypr_binds_use_is_key_down_poller_and_state_bitmask() {
         let cfg = MouseEmuConfig::default();
-        let (cmds, reg) = build_hypr_binds(&cfg, "/run/user/1000/paithosh-mouse-emu.ev");
+        let (cmds, reg) = build_hypr_binds(&cfg, "/run/user/1000/paithosh-mouse-emu-4242.ev", 4242);
         let joined = cmds.join("\n");
+        assert!(joined.contains("_G._pmu_owner = 4242"));
         assert!(joined.contains("hl.is_key_down(\"Alt_L\")"));
         assert!(joined.contains("hl.is_key_down(\"h\")"));
         assert!(joined.contains("hl.timer(_pmu_tick, { timeout = 8, type = \"oneshot\" })"));
@@ -1022,6 +1095,11 @@ mod tests {
         assert!(joined.contains("hl.bind(\"ALT + SHIFT + h\", _pmu_wake, { locked = true })"));
         assert!(joined.contains("hl.bind(\"ALT + CTRL + h\", _pmu_wake, { locked = true })"));
         assert!(!reg.is_empty());
+
+        let unbind = build_hypr_unbind_script(&reg, 4242).join("\n");
+        assert!(unbind.starts_with("if _G._pmu_owner == 4242 then\n"));
+        assert!(unbind.contains("hl.unbind(\"ALT + h\")"));
+        assert!(unbind.ends_with("\nend"));
 
         let mut st = SharedState {
             cfg,
