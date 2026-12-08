@@ -1,0 +1,112 @@
+.pragma library
+
+var SUITE = {
+    id: "05_settings",
+    title: "05. SettingsView & Pages",
+    scenes: [
+        {
+            id: "settings.home-and-sidebar",
+            title: "Settings Home & Sidebar Nav",
+            source: "shell/components/SettingsView.qml",
+            description: "Opens Settings Home HubCards, sidebar 3x15px active pill, and collapsible group chevrons.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Settings Home", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["home", ""] }], afterMs: 480 },
+                { type: "action", label: "About Page", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["about", ""] }], afterMs: 420 },
+                { type: "action", label: "Accessibility Page", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["accessibility", ""] }], afterMs: 420 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.spotlight-search",
+            title: "Settings Spotlight Search Dimming",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies spotlight query highlighting (accent fill) and unmatched row dimming (opacity 0.28).",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Spotlight 'blur' on Appearance", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["appearance", "blur"] }], afterMs: 520 },
+                { type: "action", label: "Spotlight 'gooey' on Layout", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["layout", "gooey"] }], afterMs: 520 },
+                { type: "reset", label: "Clear spotlight & close", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "settings.appearance-personalization",
+            title: "Appearance & Personalization Pages",
+            source: "shell/components/SettingsView.qml",
+            description: "PresetCard grid, custom palette slots, and Wallpaper-Adaptive controls.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Appearance", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["appearance", ""] }], afterMs: 480 },
+                { type: "action", label: "Open Personalization", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["personalization", ""] }], afterMs: 480 },
+                { type: "action", label: "Open Lockscreen Settings", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["lockscreen", ""] }], afterMs: 480 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.layout-display",
+            title: "Layout, Display & Performance",
+            source: "shell/components/SettingsView.qml",
+            description: "Cycles Layout, Display, and Performance pages with PresetCards.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Layout", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["layout", ""] }], afterMs: 420 },
+                { type: "action", label: "Open Display", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["display", ""] }], afterMs: 420 },
+                { type: "action", label: "Open Performance", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["performance", ""] }], afterMs: 420 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.input-and-tablet",
+            title: "Input & Tablet Pane",
+            source: "shell/components/InputSettingsPage.qml",
+            description: "Mouse, Cursor, Touchpad, and OpenTabletDriver pane animations.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Input & Tablet", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["input", ""] }], afterMs: 520 },
+                { type: "action", label: "Open Cursor Settings", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["cursor", ""] }], afterMs: 480 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.keybind-and-editor",
+            title: "Keybind Settings Page",
+            source: "shell/components/KeybindSettingsPage.qml",
+            description: "Keybind list, category filter chips, and shortcut keycap badges.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Keybinds", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["keybind", ""] }], afterMs: 520 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.connectivity-audio",
+            title: "Network, Wi-Fi, VPN, Sound & KDE",
+            source: "shell/components/SettingsView.qml",
+            description: "Cycles connectivity & audio pages inside Settings.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Network", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["network", ""] }], afterMs: 380 },
+                { type: "action", label: "Wi-Fi", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["wifi", ""] }], afterMs: 380 },
+                { type: "action", label: "VPN", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["vpn", ""] }], afterMs: 380 },
+                { type: "action", label: "Sound", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", ""] }], afterMs: 380 },
+                { type: "action", label: "KDE Connect", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["kde_connect", ""] }], afterMs: 420 },
+                { type: "action", label: "Discord RPC", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["discord_rpc", ""] }], afterMs: 380 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
+            id: "settings.system-storage-updates",
+            title: "System, Storage, Backup & Updates",
+            source: "shell/components/StorageSettingsPage.qml",
+            description: "Cycles System, Storage, Backup, and Updates pages (with preview updates).",
+            steps: [
+                { type: "setup", label: "Reset & seed 6 updates", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "setPackageUpdates", args: ["6"] }] },
+                { type: "action", label: "System", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["system", ""] }], afterMs: 400 },
+                { type: "action", label: "Storage", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["storage", ""] }], afterMs: 450 },
+                { type: "action", label: "Backup", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["backup", ""] }], afterMs: 420 },
+                { type: "action", label: "Updates", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["updates", ""] }], afterMs: 450 },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        }
+    ]
+};

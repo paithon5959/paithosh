@@ -3164,4 +3164,18 @@ ShellRoot {
             stateObj.openAppChooserPreview(mode);
         }
     }
+
+    // Opt-in Visual Test Bridge (0 overhead in production; active only when PAITHOSH_VISUAL_TEST=1)
+    Loader {
+        id: visualTestBridgeLoader
+        active: (Quickshell.env("PAITHOSH_VISUAL_TEST") || "") === "1"
+        Component.onCompleted: {
+            if (active) {
+                setSource("components/VisualTestBridge.qml", {
+                    shellState: stateObj,
+                    bgLayerRef: bgLayer
+                });
+            }
+        }
+    }
 }

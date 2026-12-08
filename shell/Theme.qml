@@ -141,7 +141,7 @@ Singleton {
         property: "blendProgress"
         from: 0.0
         to: 1.0
-        duration: Math.max(180, Math.round(280 / Math.max(0.5, root.speedMultiplier)))
+        duration: Math.max(180, Math.round(280 / Math.max(0.1, root.speedMultiplier)))
         easing.type: Easing.OutCubic
         onFinished: root._finishBlend()
     }

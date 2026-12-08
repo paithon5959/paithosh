@@ -17,8 +17,8 @@ Scope {
     property real initialVeilOpacity: 0.0
     property real targetVeilOpacity: 0.0
     property real targetStageScale: 1.0
-    readonly property int exitFadeMs: Math.max(140, Math.round(280 / Math.max(0.5, Theme.speedMultiplier)))
-    readonly property int enterFadeMs: Math.max(200, Math.round(460 / Math.max(0.5, Theme.speedMultiplier)))
+    readonly property int exitFadeMs: Math.max(140, Math.round(280 / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int enterFadeMs: Math.max(200, Math.round(460 / Math.max(0.1, Theme.speedMultiplier)))
     property bool _bootRevealed: false
     property bool _reloadVeilSettled: false
     property var wallpapers: []

@@ -81,7 +81,7 @@ class Test01CleanupAndBinary(unittest.TestCase):
             for p in root.rglob("*"):
                 if not p.is_file() or p.suffix not in (".qml", ".sh", ".py"):
                     continue
-                if p.name in ("test-states.sh", "test-profiler.sh"):
+                if p.name in ("test-profiler.sh",):
                     continue
                 txt = p.read_text(encoding="utf-8", errors="ignore")
                 self.assertIsNone(pattern.search(txt), f"Stale reference to removed/extracted file in {p}")

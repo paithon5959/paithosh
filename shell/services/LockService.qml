@@ -198,4 +198,21 @@ Singleton {
         errorResetTimer.restart();
         root.authFailed();
     }
+
+    function triggerPreviewError() {
+        if (!root.locked) return;
+        root._handleAuthFailure();
+    }
+
+    function triggerPreviewUnlock() {
+        if (!root.locked && !root.transitionVisible) return;
+        pamWatchdogTimer.stop();
+        root._pendingPassword = "";
+        root.authenticating = false;
+        root.isError = false;
+        root.unlockSuccess = true;
+        root.exiting = true;
+        SoundService.stopLockAmbient();
+        unlockReleaseTimer.restart();
+    }
 }

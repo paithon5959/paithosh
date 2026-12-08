@@ -1,0 +1,581 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import ".."
+import "../services"
+
+Scope {
+    id: bridge
+
+    required property var shellState
+    required property var bgLayerRef
+
+    Component.onCompleted: {
+        SoundService.enabled = false;
+        CompositorService.previewTitle = "";
+    }
+
+    property real _sweepPhase: 0.0
+    property real _penPhase: 0.0
+
+    Timer {
+        id: cursorSweepTimer
+        interval: 16
+        repeat: true
+        onTriggered: {
+            bridge._sweepPhase += 0.075 * Math.max(0.25, Theme.speedMultiplier);
+            const scr = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+            const sw = scr ? scr.width : 1360;
+            const sh = scr ? scr.height : 820;
+            const cx = sw * 0.5 + Math.sin(bridge._sweepPhase) * (sw * 0.28);
+            const cy = sh * 0.5 + Math.sin(bridge._sweepPhase * 2.0) * (sh * 0.18);
+            const vx = Math.cos(bridge._sweepPhase) * 2600.0;
+            const vy = Math.cos(bridge._sweepPhase * 2.0) * 1800.0;
+            CursorService.cursorPrevVx = CursorService.cursorVx;
+            CursorService.cursorPrevVy = CursorService.cursorVy;
+            CursorService.cursorX = cx;
+            CursorService.cursorY = cy;
+            CursorService.cursorVx = vx;
+            CursorService.cursorVy = vy;
+            CursorService.cursorMoving = true;
+            CursorService.cursorSampleSeq += 1;
+        }
+    }
+
+    Timer {
+        id: penPulseTimer
+        interval: 24
+        repeat: true
+        onTriggered: {
+            bridge._penPhase += 0.10;
+            const scr = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+            const sw = scr ? scr.width : 1360;
+            const sh = scr ? scr.height : 820;
+            CursorService.cursorX = sw * 0.5 + Math.cos(bridge._penPhase * 0.5) * 140.0;
+            CursorService.cursorY = sh * 0.5 + Math.sin(bridge._penPhase * 0.5) * 90.0;
+            CursorService.penPressure = 0.5 + 0.5 * Math.sin(bridge._penPhase * 1.4);
+            CursorService.cursorMoving = true;
+            CursorService.cursorSampleSeq += 1;
+        }
+    }
+
+    Timer {
+        id: recTickTimer
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            if (ScreenRecordService.phase === "recording") {
+                ScreenRecordService.elapsedSeconds += 1;
+            }
+        }
+    }
+
+    function _stopSyntheticTimers() {
+        cursorSweepTimer.stop();
+        penPulseTimer.stop();
+        recTickTimer.stop();
+    }
+
+    function _clearPreviewMediaAndNotifs() {
+        NotificationService.dismissToast();
+        NotificationService.previewNotifActive = false;
+        MediaService.previewMediaActive = false;
+        MediaService.previewPlaying = true;
+    }
+
+    IpcHandler {
+        target: "visualtest"
+
+        // --- Playback & Global Matrix ---
+        function setSpeed(rate: real): void {
+            Theme.speedMultiplier = Math.max(0.1, Math.min(2.5, rate));
+        }
+
+        function setPreset(name: string): void {
+            bridge.shellState.selectPreset(name);
+        }
+
+        function setBarPosition(pos: string): void {
+            bridge.shellState.barPosition = (pos === "bottom") ? "bottom" : "top";
+        }
+
+        function setGooey(enabled: bool): void {
+            Theme.gooeyEnabled = enabled;
+        }
+
+        function setReduceMotion(enabled: bool): void {
+            bridge.shellState.setReduceMotion(enabled);
+        }
+
+        function setSoundEnabled(enabled: bool): void {
+            SoundService.enabled = enabled;
+        }
+
+        function setGradients(shellOn: bool, surfaceOn: bool, accentOn: bool, angle: int): void {
+            bridge.shellState.setThemeGradients(shellOn, surfaceOn, accentOn);
+            bridge.shellState.setThemeGradientAngle(angle);
+        }
+
+        function setWallpaperTransition(mode: string): void {
+            if (bridge.bgLayerRef) bridge.bgLayerRef.transitionMode = mode;
+        }
+
+        function setWallpapersDisabled(disabled: bool): void {
+            bridge.shellState.setWallpapersDisabled(disabled);
+        }
+
+        function nextWallpaper(): void {
+            if (bridge.bgLayerRef) bridge.bgLayerRef.nextWallpaper();
+        }
+
+        function setWallpaperColor(enabled: bool, mode: string): void {
+            if (mode === "Solid" || mode === "Gradient") {
+                bridge.shellState.setWallpaperColorMode(mode);
+            }
+            bridge.shellState.setWallpaperColorEnabled(enabled);
+        }
+
+        // --- Master Reset ---
+        function resetAll(): void {
+            bridge._stopSyntheticTimers();
+            const st = bridge.shellState;
+            st.closePopovers();
+            st.collapseIslandApp();
+            st.closeDetachedApp();
+            st.closeModal();
+            bridge._clearPreviewMediaAndNotifs();
+
+            CompositorService.previewTitle = "";
+            st.previewAlertMode = 0;
+            st.osdOpen = false;
+            st.wsSlotOpen = false;
+            st.chargeSlotOpen = false;
+            st.kdeSlotOpen = false;
+            st.inputSlotOpen = false;
+            st.manualHideBar = false;
+            st.superPeekBar = false;
+            st.superHeld = false;
+            st.detachedDragNearIsland = false;
+            st.searchQuery = "";
+            st.settingsSpotlight = "";
+            st.reloadPhase = "idle";
+            st.sessionPhase = "idle";
+
+            PackageService.dismissStatusEvent();
+            PackageService.triggerPreviewUpdates(0);
+
+            BackupService.backingUpSystem = false;
+            BackupService.backingUpData = false;
+            BackupService.backupProgress = 0;
+            BackupService.statusText = "";
+
+            ScreenRecordService.phase = "idle";
+            ScreenRecordService.elapsedSeconds = 0;
+
+            ClipboardService.macroPhase = "idle";
+            ClipboardService.macroCount = 0;
+
+            VpnProxyService.activeTunnel = "";
+
+            ModuleApi.clearAllStatuses();
+            ModuleApi.clearSplitPill("vtest");
+            ModuleApi.clearSplitPill("tasks");
+            ModuleApi.clearSplitPill("automation");
+
+            CursorService.penCursorActive = false;
+            CursorService.cursorMoving = false;
+            CursorService.motionBlur = false;
+
+            if (LockService.locked || LockService.transitionVisible) {
+                LockService.triggerPreviewUnlock();
+            }
+
+            const visSvc = ModuleService.getService("visualizer");
+            if (visSvc && typeof visSvc.previewActive !== "undefined") {
+                visSvc.previewActive = false;
+            }
+        }
+
+        // --- Dynamic Island Geometry, Visibility & Slots ---
+        function setIslandCornerRadius(label: string): void {
+            bridge.shellState.islandCornerRadius = label;
+        }
+
+        function setTopEdgeOffset(enabled: bool): void {
+            bridge.shellState.topEdgeOffset = enabled;
+        }
+
+        function setReserveSpace(enabled: bool): void {
+            bridge.shellState.reserveIslandSpace = enabled;
+        }
+
+        function setDodgeCursor(enabled: bool): void {
+            bridge.shellState.dodgeCursor = enabled;
+        }
+
+        function setAutoHideOnOverlap(enabled: bool): void {
+            bridge.shellState.autoHideOnOverlap = enabled;
+        }
+
+        function setHideBarFullscreen(enabled: bool): void {
+            bridge.shellState.hideBarFullscreen = enabled;
+        }
+
+        function setManualHideBar(hidden: bool): void {
+            bridge.shellState.manualHideBar = hidden;
+        }
+
+        function setSuperPeek(held: bool, peek: bool): void {
+            bridge.shellState.superHeld = held;
+            bridge.shellState.superPeekBar = peek;
+        }
+
+        function setFocusTitle(title: string): void {
+            CompositorService.previewTitle = title;
+        }
+
+        function setMediaPreview(active: bool, playing: bool): void {
+            MediaService.previewMediaActive = active;
+            MediaService.previewPlaying = playing;
+        }
+
+        function setNotifBadge(active: bool): void {
+            NotificationService.previewNotifActive = active;
+        }
+
+        function pushToast(app: string, title: string, body: string): void {
+            NotificationService.pushPreviewNotification(app, title, body);
+        }
+
+        function clearToast(): void {
+            NotificationService.dismissToast();
+        }
+
+        function showOsd(kind: string, value: int): void {
+            bridge.shellState.showOsd(kind, value);
+        }
+
+        function showInputIndicator(kind: string, label: string, badge: string, active: bool): void {
+            bridge.shellState.showInputIndicator(kind, label, badge, active);
+        }
+
+        function showWorkspace(id: int): void {
+            bridge.shellState.showWorkspace(id);
+        }
+
+        function triggerCharger(): void {
+            PowerService.triggerPreviewCharger();
+        }
+
+        function triggerKdeDrop(fileName: string): void {
+            KdeConnectService.sendFile(fileName);
+        }
+
+        function triggerKdeIncoming(filePath: string): void {
+            const p = (filePath && filePath !== "") ? filePath : ((Quickshell.env("HOME") || "/tmp") + "/Downloads/demo.png");
+            NotificationService.kdeIncomingFile("File received", p, true, p, null);
+        }
+
+        function setKdeProgress(state: string, pct: int, msg: string): void {
+            KdeConnectService.applyExternalTransferProgress(state, pct, msg);
+        }
+
+        function setKdeStatus(active: bool, tone: string, msg: string): void {
+            bridge.shellState.kdeSlotTone = tone || "ok";
+            bridge.shellState.kdeText = msg;
+            bridge.shellState.kdeSlotOpen = active;
+        }
+
+        function showReloadResult(ok: bool, msg: string): void {
+            bridge.shellState.showReloadResult(ok, msg);
+        }
+
+        function notifyStatus(msg: string): void {
+            bridge.shellState.notifyStatus(msg);
+        }
+
+        function setBackupPreview(active: bool, kind: string, pct: int, msg: string): void {
+            BackupService.backingUpSystem = active && (kind === "system");
+            BackupService.backingUpData = active && (kind !== "system");
+            BackupService.backupProgress = pct;
+            BackupService.statusText = msg || "";
+        }
+
+        function setPackageUpdates(count: int): void {
+            PackageService.triggerPreviewUpdates(count);
+        }
+
+        function setPackageStatusEvent(msg: string, kind: string, open: bool): void {
+            if (open) PackageService.triggerStatusEvent(msg, kind || "info", false);
+            else PackageService.dismissStatusEvent();
+        }
+
+        function setScreenRecordPreview(phase: string, seconds: int): void {
+            ScreenRecordService.phase = phase || "idle";
+            ScreenRecordService.elapsedSeconds = seconds;
+            if (phase === "recording") recTickTimer.restart();
+            else recTickTimer.stop();
+        }
+
+        function setVpnPreview(tunnelName: string): void {
+            VpnProxyService.activeTunnel = tunnelName || "";
+        }
+
+        function setModuleStatus(id: string, text: string, tone: string, progress: real): void {
+            if (!text || text === "") {
+                ModuleApi.clearStatus(id);
+            } else {
+                ModuleApi.setStatus(id, {
+                    icon: "layers",
+                    text: text,
+                    tone: tone || "info",
+                    progress: progress,
+                    autoHideMs: 0
+                });
+            }
+        }
+
+        function setMacroPreview(phase: string, count: int): void {
+            ClipboardService.macroPhase = phase || "idle";
+            ClipboardService.macroCount = count;
+        }
+
+        function setAlertMode(mode: int): void {
+            bridge.shellState.previewAlertMode = mode;
+        }
+
+        function setModSplitPreview(id: string, icon: string, text: string, tone: string, actionIcon: string): void {
+            if (!text || text === "") {
+                ModuleApi.clearSplitPill(id);
+            } else {
+                ModuleApi.setSplitPill(id, {
+                    icon: icon || "layers",
+                    text: text,
+                    tone: tone || "accent",
+                    actionIcon: actionIcon || ""
+                });
+            }
+        }
+
+        // --- Popovers, Apps, Settings & Files ---
+        function openPopover(kind: string): void {
+            Qt.callLater(function() {
+                if (!kind || kind === "") {
+                    bridge.shellState.closePopovers();
+                    return;
+                }
+                if (bridge.shellState.openPopover !== kind) {
+                    bridge.shellState.togglePopover(kind, null);
+                }
+            });
+        }
+
+        function setSearchQuery(q: string): void {
+            bridge.shellState.searchQuery = q || "";
+        }
+
+        function setDashboardTab(tab: string): void {
+            Qt.callLater(function() {
+                bridge.shellState.dashboardTab = tab || "mission";
+                if (bridge.shellState.openPopover !== "dashboard") {
+                    bridge.shellState.togglePopover("dashboard", null);
+                }
+            });
+        }
+
+        function seedClipboardDemo(): void {
+            ClipboardService.entries = [
+                { id: "101", raw: "101\thttps://github.com/paithon5959/paithosh", preview: "https://github.com/paithon5959/paithosh", kind: "link", isImage: false, pinned: true },
+                { id: "102", raw: "102\tqs ipc --pid $PVT_SHELL_PID call visualtest resetAll", preview: "qs ipc --pid $PVT_SHELL_PID call visualtest resetAll", kind: "text", isImage: false, pinned: false },
+                { id: "103", raw: "103\t{\"themePreset\":\"Nord Frost\",\"gooeyEnabled\":true}", preview: "{\"themePreset\":\"Nord Frost\",\"gooeyEnabled\":true}", kind: "text", isImage: false, pinned: false },
+                { id: "104", raw: "104\t~/Pictures/01-midnight-nord.png", preview: "~/Pictures/01-midnight-nord.png", kind: "file", isImage: false, pinned: false },
+                { id: "105", raw: "105\tMonochrome Liquid Island & Concentric Restraint — strict text containment test string", preview: "Monochrome Liquid Island & Concentric Restraint — strict text containment test string", kind: "text", isImage: false, pinned: false }
+            ];
+            ClipboardService.rebuildSorted();
+        }
+
+        function openSettingsPage(page: string, spotlight: string): void {
+            Qt.callLater(function() {
+                bridge.shellState.settingsPage = (page && page !== "") ? page : "home";
+                bridge.shellState.settingsSpotlight = spotlight || "";
+                bridge.shellState.showIslandApp("settings", null);
+            });
+        }
+
+        function openIslandApp(kind: string): void {
+            Qt.callLater(function() {
+                if (!kind || kind === "") bridge.shellState.collapseIslandApp();
+                else bridge.shellState.showIslandApp(kind, null);
+            });
+        }
+
+        function openWeather(): void {
+            Qt.callLater(function() { bridge.shellState.showIslandApp("weather", null); });
+        }
+
+        function openPortal(tab: string): void {
+            Qt.callLater(function() {
+                bridge.shellState.portalInitialTab = (tab && tab !== "") ? tab : "display";
+                bridge.shellState.openPortalPicker("", "");
+            });
+        }
+
+        function openPicker(mode: string): void {
+            Qt.callLater(function() {
+                bridge.shellState.cancelPendingPortalPicker();
+                bridge.shellState.resetFilePickerState();
+                if (mode === "directory" || mode === "folder") {
+                    bridge.shellState.pickerMode = "upload";
+                    bridge.shellState.pickerDirectory = true;
+                    bridge.shellState.pickerTitle = "Select Folder";
+                    bridge.shellState.pickerAcceptLabel = "Select Folder";
+                } else {
+                    bridge.shellState.pickerMode = (mode === "download") ? "download" : "upload";
+                }
+                bridge.shellState.pickerRequestId += 1;
+                bridge.shellState.showIslandApp("picker", null);
+            });
+        }
+
+        function openAppChooser(mode: string): void {
+            Qt.callLater(function() { bridge.shellState.openAppChooserPreview(mode || "multi"); });
+        }
+
+        function detachApp(kind: string): void {
+            Qt.callLater(function() { bridge.shellState.detachIslandApp((kind && kind !== "") ? kind : bridge.shellState.islandApp); });
+        }
+
+        function setDetachedDragNear(near: bool): void {
+            bridge.shellState.detachedDragNearIsland = near;
+        }
+
+        function reattachApp(kind: string): void {
+            Qt.callLater(function() { bridge.shellState.reattachIslandApp((kind && kind !== "") ? kind : bridge.shellState.detachedApp); });
+        }
+
+        function openModal(kind: string): void {
+            Qt.callLater(function() {
+                if (!kind || kind === "") bridge.shellState.closeModal();
+                else bridge.shellState.openModal(kind);
+            });
+        }
+
+        // --- LockScreen, SessionTransition, Cursor & Modules ---
+        function lockPreview(preset: string, intensity: int, dim: int): void {
+            LockService.silentMode = true;
+            LockService.effectPreset = preset || "none";
+            LockService.effectIntensity = Math.max(50, Math.min(150, intensity || 100));
+            LockService.dimOpacity = Math.max(15, Math.min(75, dim || 36));
+            LockService.lock("");
+        }
+
+        function lockSetEffect(preset: string, intensity: int, dim: int): void {
+            LockService.effectPreset = preset || "none";
+            LockService.effectIntensity = Math.max(50, Math.min(150, intensity || 100));
+            LockService.dimOpacity = Math.max(15, Math.min(75, dim || 36));
+        }
+
+        function lockSetWidgets(notifs: bool, hideContent: bool, media: bool, alerts: bool): void {
+            LockService.showNotifications = notifs;
+            LockService.hideNotifContent = hideContent;
+            LockService.showMedia = media;
+            LockService.showSystemAlerts = alerts;
+        }
+
+        function lockTriggerError(): void {
+            LockService.triggerPreviewError();
+        }
+
+        function lockForceUnlock(): void {
+            LockService.triggerPreviewUnlock();
+        }
+
+        function sessionTransitionPreview(kind: string, phase: string): void {
+            if (kind === "power") {
+                bridge.shellState.sessionPhase = phase || "idle";
+                bridge.shellState.reloadPhase = "idle";
+            } else {
+                bridge.shellState.reloadPhase = phase || "idle";
+                bridge.shellState.sessionPhase = "idle";
+            }
+        }
+
+        function cursorPreview(mode: string, strength: real, threshold: int): void {
+            cursorSweepTimer.stop();
+            penPulseTimer.stop();
+            if (mode === "motion-blur") {
+                CursorService.penCursorActive = false;
+                CursorService.motionBlur = true;
+                CursorService.motionBlurStrength = Math.max(0.3, Math.min(1.0, strength || 0.75));
+                CursorService.motionBlurThreshold = Math.max(0, Math.min(2400, threshold || 100));
+                cursorSweepTimer.start();
+            } else if (mode === "pen") {
+                CursorService.motionBlur = false;
+                CursorService.penCursorActive = true;
+                penPulseTimer.start();
+            } else {
+                CursorService.penCursorActive = false;
+                CursorService.cursorMoving = false;
+                CursorService.motionBlur = false;
+            }
+        }
+
+        function openModule(id: string, paramsJson: string): void {
+            Qt.callLater(function() {
+                let params = null;
+                if (paramsJson && paramsJson !== "") {
+                    try {
+                        params = JSON.parse(paramsJson);
+                    } catch (e) {
+                        params = null;
+                    }
+                }
+                ModuleApi.openModule(id, params);
+            });
+        }
+
+        function visualizerPreview(active: bool, preset: string, barCount: int, logoScale: real, opacity: real, visibleMode: string): void {
+            const vis = ModuleService.getService("visualizer");
+            if (!vis) return;
+            if (preset && preset !== "") vis.preset = preset;
+            if (barCount > 0) vis.barCount = barCount;
+            if (logoScale > 0) vis.logoScale = logoScale;
+            if (opacity >= 0) vis.backdropOpacity = opacity;
+            if (visibleMode && visibleMode !== "") vis.visibleMode = visibleMode;
+            vis.previewActive = active;
+        }
+
+        function tasksAlarmPreview(active: bool): void {
+            if (active) {
+                ModuleApi.setSplitPill("tasks", {
+                    icon: "bell",
+                    text: "Review animations • 09:30",
+                    tone: "warn",
+                    actionIcon: "check"
+                });
+            } else {
+                ModuleApi.clearSplitPill("tasks");
+            }
+        }
+
+        function getState(): string {
+            const st = bridge.shellState;
+            return JSON.stringify({
+                islandApp: st.islandApp,
+                detachedApp: st.detachedApp,
+                openPopover: st.openPopover,
+                modalKind: st.modalKind,
+                barPosition: st.barPosition,
+                preset: Theme.activePreset,
+                speed: Theme.speedMultiplier,
+                gooey: Theme.gooeyEnabled,
+                reduceMotion: Theme.reduceMotion,
+                locked: LockService.locked,
+                focusTitle: CompositorService.previewTitle,
+                mediaActive: MediaService.active,
+                notifBadge: NotificationService.hasUnreadBadge,
+                alertMode: st.previewAlertMode
+            });
+        }
+    }
+}

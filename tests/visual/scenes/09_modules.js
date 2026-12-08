@@ -1,0 +1,107 @@
+.pragma library
+
+var SUITE = {
+    id: "09_modules",
+    title: "09. Internal Modules (All 5)",
+    scenes: [
+        {
+            id: "mod.music-views",
+            title: "Music Module (Discover / Library / Detach)",
+            source: "modules/music/MusicView.qml",
+            description: "Hot-loaded Music module opening inside Island and detaching to FloatingWindow.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Music (Discover)", cmds: [{ target: "visualtest", fn: "openModule", args: ["music", "{\"section\":\"discover\"}"] }], afterMs: 650 },
+                { type: "action", label: "Switch → Library", cmds: [{ target: "visualtest", fn: "openModule", args: ["music", "{\"section\":\"library\"}"] }], afterMs: 480 },
+                { type: "action", label: "Detach Music → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["music"] }], afterMs: 520 },
+                { type: "reset", label: "Close Music", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.music-settings-tabs",
+            title: "Music Module (All 5 Settings Tabs)",
+            source: "modules/music/MusicSettingsPage.qml",
+            description: "Cycles audio, mix, ducking, playback, and data tabs inside MusicSettingsPage.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Tab: audio", cmds: [{ target: "paithosh", fn: "openMusicSettings", args: ["audio"] }], afterMs: 420 },
+                { type: "action", label: "Tab: mix", cmds: [{ target: "paithosh", fn: "openMusicSettings", args: ["mix"] }], afterMs: 420 },
+                { type: "action", label: "Tab: ducking", cmds: [{ target: "paithosh", fn: "openMusicSettings", args: ["ducking"] }], afterMs: 420 },
+                { type: "action", label: "Tab: playback", cmds: [{ target: "paithosh", fn: "openMusicSettings", args: ["playback"] }], afterMs: 420 },
+                { type: "action", label: "Tab: data", cmds: [{ target: "paithosh", fn: "openMusicSettings", args: ["data"] }], afterMs: 420 },
+                { type: "reset", label: "Collapse Music", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.chess-board-sections",
+            title: "Chess Module (Board & Sections)",
+            source: "modules/chess/ChessView.qml",
+            description: "Opens Chess simulator board, piece animations, and analysis sidebar.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Chess Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["chess", ""] }], afterMs: 650 },
+                { type: "assert", label: "Verify islandApp === chess", prop: "islandApp", expect: "chess", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse Chess", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.tasks-sections",
+            title: "Tasks Module (Schedule & Sections)",
+            source: "modules/tasks/TasksView.qml",
+            description: "Opens Tasks & Daily Schedule module inside Dynamic Island.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Tasks Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["tasks", ""] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === tasks", prop: "islandApp", expect: "tasks", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse Tasks", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.tasks-alarm-split",
+            title: "Tasks Timed Reminder Split Pill",
+            source: "modules/tasks/TasksService.qml",
+            description: "Triggers a Tasks timed reminder split pill on DynamicIsland.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Trigger Reminder Split Pill", cmds: [{ target: "visualtest", fn: "tasksAlarmPreview", args: ["true"] }], afterMs: 600 },
+                { type: "reset", label: "Dismiss Reminder Split", cmds: [{ target: "visualtest", fn: "tasksAlarmPreview", args: ["false"] }] }
+            ]
+        },
+        {
+            id: "mod.visualizer-presets",
+            title: "Visualizer Overlay (osu! / Minimal / Ambient)",
+            source: "modules/visualizer/VisualizerOverlay.qml",
+            description: "Triggers fullscreen osu!-style AFK audio visualizer overlay across all 3 presets.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Preview Preset: osu!", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "osu", "64", "1.0", "0.55", "always"] }], afterMs: 900 },
+                { type: "action", label: "Preview Preset: minimal", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "minimal", "48", "0.85", "0.45", "always"] }], afterMs: 900 },
+                { type: "action", label: "Preview Preset: ambient", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "ambient", "32", "1.1", "0.60", "always"] }], afterMs: 900 },
+                { type: "reset", label: "Stop Visualizer Preview", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["false", "osu", "64", "1.0", "0.55", "always"] }] }
+            ]
+        },
+        {
+            id: "mod.visualizer-tuning",
+            title: "Visualizer Module Settings View",
+            source: "modules/visualizer/VisualizerView.qml",
+            description: "Opens VisualizerView inside Island with PresetCards and AdvancedSection sliders.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Visualizer Settings", cmds: [{ target: "visualtest", fn: "openModule", args: ["visualizer", ""] }], afterMs: 560 },
+                { type: "reset", label: "Collapse Visualizer", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.automation-presets-modal",
+            title: "Automation Module (Presets & Split Pill)",
+            source: "modules/automation/AutomationView.qml",
+            description: "Opens AutomationView and demonstrates active preset split pill.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Automation Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["automation", ""] }], afterMs: 560 },
+                { type: "action", label: "Collapse & show active preset split", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }, { target: "visualtest", fn: "setModSplitPreview", args: ["automation", "bolt", "Coding Preset", "accent", "close"] }], afterMs: 550 },
+                { type: "reset", label: "Clear Automation split", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        }
+    ]
+};
