@@ -532,6 +532,38 @@ def cmd_read(args):
     return 0
 
 
+def _load_keybind_sync():
+    wm_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wm")
+    if wm_dir not in sys.path:
+        sys.path.insert(0, wm_dir)
+    import keybind_sync
+    return keybind_sync
+
+
+def _read_canonical_binds(args):
+    """Read canonical binds list from ~/.config/hypr/config/binds.lua (or repo defaults)."""
+    binds_path = binds_file()
+    if not os.path.isfile(binds_path):
+        shell_dir = args[0] if args else ""
+        repo_root = os.path.dirname(shell_dir.rstrip("/")) if shell_dir else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        default_binds = os.path.join(repo_root, "defaults", "hypr", "config", "binds.lua")
+        if os.path.isfile(default_binds):
+            os.makedirs(os.path.dirname(binds_path), exist_ok=True)
+            shutil.copy2(default_binds, binds_path)
+    import io
+    buf = io.StringIO()
+    old_stdout = sys.stdout
+    try:
+        sys.stdout = buf
+        cmd_read(args)
+    finally:
+        sys.stdout = old_stdout
+    try:
+        return json.loads(buf.getvalue() or "[]")
+    except Exception:
+        return []
+
+
 def cmd_write(args):
     binds = json.loads(args[0])
     fallback_raw = args[1] if len(args) > 1 and args[1] else os.path.expanduser("~/.config/paithosh/shell")
@@ -733,22 +765,51 @@ def main():
         return 2
     sub = filtered[0]
     rest = filtered[1:]
-    if wm in ("labwc", "mangowm"):
-        adapter_name = "labwc_adapter.py" if wm == "labwc" else "mango_adapter.py"
-        adapter_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wm", adapter_name)
-        if sub == "read":
-            return subprocess.run([sys.executable, adapter_path, "read-keybinds"], check=False).returncode
-        if sub == "write" and rest:
-            return subprocess.run([sys.executable, adapter_path, "write-keybinds", rest[0]], check=False).returncode
-        if sub == "reset" and rest:
-            return subprocess.run([sys.executable, adapter_path, "reset-keybinds", rest[0]], check=False).returncode
-        return 2
+    if sub == "sync":
+        shell_dir = rest[0] if rest else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ks = _load_keybind_sync()
+        canonical = _read_canonical_binds([shell_dir])
+        ks.sync_all_wms(canonical, shell_dir, live_reload=True)
+        print("ok")
+        return 0
+
     if sub == "read":
-        return cmd_read(rest)
+        if wm == "hyprland":
+            return cmd_read(rest)
+        ks = _load_keybind_sync()
+        canonical = _read_canonical_binds(rest)
+        filtered_binds = [b for b in canonical if ks.is_bind_supported(b, wm)]
+        print(json.dumps(filtered_binds))
+        return 0
+
     if sub == "write":
-        return cmd_write(rest)
+        if not rest:
+            return 2
+        ks = _load_keybind_sync()
+        shell_dir = rest[1] if len(rest) > 1 and rest[1] else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if wm != "hyprland":
+            # Preserve Hyprland-only (hidden) binds so editing on Labwc/MangoWM never drops them
+            edited = json.loads(rest[0])
+            existing = _read_canonical_binds([shell_dir])
+            hidden = [b for b in existing if not ks.is_bind_supported(b, wm)]
+            merged = list(edited) + hidden
+            rc = cmd_write([json.dumps(merged), shell_dir])
+        else:
+            rc = cmd_write(rest)
+        if rc == 0:
+            canonical = _read_canonical_binds([shell_dir])
+            ks.sync_all_wms(canonical, shell_dir, live_reload=True)
+        return rc
+
     if sub == "reset":
-        return cmd_reset(rest)
+        rc = cmd_reset(rest)
+        if rc == 0:
+            repo_root = rest[0] if rest else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            shell_dir = os.path.join(repo_root, "shell")
+            ks = _load_keybind_sync()
+            canonical = _read_canonical_binds([shell_dir])
+            ks.sync_all_wms(canonical, shell_dir, live_reload=True)
+        return rc
     return 2
 
 

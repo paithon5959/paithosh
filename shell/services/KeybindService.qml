@@ -40,39 +40,55 @@ Singleton {
     property bool _resetting: false
     property bool _reloading: false
 
-    readonly property var islandActions: [
-        { id: "toggleLauncher",    label: "Toggle Launcher",            desc: "Open or close Paithosh app launcher",     lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleLauncher")',          opts: "" },
-        { id: "toggleSearch",      label: "Toggle Search",              desc: "Open universal search in Dynamic Island", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleSearch")',            opts: "" },
-        { id: "toggleOverview",    label: "Workspace Overview",         desc: "Show all workspaces & window overview",   lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleOverview")',          opts: "" },
-        { id: "toggleClipboard",   label: "Clipboard History",          desc: "Open clipboard history manager",          lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleClipboard")',         opts: "" },
-        { id: "macroClipboard",    label: "Macro Clipboard",            desc: "Toggle multi copy-paste capture",         lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMacroClipboard")',    opts: "" },
-        { id: "toggleMouseEmu",    label: "Toggle Mouse Emulation",     desc: "Enable or disable keyboard mouse control", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMouseEmu")',          opts: "" },
-        { id: "openFiles",         label: "Open Files Drawer",          desc: "Open quick file browser in Island",       lua: 'hl.dsp.exec_cmd(qsIpc .. "openFiles")',               opts: "" },
-        { id: "openSettings",      label: "Open Settings",              desc: "Open Paithosh Settings panel",            lua: 'hl.dsp.exec_cmd(qsIpc .. "openSettings home")',       opts: "" },
-        { id: "dashMission",       label: "Dashboard: Mission Control", desc: "Open Mission Control tab in Island",      lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard mission")', opts: "" },
-        { id: "dashTasks",         label: "Dashboard: Task Manager",    desc: "Open Task Manager tab in Island",         lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard tasks")',   opts: "" },
-        { id: "dashKde",           label: "Dashboard: KDE Connect",     desc: "Open KDE Connect tab in Island",          lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard kde")',     opts: "" },
-        { id: "dashPower",         label: "Dashboard: Power Station",   desc: "Open Power Station tab in Island",        lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard power")',   opts: "" },
-        { id: "lockScreen",        label: "Lock Screen",                desc: "Lock session with Paithosh Statusbar Lock", lua: 'hl.dsp.exec_cmd(qsIpc .. "lock")',                    opts: "" },
-        { id: "toggleHideBar",     label: "Toggle Hide Bar",            desc: "Show or hide the Dynamic Island bar",     lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleHideBar")',           opts: "" },
-        { id: "toggleBarPosition", label: "Swap Bar Position",          desc: "Toggle Dynamic Island top / bottom",      lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleBarPosition")',       opts: "" },
-        { id: "nextWallpaper",     label: "Next Wallpaper",             desc: "Cycle to the next desktop wallpaper",     lua: 'hl.dsp.exec_cmd(qsIpc .. "nextWallpaper")',           opts: "" },
-        { id: "volUp",             label: "Volume Up (+5%)",            desc: "Increase volume with Dynamic Island OSD", lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustVolume 5")',          opts: "{ locked = true, repeating = true }" },
-        { id: "volDown",           label: "Volume Down (-5%)",          desc: "Decrease volume with Dynamic Island OSD", lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustVolume -5")',         opts: "{ locked = true, repeating = true }" },
-        { id: "volMute",           label: "Toggle Mute",                desc: "Mute or unmute audio with Island OSD",    lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMute")',              opts: "{ locked = true }" },
-        { id: "brightUp",          label: "Brightness Up (+5%)",        desc: "Increase screen brightness with OSD",     lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustBrightness 5")',      opts: "{ locked = true, repeating = true }" },
-        { id: "brightDown",        label: "Brightness Down (-5%)",      desc: "Decrease screen brightness with OSD",     lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustBrightness -5")',     opts: "{ locked = true, repeating = true }" },
-        { id: "cycleAlert",        label: "Cycle Island Alert",         desc: "Cycle active Dynamic Island alert pill",  lua: 'hl.dsp.exec_cmd(qsIpc .. "cycleAlert")',              opts: "" }
-    ]
+    readonly property var islandActions: {
+        const all = [
+            { id: "toggleLauncher",    label: "Toggle Launcher",            desc: "Open or close Paithosh app launcher",     lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleLauncher")',          opts: "" },
+            { id: "toggleSearch",      label: "Toggle Search",              desc: "Open universal search in Dynamic Island", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleSearch")',            opts: "" },
+            { id: "toggleOverview",    label: "Workspace Overview",         desc: "Show all workspaces & window overview",   lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleOverview")',          opts: "" },
+            { id: "toggleClipboard",   label: "Clipboard History",          desc: "Open clipboard history manager",          lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleClipboard")',         opts: "" },
+            { id: "macroClipboard",    label: "Macro Clipboard",            desc: "Toggle multi copy-paste capture",         lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMacroClipboard")',    opts: "" },
+            { id: "toggleMouseEmu",    label: "Toggle Mouse Emulation",     desc: "Enable or disable keyboard mouse control", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMouseEmu")',          opts: "", hyprOnly: true },
+            { id: "openFiles",         label: "Open Files Drawer",          desc: "Open quick file browser in Island",       lua: 'hl.dsp.exec_cmd(qsIpc .. "openFiles")',               opts: "" },
+            { id: "openSettings",      label: "Open Settings",              desc: "Open Paithosh Settings panel",            lua: 'hl.dsp.exec_cmd(qsIpc .. "openSettings home")',       opts: "" },
+            { id: "dashMission",       label: "Dashboard: Mission Control", desc: "Open Mission Control tab in Island",      lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard mission")', opts: "" },
+            { id: "dashTasks",         label: "Dashboard: Task Manager",    desc: "Open Task Manager tab in Island",         lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard tasks")',   opts: "" },
+            { id: "dashKde",           label: "Dashboard: KDE Connect",     desc: "Open KDE Connect tab in Island",          lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard kde")',     opts: "" },
+            { id: "dashPower",         label: "Dashboard: Power Station",   desc: "Open Power Station tab in Island",        lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleDashboard power")',   opts: "" },
+            { id: "lockScreen",        label: "Lock Screen",                desc: "Lock session with Paithosh Statusbar Lock", lua: 'hl.dsp.exec_cmd(qsIpc .. "lock")',                    opts: "" },
+            { id: "toggleHideBar",     label: "Toggle Hide Bar",            desc: "Show or hide the Dynamic Island bar",     lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleHideBar")',           opts: "" },
+            { id: "toggleBarPosition", label: "Swap Bar Position",          desc: "Toggle Dynamic Island top / bottom",      lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleBarPosition")',       opts: "" },
+            { id: "nextWallpaper",     label: "Next Wallpaper",             desc: "Cycle to the next desktop wallpaper",     lua: 'hl.dsp.exec_cmd(qsIpc .. "nextWallpaper")',           opts: "" },
+            { id: "volUp",             label: "Volume Up (+5%)",            desc: "Increase volume with Dynamic Island OSD", lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustVolume 5")',          opts: "{ locked = true, repeating = true }" },
+            { id: "volDown",           label: "Volume Down (-5%)",          desc: "Decrease volume with Dynamic Island OSD", lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustVolume -5")',         opts: "{ locked = true, repeating = true }" },
+            { id: "volMute",           label: "Toggle Mute",                desc: "Mute or unmute audio with Island OSD",    lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleMute")',              opts: "{ locked = true }" },
+            { id: "brightUp",          label: "Brightness Up (+5%)",        desc: "Increase screen brightness with OSD",     lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustBrightness 5")',      opts: "{ locked = true, repeating = true }" },
+            { id: "brightDown",        label: "Brightness Down (-5%)",      desc: "Decrease screen brightness with OSD",     lua: 'hl.dsp.exec_cmd(qsIpc .. "adjustBrightness -5")',     opts: "{ locked = true, repeating = true }" },
+            { id: "cycleAlert",        label: "Cycle Island Alert",         desc: "Cycle active Dynamic Island alert pill",  lua: 'hl.dsp.exec_cmd(qsIpc .. "cycleAlert")',              opts: "" }
+        ];
+        if (CompositorService.isHyprland) return all;
+        const out = [];
+        for (let i = 0; i < all.length; ++i) {
+            if (!all[i].hyprOnly) out.push(all[i]);
+        }
+        return out;
+    }
 
-    readonly property var screenshotActions: [
-        { id: "shotFullClip",   label: "Fullscreen → Clipboard",    desc: "grim",               lua: 'hl.dsp.exec_cmd("grim - | wl-copy && " .. qsIpc .. "notifyStatus \\"Screenshot copied\\"")', opts: "" },
-        { id: "shotRegionClip", label: "Region Select → Clipboard", desc: "grim + slurp",       lua: 'hl.dsp.exec_cmd("grim -g \\"$(slurp)\\" - | wl-copy && " .. qsIpc .. "notifyStatus \\"Region copied\\"")', opts: "" },
-        { id: "screenRecord",   label: "Screen Recording",          desc: "wf-recorder toggle", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleScreenRecord")', opts: "" },
-        { id: "shotFullSave",   label: "Fullscreen → Save PNG",     desc: "~/Pictures/Screenshots", lua: 'hl.dsp.exec_cmd("mkdir -p ~/Pictures/Screenshots && grim ~/Pictures/Screenshots/shot_$(date +%Y%m%d_%H%M%S).png && " .. qsIpc .. "notifyStatus \\"Screenshot saved\\"")', opts: "" },
-        { id: "shotRegionSave", label: "Region Select → Save PNG",  desc: "~/Pictures/Screenshots", lua: 'hl.dsp.exec_cmd("mkdir -p ~/Pictures/Screenshots && grim -g \\"$(slurp)\\" ~/Pictures/Screenshots/region_$(date +%Y%m%d_%H%M%S).png && " .. qsIpc .. "notifyStatus \\"Region saved\\"")', opts: "" },
-        { id: "shotWindowClip", label: "Active Window → Clipboard", desc: "grim + hyprctl",     lua: 'hl.dsp.exec_cmd("hyprctl activewindow -j | python3 -c \'import sys,json;w=json.load(sys.stdin);a,s=w[\\"at\\"],w[\\"size\\"];print(f\\"{a[0]},{a[1]} {s[0]}x{s[1]}\\")\' | xargs -I{} grim -g \\"{}\\" - | wl-copy && " .. qsIpc .. "notifyStatus \\"Window copied\\"")', opts: "" }
-    ]
+    readonly property var screenshotActions: {
+        const all = [
+            { id: "shotFullClip",   label: "Fullscreen → Clipboard",    desc: "grim",               lua: 'hl.dsp.exec_cmd("grim - | wl-copy && " .. qsIpc .. "notifyStatus \\"Screenshot copied\\"")', opts: "" },
+            { id: "shotRegionClip", label: "Region Select → Clipboard", desc: "grim + slurp",       lua: 'hl.dsp.exec_cmd("g=\\"$(slurp)\\" && [ -n \\"$g\\" ] && grim -g \\"$g\\" - | wl-copy && " .. qsIpc .. "notifyStatus \\"Region copied\\"")', opts: "" },
+            { id: "screenRecord",   label: "Screen Recording",          desc: "wf-recorder toggle", lua: 'hl.dsp.exec_cmd(qsIpc .. "toggleScreenRecord")', opts: "" },
+            { id: "shotFullSave",   label: "Fullscreen → Save PNG",     desc: "~/Pictures/Screenshots", lua: 'hl.dsp.exec_cmd("mkdir -p ~/Pictures/Screenshots && grim ~/Pictures/Screenshots/shot_$(date +%Y%m%d_%H%M%S).png && " .. qsIpc .. "notifyStatus \\"Screenshot saved\\"")', opts: "" },
+            { id: "shotRegionSave", label: "Region Select → Save PNG",  desc: "~/Pictures/Screenshots", lua: 'hl.dsp.exec_cmd("g=\\"$(slurp)\\" && [ -n \\"$g\\" ] && mkdir -p ~/Pictures/Screenshots && grim -g \\"$g\\" ~/Pictures/Screenshots/region_$(date +%Y%m%d_%H%M%S).png && " .. qsIpc .. "notifyStatus \\"Region saved\\"")', opts: "" },
+            { id: "shotWindowClip", label: "Active Window → Clipboard", desc: "grim + hyprctl",     lua: 'hl.dsp.exec_cmd("hyprctl activewindow -j | python3 -c \'import sys,json;w=json.load(sys.stdin);a,s=w[\\"at\\"],w[\\"size\\"];print(f\\"{a[0]},{a[1]} {s[0]}x{s[1]}\\")\' | xargs -I{} grim -g \\"{}\\" - | wl-copy && " .. qsIpc .. "notifyStatus \\"Window copied\\"")', opts: "", hyprOnly: true }
+        ];
+        if (CompositorService.isHyprland) return all;
+        const out = [];
+        for (let i = 0; i < all.length; ++i) {
+            if (!all[i].hyprOnly) out.push(all[i]);
+        }
+        return out;
+    }
 
     readonly property var defaultAppActions: [
         { id: "defaultTerminal",    label: "Default Terminal",     desc: "programs.terminal",    lua: "hl.dsp.exec_cmd(programs.terminal)",    opts: "" },
@@ -80,27 +96,37 @@ Singleton {
         { id: "defaultMenu",        label: "Default App Menu",     desc: "programs.menu",        lua: "hl.dsp.exec_cmd(programs.menu)",        opts: "" }
     ]
 
-    readonly property var windowActions: [
-        { id: "winClose",      label: "Close Active Window", desc: "", lua: "hl.dsp.window.close()" },
-        { id: "winKill",       label: "Force Kill Window",   desc: "", lua: "hl.dsp.window.kill()" },
-        { id: "winFullscreen", label: "Toggle Fullscreen",   desc: "", lua: "hl.dsp.window.fullscreen()" },
-        { id: "winFloat",      label: "Toggle Floating",     desc: "", lua: 'hl.dsp.window.float({ action = "toggle" })' },
-        { id: "winPseudo",     label: "Toggle Pseudo-Tile",  desc: "", lua: "hl.dsp.window.pseudo()" },
-        { id: "winSplit",      label: "Toggle Split",        desc: "", lua: 'hl.dsp.layout("togglesplit")' },
-        { id: "focusLeft",     label: "Focus Left",          desc: "", lua: 'hl.dsp.focus({ direction = "left" })' },
-        { id: "focusRight",    label: "Focus Right",         desc: "", lua: 'hl.dsp.focus({ direction = "right" })' },
-        { id: "focusUp",       label: "Focus Up",            desc: "", lua: 'hl.dsp.focus({ direction = "up" })' },
-        { id: "focusDown",     label: "Focus Down",          desc: "", lua: 'hl.dsp.focus({ direction = "down" })' },
-        { id: "moveLeft",      label: "Move Window Left",    desc: "", lua: 'hl.dsp.window.move({ direction = "left" })' },
-        { id: "moveRight",     label: "Move Window Right",   desc: "", lua: 'hl.dsp.window.move({ direction = "right" })' },
-        { id: "moveUp",        label: "Move Window Up",      desc: "", lua: 'hl.dsp.window.move({ direction = "up" })' },
-        { id: "moveDown",      label: "Move Window Down",    desc: "", lua: 'hl.dsp.window.move({ direction = "down" })' },
-        { id: "wsNext",        label: "Next Workspace",       desc: "", lua: 'hl.dsp.focus({ workspace = "e+1" })', opts: "" },
-        { id: "wsPrev",        label: "Previous Workspace",   desc: "", lua: 'hl.dsp.focus({ workspace = "e-1" })', opts: "" },
-        { id: "winDragMouse",  label: "Drag Window (Mouse)",  desc: "Hold & drag mouse to move",   lua: "hl.dsp.window.drag()",   opts: "{ mouse = true }" },
-        { id: "winResizeMouse",label: "Resize Window (Mouse)",desc: "Hold & drag mouse to resize", lua: "hl.dsp.window.resize()", opts: "{ mouse = true }" },
-        { id: "exitHypr",      label: "Exit Hyprland",        desc: "hyprshutdown / exit", lua: 'hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit")', opts: "" }
-    ]
+    readonly property var windowActions: {
+        const all = [
+            { id: "winClose",      label: "Close Active Window", desc: "", lua: "hl.dsp.window.close()" },
+            { id: "winKill",       label: "Force Kill Window",   desc: "", lua: "hl.dsp.window.kill()" },
+            { id: "winFullscreen", label: "Toggle Fullscreen",   desc: "", lua: "hl.dsp.window.fullscreen()" },
+            { id: "winFloat",      label: "Toggle Floating",     desc: "", lua: 'hl.dsp.window.float({ action = "toggle" })', tilingOnly: true },
+            { id: "winPseudo",     label: "Toggle Pseudo-Tile",  desc: "", lua: "hl.dsp.window.pseudo()", hyprOnly: true },
+            { id: "winSplit",      label: "Toggle Split",        desc: "", lua: 'hl.dsp.layout("togglesplit")', hyprOnly: true },
+            { id: "focusLeft",     label: "Focus Left",          desc: "", lua: 'hl.dsp.focus({ direction = "left" })', tilingOnly: true },
+            { id: "focusRight",    label: "Focus Right",         desc: "", lua: 'hl.dsp.focus({ direction = "right" })', tilingOnly: true },
+            { id: "focusUp",       label: "Focus Up",            desc: "", lua: 'hl.dsp.focus({ direction = "up" })', tilingOnly: true },
+            { id: "focusDown",     label: "Focus Down",          desc: "", lua: 'hl.dsp.focus({ direction = "down" })', tilingOnly: true },
+            { id: "moveLeft",      label: "Move Window Left",    desc: "", lua: 'hl.dsp.window.move({ direction = "left" })', tilingOnly: true },
+            { id: "moveRight",     label: "Move Window Right",   desc: "", lua: 'hl.dsp.window.move({ direction = "right" })', tilingOnly: true },
+            { id: "moveUp",        label: "Move Window Up",      desc: "", lua: 'hl.dsp.window.move({ direction = "up" })', tilingOnly: true },
+            { id: "moveDown",      label: "Move Window Down",    desc: "", lua: 'hl.dsp.window.move({ direction = "down" })', tilingOnly: true },
+            { id: "wsNext",        label: "Next Workspace",       desc: "", lua: 'hl.dsp.focus({ workspace = "e+1" })', opts: "" },
+            { id: "wsPrev",        label: "Previous Workspace",   desc: "", lua: 'hl.dsp.focus({ workspace = "e-1" })', opts: "" },
+            { id: "winDragMouse",  label: "Drag Window (Mouse)",  desc: "Hold & drag mouse to move",   lua: "hl.dsp.window.drag()",   opts: "{ mouse = true }", hyprOnly: true },
+            { id: "winResizeMouse",label: "Resize Window (Mouse)",desc: "Hold & drag mouse to resize", lua: "hl.dsp.window.resize()", opts: "{ mouse = true }", hyprOnly: true },
+            { id: "exitHypr",      label: CompositorService.isHyprland ? "Exit Hyprland" : "Exit Session", desc: CompositorService.isHyprland ? "hyprshutdown / exit" : "Log out of compositor", lua: 'hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit")', opts: "" }
+        ];
+        if (CompositorService.isHyprland) return all;
+        const out = [];
+        for (let i = 0; i < all.length; ++i) {
+            if (all[i].hyprOnly) continue;
+            if (all[i].tilingOnly && !CompositorService.caps.tilingLayout) continue;
+            out.push(all[i]);
+        }
+        return out;
+    }
 
     function ensureLoaded() {
         if (_loadedOnce || _reading) return;

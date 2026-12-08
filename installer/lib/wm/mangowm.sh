@@ -60,6 +60,9 @@ wm_sync() {
     elif ! grep -q "paithosh.conf" "$dst/config.conf"; then
         printf '\nsource=~/.config/mango/paithosh.conf\n' >> "$dst/config.conf"
     fi
+    if [[ -f "${REPO_ROOT}/shell/scripts/paithosh-keybinds.py" ]]; then
+        python3 "${REPO_ROOT}/shell/scripts/paithosh-keybinds.py" sync "${REPO_ROOT}/shell" >/dev/null 2>&1 || true
+    fi
     (cd "$dst" && sha256sum paithosh.conf config.conf 2>/dev/null > "$dst/.paithosh-manifest" || true)
     echo "[paithosh] Synced MangoWM config to $dst"
 }

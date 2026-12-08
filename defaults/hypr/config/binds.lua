@@ -44,7 +44,7 @@ end
 
 -- Screenshot (grim + slurp -> clipboard + status bar notification)
 hl.bind(mainMod .. " + CTRL + S",  hl.dsp.exec_cmd("grim - | wl-copy && " .. qsIpc .. "notifyStatus \"Screenshot copied\""))
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("grim -g \"$(slurp)\" - | wl-copy && " .. qsIpc .. "notifyStatus \"Region copied\""))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("g=\"$(slurp)\" && [ -n \"$g\" ] && grim -g \"$g\" - | wl-copy && " .. qsIpc .. "notifyStatus \"Region copied\""))
 
 -- Screen Recording (wf-recorder toggle -> <=20MB clipboard, >20MB ~/Videos)
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(qsIpc .. "toggleScreenRecord"))

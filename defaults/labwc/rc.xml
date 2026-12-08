@@ -31,6 +31,7 @@
     <repeatDelay>600</repeatDelay>
     <repeatRate>25</repeatRate>
     <!-- PAITHOSH:BEGIN -->
+    <!-- PAITHOSH:KEYBINDS:BEGIN -->
     <keybind key="W-space">
       <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleLauncher</command></action>
     </keybind>
@@ -62,10 +63,10 @@
       <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleScreenRecord</command></action>
     </keybind>
     <keybind key="Print">
-      <action name="Execute"><command>sh -c 'grim - | wl-copy && qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Screenshot copied"'</command></action>
+      <action name="Execute"><command>sh -c 'grim - | wl-copy &amp;&amp; qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Screenshot copied"'</command></action>
     </keybind>
     <keybind key="W-S-s">
-      <action name="Execute"><command>sh -c 'grim -g "$(slurp)" - | wl-copy && qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Region copied"'</command></action>
+      <action name="Execute"><command>sh -c 'grim -g "$(slurp)" - | wl-copy &amp;&amp; qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Region copied"'</command></action>
     </keybind>
     <keybind key="XF86AudioRaiseVolume">
       <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh adjustVolume 5</command></action>
@@ -106,6 +107,7 @@
     <keybind key="W-4">
       <action name="GoToDesktop"><to>4</to></action>
     </keybind>
+    <!-- PAITHOSH:KEYBINDS:END -->
     <!-- PAITHOSH:END -->
   </keyboard>
 </labwc_config>

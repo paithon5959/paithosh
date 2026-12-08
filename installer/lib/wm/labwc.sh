@@ -74,6 +74,9 @@ PY
         done
         chmod +x "$dst/autostart" 2>/dev/null || true
     fi
+    if [[ -f "${REPO_ROOT}/shell/scripts/paithosh-keybinds.py" ]]; then
+        python3 "${REPO_ROOT}/shell/scripts/paithosh-keybinds.py" sync "${REPO_ROOT}/shell" >/dev/null 2>&1 || true
+    fi
     (cd "$dst" && sha256sum rc.xml autostart environment themerc 2>/dev/null > "$dst/.paithosh-manifest" || true)
     echo "[paithosh] Synced Labwc config to $dst"
 }
