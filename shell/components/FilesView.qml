@@ -2091,6 +2091,8 @@ FocusScope {
                 submitPicker();
                 event.accepted = true;
             }
+        } else {
+            searchField.handleTypeToSearch(event);
         }
     }
 
@@ -2173,6 +2175,7 @@ FocusScope {
 
                         AnimatedTextInput {
                             id: searchField
+                            typeToSearch: true
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             textColor: Theme.text

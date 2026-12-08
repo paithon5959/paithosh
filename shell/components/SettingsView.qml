@@ -24,6 +24,11 @@ Item {
     property bool networkOpen: false
     property bool personalizationOpen: false
 
+    Keys.onPressed: (event) => {
+        if (!forceUpdateConfirmOpen && pendingHyprMode === "")
+            searchInput.handleTypeToSearch(event);
+    }
+
     // Display (live applied state)
     property string selectedDisplayKey: ""
     property string activeMonitorName: "eDP-1"
@@ -1755,6 +1760,7 @@ Item {
                         }
                         AnimatedTextInput {
                             id: searchInput
+                            typeToSearch: true
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             font.family: Theme.fontSans; font.pixelSize: 12; textColor: Theme.text; clip: true
@@ -1765,7 +1771,7 @@ Item {
                                     root.searchQuery = "";
                                     if (root.shellState) root.shellState.settingsSpotlight = "";
                                 } else {
-                                    focus = false;
+                                    root.forceActiveFocus();
                                 }
                                 event.accepted = true;
                             }

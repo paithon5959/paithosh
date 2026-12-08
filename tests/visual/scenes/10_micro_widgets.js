@@ -17,6 +17,17 @@ var SUITE = {
             ]
         },
         {
+            id: "widget.type-to-search",
+            title: "AnimatedTextInput (Type-to-Search Auto-Focus)",
+            source: "shell/components/AnimatedTextInput.qml",
+            description: "Verifies unfocused printable key auto-focuses AnimatedTextInput and inserts character when typeToSearch is true.",
+            steps: [
+                { type: "setup", label: "Open Sandbox → AnimatedTextInput", cmds: [{ target: "ctl", fn: "sandbox-open", args: ["animated-text-input"] }], afterMs: 550 },
+                { type: "action", label: "Unfocus & send 's' via handleTypeToSearch", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["type-to-search", "s"] }], afterMs: 450 },
+                { type: "reset", label: "Clear & close sandbox", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["clear-input", ""] }, { target: "ctl", fn: "sandbox-close" }] }
+            ]
+        },
+        {
             id: "widget.pill-button",
             title: "PillButton (All Variants & Press Spring)",
             source: "shell/components/common/PillButton.qml",

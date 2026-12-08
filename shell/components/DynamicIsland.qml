@@ -294,7 +294,7 @@ PanelWindow {
         const app = root.shellState.islandApp;
         if (app === "settings" && settingsLoader.item) {
             settingsLoader.item.openPage(root.shellState.settingsPage || "home");
-            expandedFocusItem.forceActiveFocus();
+            Qt.callLater(() => { if (settingsLoader.item) settingsLoader.item.forceActiveFocus(); });
         } else if (app === "picker" && pickerLoader.item) {
             pickerLoader.item.initFromState();
             Qt.callLater(() => { if (pickerLoader.item) pickerLoader.item.forceActiveFocus(); });
@@ -1979,7 +1979,10 @@ PanelWindow {
                         }
                         Component.onCompleted: ensureSource()
                         onActiveChanged: ensureSource()
-                        onLoaded: if (item) item.openPage(root.shellState.settingsPage || "home")
+                        onLoaded: if (item) {
+                            item.openPage(root.shellState.settingsPage || "home");
+                            if (root.isAppExpandedOnScreen) Qt.callLater(() => { if (item) item.forceActiveFocus(); });
+                        }
                     }
 
                     Loader {

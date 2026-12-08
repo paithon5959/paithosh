@@ -104,6 +104,11 @@ FloatingWindow {
             } else if (action === "clear-input") {
                 typingTimer.stop();
                 sandboxInput.text = "";
+            } else if (action === "type-to-search") {
+                typingTimer.stop();
+                sandboxInput.text = "";
+                stageArea.forceActiveFocus();
+                sandboxInput.handleTypeToSearch({ accepted: false, modifiers: 0, text: arg || "s" });
             } else if (action === "press-buttons") {
                 root.synthPressBtn = (arg === "true");
             } else if (action === "context-corner") {
@@ -226,6 +231,7 @@ FloatingWindow {
 
                             AnimatedTextInput {
                                 id: sandboxInput
+                                typeToSearch: true
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.minimumWidth: 0

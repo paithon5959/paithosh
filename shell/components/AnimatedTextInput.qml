@@ -10,6 +10,27 @@ TextInput {
     property int cursorSlideDuration: Theme.reduceMotion ? 0 : 85
     property int charFadeDuration: Theme.reduceMotion ? 0 : 180
     property bool soundEnabled: true
+    property bool typeToSearch: false
+
+    function handleTypeToSearch(event) {
+        if (!typeToSearch || !event || event.accepted || activeFocus || !visible || !enabled || readOnly)
+            return false;
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+            return false;
+        const ch = event.text;
+        if (!ch || ch.length === 0)
+            return false;
+        const code = ch.charCodeAt(0);
+        if (code <= 32 || code === 127)
+            return false;
+        forceActiveFocus();
+        if (selectedText.length > 0)
+            remove(selectionStart, selectionEnd);
+        insert(cursorPosition, ch);
+        if (soundEnabled) SoundService.playKey();
+        event.accepted = true;
+        return true;
+    }
 
     property string _lastText: ""
 

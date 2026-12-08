@@ -281,6 +281,10 @@ FocusScope {
         }
     }
 
+    Keys.onPressed: (event) => {
+        if (!modalOpen) searchInput.handleTypeToSearch(event);
+    }
+
     Keys.onEscapePressed: function(event) {
         if (modalOpen) {
             closeModal();
@@ -556,6 +560,7 @@ FocusScope {
 
                         AnimatedTextInput {
                             id: searchInput
+                            typeToSearch: true
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             Layout.fillHeight: true
