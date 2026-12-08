@@ -340,7 +340,7 @@ Singleton {
         nextPreviewId += 1;
         _enqueueEntry({
             id: "preview-" + nextPreviewId,
-            appName: appName || "Hyprland",
+            appName: appName || "Paithosh",
             appIcon: root.resolveAppIcon("", "", appName),
             summary: summary || "Screenshot saved",
             body: body || "~/Pictures/Screenshots/2026-11-18.png",

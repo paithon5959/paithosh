@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
 import ".."
@@ -105,44 +104,12 @@ FocusScope {
 
     function resolveCaptureSource(app) {
         if (!app || !app.running) return null;
-        const targetAddr = _normAddr(app.windowAddress);
-        const targetCls = String(app.windowClass || "").toLowerCase();
-        const targetTitle = String(app.windowTitle || "");
-        if (Hyprland.toplevels && Hyprland.toplevels.values) {
-            const vals = Hyprland.toplevels.values;
-            if (targetAddr !== "") {
-                for (let i = 0; i < vals.length; ++i) {
-                    const tl = vals[i];
-                    if (!tl || !tl.wayland) continue;
-                    const ipc = tl.lastIpcObject || {};
-                    const a1 = _normAddr(tl.address);
-                    const a2 = _normAddr(ipc.address);
-                    if (a1 === targetAddr || a2 === targetAddr) return tl.wayland;
-                }
-            }
-            if (targetCls !== "") {
-                for (let i = 0; i < vals.length; ++i) {
-                    const tl = vals[i];
-                    if (!tl || !tl.wayland) continue;
-                    const ipc = tl.lastIpcObject || {};
-                    const c = String(ipc.class || tl.wayland.appId || "").toLowerCase();
-                    if (c === targetCls && (targetTitle === "" || tl.title === targetTitle)) {
-                        return tl.wayland;
-                    }
-                }
-            }
-        }
-        if (ToplevelManager.toplevels && ToplevelManager.toplevels.values) {
-            const tvals = ToplevelManager.toplevels.values;
-            for (let i = 0; i < tvals.length; ++i) {
-                const tl = tvals[i];
-                if (!tl) continue;
-                const appId = String(tl.appId || "").toLowerCase();
-                if (targetCls !== "" && appId === targetCls) return tl;
-                if (targetTitle !== "" && tl.title === targetTitle) return tl;
-            }
-        }
-        return null;
+        return CompositorService.resolveCaptureSource({
+            kind: "window",
+            address: app.windowAddress,
+            cls: app.windowClass,
+            title: app.windowTitle
+        });
     }
 
     function adaptiveFallbackColor(cat) {

@@ -718,8 +718,31 @@ def cmd_reset(args):
 def main():
     if len(sys.argv) < 2:
         return 2
-    sub = sys.argv[1]
-    rest = sys.argv[2:]
+    args = sys.argv[1:]
+    wm = "hyprland"
+    filtered = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--wm" and i + 1 < len(args):
+            wm = (args[i + 1] or "hyprland").strip().lower()
+            i += 2
+        else:
+            filtered.append(args[i])
+            i += 1
+    if not filtered:
+        return 2
+    sub = filtered[0]
+    rest = filtered[1:]
+    if wm in ("labwc", "mangowm"):
+        adapter_name = "labwc_adapter.py" if wm == "labwc" else "mango_adapter.py"
+        adapter_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wm", adapter_name)
+        if sub == "read":
+            return subprocess.run([sys.executable, adapter_path, "read-keybinds"], check=False).returncode
+        if sub == "write" and rest:
+            return subprocess.run([sys.executable, adapter_path, "write-keybinds", rest[0]], check=False).returncode
+        if sub == "reset" and rest:
+            return subprocess.run([sys.executable, adapter_path, "reset-keybinds", rest[0]], check=False).returncode
+        return 2
     if sub == "read":
         return cmd_read(rest)
     if sub == "write":

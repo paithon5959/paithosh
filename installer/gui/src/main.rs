@@ -418,7 +418,7 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
         ui.splash = SplashState::settled();
     }
 
-    spawn_audit(repo_root, tx.clone(), wake.clone());
+    spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
     spawn_release_fetch(tx.clone(), wake.clone());
 
     let (mut lw, mut lh, mut scale) = backend.size_and_scale();
@@ -615,7 +615,15 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                 HitAction::RetryAudit => {
                                     st.loading_audit = true;
                                     st.audit_error.clear();
-                                    spawn_audit(repo_root, tx.clone(), wake.clone());
+                                    spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
+                                }
+                                HitAction::SetWm(wm) => {
+                                    if st.opt_wm != wm {
+                                        st.opt_wm = wm;
+                                        st.loading_audit = true;
+                                        st.audit_error.clear();
+                                        spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
+                                    }
                                 }
                                 HitAction::SetStream(s) => st.opt_update_stream = s,
                                 HitAction::SetSyncHypr(v) => {

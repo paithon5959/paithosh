@@ -908,6 +908,8 @@ Item {
         property string subtitle: ""
         property string searchKeywords: ""
         property bool showDivider: true
+        property string unsupportedReason: ""
+        readonly property bool isUnsupported: unsupportedReason !== ""
         readonly property bool spotActive: root.isSpotlightActive()
         readonly property bool spotMatched: !spotActive || root.matchesSpotlight(title, subtitle, searchKeywords)
         default property alias control: ctrlSlot.data
@@ -915,7 +917,7 @@ Item {
         Layout.fillWidth: true
         implicitHeight: Math.max(54, rowLayout.implicitHeight + 20)
         clip: true
-        opacity: spotMatched ? 1.0 : 0.28
+        opacity: spotMatched ? (isUnsupported ? 0.52 : 1.0) : 0.28
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         Rectangle {
@@ -984,9 +986,30 @@ Item {
                 }
             }
 
+            Rectangle {
+                visible: sRow.isUnsupported
+                height: 20
+                implicitWidth: unsupLbl.implicitWidth + 14
+                radius: 6
+                clip: true
+                color: Theme.surfaceRaised
+                border.width: 1
+                border.color: Theme.borderSubtle
+                Text {
+                    id: unsupLbl
+                    anchors.centerIn: parent
+                    text: sRow.unsupportedReason
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                }
+            }
+
             RowLayout {
                 id: ctrlSlot
                 spacing: 8
+                enabled: !sRow.isUnsupported
             }
         }
     }
@@ -2392,6 +2415,63 @@ Item {
                                 onTriggered: root.openPage("accessibility")
                             }
 
+                            SectionLabel { text: "Session Compositor" }
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 3
+                                columnSpacing: 10
+                                rowSpacing: 10
+                                Repeater {
+                                    model: [
+                                        { id: "hyprland", name: "Hyprland", desc: "Dynamic tiling • Full visual effects & motion" },
+                                        { id: "mangowm",  name: "MangoWM",  desc: "wlroots + SceneFX tiling • Tag workspaces" },
+                                        { id: "labwc",    name: "Labwc",    desc: "wlroots lightweight stacking • Openbox style" }
+                                    ]
+                                    delegate: PresetCard {
+                                        required property var modelData
+                                        readonly property bool isConfigured: CompositorService.configuredCompositor === modelData.id
+                                        readonly property bool isRunningNow: CompositorService.compositorId === modelData.id
+                                        readonly property bool isInstalled: Boolean(CompositorService.installedCompositors && CompositorService.installedCompositors[modelData.id])
+                                        Layout.fillWidth: true
+                                        active: isConfigured
+                                        iconName: "layers"
+                                        title: modelData.name
+                                        searchKeywords: "session compositor hyprland labwc mangowm wlroots " + modelData.id
+                                        subtitle: isRunningNow
+                                            ? "Active session"
+                                            : (isConfigured
+                                                ? "Selected • Log out to switch"
+                                                : (isInstalled ? "Installed • " + modelData.desc : "Not installed • " + modelData.desc))
+                                        onTriggered: {
+                                            if (isInstalled) {
+                                                CompositorService.setConfiguredCompositor(modelData.id);
+                                            } else {
+                                                PackageService.installCompositor(modelData.id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            SettingGroup {
+                                visible: CompositorService.configuredCompositor !== CompositorService.compositorId || PackageService.installingDeps
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "refresh"
+                                    title: PackageService.installingDeps
+                                        ? "Installing compositor packages..."
+                                        : ("Next login will boot " + (CompositorService.configuredCompositor === "mangowm" ? "MangoWM" : (CompositorService.configuredCompositor === "labwc" ? "Labwc" : "Hyprland")))
+                                    subtitle: PackageService.depsError !== ""
+                                        ? PackageService.depsError
+                                        : "Paisho reads ~/.config/paithosh/session.json on session start."
+                                    searchKeywords: "session compositor hyprland labwc mangowm wlroots relogin switch"
+                                    CtrlBtn {
+                                        visible: !PackageService.installingDeps && CompositorService.configuredCompositor !== CompositorService.compositorId
+                                        text: "Log Out to Switch"
+                                        onClicked: root.shellState.requestSessionAction("logout", false)
+                                    }
+                                }
+                            }
+
                             SectionLabel { text: "Nearby settings" }
                             SettingGroup {
                                 SettingRow {
@@ -2407,8 +2487,8 @@ Item {
                                     CtrlSwitch { checked: NotificationService.dnd; onToggled: (v) => NotificationService.dnd = v }
                                 }
                                 SettingRow {
-                                    iconName: "refresh"; title: "Reload Shell"; subtitle: "Smoothly reload Quickshell and Hyprland config"
-                                    searchKeywords: "reload shell restart quickshell qs hyprctl"
+                                    iconName: "refresh"; title: "Reload Shell"; subtitle: "Smoothly reload Quickshell and " + CompositorService.compositorLabel + " config"
+                                    searchKeywords: "reload shell restart quickshell qs hyprctl labwc mmsg"
                                     CtrlBtn {
                                         text: root.shellState.reloadPhase !== "idle" ? "Reloading…" : "Reload"
                                         ghost: true
@@ -3177,6 +3257,7 @@ Item {
                                     iconName: "pointer"
                                     title: "Enable Mouse Emulation"
                                     subtitle: "Hold modifier + keys to move cursor, click, and scroll at 120 Hz"
+                                    unsupportedReason: CompositorService.caps.mouseEmulation ? "" : "Hyprland only"
                                     CtrlSwitch {
                                         checked: MouseEmuService.enabled
                                         onToggled: (v) => { MouseEmuService.enabled = v; }
@@ -4193,6 +4274,7 @@ Item {
                                     showDivider: false
                                     iconName: "tablet"
                                     title: "Virtual Display status"
+                                    unsupportedReason: CompositorService.caps.virtualHeadlessMonitor ? "" : "Hyprland only"
                                     subtitle: RemoteDesktopService.virtualActive
                                         ? ("Active • " + (RemoteDesktopService.virtualMode || "Connected"))
                                         : "Standby — created automatically as a 2nd screen when Moonlight connects"
@@ -5209,11 +5291,13 @@ Item {
                                 SettingRow {
                                     showDivider: true
                                     iconName: "code"
-                                    title: "Hyprland Default Config"
+                                    title: CompositorService.compositorLabel + " Default Config"
                                     subtitle: {
-                                        if (PackageService.hyprSyncing) return "Syncing defaults/hypr to ~/.config/hypr...";
+                                        if (PackageService.hyprSyncing) return "Syncing defaults to compositor config...";
                                         if (PackageService.hyprSyncError !== "") return PackageService.hyprSyncError;
                                         if (PackageService.hyprSyncMessage !== "") return PackageService.hyprSyncMessage;
+                                        if (CompositorService.isLabwc) return "Back up ~/.config/labwc and sync Paithosh Labwc defaults";
+                                        if (CompositorService.isMango) return "Back up ~/.config/mango and sync Paithosh MangoWM defaults";
                                         return "Back up ~/.config/hypr and sync Paithosh's modular Lua configuration";
                                     }
                                     searchKeywords: "hyprland config lua defaults sync backup"
@@ -8326,10 +8410,12 @@ Item {
                             SettingGroup {
                                 SettingRow {
                                     showDivider: false; iconName: "palette"; title: "Window Blur (Kawase)"; subtitle: "Frosted translucency behind panels"
+                                    unsupportedReason: CompositorService.caps.visualBlur ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: CompositorService.blurEnabled; onToggled: (v) => { CompositorService.setBlurConfig(v, CompositorService.blurSize, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
-                                    iconName: "palette"; title: "Hyprland Animations"; subtitle: "Smooth spring window transitions"
+                                    iconName: "palette"; title: CompositorService.compositorLabel + " Animations"; subtitle: "Smooth spring window transitions"
+                                    unsupportedReason: CompositorService.caps.visualAnimations ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: CompositorService.animationsEnabled; onToggled: (v) => { CompositorService.setAnimationsEnabled(v); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
@@ -9413,21 +9499,25 @@ Item {
                                 SettingRow {
                                     showDivider: false; iconName: "palette"; title: "Drop Shadows"
                                     subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Render soft ambient window shadows"
+                                    unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.shadowEnabled; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, v, CompositorService.inactiveOpacity); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
                                     iconName: "palette"; title: "Dim inactive windows"
                                     subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Subtle translucency on unfocused windows"
+                                    unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.inactiveOpacity < 0.99; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, CompositorService.shadowEnabled, v ? 0.94 : 1.0); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
-                                    iconName: "palette"; title: "Hyprland Animations"
+                                    iconName: "palette"; title: CompositorService.compositorLabel + " Animations"
                                     subtitle: Theme.reduceMotion ? "Managed by Reduce motion~ (fast slide/fade)" : (CompositorService.animationsEnabled ? "Enabled • Spring & bezier motion active" : "Disabled • Instant window transitions")
+                                    unsupportedReason: CompositorService.caps.visualAnimations ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: Theme.reduceMotion || CompositorService.animationsEnabled; onToggled: (v) => { CompositorService.setAnimationsEnabled(v); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
                                     iconName: "palette"; title: "Kawase Blur"
                                     subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : (CompositorService.blurEnabled ? ("Enabled • " + CompositorService.blurSize + "px • " + CompositorService.blurPasses + " passes") : "Disabled")
+                                    unsupportedReason: CompositorService.caps.visualBlur ? "" : "Not supported on Labwc"
                                     CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.blurEnabled; onToggled: (v) => { CompositorService.setBlurConfig(v, CompositorService.blurSize, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
                                 }
                             }
@@ -9451,10 +9541,12 @@ Item {
                                 }
                                 SettingRow {
                                     iconName: "palette"; title: "Spring Stiffness"; subtitle: "Motion responsiveness (" + CompositorService.springStiffness + ")"
+                                    unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
                                     CtrlSlider { from: 80; to: 600; value: CompositorService.springStiffness; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(v, CompositorService.springDamping); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
                                     iconName: "palette"; title: "Spring Damping"; subtitle: "Settle resistance (" + CompositorService.springDamping + ")"
+                                    unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
                                     CtrlSlider { from: 5; to: 60; value: CompositorService.springDamping; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(CompositorService.springStiffness, v); root.markAppearanceChanged(); } }
                                 }
                                 SettingRow {
@@ -9769,11 +9861,14 @@ Item {
                                                 delegate: Rectangle {
                                                     id: cmChip
                                                     required property var modelData
+                                                    readonly property bool chipDisabled: modelData.id === "auto" && !CompositorService.caps.cursorAutoContrast
                                                     readonly property bool active: CursorService.colorMode === modelData.id
                                                     implicitWidth: cmLbl.implicitWidth + 18
                                                     height: 28
                                                     radius: 8
                                                     clip: true
+                                                    enabled: !chipDisabled
+                                                    opacity: chipDisabled ? 0.45 : 1.0
                                                     color: active
                                                         ? Theme.accent
                                                         : (cmMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
@@ -9987,6 +10082,7 @@ Item {
                                     SettingRow {
                                         iconName: "sparkles"
                                         title: "Motion Blur Cursor"
+                                        unsupportedReason: CompositorService.caps.cursorMotionBlur ? "" : "Hyprland only"
                                         subtitle: Theme.reduceMotion
                                             ? "Disabled by Reduce motion~"
                                             : (CursorService.motionBlur
@@ -10334,7 +10430,9 @@ Item {
                                     title: "Behavior"
                                     subtitle: "Control when Dynamic Island hides on cursor hover (hold Super to interact), fullscreen, or overlap"
                                     CtrlSelect {
-                                        options: ["Always Show", "Dodge Cursor", "Hide in Fullscreen", "Auto-Hide (Overlap)"]
+                                        options: CompositorService.caps.dodgeCursor
+                                            ? ["Always Show", "Dodge Cursor", "Hide in Fullscreen", "Auto-Hide (Overlap)"]
+                                            : ["Always Show", "Hide in Fullscreen"]
                                         currentText: {
                                             if (root.shellState) {
                                                 if (root.shellState.dodgeCursor) return "Dodge Cursor";

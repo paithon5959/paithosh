@@ -261,21 +261,18 @@ Scope {
 
     Component.onCompleted: root._rearmIdleMonitor()
 
-    // Check Hyprland active workspace window count & fullscreen state when idle starts
+    // Check active workspace window count & fullscreen state via ModuleApi when idle starts
     Process {
         id: workspaceCheckProc
-        command: ["hyprctl", "activeworkspace", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const ws = JSON.parse(this.text || "{}");
-                    const winCount = Number(ws.windows || 0);
-                    root.activeWorkspaceEmpty = (winCount === 0);
-                    root.fullscreenBlocked = root.pauseOnFullscreen && Boolean(ws.hasfullscreen);
-                } catch (e) {
-                    root.activeWorkspaceEmpty = true;
-                    root.fullscreenBlocked = false;
-                }
+        command: ["true"]
+        onExited: {
+            if (root.api && root.api.activeWorkspaceWindowCount) {
+                const winCount = Number(root.api.activeWorkspaceWindowCount() || 0);
+                root.activeWorkspaceEmpty = (winCount === 0);
+                root.fullscreenBlocked = root.pauseOnFullscreen && Boolean(root.api.isFullscreenActive && root.api.isFullscreenActive());
+            } else {
+                root.activeWorkspaceEmpty = true;
+                root.fullscreenBlocked = false;
             }
         }
     }

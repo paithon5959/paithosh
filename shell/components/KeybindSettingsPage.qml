@@ -1072,7 +1072,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: "~/.config/hypr/config/binds.lua • " + KeybindService.totalComboCount + " binds"
+            text: (CompositorService.isLabwc ? "~/.config/labwc/rc.xml" : (CompositorService.isMango ? "~/.config/mango/paithosh.conf" : "~/.config/hypr/config/binds.lua")) + " • " + KeybindService.totalComboCount + " binds"
             color: Theme.textMuted
             font.family: Theme.fontMono
             font.pixelSize: 10

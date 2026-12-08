@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
 import ".."
@@ -253,22 +252,16 @@ Item {
     }
 
     Connections {
-        target: Hyprland
-        enabled: CompositorService.isHyprland && root.isOpen
-        function onRawEvent(event) {
-            const n = event.name;
+        target: CompositorService
+        enabled: root.isOpen
+        function onWindowEvent(n) {
             if (n === "movewindow" || n === "movewindowv2" || n === "openwindow" || n === "closewindow" || n === "workspacev2") {
                 root.scheduleDynamicSync(true);
             } else if (n === "activewindow" || n === "fullscreen") {
                 root.scheduleDynamicSync(false);
             }
         }
-    }
-
-    Connections {
-        target: (CompositorService.isHyprland && Hyprland.toplevels) ? Hyprland.toplevels : null
-        enabled: root.isOpen
-        function onValuesChanged() {
+        function onOverviewChanged() {
             refreshDebounce.restart();
         }
     }
@@ -710,7 +703,7 @@ Item {
                                         }
                                     }
                                     onPositionChanged: function(mouse) {
-                                        if (!leftDown) return;
+                                        if (!leftDown || !CompositorService.caps.overviewMoveWindow) return;
                                         if (!root.isDragging) {
                                             const dx = mouse.x - pressX;
                                             const dy = mouse.y - pressY;

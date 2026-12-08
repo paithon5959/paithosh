@@ -15,6 +15,8 @@ TARGET_USER="${SUDO_USER:-$(id -nu "${PKEXEC_UID:-$(id -u)}" 2>/dev/null || id -
 # shellcheck source=./audit.sh
 source "$SCRIPT_DIR/audit.sh"
 
+SELECTED_WM="hyprland"
+BUILD_MANGO_SOURCE="false"
 BACKUP_HYPR="false"
 SYNC_HYPR="false"
 INSTALL_PKGS=""
@@ -42,8 +44,10 @@ require_arg() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --backup-hypr) require_arg $# "$1"; BACKUP_HYPR="$2"; shift 2 ;;
-        --sync-hypr) require_arg $# "$1"; SYNC_HYPR="$2"; shift 2 ;;
+        --wm) require_arg $# "$1"; SELECTED_WM="$2"; shift 2 ;;
+        --build-mango-source) require_arg $# "$1"; BUILD_MANGO_SOURCE="$2"; shift 2 ;;
+        --backup-hypr|--backup-wm) require_arg $# "$1"; BACKUP_HYPR="$2"; shift 2 ;;
+        --sync-hypr|--sync-wm) require_arg $# "$1"; SYNC_HYPR="$2"; shift 2 ;;
         --packages) require_arg $# "$1"; INSTALL_PKGS="$2"; shift 2 ;;
         --update-stream) require_arg $# "$1"; UPDATE_STREAM="$2"; shift 2 ;;
         --theme) require_arg $# "$1"; THEME_PRESET="$2"; shift 2 ;;
@@ -65,8 +69,70 @@ done
 BAR_POSITION="${BAR_POSITION,,}"
 [[ "$BAR_POSITION" != "bottom" ]] && BAR_POSITION="top"
 
+SELECTED_WM="${SELECTED_WM,,}"
+[[ "$SELECTED_WM" != "labwc" && "$SELECTED_WM" != "mangowm" ]] && SELECTED_WM="hyprland"
+
 UPDATE_STREAM="${UPDATE_STREAM,,}"
 [[ "$UPDATE_STREAM" != "release" ]] && UPDATE_STREAM="main"
+
+# Shared helper used by installer/lib/wm/*.sh
+_update_portals_conf() {
+    local conf_path="$1"
+    local default_val="$2"
+    python3 - "$conf_path" "$default_val" <<'PY'
+import os, re, sys
+conf_path, default_val = sys.argv[1], sys.argv[2]
+target_ifaces = (
+    "org.freedesktop.impl.portal.FileChooser",
+    "org.freedesktop.impl.portal.AppChooser",
+)
+target_lines = [f"{iface}=paithosh\n" for iface in target_ifaces]
+if not os.path.exists(conf_path):
+    with open(conf_path, "w", encoding="utf-8") as f:
+        f.write(f"[preferred]\ndefault={default_val}\n" + "".join(target_lines))
+    sys.exit(0)
+with open(conf_path, "r", encoding="utf-8") as f:
+    lines = f.readlines()
+pref_start = None
+pref_end = len(lines)
+for idx, ln in enumerate(lines):
+    s = ln.strip()
+    if pref_start is None:
+        if re.match(r'^\[preferred\]\s*(#.*)?$', s, re.IGNORECASE):
+            pref_start = idx
+    elif s.startswith("[") and "]" in s:
+        pref_end = idx
+        break
+if pref_start is None:
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    if lines and lines[-1].strip() != "":
+        lines.append("\n")
+    lines.extend(["[preferred]\n", f"default={default_val}\n"] + target_lines)
+else:
+    for iface, target_line in zip(target_ifaces, target_lines):
+        pattern = re.compile(rf'^\s*{re.escape(iface)}\s*=')
+        replaced = False
+        for idx in range(pref_start + 1, pref_end):
+            if pattern.match(lines[idx]):
+                lines[idx] = target_line
+                replaced = True
+                break
+        if not replaced:
+            insert_at = pref_end
+            while insert_at > pref_start + 1 and lines[insert_at - 1].strip() == "":
+                insert_at -= 1
+            if insert_at > 0 and not lines[insert_at - 1].endswith("\n"):
+                lines[insert_at - 1] += "\n"
+            lines.insert(insert_at, target_line)
+            pref_end += 1
+with open(conf_path, "w", encoding="utf-8") as f:
+    f.writelines(lines)
+PY
+}
+
+# shellcheck source=./wm/hyprland.sh
+source "${SCRIPT_DIR}/wm/${SELECTED_WM}.sh"
 
 SUDO_PWD=""
 ASKPASS_DIR=""
@@ -187,33 +253,11 @@ fi
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-# 1. Backup existing ~/.config/hypr if requested
+# 1. Backup existing WM configuration if requested
+DID_BACKUP="false"
 if [[ "$PACKAGES_ONLY" != "true" ]]; then
-    emit_step "1/9" "Checking Hyprland configuration backup..."
-    HYPR_DIR="${CONFIG_HOME}/hypr"
-    DID_BACKUP="false"
-    HYPR_HAS_CONTENT="false"
-    if [[ -L "$HYPR_DIR" ]]; then
-        HYPR_HAS_CONTENT="true"
-    elif [[ -d "$HYPR_DIR" ]] && [[ -n "$(find -L "$HYPR_DIR" -maxdepth 3 -type f -print -quit 2>/dev/null)" ]]; then
-        HYPR_HAS_CONTENT="true"
-    elif [[ -e "$HYPR_DIR" && ! -d "$HYPR_DIR" ]]; then
-        HYPR_HAS_CONTENT="true"
-    fi
-
-    if [[ "$BACKUP_HYPR" == "true" && "$HYPR_HAS_CONTENT" == "true" ]]; then
-        TS="$(date +%Y%m%d_%H%M%S)"
-        BACKUP_BASE="${CONFIG_HOME}/hypr.bak.${TS}"
-        BACKUP_PATH="$BACKUP_BASE"
-        BKP_IDX=1
-        while [[ -e "$BACKUP_PATH" || -L "$BACKUP_PATH" ]]; do
-            BACKUP_PATH="${BACKUP_BASE}.${BKP_IDX}"
-            BKP_IDX=$((BKP_IDX + 1))
-        done
-        echo "[paithosh] Backing up $HYPR_DIR -> $BACKUP_PATH"
-        run_cmd cp -a "$HYPR_DIR" "$BACKUP_PATH"
-        DID_BACKUP="true"
-    fi
+    emit_step "1/9" "Checking ${SELECTED_WM} configuration backup..."
+    wm_backup
 fi
 
 # 2. Install selected missing packages using distro-appropriate package manager
@@ -445,6 +489,9 @@ if [[ "$DRY_RUN" == "true" ]]; then
         echo "[dry-run] Switch $REPO_ROOT to latest release tag"
     fi
 else
+    printf '%s\n' "$REPO_ROOT" > "${PAITHOSH_DIR}/repo.path"
+    printf '{\n  "compositor": "%s",\n  "version": 1\n}\n' "$SELECTED_WM" > "${PAITHOSH_DIR}/session.json"
+    echo "[paithosh] Saved ${PAITHOSH_DIR}/session.json (compositor=${SELECTED_WM})"
     python3 - "$SETTINGS_FILE" "$THEME_PRESET" "$BAR_POSITION" "$PKG_SETTINGS_FILE" "$UPDATE_STREAM" <<'PY'
 import json, os, sys
 path, theme, pos, pkg_path, update_stream = sys.argv[1:6]
@@ -560,176 +607,37 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     fi
 fi
 
-# 5. Sync default Hyprland Lua configuration if requested
-emit_step "5/9" "Syncing default Hyprland configuration & theme..."
-if [[ "$SYNC_HYPR" == "true" ]]; then
-    SYNC_ARGS=(--repo-root "$REPO_ROOT" --mode replace --no-reload)
-    [[ "$DRY_RUN" == "true" ]] && SYNC_ARGS+=(--dry-run)
-    if [[ "$DID_BACKUP" == "true" || "$BACKUP_HYPR" != "true" ]]; then
-        SYNC_ARGS+=(--no-backup)
-    fi
-    bash "$SCRIPT_DIR/sync-hypr.sh" "${SYNC_ARGS[@]}"
-else
-    echo "[paithosh] Skipping default Hyprland config sync (keeping existing config)."
+# 5. Sync default WM configuration if requested
+emit_step "5/9" "Syncing default ${SELECTED_WM} configuration & theme..."
+if [[ "$SELECTED_WM" == "mangowm" && "$BUILD_MANGO_SOURCE" == "true" ]]; then
+    wm_build_from_source
 fi
+wm_sync replace
 
-if [[ "$DRY_RUN" != "true" ]] && command -v hyprcursor-util >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" ]]; then
-    python3 "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" apply --style sharp --size 24 --color-mode auto --no-live >/dev/null 2>&1 || true
+if [[ "$DRY_RUN" != "true" ]] && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" ]]; then
+    if [[ "$SELECTED_WM" != "hyprland" ]] || command -v hyprcursor-util >/dev/null 2>&1; then
+        python3 "${REPO_ROOT}/shell/scripts/paithosh-cursor-gen.py" apply --wm "$SELECTED_WM" --style sharp --size 24 --color-mode auto --no-live >/dev/null 2>&1 || true
+    fi
 fi
 
 if [[ "$DRY_RUN" != "true" ]] && [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then
     "${REPO_ROOT}/backend/target/release/paithosh" theme-sync --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
 fi
 
-# 6. Hyprland autostart integration & XDG Desktop Portals
-emit_step "6/9" "Configuring Hyprland autostart & XDG Portals..."
-AUTOSTART_LUA="${HYPR_DIR}/config/autostart.lua"
-HYPR_LUA="${HYPR_DIR}/hyprland.lua"
-HYPR_CONF="${HYPR_DIR}/hyprland.conf"
-
-has_paithosh_launch() {
-    local f="$1"
-    [[ -f "$f" ]] || return 1
-    local active
-    active="$(grep -Ev '^[[:space:]]*(--|#)' "$f" || true)"
-    if grep -Eq 'qs[[:space:]]+-p[[:space:]]+.*(paithosh/shell|shell/shell\.qml|paithosh\.root)' <<<"$active"; then
-        return 0
-    fi
-    if grep -Eq 'qs[[:space:]]+-p' <<<"$active" && grep -Fq "${REPO_ROOT}/shell" <<<"$active"; then
-        return 0
-    fi
-    return 1
-}
-
-disable_lua_autostart() {
-    local f="$1"
-    [[ -f "$f" ]] || return 0
-    python3 - "$f" <<'PY'
-import re, sys
-path = sys.argv[1]
-txt = open(path, "r", encoding="utf-8").read()
-out_lines = []
-changed = False
-for line in txt.splitlines(keepends=True):
-    if not line.lstrip().startswith("--") and re.search(r'hl\.exec_cmd\(.*qs\s+-p', line):
-        indent = line[:len(line) - len(line.lstrip())]
-        out_lines.append(indent + "-- " + line.lstrip())
-        changed = True
-    else:
-        out_lines.append(line)
-if changed:
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("".join(out_lines))
-PY
-}
-
-if [[ "$AUTOSTART" == "true" ]]; then
-    _sq="'"
-    if [[ "$REPO_ROOT" == *[[:space:]"$_sq"\"\\]* ]]; then
-        escaped_shell_arg="${_sq}${REPO_ROOT//"$_sq"/"$_sq\\$_sq$_sq"}/shell${_sq}"
-        SHELL_CMD="QS_NO_RELOAD_POPUP=1 qs -p ${escaped_shell_arg}"
-    else
-        SHELL_CMD="QS_NO_RELOAD_POPUP=1 qs -p ${REPO_ROOT}/shell"
-    fi
-
-    if [[ "$DRY_RUN" == "true" && "$SYNC_HYPR" == "true" ]]; then
-        echo "[dry-run] Hyprland Lua autostart already provided by synced config/autostart.lua"
-    elif [[ -f "$AUTOSTART_LUA" ]]; then
-        if has_paithosh_launch "$AUTOSTART_LUA"; then
-            echo "[paithosh] Autostart already present in $AUTOSTART_LUA"
-        elif [[ "$DRY_RUN" == "true" ]]; then
-            echo "[dry-run] Ensure hl.exec_cmd(\"$SHELL_CMD\") in $AUTOSTART_LUA"
-        else
-            python3 - "$AUTOSTART_LUA" "$SHELL_CMD" <<'PY'
-import re, sys
-path, cmd = sys.argv[1:3]
-txt = open(path, "r", encoding="utf-8").read()
-out_lines = []
-uncommented = False
-for ln in txt.splitlines(keepends=True):
-    m_c = re.match(r'^([ \t]*)--[ \t]*(hl\.exec_cmd\(.*qs\s+-p.*)$', ln)
-    if not uncommented and m_c:
-        out_lines.append(m_c.group(1) + m_c.group(2) + ("\n" if ln.endswith("\n") else ""))
-        uncommented = True
-    else:
-        out_lines.append(ln)
-if uncommented:
-    new_txt = "".join(out_lines)
-else:
-    lua_cmd = cmd.replace("\\", "\\\\").replace('"', '\\"')
-    line = f'    hl.exec_cmd("{lua_cmd}")'
-    hm = re.search(r'hl\.on\(\s*["\']hyprland\.start["\']', txt)
-    m = re.search(r'(?m)^([ \t]*)end\)', txt[hm.end():]) if hm else None
-    if hm and m:
-        idx = hm.end() + m.start()
-        new_txt = txt[:idx] + line + "\n" + txt[idx:]
-    else:
-        sep = "" if (not txt or txt.endswith("\n")) else "\n"
-        new_txt = txt + f'{sep}\n-- Paithosh\nhl.on("hyprland.start", function()\n{line}\nend)\n'
-with open(path, "w", encoding="utf-8") as f:
-    f.write(new_txt)
-PY
-            echo "[paithosh] Added autostart to $AUTOSTART_LUA"
-        fi
-    elif [[ -f "$HYPR_LUA" ]]; then
-        if has_paithosh_launch "$HYPR_LUA"; then
-            echo "[paithosh] Autostart already present in $HYPR_LUA"
-        elif [[ "$DRY_RUN" == "true" ]]; then
-            echo "[dry-run] Ensure hl.exec_cmd(\"$SHELL_CMD\") in $HYPR_LUA"
-        else
-            python3 - "$HYPR_LUA" "$SHELL_CMD" <<'PY'
-import sys
-path, cmd = sys.argv[1:3]
-txt = open(path, "r", encoding="utf-8").read()
-lua_cmd = cmd.replace("\\", "\\\\").replace('"', '\\"')
-sep = "" if (not txt or txt.endswith("\n")) else "\n"
-with open(path, "w", encoding="utf-8") as f:
-    f.write(txt + f'{sep}\n-- Paithosh\nhl.on("hyprland.start", function()\n    hl.exec_cmd("{lua_cmd}")\nend)\n')
-PY
-            echo "[paithosh] Added autostart to $HYPR_LUA"
-        fi
-    else
-        EXEC_LINE="exec-once = ${SHELL_CMD}"
-        if [[ "$DRY_RUN" == "true" ]]; then
-            echo "[dry-run] Ensure '$EXEC_LINE' in $HYPR_CONF"
-        else
-            mkdir -p "$HYPR_DIR"
-            touch "$HYPR_CONF"
-            if ! has_paithosh_launch "$HYPR_CONF"; then
-                printf '\n# Paithosh\n%s\n' "$EXEC_LINE" >> "$HYPR_CONF"
-                echo "[paithosh] Added autostart to $HYPR_CONF"
-            else
-                echo "[paithosh] Autostart already present in $HYPR_CONF"
-            fi
-        fi
-    fi
-elif [[ "$SYNC_HYPR" == "true" ]]; then
-    if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Would disable qs -p autostart in $AUTOSTART_LUA"
-    elif [[ -f "$AUTOSTART_LUA" ]]; then
-        disable_lua_autostart "$AUTOSTART_LUA"
-        echo "[paithosh] Disabled autostart in $AUTOSTART_LUA as requested."
-    fi
-fi
+# 6. WM autostart integration & XDG Desktop Portals
+emit_step "6/9" "Configuring ${SELECTED_WM} autostart & XDG Portals..."
+wm_setup_autostart
 
 # 6b. XDG Desktop Portals (Screen Share picker + FileChooser & AppChooser D-Bus service)
 if [[ "$SETUP_PORTALS" == "true" ]]; then
     echo "[paithosh] Registering XDG Desktop Portals..."
-    LOCAL_BIN="${HOME}/.local/bin"
     DBUS_DIR="${HOME}/.local/share/dbus-1/services"
     PORTALS_DIR="${HOME}/.local/share/xdg-desktop-portal/portals"
-    XDP_CFG_DIR="${CONFIG_HOME}/xdg-desktop-portal"
-    PORTALS_CONF="${XDP_CFG_DIR}/hyprland-portals.conf"
-
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Symlink ${LOCAL_BIN}/hyprland-share-picker -> ${REPO_ROOT}/shell/scripts/xdph-share-picker.sh"
         echo "[dry-run] Write ${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service"
         echo "[dry-run] Write ${PORTALS_DIR}/paithosh.portal"
-        echo "[dry-run] Ensure FileChooser=paithosh & AppChooser=paithosh in ${PORTALS_CONF}"
     else
-        mkdir -p "$LOCAL_BIN" "$DBUS_DIR" "$PORTALS_DIR" "$XDP_CFG_DIR"
-        ln -sf "${REPO_ROOT}/shell/scripts/xdph-share-picker.sh" "${LOCAL_BIN}/hyprland-share-picker"
-
+        mkdir -p "$DBUS_DIR" "$PORTALS_DIR"
         cat > "${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service" <<EOF
 [D-BUS Service]
 Name=org.freedesktop.impl.portal.desktop.paithosh
@@ -740,67 +648,11 @@ EOF
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.paithosh
 Interfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.AppChooser;
-UseIn=Hyprland;hyprland
+UseIn=Hyprland;hyprland;wlroots;labwc;mango
 EOF
-
-        python3 - "$PORTALS_CONF" <<'PY'
-import os, re, sys
-
-conf_path = sys.argv[1]
-target_ifaces = (
-    "org.freedesktop.impl.portal.FileChooser",
-    "org.freedesktop.impl.portal.AppChooser",
-)
-target_lines = [f"{iface}=paithosh\n" for iface in target_ifaces]
-
-if not os.path.exists(conf_path):
-    with open(conf_path, "w", encoding="utf-8") as f:
-        f.write("[preferred]\ndefault=hyprland;gtk\n" + "".join(target_lines))
-    sys.exit(0)
-
-with open(conf_path, "r", encoding="utf-8") as f:
-    lines = f.readlines()
-
-pref_start = None
-pref_end = len(lines)
-for idx, ln in enumerate(lines):
-    s = ln.strip()
-    if pref_start is None:
-        if re.match(r'^\[preferred\]\s*(#.*)?$', s, re.IGNORECASE):
-            pref_start = idx
-    elif s.startswith("[") and "]" in s:
-        pref_end = idx
-        break
-
-if pref_start is None:
-    if lines and not lines[-1].endswith("\n"):
-        lines[-1] += "\n"
-    if lines and lines[-1].strip() != "":
-        lines.append("\n")
-    lines.extend(["[preferred]\n", "default=hyprland;gtk\n"] + target_lines)
-else:
-    for iface, target_line in zip(target_ifaces, target_lines):
-        pattern = re.compile(rf'^\s*{re.escape(iface)}\s*=')
-        replaced = False
-        for idx in range(pref_start + 1, pref_end):
-            if pattern.match(lines[idx]):
-                lines[idx] = target_line
-                replaced = True
-                break
-        if not replaced:
-            insert_at = pref_end
-            while insert_at > pref_start + 1 and lines[insert_at - 1].strip() == "":
-                insert_at -= 1
-            if insert_at > 0 and not lines[insert_at - 1].endswith("\n"):
-                lines[insert_at - 1] += "\n"
-            lines.insert(insert_at, target_line)
-            pref_end += 1
-
-with open(conf_path, "w", encoding="utf-8") as f:
-    f.writelines(lines)
-PY
-        echo "[paithosh] XDG Desktop Portals configured."
     fi
+    wm_setup_portals
+    echo "[paithosh] XDG Desktop Portals configured."
 fi
 
 # 7. Build paisho supervisor + Blackspace compositor (system install batched in Step 8)

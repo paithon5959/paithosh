@@ -8,8 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::compositor::{
-    LogBuffer, RunningCompositor, collect_hyprland_crash_log, pipe_and_drain,
-    start_builtin_blackspace_compositor, start_normal_hyprland,
+    LogBuffer, RunningCompositor, pipe_and_drain, start_builtin_blackspace_compositor,
 };
 use crate::env::{
     IncidentReport, Paths, incident_path, iso_timestamp, run_preflight, write_incident,
@@ -18,6 +17,7 @@ use crate::rollback::{
     cleanup_rollback_worktree, current_head_short, pick_rollback_target, prepare_rollback_worktree,
     save_last_good_commit,
 };
+use crate::wm::{WmKind, parse_wm_id};
 
 pub const EXIT_RETRY_NORMAL: i32 = 42;
 
@@ -94,6 +94,9 @@ const SESSION_ENV_KEYS: &[&str] = &[
     "MOZ_ENABLE_WAYLAND",
     "_JAVA_AWT_WM_NONREPARENTING",
     "XDG_BACKEND",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_DESKTOP",
+    "PAISHO_COMPOSITOR",
 ];
 
 pub fn parse_systemd_session_env(raw: &str) -> Vec<(String, String)> {
@@ -175,6 +178,7 @@ fn launch_and_verify_shell(
     repo_root: &Path,
     wayland_display: &str,
     hypr_sig: Option<&str>,
+    wm_kind: Option<WmKind>,
     log_file: &Path,
 ) -> Result<RunningShell, String> {
     let session_env = collect_session_env(hypr_sig, Duration::from_secs(4));
@@ -192,6 +196,11 @@ fn launch_and_verify_shell(
         .env("WAYLAND_DISPLAY", wayland_display)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(wm) = wm_kind {
+        cmd.env("PAISHO_COMPOSITOR", wm.id())
+            .env("XDG_CURRENT_DESKTOP", wm.xdg_current_desktop())
+            .env("XDG_SESSION_DESKTOP", wm.xdg_session_desktop());
+    }
     if let Some(sig) = hypr_sig {
         cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
     }
@@ -290,6 +299,7 @@ fn spawn_blackspace(
     incident_file: &Path,
     wayland_display: &str,
     hypr_sig: Option<&str>,
+    wm_kind: Option<WmKind>,
 ) -> std::io::Result<Child> {
     let mut cmd = Command::new(qs_bin);
     cmd.arg("-p")
@@ -301,6 +311,11 @@ fn spawn_blackspace(
         .env("QS_NO_RELOAD_POPUP", "1")
         .env("QS_DISABLE_FILE_WATCHER", "1")
         .env("WAYLAND_DISPLAY", wayland_display);
+    if let Some(wm) = wm_kind {
+        cmd.env("PAISHO_COMPOSITOR", wm.id())
+            .env("XDG_CURRENT_DESKTOP", wm.xdg_current_desktop())
+            .env("XDG_SESSION_DESKTOP", wm.xdg_session_desktop());
+    }
     if let Some(sig) = hypr_sig {
         cmd.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
     }
@@ -347,6 +362,7 @@ fn run_blackspace_on_builtin_compositor(
         "fallback",
         inc_path,
         &comp.wayland_display,
+        None,
         None,
     ) {
         Ok(c) => c,
@@ -409,8 +425,9 @@ fn recover_shell_on_compositor(
     qs_bin: &Path,
     wayland_display: &str,
     hypr_sig: Option<&str>,
+    wm_kind: Option<WmKind>,
     compositor_name: &str,
-    hypr_child: Option<&mut Child>,
+    comp_child: Option<&mut Child>,
     head_err: String,
 ) -> ShellRecoveryOutcome {
     let failed_ref = current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string());
@@ -426,6 +443,7 @@ fn recover_shell_on_compositor(
                     &paths.repo_root,
                     wayland_display,
                     hypr_sig,
+                    wm_kind,
                     &wt_log,
                 ) {
                     Ok(shell) => {
@@ -450,6 +468,7 @@ fn recover_shell_on_compositor(
                                 &inc,
                                 wayland_display,
                                 hypr_sig,
+                                wm_kind,
                             )
                             .ok()
                         });
@@ -497,15 +516,16 @@ fn recover_shell_on_compositor(
         &inc,
         wayland_display,
         hypr_sig,
+        wm_kind,
     ) else {
         return ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(
             "Failed to spawn Blackspace on compositor".to_string(),
         ));
     };
 
-    let mut hypr_opt = hypr_child;
+    let mut comp_opt = comp_child;
     loop {
-        if let Some(ref mut h) = hypr_opt
+        if let Some(ref mut h) = comp_opt
             && let Ok(Some(status)) = h.try_wait()
         {
             let _ = bs_child.kill();
@@ -517,12 +537,12 @@ fn recover_shell_on_compositor(
                 return ShellRecoveryOutcome::RetryNormal;
             }
             // User closed Blackspace without requesting retry; if no compositor is owned, exit cleanly.
-            if hypr_opt.is_none() {
+            if comp_opt.is_none() {
                 return ShellRecoveryOutcome::CompositorExited(ExitKind::Clean);
             }
-            // Keep compositor alive until Hyprland exits, or respawn if needed; sleep here.
+            // Keep compositor alive until it exits, or respawn if needed; sleep here.
             loop {
-                if let Some(ref mut h) = hypr_opt
+                if let Some(ref mut h) = comp_opt
                     && let Ok(Some(status)) = h.try_wait()
                 {
                     return ShellRecoveryOutcome::CompositorExited(classify_exit(status));
@@ -550,7 +570,7 @@ fn check_shell_replaced(
     false
 }
 
-enum HyprShellLoopOutcome {
+enum SessionLoopOutcome {
     Active {
         shell: Option<RunningShell>,
         notice: Option<Child>,
@@ -559,34 +579,45 @@ enum HyprShellLoopOutcome {
     Exit(i32),
 }
 
-fn handle_hypr_crash(
+fn handle_compositor_crash(
     paths: &Paths,
     qs_bin: &Path,
-    hypr: &RunningCompositor,
+    comp: &RunningCompositor,
     reason: &str,
     summary: &str,
 ) -> bool {
-    let crash_extra = collect_hyprland_crash_log(paths, hypr.hypr_sig.as_deref());
+    let crash_extra = comp
+        .wm_kind
+        .map(|wm| wm.collect_crash_log(paths, comp))
+        .unwrap_or_default();
+    let kind = comp
+        .wm_kind
+        .map(|wm| format!("{}_crash", wm.id()))
+        .unwrap_or_else(|| "compositor_crash".to_string());
     let report = IncidentReport {
-        kind: "hyprland_crash".to_string(),
-        title: format!("Hyprland crashed ({reason})"),
+        kind,
+        title: format!("{} crashed ({reason})", comp.name),
         summary: summary.to_string(),
         failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
         rollback_ref: "Blackspace".to_string(),
         compositor: "Temp Wayland".to_string(),
         timestamp: iso_timestamp(),
-        log: format!("{}\n\n{crash_extra}", hypr.logs.snapshot()),
+        log: if crash_extra.is_empty() {
+            comp.logs.snapshot()
+        } else {
+            format!("{}\n\n{crash_extra}", comp.logs.snapshot())
+        },
     };
     enter_blackspace_with_temp_display(paths, qs_bin, report)
 }
 
-fn ensure_shell_on_hypr(
+fn ensure_shell_on_compositor(
     paths: &Paths,
     qs_bin: &Path,
-    hypr: &mut RunningCompositor,
+    comp: &mut RunningCompositor,
     shell_log_path: &Path,
     mut initial_failure: Option<String>,
-) -> HyprShellLoopOutcome {
+) -> SessionLoopOutcome {
     loop {
         let err = match initial_failure.take() {
             Some(e) => e,
@@ -594,14 +625,15 @@ fn ensure_shell_on_hypr(
                 qs_bin,
                 &paths.shell_dir,
                 &paths.repo_root,
-                &hypr.wayland_display,
-                hypr.hypr_sig.as_deref(),
+                &comp.wayland_display,
+                comp.hypr_sig.as_deref(),
+                comp.wm_kind,
                 shell_log_path,
             ) {
                 Ok(shell) => {
                     let _ = save_last_good_commit(paths);
                     cleanup_rollback_worktree(paths);
-                    return HyprShellLoopOutcome::Active {
+                    return SessionLoopOutcome::Active {
                         shell: Some(shell),
                         notice: None,
                     };
@@ -613,39 +645,35 @@ fn ensure_shell_on_hypr(
         match recover_shell_on_compositor(
             paths,
             qs_bin,
-            &hypr.wayland_display,
-            hypr.hypr_sig.as_deref(),
-            &hypr.name,
-            Some(&mut hypr.child),
+            &comp.wayland_display,
+            comp.hypr_sig.as_deref(),
+            comp.wm_kind,
+            &comp.name,
+            Some(&mut comp.child),
             err,
         ) {
             ShellRecoveryOutcome::Running { shell, notice } => {
-                return HyprShellLoopOutcome::Active { shell, notice };
+                return SessionLoopOutcome::Active { shell, notice };
             }
             ShellRecoveryOutcome::RetryNormal => continue,
             ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => {
                 cleanup_rollback_worktree(paths);
-                return HyprShellLoopOutcome::Exit(0);
+                return SessionLoopOutcome::Exit(0);
             }
             ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(reason)) => {
-                if handle_hypr_crash(
-                    paths,
-                    qs_bin,
-                    hypr,
-                    &reason,
-                    "Hyprland exited unexpectedly while running.",
-                ) {
-                    return HyprShellLoopOutcome::RetrySession;
+                let msg = format!("{} exited unexpectedly while running.", comp.name);
+                if handle_compositor_crash(paths, qs_bin, comp, &reason, &msg) {
+                    return SessionLoopOutcome::RetrySession;
                 }
-                return HyprShellLoopOutcome::Exit(1);
+                return SessionLoopOutcome::Exit(1);
             }
         }
     }
 }
 
-pub fn run_session(paths: &Paths) -> i32 {
+pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
     loop {
-        let preflight = run_preflight(paths, true);
+        let preflight = run_preflight(paths, wm_override, true);
         if !preflight.runtime_ok {
             return tty_emergency_shell(
                 None,
@@ -661,22 +689,22 @@ pub fn run_session(paths: &Paths) -> i32 {
             );
         };
 
-        if preflight.hyprland_bin.is_none() || !preflight.hypr_config_ok {
-            let skip_safe = preflight.hyprland_bin.is_none();
+        let wm_kind = preflight.wm_kind;
+        if preflight.wm_bin.is_none() || !preflight.wm_config_ok {
+            let skip_safe = preflight.wm_bin.is_none();
             let report = IncidentReport {
-                kind: "hyprland_preflight_failed".to_string(),
+                kind: format!("{}_preflight_failed", wm_kind.id()),
                 title: if skip_safe {
-                    "Hyprland binary not found"
+                    format!("{} binary not found", wm_kind.display_name())
                 } else {
-                    "Hyprland configuration error detected"
-                }
-                .to_string(),
+                    format!("{} configuration error detected", wm_kind.display_name())
+                },
                 summary: "Pre-flight check failed before session startup. Entered Blackspace on a temporary Wayland display.".to_string(),
                 failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
                 rollback_ref: "Blackspace".to_string(),
                 compositor: "Temp Wayland".to_string(),
                 timestamp: iso_timestamp(),
-                log: preflight.hypr_config_err,
+                log: preflight.wm_config_err,
             };
             if enter_blackspace_with_temp_display(paths, &qs_bin, report) {
                 continue;
@@ -684,13 +712,16 @@ pub fn run_session(paths: &Paths) -> i32 {
             return 1;
         }
 
-        let mut hypr = match start_normal_hyprland(paths) {
-            Ok(h) => h,
+        let mut comp = match wm_kind.start(paths) {
+            Ok(c) => c,
             Err(err) => {
                 let report = IncidentReport {
-                    kind: "hyprland_boot_failed".to_string(),
-                    title: "Hyprland failed to start".to_string(),
-                    summary: "Hyprland exited or timed out before opening a Wayland display.".to_string(),
+                    kind: format!("{}_boot_failed", wm_kind.id()),
+                    title: format!("{} failed to start", wm_kind.display_name()),
+                    summary: format!(
+                        "{} exited or timed out before opening a Wayland display.",
+                        wm_kind.display_name()
+                    ),
                     failed_ref: current_head_short(&paths.repo_root).unwrap_or_else(|| "HEAD".to_string()),
                     rollback_ref: "Blackspace".to_string(),
                     compositor: "Temp Wayland".to_string(),
@@ -706,10 +737,10 @@ pub fn run_session(paths: &Paths) -> i32 {
 
         let shell_log_path = paths.cache_dir.join("shell.log");
         let (mut active_shell, mut notice_child) =
-            match ensure_shell_on_hypr(paths, &qs_bin, &mut hypr, &shell_log_path, None) {
-                HyprShellLoopOutcome::Active { shell, notice } => (shell, notice),
-                HyprShellLoopOutcome::RetrySession => continue,
-                HyprShellLoopOutcome::Exit(code) => return code,
+            match ensure_shell_on_compositor(paths, &qs_bin, &mut comp, &shell_log_path, None) {
+                SessionLoopOutcome::Active { shell, notice } => (shell, notice),
+                SessionLoopOutcome::RetrySession => continue,
+                SessionLoopOutcome::Exit(code) => return code,
             };
         let mut shell_replaced = false;
         let mut shell_suspended = false;
@@ -717,7 +748,7 @@ pub fn run_session(paths: &Paths) -> i32 {
         // Runtime supervision loop
         let mut last_ipc_check = Instant::now();
         loop {
-            if let Ok(Some(status)) = hypr.child.try_wait() {
+            if let Ok(Some(status)) = comp.child.try_wait() {
                 if let Some(mut s) = active_shell.take() {
                     let _ = s.child.kill();
                     let _ = s.child.wait();
@@ -732,13 +763,11 @@ pub fn run_session(paths: &Paths) -> i32 {
                         return 0;
                     }
                     ExitKind::Failed(reason) => {
-                        if handle_hypr_crash(
-                            paths,
-                            &qs_bin,
-                            &hypr,
-                            &reason,
-                            "Hyprland crashed during your session. Entered Blackspace on a temporary Wayland display.",
-                        ) {
+                        let summary = format!(
+                            "{} crashed during your session. Entered Blackspace on a temporary Wayland display.",
+                            comp.name
+                        );
+                        if handle_compositor_crash(paths, &qs_bin, &comp, &reason, &summary) {
                             break; // outer loop restarts full session
                         }
                         return 1;
@@ -757,8 +786,8 @@ pub fn run_session(paths: &Paths) -> i32 {
                     if check_shell_replaced(
                         &qs_bin,
                         &paths.shell_dir,
-                        &hypr.wayland_display,
-                        hypr.hypr_sig.as_deref(),
+                        &comp.wayland_display,
+                        comp.hypr_sig.as_deref(),
                     ) {
                         active_shell = None;
                         shell_replaced = true;
@@ -778,20 +807,20 @@ pub fn run_session(paths: &Paths) -> i32 {
                         let _ = n.kill();
                         let _ = n.wait();
                     }
-                    match ensure_shell_on_hypr(
+                    match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
-                        &mut hypr,
+                        &mut comp,
                         &shell_log_path,
                         Some(err_msg),
                     ) {
-                        HyprShellLoopOutcome::Active { shell, notice } => {
+                        SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
                             shell_replaced = false;
                         }
-                        HyprShellLoopOutcome::RetrySession => break,
-                        HyprShellLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => break,
+                        SessionLoopOutcome::Exit(code) => return code,
                     }
                 }
             } else if shell_replaced && last_ipc_check.elapsed() >= Duration::from_secs(2) {
@@ -799,8 +828,8 @@ pub fn run_session(paths: &Paths) -> i32 {
                 if !check_shell_ipc_ready(
                     &qs_bin,
                     &paths.shell_dir,
-                    &hypr.wayland_display,
-                    hypr.hypr_sig.as_deref(),
+                    &comp.wayland_display,
+                    comp.hypr_sig.as_deref(),
                 ) {
                     shell_replaced = false;
                     if is_shell_suspended(paths) {
@@ -811,19 +840,19 @@ pub fn run_session(paths: &Paths) -> i32 {
                         let _ = n.kill();
                         let _ = n.wait();
                     }
-                    match ensure_shell_on_hypr(
+                    match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
-                        &mut hypr,
+                        &mut comp,
                         &shell_log_path,
                         Some("Replaced Quickshell instance disappeared".to_string()),
                     ) {
-                        HyprShellLoopOutcome::Active { shell, notice } => {
+                        SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
                         }
-                        HyprShellLoopOutcome::RetrySession => break,
-                        HyprShellLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => break,
+                        SessionLoopOutcome::Exit(code) => return code,
                     }
                 }
             } else if shell_suspended && !is_shell_suspended(paths) {
@@ -831,8 +860,8 @@ pub fn run_session(paths: &Paths) -> i32 {
                 if check_shell_ipc_ready(
                     &qs_bin,
                     &paths.shell_dir,
-                    &hypr.wayland_display,
-                    hypr.hypr_sig.as_deref(),
+                    &comp.wayland_display,
+                    comp.hypr_sig.as_deref(),
                 ) {
                     shell_replaced = true;
                     last_ipc_check = Instant::now();
@@ -841,20 +870,20 @@ pub fn run_session(paths: &Paths) -> i32 {
                         let _ = n.kill();
                         let _ = n.wait();
                     }
-                    match ensure_shell_on_hypr(
+                    match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
-                        &mut hypr,
+                        &mut comp,
                         &shell_log_path,
                         None,
                     ) {
-                        HyprShellLoopOutcome::Active { shell, notice } => {
+                        SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
                             shell_replaced = false;
                         }
-                        HyprShellLoopOutcome::RetrySession => break,
-                        HyprShellLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => break,
+                        SessionLoopOutcome::Exit(code) => return code,
                     }
                 }
             }
@@ -871,7 +900,7 @@ pub fn run_session(paths: &Paths) -> i32 {
 }
 
 pub fn run_shell_only(paths: &Paths) -> i32 {
-    let preflight = run_preflight(paths, false);
+    let preflight = run_preflight(paths, None, false);
     let Some(qs_bin) = preflight.qs_bin else {
         eprintln!("[paisho] Quickshell (qs) not found in PATH.");
         return 1;
@@ -886,6 +915,25 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
     let hypr_sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
         .ok()
         .filter(|s| !s.is_empty());
+    let wm_kind = env::var("PAISHO_COMPOSITOR")
+        .ok()
+        .and_then(|s| parse_wm_id(&s))
+        .or_else(|| {
+            env::var("XDG_CURRENT_DESKTOP")
+                .ok()
+                .and_then(|d| {
+                    let lower = d.to_ascii_lowercase();
+                    if lower.contains("hyprland") {
+                        Some(WmKind::Hyprland)
+                    } else if lower.contains("labwc") {
+                        Some(WmKind::Labwc)
+                    } else if lower.contains("mango") {
+                        Some(WmKind::MangoWm)
+                    } else {
+                        None
+                    }
+                })
+        });
     let comp_name = env::var("XDG_CURRENT_DESKTOP")
         .ok()
         .filter(|s| !s.is_empty())
@@ -899,6 +947,7 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
             &paths.repo_root,
             &wayland_display,
             hypr_sig.as_deref(),
+            wm_kind,
             &shell_log_path,
         ) {
             Ok(s) => {
@@ -912,6 +961,7 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
                     &qs_bin,
                     &wayland_display,
                     hypr_sig.as_deref(),
+                    wm_kind,
                     &comp_name,
                     None,
                     err,
@@ -955,6 +1005,7 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
                     &qs_bin,
                     &wayland_display,
                     hypr_sig.as_deref(),
+                    wm_kind,
                     &comp_name,
                     None,
                     err_msg,
@@ -980,7 +1031,7 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
 }
 
 pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&Path>) -> i32 {
-    let preflight = run_preflight(paths, false);
+    let preflight = run_preflight(paths, None, false);
     let Some(qs_bin) = preflight.qs_bin else {
         eprintln!("[paisho] Quickshell (qs) not found in PATH.");
         return 1;
@@ -1035,6 +1086,7 @@ pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&
         &inc,
         &wayland_display,
         hypr_sig.as_deref(),
+        None,
     ) {
         Ok(mut child) => match child.wait() {
             Ok(status) => {

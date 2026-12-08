@@ -3,5 +3,5 @@ Name=Paithosh (paisho)
 Comment=Paithosh shell supervised session with Blackspace recovery
 Exec=paisho
 Type=Application
-DesktopNames=Hyprland
-Keywords=tiling;wayland;compositor;paithosh;
+DesktopNames=Paithosh
+Keywords=tiling;stacking;wayland;compositor;paithosh;

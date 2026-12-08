@@ -3,6 +3,7 @@
 var SUITE = {
     id: "11_hypr_compositor",
     title: "11. Hyprland Compositor",
+    compositors: ["hyprland"],
     scenes: [
         {
             id: "hypr.window-popin-open-close",

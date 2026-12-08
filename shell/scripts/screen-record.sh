@@ -362,11 +362,17 @@ start_recording() {
     fi
 
     local output_args=()
-    if command -v hyprctl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         local focused_output
         focused_output="$(hyprctl -j monitors 2>/dev/null | python3 -c "import sys, json; ms = json.load(sys.stdin); print(next((m['name'] for m in ms if m.get('focused')), ms[0]['name'] if ms else ''))" 2>/dev/null || true)"
         if [[ -n "$focused_output" ]]; then
             output_args=(-o "$focused_output")
+        fi
+    elif command -v wlr-randr >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+        local wlr_output
+        wlr_output="$(wlr-randr --json 2>/dev/null | python3 -c "import sys, json; ms = json.load(sys.stdin); print(next((m['name'] for m in ms if m.get('enabled', True)), ms[0]['name'] if ms else ''))" 2>/dev/null || true)"
+        if [[ -n "$wlr_output" ]]; then
+            output_args=(-o "$wlr_output")
         fi
     fi
 

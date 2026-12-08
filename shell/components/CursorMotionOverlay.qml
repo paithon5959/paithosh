@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import ".."
 import "../services"
@@ -36,9 +35,9 @@ Variants {
             item: emptyMask
         }
 
-        readonly property var hyprMon: CompositorService.isHyprland && modelData ? Hyprland.monitorFor(modelData) : null
-        readonly property real monX: hyprMon ? (hyprMon.x || 0) : 0
-        readonly property real monY: hyprMon ? (hyprMon.y || 0) : 0
+        readonly property var monBounds: CompositorService.monitorBoundsFor(modelData)
+        readonly property real monX: monBounds ? (monBounds.x || 0) : 0
+        readonly property real monY: monBounds ? (monBounds.y || 0) : 0
         readonly property real monW: modelData ? (modelData.width || 1920) : 1920
         readonly property real monH: modelData ? (modelData.height || 1080) : 1080
 

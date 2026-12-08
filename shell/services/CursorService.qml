@@ -67,7 +67,7 @@ Singleton {
     }
 
     readonly property bool daemonShouldRun: BackendService.ready
-        && CompositorService.isHyprland
+        && CompositorService.caps.cursorMotionBlur
         && !LockService.locked
 
     Connections {
@@ -227,13 +227,14 @@ Singleton {
         lastError = "";
         const args = [
             "python3", root.scriptPath, "apply",
+            "--wm", CompositorService.compositorId,
             "--style", root.style,
             "--size", String(root.size),
             "--color-mode", root.colorMode,
             "--fill", root.targetFillColor(),
             "--initial-tone", root.activeContrastTone
         ];
-        if (!CompositorService.isHyprland) args.push("--no-live");
+        if (!CompositorService.isHyprland && !CompositorService.isWlroots) args.push("--no-live");
         applyProc.outBuf = "";
         applyProc.errBuf = "";
         applyProc.command = args;
@@ -296,10 +297,15 @@ Singleton {
     Process {
         id: depCheckProc
         property var _callback: null
-        command: [
-            "sh", "-c",
-            "command -v hyprcursor-util >/dev/null 2>&1 && python3 -P -c 'import cairo, gi; gi.require_version(\"Rsvg\", \"2.0\"); from gi.repository import Rsvg' >/dev/null 2>&1"
-        ]
+        command: CompositorService.isHyprland
+            ? [
+                "sh", "-c",
+                "command -v hyprcursor-util >/dev/null 2>&1 && python3 -P -c 'import cairo, gi; gi.require_version(\"Rsvg\", \"2.0\"); from gi.repository import Rsvg' >/dev/null 2>&1"
+              ]
+            : [
+                "sh", "-c",
+                "python3 -P -c 'import cairo, gi; gi.require_version(\"Rsvg\", \"2.0\"); from gi.repository import Rsvg' >/dev/null 2>&1"
+              ]
         onExited: (code) => {
             root.depsReady = (code === 0);
             const cb = _callback;

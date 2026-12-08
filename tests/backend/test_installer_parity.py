@@ -192,7 +192,7 @@ class TestInstallerParity(unittest.TestCase):
                 env = os.environ.copy()
                 env["PATH"] = f"{mock_bin}:{env.get('PATH', '')}"
                 env["HYPRLAND_INSTANCE_SIGNATURE"] = "sig-test"
-                subprocess.run(["sh", "-c", sh_script, "_", cmd[6], cmd[7]], env=env, check=True)
+                subprocess.run(["sh", "-c", sh_script, "_", *cmd[6:]], env=env, check=True)
                 lines = log_file.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(lines[-1], f"qs:NO_POPUP=1:-d -p {REPO_ROOT / 'shell'}")
                 if sync_hypr:

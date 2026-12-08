@@ -80,7 +80,7 @@ FloatingWindow {
         id: dragAttachPollTimer
         interval: root._draggingWindow ? 70 : 350
         repeat: true
-        running: root.visible && CompositorService.isHyprland
+        running: root.visible && CompositorService.caps.detachedDragReattach
         onTriggered: {
             if (!dragAttachProc.running) dragAttachProc.running = true;
         }

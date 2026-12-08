@@ -1,6 +1,5 @@
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import QtQuick
 import QtQml.Models
 import "services"
@@ -2120,9 +2119,7 @@ ShellRoot {
             cancelPendingAppChooser();
             const isNoMatch = (String(mode || "").toLowerCase() !== "multi");
             const sysApps = AppService.searchApps("", "All");
-            const tls = (CompositorService.isHyprland && Hyprland.toplevels && Hyprland.toplevels.values)
-                ? Hyprland.toplevels.values
-                : [];
+            const tls = CompositorService.toplevelsList();
             const items = [];
             for (let i = 0; i < sysApps.length; ++i) {
                 const a = sysApps[i];
@@ -2136,13 +2133,12 @@ ShellRoot {
                 for (let j = 0; j < tls.length; ++j) {
                     const tl = tls[j];
                     if (!tl) continue;
-                    const ipc = tl.lastIpcObject || {};
-                    const cls = String(ipc.class || (tl.wayland && tl.wayland.appId) || "").toLowerCase();
+                    const cls = String(tl.appId || "").toLowerCase();
                     if (cls && (cls === aidLower || cls === tail || aidLower.indexOf(cls) !== -1)) {
-                        winAddr = tl.address ? String(tl.address) : String(ipc.address || "");
+                        winAddr = String(tl.address || "");
                         winCls = cls;
                         winTitle = String(tl.title || "");
-                        winWs = (tl.workspace && tl.workspace.id) ? tl.workspace.id : 1;
+                        winWs = tl.workspaceId || 1;
                         break;
                     }
                 }
@@ -2208,23 +2204,33 @@ ShellRoot {
         }
     }
 
-    // Show the workspace slot when workspace is changed natively in Hyprland (keybinds etc.)
+    // Show the workspace slot when workspace is changed natively in compositor (keybinds etc.)
     Connections {
-        target: Hyprland
-        enabled: CompositorService.isHyprland
-        function onRawEvent(event) {
-            if (event.name === "workspacev2" || event.name === "openwindow" || event.name === "closewindow" || event.name === "activewindow" || event.name === "fullscreen" || event.name === "movewindow" || event.name === "changefloatingmode" || event.name === "togglegroup" || event.name === "moveintogroup" || event.name === "moveoutofgroup" || event.name === "activespecial") {
-                stateObj.lastSuperComboMs = Date.now();
-                if (stateObj.superPeekBar) {
-                    stateObj.clearSuperPeek();
-                } else if (stateObj.superHeld && !superHeldSyncProc.running) {
-                    superHeldSyncProc.running = true;
-                }
+        target: CompositorService
+        function onWindowEvent(_kind) {
+            stateObj.lastSuperComboMs = Date.now();
+            if (stateObj.superPeekBar) {
+                stateObj.clearSuperPeek();
+            } else if (stateObj.superHeld) {
+                CompositorService.pollSuperKeyDown();
             }
-            if (event.name !== "workspacev2") return;
+        }
+        function onWorkspaceEvent(_data) {
             if (stateObj.openPopover === "search") stateObj.closePopovers();
             stateObj.wsSlotOpen = true;
             wsHideTimer.restart();
+        }
+        function onSuperHeldChanged(held) {
+            if (!held) {
+                stateObj.superHeld = false;
+                stateObj.superUsedWithIsland = false;
+            }
+        }
+        function onGlobalShortcutTriggered(name) {
+            if (name === "search") stateObj.togglePopover("search", null);
+            else if (name === "launcher") stateObj.togglePopover("launcher", null);
+            else if (name === "dashboard") stateObj.togglePopover("dashboard", null);
+            else if (name === "overview") stateObj.togglePopover("overview", CompositorService.focusedScreen());
         }
     }
 
@@ -2232,23 +2238,8 @@ ShellRoot {
         id: superHeldSyncTimer
         interval: 250
         repeat: true
-        running: stateObj.superHeld && CompositorService.isHyprland
-        onTriggered: {
-            if (!superHeldSyncProc.running) superHeldSyncProc.running = true;
-        }
-    }
-
-    Process {
-        id: superHeldSyncProc
-        command: ["hyprctl", "repl", "return tostring(hl.is_key_down(\"Super_L\") or hl.is_key_down(\"Super_R\"))"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if ((text || "").trim() === "false") {
-                    stateObj.superHeld = false;
-                    stateObj.superUsedWithIsland = false;
-                }
-            }
-        }
+        running: stateObj.superHeld && CompositorService.caps.superKeyPoll
+        onTriggered: CompositorService.pollSuperKeyDown()
     }
 
     Timer {
@@ -2350,8 +2341,8 @@ ShellRoot {
         interval: 220
         repeat: false
         onTriggered: {
-            if (stateObj._pendingReloadHyprland && CompositorService.isHyprland) {
-                Quickshell.execDetached(["hyprctl", "reload"]);
+            if (stateObj._pendingReloadHyprland) {
+                CompositorService.reloadCompositor();
             }
             stateObj._executeShellReloadNow();
         }
@@ -2625,34 +2616,7 @@ ShellRoot {
         }
     }
 
-    // Hyprland GlobalShortcuts (loaded only when running under Hyprland)
-    Loader {
-        active: CompositorService.isHyprland
-        sourceComponent: Component {
-            Scope {
-                GlobalShortcut {
-                    name: "paithosh-search"
-                    description: "Toggle Paithosh Global Search"
-                    onPressed: stateObj.togglePopover("search", null)
-                }
-                GlobalShortcut {
-                    name: "paithosh-launcher"
-                    description: "Toggle Paithosh App Launcher"
-                    onPressed: stateObj.togglePopover("launcher", null)
-                }
-                GlobalShortcut {
-                    name: "paithosh-dashboard"
-                    description: "Toggle Paithosh Control Center"
-                    onPressed: stateObj.togglePopover("dashboard", null)
-                }
-                GlobalShortcut {
-                    name: "paithosh-overview"
-                    description: "Toggle Paithosh Workspace Overview"
-                    onPressed: stateObj.togglePopover("overview", CompositorService.focusedScreen())
-                }
-            }
-        }
-    }
+    // Compositor GlobalShortcuts are hosted inside HyprlandBackend when running on Hyprland.
 
     // Multi-Monitor Dynamic Island Instances
     Timer {
@@ -2773,7 +2737,7 @@ ShellRoot {
     Loader {
         id: cursorOverlayLoader
         property bool penOverlayKeepAlive: CursorService.penCursorActive
-        active: ((CursorService.motionBlur && !Theme.reduceMotion) || CursorService.penCursorActive || penOverlayKeepAlive) && CompositorService.isHyprland && !LockService.locked && !stateObj.blatantUiSuspended
+        active: ((CursorService.motionBlur && !Theme.reduceMotion) || CursorService.penCursorActive || penOverlayKeepAlive) && CompositorService.caps.cursorMotionBlur && !LockService.locked && !stateObj.blatantUiSuspended
         source: "components/CursorMotionOverlay.qml"
     }
 
@@ -2847,6 +2811,14 @@ ShellRoot {
 
         function lock(): void {
             LockService.lock();
+        }
+
+        function listWindows(): string {
+            return JSON.stringify(CompositorService.toplevelsList());
+        }
+
+        function focusWindow(id: string): void {
+            CompositorService.focusWindow(id);
         }
 
         function setBlatantUiSuspended(suspended: bool): void {

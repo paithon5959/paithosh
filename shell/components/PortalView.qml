@@ -83,6 +83,24 @@ Item {
             xdphWinProc.running = true;
         } else if (CompositorService.isHyprland) {
             hyprWinProc.running = true;
+        } else {
+            const tls = CompositorService.toplevelsList();
+            const wins = [];
+            for (let i = 0; i < Math.min(tls.length, 12); ++i) {
+                const c = tls[i];
+                wins.push({
+                    kind: "window",
+                    id: c.address || String(i),
+                    cls: c.appId || "",
+                    title: c.title || "",
+                    name: c.title || c.appClass || "Window",
+                    sub: (c.appClass || "Wayland") + " • Window",
+                    thumb: "Window"
+                });
+            }
+            portalSources = buildMonitorSources().concat(wins).concat([
+                { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Drag area with slurp", thumb: "Region" }
+            ]);
         }
     }
 

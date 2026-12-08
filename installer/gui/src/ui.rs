@@ -2,7 +2,7 @@ use crate::anim::{eval_snow_particles, Easing, SplashState, TweenBank};
 use crate::fonts::{FontEngine, FontFamily, FontWeight};
 use crate::icons::IconCache;
 use crate::render::{Canvas, FRect};
-use crate::state::{BarPosition, InstallerState, PkgPreset, UpdateStream};
+use crate::state::{BarPosition, InstallerState, PkgPreset, UpdateStream, WmChoice};
 use crate::theme::{LiveTheme, Rgba, ThemeBlender, DANGER, DANGER_TEXT, INFO, OK, PRESET_CATALOG, WARN};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub enum HitAction {
     Finish,
     RetryAudit,
     SetStream(UpdateStream),
+    SetWm(WmChoice),
     SetSyncHypr(bool),
     ToggleBackupHypr,
     SetPkgPreset(PkgPreset),
@@ -791,11 +792,37 @@ impl UiEngine {
         }
 
         match state.config_substep {
-            // 2.1 Backup Your Data
+            // 2.1 Compositor & Backup
             0 => {
-                c.draw_text(fonts, "Hyprland Configuration & Backup", body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
+                c.draw_text(fonts, "Window Manager / Compositor", body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
+                y += 18.0;
+                let wm_w = (view_w - 16.0) / 3.0;
+                let wms = [
+                    (WmChoice::Hyprland, "Hyprland", "Full effects & Lua"),
+                    (WmChoice::Labwc, "Labwc", "wlroots stacking"),
+                    (WmChoice::MangoWm, "MangoWM", "wlroots + SceneFX"),
+                ];
+                for (wi, (wval, wt, ws)) in wms.iter().enumerate() {
+                    let wr = FRect::new(body_r.x + wi as f32 * (wm_w + 8.0), y, wm_w, 50.0);
+                    let act = state.opt_wm == *wval;
+                    let wh = self.is_hovered(wr);
+                    let wid = format!("wm_{wi}");
+                    let wsc = self.tweens.animate(&format!("sc:{wid}"), 1.0, if self.is_pressed(&wid) { 0.97 } else { 1.0 }, 140.0, Easing::OutBack(135));
+                    let wsr = Self::scale_rect(wr, wsc);
+                    c.push_clip(wsr, 10.0);
+                    c.fill_rounded_rect(wsr, 10.0, if act { t.accent.with_alpha_f(0.14) } else if wh { t.card_hover } else { t.card_bg });
+                    c.stroke_rounded_rect(wsr, 10.0, if act { 1.5 } else { 1.0 }, if act { t.accent } else { t.border_subtle });
+                    let wtw = (wsr.w - 20.0).max(10.0);
+                    c.draw_text(fonts, &fonts.elide_right(wt, FontFamily::Sans, FontWeight::DemiBold, 12.0, wtw), wsr.x + 10.0, wsr.y + 9.0, FontFamily::Sans, FontWeight::DemiBold, 12.0, t.text);
+                    c.draw_text(fonts, &fonts.elide_right(ws, FontFamily::Sans, FontWeight::Regular, 10.0, wtw), wsr.x + 10.0, wsr.y + 27.0, FontFamily::Sans, FontWeight::Regular, 10.0, t.text_sub);
+                    c.pop_clip();
+                    self.push_hit(wr, HitAction::SetWm(*wval), wid, false);
+                }
+                y += 60.0;
+
+                c.draw_text(fonts, &format!("{} Configuration & Backup", state.opt_wm.label()), body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
                 y += 20.0;
-                if state.hypr_exists {
+                if state.opt_wm == WmChoice::Hyprland && state.hypr_exists {
                     let hg_h = 175.0;
                     let hg = FRect::new(body_r.x, y, view_w, hg_h);
                     c.push_clip(hg, 12.0);

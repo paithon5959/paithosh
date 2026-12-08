@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Control helper scoped strictly to the isolated nested Hyprland stage & sandbox.
+# Control helper scoped strictly to the isolated nested Wayland stage & sandbox.
 
 SANDBOX="${PVT_SANDBOX_DIR:-}"
+COMPOSITOR="${PVT_COMPOSITOR:-hyprland}"
+NESTED_XDG_DESKTOP="${PVT_NESTED_XDG_DESKTOP:-}"
 NESTED_WAYLAND="${PVT_NESTED_WAYLAND:-}"
 NESTED_HYPR="${PVT_NESTED_HYPR_SIG:-}"
 SHELL_PID="${PVT_SHELL_PID:-}"
 REPO_ROOT="${PVT_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 PAITHOSH_BIN="${PVT_PAITHOSH_BIN:-}"
 
-if [[ -z "$SANDBOX" || -z "$NESTED_WAYLAND" || -z "$NESTED_HYPR" ]]; then
+if [[ -z "$SANDBOX" || -z "$NESTED_WAYLAND" ]]; then
     echo "[vtest-ctl] Missing PVT_* nested environment variables" >&2
     exit 1
 fi
 
+if [[ "$COMPOSITOR" == "hyprland" && -z "$NESTED_HYPR" ]]; then
+    echo "[vtest-ctl] Missing PVT_NESTED_HYPR_SIG for hyprland stage" >&2
+    exit 1
+fi
+
 nested_hyprctl() {
+    [[ "$COMPOSITOR" == "hyprland" && -n "$NESTED_HYPR" ]] || return 0
     HYPRLAND_INSTANCE_SIGNATURE="$NESTED_HYPR" hyprctl "$@"
 }
 
@@ -23,8 +31,11 @@ CMD="${1:-}"
 shift || true
 
 case "$CMD" in
-    hypr-speed)
+    compositor-speed|hypr-speed)
         RATE="${1:-1.0}"
+        if [[ "$COMPOSITOR" != "hyprland" ]]; then
+            exit 0
+        fi
         python3 - "$RATE" "$NESTED_HYPR" <<'PY'
 import os, subprocess, sys
 rate = max(0.1, min(2.5, float(sys.argv[1])))
@@ -54,29 +65,55 @@ subprocess.run(["hyprctl", "eval", lua], env=env, check=False, stdout=subprocess
 PY
         ;;
 
-    hypr-dispatch)
+    wm-dispatch|hypr-dispatch)
         DISP="${1:-}"
         ARG="${2:-}"
-        case "$DISP" in
-            workspace)
-                nested_hyprctl dispatch "hl.dsp.focus({ workspace = ${ARG:-1} })" >/dev/null
-                ;;
-            togglefloating)
-                nested_hyprctl dispatch 'hl.dsp.window.float({ action = "toggle" })' >/dev/null
-                ;;
-            setfloating)
-                nested_hyprctl dispatch 'hl.dsp.window.float({ action = "float" })' >/dev/null
-                ;;
-            fullscreen)
-                nested_hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen" })' >/dev/null
-                ;;
-            centerwindow)
-                nested_hyprctl dispatch 'hl.dsp.window.center()' >/dev/null
-                ;;
-            *)
-                nested_hyprctl dispatch "$DISP" >/dev/null
-                ;;
-        esac
+        if [[ "$COMPOSITOR" == "hyprland" ]]; then
+            case "$DISP" in
+                workspace)
+                    nested_hyprctl dispatch "hl.dsp.focus({ workspace = ${ARG:-1} })" >/dev/null
+                    ;;
+                togglefloating)
+                    nested_hyprctl dispatch 'hl.dsp.window.float({ action = "toggle" })' >/dev/null
+                    ;;
+                setfloating)
+                    nested_hyprctl dispatch 'hl.dsp.window.float({ action = "float" })' >/dev/null
+                    ;;
+                fullscreen)
+                    nested_hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen" })' >/dev/null
+                    ;;
+                centerwindow)
+                    nested_hyprctl dispatch 'hl.dsp.window.center()' >/dev/null
+                    ;;
+                *)
+                    nested_hyprctl dispatch "$DISP" >/dev/null
+                    ;;
+            esac
+        elif [[ "$COMPOSITOR" == "mangowm" ]] && command -v mmsg >/dev/null 2>&1; then
+            case "$DISP" in
+                workspace)
+                    WAYLAND_DISPLAY="$NESTED_WAYLAND" mmsg -t "${ARG:-1}" >/dev/null 2>&1 || true
+                    ;;
+                fullscreen)
+                    WAYLAND_DISPLAY="$NESTED_WAYLAND" mmsg -d togglefullscreen >/dev/null 2>&1 || true
+                    ;;
+                togglefloating)
+                    WAYLAND_DISPLAY="$NESTED_WAYLAND" mmsg -d togglefloating >/dev/null 2>&1 || true
+                    ;;
+            esac
+            if [[ "$DISP" == "workspace" && -n "$SHELL_PID" ]]; then
+                qs ipc --pid "$SHELL_PID" call visualtest switchWorkspace "${ARG:-1}" >/dev/null 2>&1 || true
+            fi
+        else
+            case "$DISP" in
+                workspace)
+                    [[ -n "$SHELL_PID" ]] && qs ipc --pid "$SHELL_PID" call visualtest switchWorkspace "${ARG:-1}" >/dev/null
+                    ;;
+                fullscreen)
+                    [[ -n "$SHELL_PID" ]] && qs ipc --pid "$SHELL_PID" call visualtest toggleActiveFullscreen >/dev/null
+                    ;;
+            esac
+        fi
         ;;
 
     dummy-spawn)
@@ -84,10 +121,16 @@ PY
         WS="${2:-}"
         MODE="${3:-}"
         if [[ -n "$WS" ]]; then
-            nested_hyprctl dispatch "hl.dsp.focus({ workspace = ${WS} })" >/dev/null || true
+            if [[ "$COMPOSITOR" == "hyprland" ]]; then
+                nested_hyprctl dispatch "hl.dsp.focus({ workspace = ${WS} })" >/dev/null || true
+            else
+                "$0" wm-dispatch workspace "$WS" >/dev/null 2>&1 || true
+            fi
         fi
         (WAYLAND_DISPLAY="$NESTED_WAYLAND" \
-        HYPRLAND_INSTANCE_SIGNATURE="$NESTED_HYPR" \
+        HYPRLAND_INSTANCE_SIGNATURE="${NESTED_HYPR:-}" \
+        PAISHO_COMPOSITOR="$COMPOSITOR" \
+        XDG_CURRENT_DESKTOP="${NESTED_XDG_DESKTOP:-}" \
         HOME="$SANDBOX/home" \
         XDG_CONFIG_HOME="$SANDBOX/home/.config" \
         PVT_DUMMY_TITLE="$TITLE" \
@@ -96,16 +139,17 @@ PY
         DPID=$!
         echo "$DPID" >> "$SANDBOX/dummies.pids"
         sleep 0.35
-        if [[ "$MODE" == "floating" ]]; then
+        if [[ "$MODE" == "floating" && "$COMPOSITOR" == "hyprland" ]]; then
             nested_hyprctl dispatch 'hl.dsp.window.float({ action = "toggle" })' >/dev/null || true
         elif [[ "$MODE" == "fullscreen" ]]; then
-            nested_hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen" })' >/dev/null || true
+            "$0" wm-dispatch fullscreen 0 >/dev/null 2>&1 || true
         fi
         echo "$DPID"
         ;;
 
     dummy-move-edge)
         EDGE="${1:-top}"
+        [[ "$COMPOSITOR" == "hyprland" ]] || exit 0
         nested_hyprctl dispatch 'hl.dsp.window.float({ action = "float" })' >/dev/null 2>&1 || true
         if [[ "$EDGE" == "top" ]]; then
             nested_hyprctl dispatch 'hl.dsp.window.move({ x = 420, y = 4 })' >/dev/null 2>&1 || true
@@ -133,7 +177,9 @@ PY
         fi
         if [[ -z "$SPID" ]] || ! kill -0 "$SPID" 2>/dev/null; then
             (WAYLAND_DISPLAY="$NESTED_WAYLAND" \
-            HYPRLAND_INSTANCE_SIGNATURE="$NESTED_HYPR" \
+            HYPRLAND_INSTANCE_SIGNATURE="${NESTED_HYPR:-}" \
+            PAISHO_COMPOSITOR="$COMPOSITOR" \
+            XDG_CURRENT_DESKTOP="${NESTED_XDG_DESKTOP:-}" \
             HOME="$SANDBOX/home" \
             XDG_CONFIG_HOME="$SANDBOX/home/.config" \
             QS_NO_RELOAD_POPUP=1 \
@@ -177,7 +223,9 @@ PY
             done
         fi
         (WAYLAND_DISPLAY="$NESTED_WAYLAND" \
-        HYPRLAND_INSTANCE_SIGNATURE="$NESTED_HYPR" \
+        HYPRLAND_INSTANCE_SIGNATURE="${NESTED_HYPR:-}" \
+        PAISHO_COMPOSITOR="$COMPOSITOR" \
+        XDG_CURRENT_DESKTOP="${NESTED_XDG_DESKTOP:-}" \
         HOME="$SANDBOX/home" \
         XDG_CONFIG_HOME="$SANDBOX/home/.config" \
         XDG_DATA_HOME="$SANDBOX/home/.local/share" \

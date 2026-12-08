@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -353,14 +352,15 @@ Singleton {
     }
 
     function hasWindowTitle(substr) {
-        const needle = String(substr || "").toLowerCase();
-        if (needle === "" || !CompositorService.isHyprland || !Hyprland.toplevels || !Hyprland.toplevels.values) return false;
-        const tls = Hyprland.toplevels.values;
-        for (let i = 0; i < tls.length; ++i) {
-            const tl = tls[i];
-            if (tl && String(tl.title || "").toLowerCase().indexOf(needle) >= 0) return true;
-        }
-        return false;
+        return CompositorService.hasWindowTitle(substr);
+    }
+
+    function isFullscreenActive() {
+        return CompositorService.isFullscreenFor(null);
+    }
+
+    function activeWorkspaceWindowCount() {
+        return CompositorService.activeWorkspaceWindowCount();
     }
 
     readonly property string shellDir: Quickshell.shellDir

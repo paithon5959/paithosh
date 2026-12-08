@@ -156,19 +156,13 @@ Singleton {
     }
 
     function closeOpenWindows() {
-        Quickshell.execDetached([
-            "sh", "-c",
-            "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ] && command -v hyprctl >/dev/null; then "
-                + "batch=$(hyprctl clients 2>/dev/null | awk '/^Window / {printf \"dispatch closewindow address:0x%s;\", $2}'); "
-                + "if [ -n \"$batch\" ]; then hyprctl --batch \"$batch\" >/dev/null 2>&1; fi; "
-                + "fi"
-        ]);
+        CompositorService.closeAllWindows();
     }
 
     function runSessionCommand(action) {
         const key = String(action || "").toLowerCase();
         if (key === "logout") {
-            Quickshell.execDetached(["sh", "-c", "command -v hyprctl >/dev/null && hyprctl dispatch exit || loginctl terminate-user \"$USER\""]);
+            CompositorService.exitCompositor();
         } else if (key === "reboot" || key === "restart") {
             Quickshell.execDetached(["systemctl", "reboot"]);
         } else if (key === "shutdown" || key === "poweroff") {

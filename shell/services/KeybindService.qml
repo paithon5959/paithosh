@@ -287,7 +287,7 @@ Singleton {
         if (_reading) return;
         _reading = true;
         root.busy = true;
-        _runCmd(["python3", _scriptPath, "read", root.shellDir], (code, out) => {
+        _runCmd(["python3", _scriptPath, "read", root.shellDir, "--wm", CompositorService.compositorId], (code, out) => {
             _reading = false;
             root.busy = false;
             _loadedOnce = true;
@@ -310,8 +310,13 @@ Singleton {
         });
     }
 
-    function reloadHyprland() {
+    function reloadCompositor() {
         if (_reloading) return;
+        if (!CompositorService.isHyprland) {
+            CompositorService.reloadCompositor();
+            if (root.statusText === "") root.setTransientStatus(CompositorService.compositorLabel + " Reloaded ✓", true);
+            return;
+        }
         _reloading = true;
         _runCmd(["hyprctl", "reload"], (code, out, err) => {
             _reloading = false;
@@ -324,10 +329,14 @@ Singleton {
         });
     }
 
+    function reloadHyprland() {
+        reloadCompositor();
+    }
+
     function _dispatchWrite(payloadJson, statusMsg) {
         _writing = true;
         const pendingStatus = statusMsg || "Saved";
-        _runCmd(["python3", _scriptPath, "write", payloadJson, root.shellDir], (code, out, err) => {
+        _runCmd(["python3", _scriptPath, "write", payloadJson, root.shellDir, "--wm", CompositorService.compositorId], (code, out, err) => {
             _writing = false;
             if (root._queuedReset) {
                 root._queuedReset = false;
@@ -386,7 +395,7 @@ Singleton {
         }
         if (_resetting) return;
         _resetting = true;
-        _runCmd(["python3", _scriptPath, "reset", root.projectRoot], (code, out, err) => {
+        _runCmd(["python3", _scriptPath, "reset", root.projectRoot, "--wm", CompositorService.compositorId], (code, out, err) => {
             _resetting = false;
             if (code === 0 && out.trim() === "ok") {
                 root.refresh();

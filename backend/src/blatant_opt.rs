@@ -443,8 +443,11 @@ fn cmd_watch(args: &[String]) -> i32 {
 
     let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
     if sig.is_empty() {
-        let _ = fs::remove_file(pid_path());
-        return 1;
+        if env::var("WAYLAND_DISPLAY").unwrap_or_default().is_empty() {
+            let _ = fs::remove_file(pid_path());
+            return 1;
+        }
+        return cmd_watch_wlroots(&shell_dir, keep_services_cli, &term);
     }
     let hypr_dir = rt.join("hypr").join(sig);
     let sock1 = hypr_dir.join(".socket.sock");
@@ -636,6 +639,123 @@ fn cmd_status() -> i32 {
     0
 }
 
+fn wlroots_state_path() -> PathBuf {
+    runtime_dir().join("paithosh-toplevel-state.json")
+}
+
+pub fn parse_wlroots_trigger(raw: &str) -> bool {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    let active_app = val.get("activeAppId").and_then(|v| v.as_str()).unwrap_or("");
+    if is_paithosh_window(active_app, active_app) {
+        return false;
+    }
+    let any_fs = val.get("anyFullscreen").and_then(|v| v.as_bool()).unwrap_or(false);
+    if any_fs {
+        if let Some(arr) = val.get("fullscreenApps").and_then(|v| v.as_array()) {
+            let mut non_shell_fs = false;
+            for item in arr {
+                let app = item.as_str().unwrap_or("");
+                if !is_paithosh_window(app, app) {
+                    non_shell_fs = true;
+                    break;
+                }
+            }
+            if non_shell_fs {
+                return true;
+            }
+        } else {
+            return true;
+        }
+    }
+    let synthetic = json!({ "class": active_app, "fullscreen": 0, "mapped": true, "hidden": false });
+    is_trigger_client(&synthetic, None, None)
+}
+
+fn cmd_watch_wlroots(
+    shell_dir: &Path,
+    keep_services_cli: bool,
+    term: &std::sync::atomic::AtomicBool,
+) -> i32 {
+    let mut suspend_mode = SuspendMode::None;
+    let mut pending_activate_since: Option<Instant> = None;
+    let mut pending_restore_since: Option<Instant> = None;
+    let mut keep_services = read_settings_flags()
+        .map(|(_, ks)| ks)
+        .unwrap_or(keep_services_cli);
+    let mut last_settings_check = Instant::now();
+    let state_path = wlroots_state_path();
+
+    while !term.load(Ordering::Relaxed) {
+        let now = Instant::now();
+        if now.duration_since(last_settings_check) >= SETTINGS_CHECK_INTERVAL {
+            last_settings_check = now;
+            if let Some((enabled, ks)) = read_settings_flags() {
+                if !enabled {
+                    break;
+                }
+                keep_services = ks;
+            }
+        }
+
+        let trigger = fs::read_to_string(&state_path)
+            .map(|raw| parse_wlroots_trigger(&raw))
+            .unwrap_or(false);
+
+        if trigger {
+            pending_restore_since = None;
+            if suspend_mode == SuspendMode::None && (keep_services || supervisor_ready()) {
+                let since = *pending_activate_since.get_or_insert(now);
+                if now.duration_since(since) >= ACTIVATE_DEBOUNCE {
+                    pending_activate_since = None;
+                    if keep_services {
+                        if set_ui_suspended(shell_dir, true) {
+                            suspend_mode = SuspendMode::UiOnly;
+                        }
+                    } else {
+                        suspend_shell(shell_dir);
+                        suspend_mode = SuspendMode::Killed;
+                    }
+                }
+            }
+        } else {
+            pending_activate_since = None;
+            if suspend_mode != SuspendMode::None {
+                let since = *pending_restore_since.get_or_insert(now);
+                if now.duration_since(since) >= RESTORE_DEBOUNCE {
+                    pending_restore_since = None;
+                    match suspend_mode {
+                        SuspendMode::UiOnly => {
+                            let _ = set_ui_suspended(shell_dir, false);
+                        }
+                        SuspendMode::Killed => {
+                            restore_shell(shell_dir);
+                        }
+                        SuspendMode::None => {}
+                    }
+                    suspend_mode = SuspendMode::None;
+                }
+            }
+        }
+
+        thread::sleep(FALLBACK_POLL_INTERVAL);
+    }
+
+    match suspend_mode {
+        SuspendMode::UiOnly => {
+            let _ = set_ui_suspended(shell_dir, false);
+        }
+        SuspendMode::Killed => {
+            restore_shell(shell_dir);
+        }
+        SuspendMode::None => {}
+    }
+
+    let _ = fs::remove_file(pid_path());
+    0
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("Usage: paithosh blatant-opt <watch|stop|status> [OPTIONS]");
@@ -762,5 +882,17 @@ mod tests {
             None,
             None
         ));
+    }
+
+    #[test]
+    fn test_wlroots_state_trigger_and_shell_exclusion() {
+        let fs_game = r#"{"compositor":"labwc","activeAppId":"mpv","anyFullscreen":true,"fullscreenApps":["mpv"]}"#;
+        assert!(parse_wlroots_trigger(fs_game));
+
+        let fs_shell = r#"{"compositor":"labwc","activeAppId":"org.quickshell","anyFullscreen":true,"fullscreenApps":["org.quickshell"]}"#;
+        assert!(!parse_wlroots_trigger(fs_shell));
+
+        let idle_term = r#"{"compositor":"mangowm","activeAppId":"kitty","anyFullscreen":false,"fullscreenApps":[]}"#;
+        assert!(!parse_wlroots_trigger(idle_term));
     }
 }

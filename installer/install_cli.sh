@@ -40,7 +40,19 @@ prompt_read() {
 echo -e "${BOLD}${CYAN}=== Paithosh Installer (TTY CLI Mode) ===${RESET}"
 [[ "$DRY_RUN" == "true" ]] && echo -e "${YELLOW}[dry-run] Simulation mode active — no system changes will be made.${RESET}"
 
-AUDIT_JSON="$(audit_json)"
+echo "Select Window Manager / Compositor:"
+echo "  [1] Hyprland (Dynamic tiling • Full visual effects & motion) [default]"
+echo "  [2] Labwc (wlroots • Lightweight Openbox-style stacking)"
+echo "  [3] MangoWM (wlroots + SceneFX • Tag-based tiling)"
+prompt_read wm_ans "Choice [1-3, default 1]: "
+SELECTED_WM="hyprland"
+case "${wm_ans:-1}" in
+    2) SELECTED_WM="labwc" ;;
+    3) SELECTED_WM="mangowm" ;;
+esac
+echo ""
+
+AUDIT_JSON="$(audit_json --wm "$SELECTED_WM")"
 
 eval "$(python3 - "$AUDIT_JSON" <<'PY'
 import json, shlex, sys
@@ -80,11 +92,21 @@ print(f"MISSING_EXTRA={shlex.quote(split_unique({'wayland', 'system', 'optional'
 PY
 )"
 
-echo -e "Distro: ${BOLD}$DISTRO_PRETTY${RESET} (${DIM}$PKG_MGR${RESET})"
+echo -e "Distro: ${BOLD}$DISTRO_PRETTY${RESET} (${DIM}$PKG_MGR${RESET}) • WM: ${BOLD}$SELECTED_WM${RESET}"
 [[ "$COPR_NEEDED" == "true" ]] && echo -e "${CYAN}[i] Fedora COPR lionheartp/Hyprland will be enabled automatically if COPR packages are selected.${RESET}"
 [[ -n "$AUR_WARNING" ]] && echo -e "${YELLOW}[!] $AUR_WARNING${RESET}"
 [[ -n "$UNSUPPORTED_NOTE" ]] && echo -e "${YELLOW}[!] $UNSUPPORTED_NOTE${RESET}"
 echo ""
+
+BUILD_MANGO_SOURCE="false"
+if [[ "$SELECTED_WM" == "mangowm" ]] && ! command -v mango >/dev/null 2>&1; then
+    if [[ "$PKG_MGR" == "dnf" || "$PKG_MGR" == "dnf5" || "$PKG_MGR" == "apt" ]]; then
+        echo -e "${YELLOW}[!] MangoWM is not packaged in official ${PKG_MGR} repos.${RESET}"
+        prompt_read m_ans "Clone and build MangoWM from source (meson/ninja)? [y/N]: "
+        [[ "${m_ans,,}" == "y" ]] && BUILD_MANGO_SOURCE="true"
+        echo ""
+    fi
+fi
 
 # 1. Update stream
 echo "Shell Update Stream:"
@@ -95,27 +117,33 @@ UPDATE_STREAM="main"
 [[ "${u_ans:-1}" == "2" ]] && UPDATE_STREAM="release"
 echo ""
 
-# 2. Hyprland config check, backup & default Lua config sync
+# 2. Compositor config check, backup & default config sync
 BACKUP_HYPR="false"
 SYNC_HYPR="true"
-if [[ "$HYPR_EXISTS" == "true" ]]; then
-    echo -e "${YELLOW}${BOLD}[!] Existing ~/.config/hypr detected ($HYPR_FILES files, format: $HYPR_KIND${HYPR_MANAGED:+, managed: $HYPR_MANAGED}).${RESET}"
-    echo -e "${DIM}    Paithosh can back up your existing ~/.config/hypr and replace it with Paithosh's modular Lua config.${RESET}"
-    prompt_read s_ans "Replace ~/.config/hypr with Paithosh default Hyprland Lua config? [Y/n]: "
-    [[ "${s_ans,,}" == "n" ]] && SYNC_HYPR="false"
-    if [[ "$SYNC_HYPR" == "true" ]]; then
-        prompt_read b_ans "Backup ~/.config/hypr before replacing? [Y/n]: "
+if [[ "$SELECTED_WM" == "hyprland" ]]; then
+    if [[ "$HYPR_EXISTS" == "true" ]]; then
+        echo -e "${YELLOW}${BOLD}[!] Existing ~/.config/hypr detected ($HYPR_FILES files, format: $HYPR_KIND${HYPR_MANAGED:+, managed: $HYPR_MANAGED}).${RESET}"
+        echo -e "${DIM}    Paithosh can back up your existing ~/.config/hypr and replace it with Paithosh's modular Lua config.${RESET}"
+        prompt_read s_ans "Replace ~/.config/hypr with Paithosh default Hyprland Lua config? [Y/n]: "
+        [[ "${s_ans,,}" == "n" ]] && SYNC_HYPR="false"
+        if [[ "$SYNC_HYPR" == "true" ]]; then
+            prompt_read b_ans "Backup ~/.config/hypr before replacing? [Y/n]: "
+        else
+            prompt_read b_ans "Backup ~/.config/hypr before updating autostart? [Y/n]: "
+        fi
+        [[ "${b_ans,,}" != "n" ]] && BACKUP_HYPR="true"
     else
-        prompt_read b_ans "Backup ~/.config/hypr before updating autostart? [Y/n]: "
+        prompt_read s_ans "Install Paithosh default Hyprland Lua config to ~/.config/hypr? [Y/n]: "
+        [[ "${s_ans,,}" == "n" ]] && SYNC_HYPR="false"
     fi
-    [[ "${b_ans,,}" != "n" ]] && BACKUP_HYPR="true"
+    if [[ "$SYNC_HYPR" == "true" && "$HYPR_LUA_SUPPORTED" == "false" ]]; then
+        echo -e "${YELLOW}[!] Installed Hyprland binary does not appear to link liblua — Hyprland 0.57+ is required for Lua config.${RESET}"
+    fi
 else
-    prompt_read s_ans "Install Paithosh default Hyprland Lua config to ~/.config/hypr? [Y/n]: "
+    prompt_read s_ans "Install Paithosh default ${SELECTED_WM} configuration? [Y/n]: "
     [[ "${s_ans,,}" == "n" ]] && SYNC_HYPR="false"
-fi
-
-if [[ "$SYNC_HYPR" == "true" && "$HYPR_LUA_SUPPORTED" == "false" ]]; then
-    echo -e "${YELLOW}[!] Installed Hyprland binary does not appear to link liblua — Hyprland 0.57+ is required for Lua config.${RESET}"
+    prompt_read b_ans "Backup existing ~/.config/${SELECTED_WM/mangowm/mango} if present? [Y/n]: "
+    [[ "${b_ans,,}" != "n" ]] && BACKUP_HYPR="true"
 fi
 echo ""
 
@@ -210,6 +238,8 @@ if [[ "${go_ans,,}" == "n" ]]; then
 fi
 
 APPLY_ARGS=(
+    --wm "$SELECTED_WM"
+    --build-mango-source "$BUILD_MANGO_SOURCE"
     --backup-hypr "$BACKUP_HYPR"
     --sync-hypr "$SYNC_HYPR"
     --packages "$SELECTED_PKGS"

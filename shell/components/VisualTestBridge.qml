@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import ".."
 import "../services"
 
@@ -269,6 +270,33 @@ Scope {
 
         function showWorkspace(id: int): void {
             bridge.shellState.showWorkspace(id);
+        }
+
+        function switchWorkspace(id: int): void {
+            CompositorService.switchWorkspace(id);
+            bridge.shellState.showWorkspace(id);
+        }
+
+        function toggleActiveFullscreen(): void {
+            let tl = ToplevelManager.activeToplevel;
+            if (!tl && ToplevelManager.toplevels && ToplevelManager.toplevels.values && ToplevelManager.toplevels.values.length > 0) {
+                tl = ToplevelManager.toplevels.values[0];
+            }
+            if (tl && typeof tl.fullscreen === "boolean") {
+                tl.fullscreen = !tl.fullscreen;
+            }
+        }
+
+        function getCompositorState(): string {
+            return JSON.stringify({
+                compositorId: CompositorService.compositorId,
+                compositorLabel: CompositorService.compositorLabel,
+                isHyprland: CompositorService.isHyprland,
+                isWlroots: CompositorService.isWlroots,
+                caps: CompositorService.caps,
+                activeWorkspaceId: CompositorService.workspaceIdFor(CompositorService.focusedScreen()),
+                windowCount: CompositorService.toplevelsList().length
+            });
         }
 
         function triggerCharger(): void {

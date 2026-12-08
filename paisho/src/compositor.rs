@@ -1,63 +1,16 @@
 use std::collections::HashSet;
-use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::env::{Paths, find_blackspace_compositor, find_in_path};
+use crate::env::{Paths, find_blackspace_compositor};
+use crate::wm::WmKind;
 
 const MAX_LOG_BYTES: usize = 16 * 1024;
-const F_SETFD: i32 = 2;
-
-unsafe extern "C" {
-    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-}
-
-fn spawn_hyprland_with_watchdog(
-    bin: &Path,
-    extra_args: &[&std::ffi::OsStr],
-    envs: &[(&str, &std::ffi::OsStr)],
-) -> io::Result<Child> {
-    let (mut read_end, write_end) = io::pipe()?;
-    let write_fd = write_end.as_raw_fd();
-
-    let mut cmd = Command::new(bin);
-    cmd.arg("--watchdog-fd")
-        .arg(write_fd.to_string())
-        .args(extra_args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for (k, v) in envs {
-        cmd.env(k, v);
-    }
-    // Clear FD_CLOEXEC only on the dedicated watchdog pipe write fd in the child.
-    unsafe {
-        cmd.pre_exec(move || {
-            if fcntl(write_fd, F_SETFD, 0) == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-
-    let child = cmd.spawn()?;
-    drop(write_end);
-    thread::spawn(move || {
-        let mut sink = [0u8; 256];
-        while let Ok(n) = read_end.read(&mut sink) {
-            if n == 0 {
-                break;
-            }
-        }
-    });
-    Ok(child)
-}
 
 #[derive(Clone, Default)]
 pub struct LogBuffer {
@@ -141,6 +94,7 @@ pub fn pipe_and_drain(child: &mut Child, log_file_path: Option<&Path>) -> LogBuf
 
 pub struct RunningCompositor {
     pub name: String,
+    pub wm_kind: Option<WmKind>,
     pub child: Child,
     pub wayland_display: String,
     pub hypr_sig: Option<String>,
@@ -200,8 +154,9 @@ pub fn diff_new_hypr_sig(before: &HashSet<String>, runtime_dir: &Path) -> Option
     candidates.into_iter().next()
 }
 
-fn wait_for_compositor_socket(
+pub(crate) fn wait_for_compositor_socket(
     name: &str,
+    wm_kind: Option<WmKind>,
     mut child: Child,
     logs: LogBuffer,
     runtime_dir: &Path,
@@ -238,6 +193,7 @@ fn wait_for_compositor_socket(
             let hypr_sig = before_sigs.and_then(|s| diff_new_hypr_sig(s, runtime_dir));
             return Ok(RunningCompositor {
                 name: name.to_string(),
+                wm_kind,
                 child,
                 wayland_display: socket,
                 hypr_sig,
@@ -255,35 +211,6 @@ fn wait_for_compositor_socket(
         "{name} timed out waiting for Wayland socket\n{}",
         log_tail.trim()
     ))
-}
-
-pub fn start_normal_hyprland(paths: &Paths) -> Result<RunningCompositor, String> {
-    let bin = find_in_path("Hyprland").ok_or_else(|| "Hyprland binary not found".to_string())?;
-    let before_sockets = snapshot_wayland_sockets(&paths.runtime_dir);
-    let before_sigs = snapshot_hypr_sigs(&paths.runtime_dir);
-    let log_file = paths.cache_dir.join("hyprland.log");
-
-    let mut child = spawn_hyprland_with_watchdog(
-        &bin,
-        &[],
-        &[
-            ("PAISHO_MANAGED", std::ffi::OsStr::new("1")),
-            ("PAISHO_REPO_ROOT", paths.repo_root.as_os_str()),
-        ],
-    )
-    .map_err(|e| format!("Failed to spawn Hyprland: {e}"))?;
-
-    let logs = pipe_and_drain(&mut child, Some(&log_file));
-    wait_for_compositor_socket(
-        "Hyprland",
-        child,
-        logs,
-        &paths.runtime_dir,
-        &before_sockets,
-        Some(&before_sigs),
-        None,
-        Duration::from_secs(8),
-    )
 }
 
 pub fn parse_ready_socket(log: &str) -> Option<String> {
@@ -337,6 +264,7 @@ pub fn start_compositor_bin(
         {
             return Ok(RunningCompositor {
                 name: "paisho-compositor (Smithay)".to_string(),
+                wm_kind: None,
                 child,
                 wayland_display: ready_sock,
                 hypr_sig: None,
@@ -366,57 +294,11 @@ pub fn start_builtin_blackspace_compositor(
     start_compositor_bin(&comp_bin, paths, force_winit)
 }
 
-pub fn collect_hyprland_crash_log(paths: &Paths, hypr_sig: Option<&str>) -> String {
-    let mut parts = Vec::new();
-
-    if let Some(sig) = hypr_sig {
-        let sig_log = paths.runtime_dir.join("hypr").join(sig).join("hyprland.log");
-        if let Ok(content) = fs::read_to_string(&sig_log) {
-            let tail: Vec<&str> = content.lines().rev().take(40).collect();
-            if !tail.is_empty() {
-                let mut ordered = tail;
-                ordered.reverse();
-                parts.push(format!("=== hyprland.log ===\n{}", ordered.join("\n")));
-            }
-        }
-    }
-
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        let crash_dir = home.join(".cache/hyprland");
-        if let Ok(entries) = fs::read_dir(&crash_dir) {
-            let mut reports: Vec<(std::time::SystemTime, PathBuf)> = entries
-                .flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    if !name.starts_with("hyprlandCrashReport") {
-                        return None;
-                    }
-                    let mtime = e.metadata().ok()?.modified().ok()?;
-                    Some((mtime, e.path()))
-                })
-                .collect();
-            reports.sort_by_key(|(t, _)| *t);
-            if let Some((_, newest)) = reports.last()
-                && let Ok(content) = fs::read_to_string(newest)
-            {
-                let lines: Vec<&str> = content.lines().take(50).collect();
-                if !lines.is_empty() {
-                    parts.push(format!(
-                        "=== {} ===\n{}",
-                        newest.display(),
-                        lines.join("\n")
-                    ));
-                }
-            }
-        }
-    }
-
-    parts.join("\n\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
+    use std::path::PathBuf;
     use std::time::UNIX_EPOCH;
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -463,24 +345,6 @@ mod tests {
         let snap = buf.snapshot();
         assert!(snap.len() <= MAX_LOG_BYTES);
         assert!(snap.ends_with("TAIL_MARKER"));
-    }
-
-    #[test]
-    fn test_watchdog_pipe_fd_is_dedicated_and_writable() {
-        let dir = temp_dir("watchdog");
-        let script = dir.join("fake-hypr.sh");
-        fs::write(
-            &script,
-            "#!/usr/bin/env bash\nset -euo pipefail\n[[ \"$1\" == \"--watchdog-fd\" ]]\nfd=\"$2\"\n(( fd > 2 ))\nprintf 'vax' >&\"$fd\"\n",
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-
-        let mut child = spawn_hyprland_with_watchdog(&script, &[], &[]).unwrap();
-        let status = child.wait().unwrap();
-        assert!(status.success(), "child failed to write to dedicated watchdog fd");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

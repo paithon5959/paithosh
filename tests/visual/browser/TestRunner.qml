@@ -7,6 +7,7 @@ Scope {
 
     property string shellPid: Quickshell.env("PVT_SHELL_PID") || ""
     property string repoRoot: Quickshell.env("PVT_REPO_ROOT") || ""
+    property string compositor: Quickshell.env("PVT_COMPOSITOR") || "hyprland"
     property string ctlScript: repoRoot + "/tests/visual/vtest-ctl.sh"
 
     property real rate: 1.0
@@ -78,7 +79,7 @@ Scope {
             rateShellProc.running = false;
             rateShellProc.running = true;
         }
-        rateHyprProc.command = ["bash", ctlScript, "hypr-speed", String(rate)];
+        rateHyprProc.command = ["bash", ctlScript, "compositor-speed", String(rate)];
         rateHyprProc.running = false;
         rateHyprProc.running = true;
     }
@@ -236,8 +237,8 @@ Scope {
         if (tgt === "ctl") {
             return ["bash", ctlScript, fn].concat(args);
         }
-        if (tgt === "hypr") {
-            return ["bash", ctlScript, "hypr-dispatch", fn].concat(args);
+        if (tgt === "wm" || tgt === "hypr") {
+            return ["bash", ctlScript, "wm-dispatch", fn].concat(args);
         }
         if (tgt === "sandbox") {
             return ["bash", ctlScript, "sandbox-call", fn].concat(args);

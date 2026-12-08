@@ -1,0 +1,16 @@
+# Paithosh OLED Monochrome Theme for Labwc
+border.width: 1
+padding.width: 6
+padding.height: 4
+
+window.active.title.bg: flat solid
+window.active.title.bg.color: #0a0a0c
+window.active.label.text.color: #f4f4f6
+window.active.border.color: #ffffff
+window.active.button.unpressed.image.color: #a1a1aa
+
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #0a0a0c
+window.inactive.label.text.color: #71717a
+window.inactive.border.color: #27272a
+window.inactive.button.unpressed.image.color: #52525b

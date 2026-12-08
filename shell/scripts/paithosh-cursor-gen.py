@@ -772,7 +772,25 @@ def _apply_live_cursor(theme_id: str, size: int) -> None:
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)], capture_output=True, check=False)
 
 
-def _sync_persistent_toolkits(theme_id: str, size: int, sync_env: bool = True) -> None:
+def _sync_wlroots_cursor_env(wm: str, theme_id: str, size: int) -> None:
+    cfg_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    if wm == "labwc":
+        env_path = os.path.join(cfg_home, "labwc", "environment")
+        if os.path.isdir(os.path.dirname(env_path)):
+            lines = open(env_path, encoding="utf-8", errors="ignore").read().splitlines() if os.path.isfile(env_path) else []
+            out = [ln for ln in lines if not ln.startswith("XCURSOR_THEME=") and not ln.startswith("XCURSOR_SIZE=")]
+            out.extend([f"XCURSOR_THEME={theme_id}", f"XCURSOR_SIZE={size}"])
+            atomic_write_text(env_path, "\n".join(out) + "\n")
+    elif wm == "mangowm":
+        pconf = os.path.join(cfg_home, "mango", "paithosh.conf")
+        if os.path.isdir(os.path.dirname(pconf)):
+            lines = open(pconf, encoding="utf-8", errors="ignore").read().splitlines() if os.path.isfile(pconf) else []
+            out = [ln for ln in lines if not ln.startswith("cursor_theme=") and not ln.startswith("cursor_size=")]
+            out.extend([f"cursor_theme={theme_id}", f"cursor_size={size}"])
+            atomic_write_text(pconf, "\n".join(out) + "\n")
+
+
+def _sync_persistent_toolkits(theme_id: str, size: int, sync_env: bool = True, wm: str = "hyprland") -> None:
     default_txt = f"[Icon Theme]\nInherits={theme_id}\n"
     atomic_write_text(os.path.expanduser("~/.icons/default/index.theme"), default_txt)
     atomic_write_text(os.path.expanduser("~/.local/share/icons/default/index.theme"), default_txt)
@@ -792,7 +810,10 @@ def _sync_persistent_toolkits(theme_id: str, size: int, sync_env: bool = True) -
     for qt_cfg in ("~/.config/qt5ct/qt5ct.conf", "~/.config/qt6ct/qt6ct.conf"):
         update_ini_section(os.path.expanduser(qt_cfg), "Appearance", {"cursor_theme": theme_id}, create_if_missing=False)
 
-    _sync_hypr_lua_files(theme_id, size)
+    if wm == "hyprland":
+        _sync_hypr_lua_files(theme_id, size)
+    else:
+        _sync_wlroots_cursor_env(wm, theme_id, size)
 
     if sync_env:
         env_pairs = [
@@ -899,10 +920,18 @@ def cmd_apply(args: argparse.Namespace) -> int:
         outline = contrasting_outline(fill)
         active_id = build_theme(style, fill, outline, size)
 
+    wm = (getattr(args, "wm", "auto") or "auto").strip().lower()
+    if wm == "auto":
+        wm = "hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else (os.environ.get("PAISHO_COMPOSITOR") or "hyprland").strip().lower()
+
     preview_dir, preview_tag = write_preview_svgs(style, fill, outline)
-    _sync_persistent_toolkits(active_id, size, sync_env=not args.no_live)
+    _sync_persistent_toolkits(active_id, size, sync_env=not args.no_live, wm=wm)
     if not args.no_live:
         _apply_live_cursor(active_id, size)
+        if wm == "labwc" and shutil.which("labwc"):
+            subprocess.run(["labwc", "--reconfigure"], capture_output=True, check=False)
+        elif wm == "mangowm" and shutil.which("mmsg"):
+            subprocess.run(["mmsg", "-d", "reload_config"], capture_output=True, check=False)
     _prune_old_themes([active_id, light_id, dark_id])
 
     hx, hy = hotspot_for("default", style)
@@ -1296,6 +1325,7 @@ def main() -> int:
     p_apply.add_argument("--color-mode", default="auto")
     p_apply.add_argument("--fill", default="#ffffff")
     p_apply.add_argument("--initial-tone", default="light")
+    p_apply.add_argument("--wm", default="auto")
     p_apply.add_argument("--no-live", action="store_true")
 
     p_prev = sub.add_parser("preview-svgs", help="Export preview SVGs for Settings showcase cards")

@@ -117,7 +117,7 @@ ColumnLayout {
             "Runtime: " + root.qsVersion + " • " + root.qtVersion,
             "OS: " + TelemetryService.osName + " (" + TelemetryService.arch + ")",
             "Kernel: " + TelemetryService.kernel,
-            "Compositor: " + TelemetryService.hyprVersion + (CompositorService.isHyprland ? " [Hyprland]" : " [KDE Preview]"),
+            "Compositor: " + CompositorService.compositorVersion + " [" + CompositorService.compositorLabel + "]",
             "Host: " + TelemetryService.hostname + " • Shell: " + TelemetryService.shellName,
             "CPU: " + TelemetryService.cpuModel + (TelemetryService.cpuCores ? " (" + TelemetryService.cpuCores + ")" : ""),
             "GPU: " + TelemetryService.gpuName,
@@ -199,7 +199,11 @@ ColumnLayout {
             "SET_OK=0; [ -f \"$1/settings.json\" ] && SET_OK=1; " +
             "QSB_SIZE=0; [ -f \"$2/shell/assets/shaders/gooey.frag.qsb\" ] && QSB_SIZE=$(wc -c < \"$2/shell/assets/shaders/gooey.frag.qsb\" 2>/dev/null || echo 0); " +
             "MISSING=''; " +
-            "for cmd in hyprctl hyprcursor-util wl-copy nmcli pw-play grim slurp cliphist wf-recorder python3 unzip xdg-open; do command -v \"$cmd\" >/dev/null 2>&1 || MISSING=\"$MISSING $cmd\"; done; " +
+            "COMP_CMDS='wl-copy nmcli pw-play grim slurp cliphist wf-recorder python3 unzip xdg-open'; " +
+            "if [ \"$3\" = 'hyprland' ]; then COMP_CMDS=\"hyprctl hyprcursor-util $COMP_CMDS\"; " +
+            "elif [ \"$3\" = 'labwc' ]; then COMP_CMDS=\"labwc wlr-randr $COMP_CMDS\"; " +
+            "elif [ \"$3\" = 'mangowm' ]; then COMP_CMDS=\"mango mmsg wlr-randr $COMP_CMDS\"; fi; " +
+            "for cmd in $COMP_CMDS; do command -v \"$cmd\" >/dev/null 2>&1 || MISSING=\"$MISSING $cmd\"; done; " +
             "if ! command -v wpctl >/dev/null 2>&1 && ! command -v pactl >/dev/null 2>&1; then MISSING=\"$MISSING wpctl/pactl\"; fi; " +
             "DISK_LINE=$(df -hP / 2>/dev/null | tail -n1); " +
             "DISK_PCT=$(printf '%s' \"$DISK_LINE\" | awk '{print $5}' | tr -d '%'); " +
@@ -228,7 +232,7 @@ ColumnLayout {
             "NOW=$(date '+%H:%M:%S'); " +
             "printf 'CFG=%s\\nSET=%s\\nQSB=%s\\nMISSING=%s\\nDISK_PCT=%s\\nDISK_AVAIL=%s\\nDISK_TOTAL=%s\\nBAT_CAP=%s\\nBAT_STAT=%s\\nBAT_HLTH=%s\\nTEMP_C=%s\\nTEMP_SRC=%s\\nNOW=%s\\n' " +
             "\"$CFG_OK\" \"$SET_OK\" \"$QSB_SIZE\" \"${MISSING# }\" \"${DISK_PCT:-0}\" \"${DISK_AVAIL:-?}\" \"${DISK_TOTAL:-?}\" \"$BAT_CAP\" \"$BAT_STAT\" \"$BAT_HLTH\" \"$TEMP_C\" \"$TEMP_SRC\" \"$NOW\"",
-            "sh", root.configDir, root.projectRoot
+            "sh", root.configDir, root.projectRoot, CompositorService.compositorId
         ]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -283,18 +287,18 @@ ColumnLayout {
                         id: "compositor",
                         icon: "layers",
                         title: "Compositor IPC",
-                        detail: isHypr
-                            ? ("Connected • " + TelemetryService.hyprVersion)
-                            : ("KDE Preview Fallback (" + (root.sessionDesktop || "Wayland") + ")"),
-                        status: isHypr ? "ok" : "warn"
+                        detail: (isHypr || CompositorService.isWlroots)
+                            ? ("Connected • " + CompositorService.compositorVersion)
+                            : ("Preview Fallback (" + (root.sessionDesktop || "Wayland") + ")"),
+                        status: (isHypr || CompositorService.isWlroots) ? "ok" : "warn"
                     },
                     {
                         id: "session",
                         icon: "shield",
                         title: "Session Supervisor",
                         detail: root.paishoManaged
-                            ? "Supervised by paisho"
-                            : "Direct Hyprland session • Use Paithosh session in SDDM for Blackspace recovery",
+                            ? ("Supervised by paisho (" + CompositorService.compositorLabel + ")")
+                            : ("Direct " + CompositorService.compositorLabel + " session • Use Paithosh session in SDDM for Blackspace recovery"),
                         status: "ok"
                     },
                     root._backendHealthEntry(),
@@ -724,7 +728,7 @@ ColumnLayout {
         AboutRow {
             iconName: "settings"
             title: "Compositor"
-            subtitle: TelemetryService.hyprVersion + (CompositorService.isHyprland ? "" : " • KDE Preview")
+            subtitle: CompositorService.compositorVersion + ((CompositorService.isHyprland || CompositorService.isWlroots) ? "" : " • Preview")
         }
         AboutRow {
             iconName: "keyboard"

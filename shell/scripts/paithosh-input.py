@@ -1834,10 +1834,12 @@ def main() -> int:
 
     p_rh = sub.add_parser("read-hypr-input")
     p_rh.add_argument("--config", default="")
+    p_rh.add_argument("--wm", default="hyprland")
 
     p_wh = sub.add_parser("write-hypr-input")
     p_wh.add_argument("payload")
     p_wh.add_argument("--config", default="")
+    p_wh.add_argument("--wm", default="hyprland")
 
     sub.add_parser("otd-status")
     sub.add_parser("otd-detect")
@@ -1883,6 +1885,17 @@ def main() -> int:
 
     args = parser.parse_args()
     try:
+        if args.cmd in ("read-hypr-input", "write-hypr-input"):
+            wm = (getattr(args, "wm", "hyprland") or "hyprland").strip().lower()
+            if wm in ("labwc", "mangowm"):
+                adapter_name = "labwc_adapter.py" if wm == "labwc" else "mango_adapter.py"
+                adapter_path = Path(__file__).resolve().parent / "wm" / adapter_name
+                sub_cmd = "read-input" if args.cmd == "read-hypr-input" else "write-input"
+                cmd_args = [sys.executable, str(adapter_path), sub_cmd]
+                if args.cmd == "write-hypr-input":
+                    cmd_args.append(args.payload)
+                proc = subprocess.run(cmd_args, check=False)
+                return proc.returncode
         if args.cmd == "xkb-layouts":
             out = get_xkb_layouts()
         elif args.cmd == "xkb-keymap":

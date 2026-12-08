@@ -338,7 +338,18 @@ main() {
         fallback_build_native "$dir"
     fi
 
-    if [[ -f "${dir}/installer/lib/sync-hypr.sh" ]]; then
+    local active_wm="hyprland"
+    local session_json="${XDG_CONFIG_HOME:-$HOME/.config}/paithosh/session.json"
+    if [[ -f "$session_json" ]]; then
+        active_wm="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compositor","hyprland"))' "$session_json" 2>/dev/null || echo hyprland)"
+        active_wm="${active_wm,,}"
+    fi
+    if [[ "$active_wm" == "labwc" || "$active_wm" == "mangowm" ]]; then
+        if [[ -f "${dir}/installer/lib/wm/${active_wm}.sh" ]]; then
+            printf 'STAGE|86|Syncing %s config...\n' "$active_wm"
+            bash "${dir}/installer/lib/wm/${active_wm}.sh" sync update --repo-root "$dir" || echo "HYPR_SYNC_WARN=1"
+        fi
+    elif [[ -f "${dir}/installer/lib/sync-hypr.sh" ]]; then
         printf 'STAGE|86|Syncing Hyprland config...\n'
         bash "${dir}/installer/lib/sync-hypr.sh" --repo-root "$dir" --mode update || echo "HYPR_SYNC_WARN=1"
     fi

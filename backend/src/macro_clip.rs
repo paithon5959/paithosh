@@ -431,7 +431,16 @@ fn arm_from_cliphist_ids(session_dir: &Path, ids: &[String]) -> usize {
     count
 }
 
+fn is_hyprland() -> bool {
+    !std::env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .unwrap_or_default()
+        .is_empty()
+}
+
 fn arm_bind(shell_dir: &str) {
+    if !is_hyprland() {
+        return;
+    }
     let ipc = format!("qs -p {} ipc call paithosh pasteMacroClipboard", shlex_quote(shell_dir));
     let lua_escaped = ipc.replace('\\', "\\\\").replace('"', "\\\"");
     let script = format!("hl.bind(\"CTRL + V\", hl.dsp.exec_cmd(\"{lua_escaped}\"))");
@@ -439,7 +448,26 @@ fn arm_bind(shell_dir: &str) {
 }
 
 fn unarm_bind() {
+    if !is_hyprland() {
+        return;
+    }
     let _ = run_cmd(&["hyprctl", "eval", "hl.unbind(\"CTRL + V\")"], None, false);
+}
+
+fn inject_ctrl_v() {
+    if is_hyprland() {
+        let _ = run_cmd(
+            &[
+                "hyprctl",
+                "eval",
+                "hl.dispatch(hl.dsp.send_shortcut({ mods = \"CTRL\", key = \"V\" }))",
+            ],
+            None,
+            false,
+        );
+        return;
+    }
+    let _ = run_cmd(&["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"], None, false);
 }
 
 fn paste_session(session_dir: &Path) -> usize {
@@ -459,15 +487,7 @@ fn paste_session(session_dir: &Path) -> usize {
         };
         let _ = run_cmd(&["wl-copy", "--type", mime], Some(&payload), true);
         thread::sleep(Duration::from_millis(50));
-        let _ = run_cmd(
-            &[
-                "hyprctl",
-                "eval",
-                "hl.dispatch(hl.dsp.send_shortcut({ mods = \"CTRL\", key = \"V\" }))",
-            ],
-            None,
-            false,
-        );
+        inject_ctrl_v();
         pasted += 1;
         if idx + 1 < total {
             let is_media = mime.starts_with("image/") || mime == "text/uri-list";

@@ -33,6 +33,8 @@ FloatingWindow {
     property var expandedSuites: ({})
     property var inlineToggleState: ({})
     property var inlineSliderValues: ({})
+    property bool showAllPlatformSuites: false
+    readonly property string compositorLabel: runner.compositor === "labwc" ? "Labwc" : (runner.compositor === "mangowm" ? "MangoWM" : "Hyprland")
 
     // Live QML Log Drawer State
     property bool logDrawerOpen: false
@@ -53,6 +55,8 @@ FloatingWindow {
         const out = [];
         for (let i = 0; i < Catalog.SUITES.length; ++i) {
             const suite = Catalog.SUITES[i];
+            const matchesPlatform = Catalog.matchesCompositor(suite, runner.compositor);
+            if (!root.showAllPlatformSuites && !matchesPlatform) continue;
             const matchedScenes = [];
             for (let j = 0; j < suite.scenes.length; ++j) {
                 const sc = suite.scenes[j];
@@ -76,7 +80,11 @@ FloatingWindow {
                 if (hit) matchedScenes.push(sc);
             }
             if (matchedScenes.length > 0) {
-                out.push({ id: suite.id, title: suite.title, scenes: matchedScenes });
+                let tag = "";
+                if (!matchesPlatform && suite.compositors && suite.compositors.length > 0) {
+                    tag = (String(suite.compositors[0]) === "hyprland") ? "Hypr" : "wlr";
+                }
+                out.push({ id: suite.id, title: suite.title, scenes: matchedScenes, matchesPlatform: matchesPlatform, platformTag: tag });
             }
         }
         return out;
@@ -280,6 +288,15 @@ FloatingWindow {
                             fixedHeight: 28
                             radius: 8
                             onClicked: root.logDrawerOpen = !root.logDrawerOpen
+                        }
+                        PillButton {
+                            text: root.showAllPlatformSuites ? (root.compositorLabel + " · All") : root.compositorLabel
+                            iconName: "layers"
+                            active: root.showAllPlatformSuites
+                            subtle: !root.showAllPlatformSuites
+                            fixedHeight: 28
+                            radius: 8
+                            onClicked: root.showAllPlatformSuites = !root.showAllPlatformSuites
                         }
                     }
 
@@ -617,12 +634,30 @@ FloatingWindow {
                                                 Text {
                                                     text: suiteDelegate.modelData.title
                                                     color: Theme.text
+                                                    opacity: suiteDelegate.modelData.matchesPlatform === false ? 0.56 : 1.0
                                                     font.family: Theme.fontSans
                                                     font.pixelSize: 12
                                                     font.weight: Font.DemiBold
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
                                                     elide: Text.ElideRight
+                                                }
+                                                Rectangle {
+                                                    visible: (suiteDelegate.modelData.platformTag || "") !== ""
+                                                    height: 16
+                                                    implicitWidth: platTagTxt.implicitWidth + 8
+                                                    radius: 5
+                                                    color: Theme.cardBg
+                                                    border.width: 1
+                                                    border.color: Theme.borderSubtle
+                                                    Text {
+                                                        id: platTagTxt
+                                                        anchors.centerIn: parent
+                                                        text: suiteDelegate.modelData.platformTag || ""
+                                                        color: Theme.textMuted
+                                                        font.family: Theme.fontMono
+                                                        font.pixelSize: 9
+                                                    }
                                                 }
                                                 Text {
                                                     text: String(suiteDelegate.modelData.scenes.length)

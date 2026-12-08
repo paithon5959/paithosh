@@ -137,7 +137,61 @@ fn recv_packet(sock: &mut UnixStream) -> io::Result<(u32, Value)> {
     Ok((opcode, val))
 }
 
+fn compositor_display_name() -> &'static str {
+    if !env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .unwrap_or_default()
+        .is_empty()
+    {
+        return "Hyprland";
+    }
+    let forced = env::var("PAISHO_COMPOSITOR")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if forced == "labwc" {
+        return "Labwc";
+    }
+    if forced == "mangowm" {
+        return "MangoWM";
+    }
+    let desk = env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if desk.contains("mango") {
+        return "MangoWM";
+    }
+    if desk.contains("labwc") {
+        return "Labwc";
+    }
+    "Wayland"
+}
+
 fn get_active_window() -> String {
+    if env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .unwrap_or_default()
+        .is_empty()
+    {
+        let path = crate::util::runtime_dir().join("paithosh-toplevel-state.json");
+        let Ok(raw) = fs::read_to_string(path) else {
+            return String::new();
+        };
+        let Ok(data) = serde_json::from_str::<Value>(raw.trim()) else {
+            return String::new();
+        };
+        let cls = data
+            .get("activeAppId")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !cls.is_empty() {
+            return cls.chars().take(28).collect();
+        }
+        let title = data
+            .get("activeTitle")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        return title.chars().take(28).collect();
+    }
     let Ok(out) = Command::new("hyprctl").args(["activewindow", "-j"]).output() else {
         return String::new();
     };
@@ -248,7 +302,7 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
             raw_d.trim().to_string()
         };
         let mut s = if raw_s.trim().is_empty() {
-            "Wayland \u{2022} Hyprland".to_string()
+            format!("Wayland \u{2022} {}", compositor_display_name())
         } else {
             raw_s.trim().to_string()
         };
@@ -285,7 +339,10 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
             last_pair,
         )
     } else if preset == "minimal" {
-        ("Paithosh".to_string(), "Wayland \u{2022} Hyprland".to_string())
+        (
+            "Paithosh".to_string(),
+            format!("Wayland \u{2022} {}", compositor_display_name()),
+        )
     } else if preset == "music" {
         let m_title = cfg_str(cfg, "musicTitle", "").trim().to_string();
         let m_artist = cfg_str(cfg, "musicArtist", "").trim().to_string();

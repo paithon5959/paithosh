@@ -118,7 +118,7 @@ Singleton {
     property bool backingUpBeforeUpdate: false
 
     readonly property var matchedMajorPackages: {
-        const re = /^(linux|linux-lts|linux-zen|kernel|kernel-core|kernel-modules|hyprland|mesa|systemd|glibc|nvidia|grub2|btrfs-progs|pipewire|quickshell)(-|$)/i;
+        const re = /^(linux|linux-lts|linux-zen|kernel|kernel-core|kernel-modules|hyprland|labwc|mangowm|wlroots|mesa|systemd|glibc|nvidia|grub2|btrfs-progs|pipewire|quickshell)(-|$)/i;
         const hits = [];
         for (let i = 0; i < packages.length; ++i) {
             const pkg = packages[i];
@@ -1064,14 +1064,45 @@ Singleton {
         hyprSyncProc._stderrDone = false;
         hyprSyncProc._exited = false;
         hyprSyncProc._exitCode = -1;
-        hyprSyncProc.command = [
-            "bash", root.shellProjectRoot + "/installer/lib/sync-hypr.sh",
-            "--repo-root", root.shellProjectRoot,
-            "--mode", syncMode
-        ];
-        triggerStatusEvent(syncMode === "update" ? "Updating Hyprland config..." : "Syncing Hyprland defaults...", "info", false);
+        if (CompositorService.isLabwc || CompositorService.isMango) {
+            const wmId = CompositorService.isMango ? "mangowm" : "labwc";
+            hyprSyncProc.command = [
+                "bash", root.shellProjectRoot + "/installer/lib/wm/" + wmId + ".sh",
+                "sync", syncMode, "--repo-root", root.shellProjectRoot
+            ];
+            triggerStatusEvent(syncMode === "update" ? ("Updating " + CompositorService.compositorLabel + " config...") : ("Syncing " + CompositorService.compositorLabel + " defaults..."), "info", false);
+        } else {
+            hyprSyncProc.command = [
+                "bash", root.shellProjectRoot + "/installer/lib/sync-hypr.sh",
+                "--repo-root", root.shellProjectRoot,
+                "--mode", syncMode
+            ];
+            triggerStatusEvent(syncMode === "update" ? "Updating Hyprland config..." : "Syncing Hyprland defaults...", "info", false);
+        }
         hyprSyncProc.running = false;
         hyprSyncProc.running = true;
+    }
+
+    function installCompositor(wmId) {
+        const clean = String(wmId || "").trim().toLowerCase();
+        if (clean !== "hyprland" && clean !== "labwc" && clean !== "mangowm") return;
+        if (installingDeps || buildingCoreBackends || shellUpdating) return;
+        installingDeps = true;
+        depsError = "";
+        const auditP = root.shellProjectRoot + "/installer/lib/audit.sh";
+        const applyP = root.shellProjectRoot + "/installer/lib/apply.sh";
+        const cmdScript =
+            'AUDIT=$(bash "$1" --json --wm "$3"); ' +
+            'PKGS=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(\\",\\".join(p[\\"pkg\\"] for p in d[\\"packages\\"] if not p[\\"installed\\"] and (p.get(\\"required\\") or p.get(\\"group\\")==\\"core\\") and p.get(\\"pkg\\")))" "$AUDIT"); ' +
+            'bash "$2" --wm "$3" --packages "$PKGS" --sync-wm true --autostart true --setup-portals true --install-sddm false --install-paisho false';
+        depsAuditProc._callbacks.push(function() {
+            installingDeps = false;
+            CompositorService.refreshInstalledCompositors();
+        });
+        installDepsProc.command = ["bash", "-c", cmdScript, "sh", auditP, applyP, clean];
+        triggerStatusEvent("Installing " + clean + "...", "info", false);
+        installDepsProc.running = false;
+        installDepsProc.running = true;
     }
 
     function clearHyprFileDiff() {
@@ -1690,11 +1721,16 @@ Singleton {
             } catch (e) {}
         }
 
-        command: [
-            "bash", root.shellProjectRoot + "/installer/lib/sync-hypr.sh",
-            "--repo-root", root.shellProjectRoot,
-            "--status"
-        ]
+        command: (CompositorService.isLabwc || CompositorService.isMango)
+            ? [
+                "bash", root.shellProjectRoot + "/installer/lib/wm/" + (CompositorService.isMango ? "mangowm" : "labwc") + ".sh",
+                "sync", "status", "--repo-root", root.shellProjectRoot
+              ]
+            : [
+                "bash", root.shellProjectRoot + "/installer/lib/sync-hypr.sh",
+                "--repo-root", root.shellProjectRoot,
+                "--status"
+              ]
         stdout: StdioCollector {
             onStreamFinished: {
                 hyprSyncStatusProc.outBuf = text || "";
@@ -1831,7 +1867,7 @@ Singleton {
         property bool _exited: false
         property int _exitCode: -1
         property var _callbacks: []
-        command: ["bash", root.shellProjectRoot + "/installer/lib/audit.sh", "--json"]
+        command: ["bash", root.shellProjectRoot + "/installer/lib/audit.sh", "--json", "--wm", CompositorService.configuredCompositor || CompositorService.compositorId || "hyprland"]
 
         function tryFinish() {
             if (!_stdoutDone || !_stderrDone || !_exited) return;

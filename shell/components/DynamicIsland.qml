@@ -56,7 +56,7 @@ PanelWindow {
     readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording || ClipboardService.macroActive
     property bool isDodged: false
     property bool dodgeUnlocked: false
-    readonly property bool dodgeEligible: shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
+    readonly property bool dodgeEligible: CompositorService.caps.dodgeCursor && shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnThisScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
     readonly property bool pointerOverIsland: topEdgeHover.hovered
     readonly property bool suppressSuperDrag: !root.isHidden && root.pointerOverIsland && root.shellState.superHeld
     readonly property bool _attachDropTarget: shellState.detachedDragNearIsland && isActiveScreen
@@ -443,7 +443,7 @@ PanelWindow {
         id: dodgeCursorPollTimer
         interval: 100
         repeat: true
-        running: root.isDodged && CompositorService.isHyprland
+        running: root.isDodged && CompositorService.caps.dodgeCursor
         onTriggered: {
             if (!dodgeCursorProc.running) dodgeCursorProc.running = true;
         }

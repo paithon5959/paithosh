@@ -14,9 +14,10 @@
 
 # [core] Bat buoc de shell khoi dong va render icon/UI
 quickshell            # hoac `quickshell-git` (AUR qua paru/yay) neu repo extra chua co
-hyprland
-hyprland-guiutils     # Bat buoc cho dialog / GUI utils
-hyprcursor            # Bat buoc cho he thong custom cursor (.hlc)
+# Chon 1 trong 3 WM:
+hyprland              # (neu chon Hyprland) + hyprland-guiutils + hyprcursor
+labwc                 # (neu chon Labwc) + wlr-randr + xdg-desktop-portal-wlr + wtype
+mangowc-git           # (AUR, neu chon MangoWM) + wlr-randr + xdg-desktop-portal-wlr + wtype
 python-cairo          # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 librsvg               # Bat buoc de render SVG cursor & icon
 python-gobject        # Bat buoc cho `gi` (Rsvg bindings) & file portal
@@ -35,7 +36,6 @@ qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 adw-gtk-theme         # Bat buoc de dong bo mau GTK3/libadwaita
 xdg-desktop-portal-gtk # Bat buoc de dong bo color-scheme & accent cho app GTK4/Libadwaita
 gsettings-desktop-schemas # Bat buoc cho GSettings GTK sync & proxy
-hyprlock
 python
 git
 rust                  # Bat buoc de build paithosh & paisho
@@ -211,7 +211,6 @@ qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 xdg-desktop-portal-gtk # Bat buoc de dong bo color-scheme & accent cho app GTK4/Libadwaita
 libglib2.0-bin        # Bat buoc cho lenh `gsettings`
 gsettings-desktop-schemas # Bat buoc cho GSettings GTK sync & proxy
-hyprlock
 python3
 git
 cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)

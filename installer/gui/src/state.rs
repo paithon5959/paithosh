@@ -135,6 +135,32 @@ impl UpdateStream {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum WmChoice {
+    Hyprland,
+    Labwc,
+    MangoWm,
+}
+
+impl WmChoice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hyprland => "hyprland",
+            Self::Labwc => "labwc",
+            Self::MangoWm => "mangowm",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hyprland => "Hyprland",
+            Self::Labwc => "Labwc",
+            Self::MangoWm => "MangoWM",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum BarPosition {
     Top,
     Bottom,
@@ -190,6 +216,8 @@ pub struct InstallerState {
     pub opt_modules: HashMap<String, bool>,
 
     // User preferences
+    pub opt_wm: WmChoice,
+    pub opt_build_mango_source: bool,
     pub opt_update_stream: UpdateStream,
     pub opt_backup_hypr: bool,
     pub opt_sync_hypr: bool,
@@ -250,6 +278,8 @@ impl InstallerState {
             show_installed_pkgs: false,
             ecosystem_modules: Vec::new(),
             opt_modules: HashMap::new(),
+            opt_wm: WmChoice::Hyprland,
+            opt_build_mango_source: false,
             opt_update_stream: UpdateStream::Main,
             opt_backup_hypr: true,
             opt_sync_hypr: true,
@@ -590,8 +620,10 @@ impl InstallerState {
         let pkgs = self.selected_pkg_list().join(",");
         let mut cmd = vec![
             repo_root.join("installer/lib/apply.sh").to_string_lossy().into_owned(),
+            "--wm".to_string(),
+            self.opt_wm.as_str().to_string(),
             "--backup-hypr".to_string(),
-            if self.hypr_exists && self.opt_backup_hypr { "true" } else { "false" }.to_string(),
+            if (self.opt_wm != WmChoice::Hyprland || self.hypr_exists) && self.opt_backup_hypr { "true" } else { "false" }.to_string(),
             "--sync-hypr".to_string(),
             if self.opt_sync_hypr { "true" } else { "false" }.to_string(),
             "--packages".to_string(),
@@ -611,6 +643,10 @@ impl InstallerState {
             "--install-paisho".to_string(),
             if self.opt_install_paisho { "true" } else { "false" }.to_string(),
         ];
+        if self.opt_wm == WmChoice::MangoWm && self.opt_build_mango_source {
+            cmd.push("--build-mango-source".to_string());
+            cmd.push("true".to_string());
+        }
         let mods = self.selected_module_ids();
         if !mods.is_empty() {
             cmd.push("--modules".to_string());
@@ -723,9 +759,10 @@ impl InstallerState {
         }
         let shell_dir = repo_root.join("shell").to_string_lossy().into_owned();
         let sync_hypr_flag = if self.opt_sync_hypr { "1" } else { "0" };
+        let wm_flag = self.opt_wm.as_str();
         let script = concat!(
             "exec </dev/null >/dev/null 2>&1; ",
-            "shell_dir=\"$1\"; sync_hypr=\"$2\"; uid=\"$(id -u)\"; ",
+            "shell_dir=\"$1\"; sync_hypr=\"$2\"; wm=\"$3\"; uid=\"$(id -u)\"; ",
             "pkill -u \"$uid\" -x qs 2>/dev/null || true; ",
             "pkill -u \"$uid\" -x quickshell 2>/dev/null || true; ",
             "i=0; while [ $i -lt 30 ] && (pgrep -u \"$uid\" -x qs >/dev/null 2>&1 || pgrep -u \"$uid\" -x quickshell >/dev/null 2>&1); do ",
@@ -733,9 +770,14 @@ impl InstallerState {
             "done; ",
             "pkill -9 -u \"$uid\" -x qs 2>/dev/null || true; ",
             "pkill -9 -u \"$uid\" -x quickshell 2>/dev/null || true; ",
-            "if [ \"$sync_hypr\" = \"1\" ] && [ -n \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ] && command -v hyprctl >/dev/null 2>&1; then ",
-            "  hyprctl reload >/dev/null 2>&1 || true; ",
-            "  sleep 0.2; ",
+            "if [ \"$sync_hypr\" = \"1\" ]; then ",
+            "  if [ \"$wm\" = \"hyprland\" ] && [ -n \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ] && command -v hyprctl >/dev/null 2>&1; then ",
+            "    hyprctl reload >/dev/null 2>&1 || true; sleep 0.2; ",
+            "  elif [ \"$wm\" = \"labwc\" ] && command -v labwc >/dev/null 2>&1; then ",
+            "    labwc --reconfigure >/dev/null 2>&1 || true; sleep 0.2; ",
+            "  elif [ \"$wm\" = \"mangowm\" ] && command -v mmsg >/dev/null 2>&1; then ",
+            "    mmsg -d reload_config >/dev/null 2>&1 || true; sleep 0.2; ",
+            "  fi; ",
             "fi; ",
             "if command -v qs >/dev/null 2>&1; then ",
             "  exec env QS_NO_RELOAD_POPUP=1 qs -d -p \"$shell_dir\" </dev/null >/dev/null 2>&1; ",
@@ -752,6 +794,7 @@ impl InstallerState {
             "_".to_string(),
             shell_dir,
             sync_hypr_flag.to_string(),
+            wm_flag.to_string(),
         ])
     }
 }

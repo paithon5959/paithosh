@@ -11,6 +11,7 @@
 .import "10_micro_widgets.js" as S10
 .import "11_hypr_compositor.js" as S11
 .import "12_qa_matrix.js" as S12
+.import "13_wlroots_compositor.js" as S13
 
 var _RAW_SUITES = [
     S01.SUITE,
@@ -24,7 +25,8 @@ var _RAW_SUITES = [
     S09.SUITE,
     S10.SUITE,
     S11.SUITE,
-    S12.SUITE
+    S12.SUITE,
+    S13.SUITE
 ];
 
 var SUITES = [];
@@ -38,11 +40,23 @@ for (var i = 0; i < _RAW_SUITES.length; ++i) {
     for (var j = 0; j < scenes.length; ++j) {
         scenes[j].suiteId = s.id;
         scenes[j].suiteTitle = s.title;
+        scenes[j].compositors = s.compositors || null;
         ALL_SCENES.push(scenes[j]);
         TOTAL_SCENES += 1;
         TOTAL_STEPS += (scenes[j].steps ? scenes[j].steps.length : 0);
     }
     SUITES.push(s);
+}
+
+function matchesCompositor(item, compId) {
+    if (!item || !item.compositors || item.compositors.length === 0) return true;
+    var target = (compId || "hyprland").toLowerCase();
+    for (var i = 0; i < item.compositors.length; ++i) {
+        var c = String(item.compositors[i] || "").toLowerCase();
+        if (c === target) return true;
+        if (c === "wlroots" && (target === "labwc" || target === "mangowm")) return true;
+    }
+    return false;
 }
 
 function findScene(sceneId) {

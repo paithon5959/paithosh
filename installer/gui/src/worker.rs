@@ -94,12 +94,15 @@ impl Drop for WakePipe {
     }
 }
 
-pub fn spawn_audit(repo_root: &Path, tx: Sender<WorkerMsg>, wake: WakeFd) {
+pub fn spawn_audit(repo_root: &Path, wm: &str, tx: Sender<WorkerMsg>, wake: WakeFd) {
     let script = repo_root.join("installer/lib/audit.sh");
+    let wm_str = wm.to_string();
     thread::spawn(move || {
         let res = Command::new("bash")
             .arg(script)
             .arg("--json")
+            .arg("--wm")
+            .arg(wm_str)
             .stdin(Stdio::null())
             .output();
         match res {

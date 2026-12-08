@@ -298,6 +298,34 @@ def load_desktop_app(desktop_id: str) -> dict | None:
 
 
 def list_running_windows() -> list[dict]:
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        try:
+            shell_dir = Path(__file__).resolve().parent.parent
+            proc = subprocess.run(
+                ["qs", "-p", str(shell_dir), "ipc", "call", "paithosh", "listWindows"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                raw = json.loads(proc.stdout)
+                if isinstance(raw, list):
+                    return [
+                        {
+                            "address": str(w.get("address") or ""),
+                            "cls": str(w.get("appId") or ""),
+                            "initialClass": str(w.get("appId") or ""),
+                            "title": str(w.get("title") or ""),
+                            "workspace": int(w.get("workspaceId") or 0),
+                            "pid": int(w.get("pid") or 0),
+                        }
+                        for w in raw
+                        if isinstance(w, dict) and w.get("address")
+                    ]
+        except Exception:
+            pass
+        return []
     try:
         proc = subprocess.run(
             ["hyprctl", "clients", "-j"],
@@ -840,12 +868,20 @@ class FileChooserPortal(dbus.service.Object):
                     proc.stderr.close()
                 except OSError:
                     pass
-            if exit_code != 0 and _SAFE_ADDR_RE.match(window_address):
-                subprocess.Popen(
-                    ["hyprctl", "dispatch", f"hl.dsp.focus({{ window = 'address:{window_address}' }})"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+            if exit_code != 0 and window_address:
+                if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and _SAFE_ADDR_RE.match(window_address):
+                    subprocess.Popen(
+                        ["hyprctl", "dispatch", f"hl.dsp.focus({{ window = 'address:{window_address}' }})"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                else:
+                    shell_dir = Path(__file__).resolve().parent.parent
+                    subprocess.Popen(
+                        ["qs", "-p", str(shell_dir), "ipc", "call", "paithosh", "focusWindow", window_address],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
 
         GLib.child_watch_add(proc.pid, on_exit)
 

@@ -1,0 +1,111 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <core>
+    <gap>0</gap>
+    <decoration>server</decoration>
+  </core>
+
+  <theme>
+    <name>Paithosh</name>
+    <cornerRadius>14</cornerRadius>
+    <dropShadows>no</dropShadows>
+  </theme>
+
+  <desktops>
+    <number>4</number>
+    <popupTime>0</popupTime>
+  </desktops>
+
+  <libinput>
+    <device category="default">
+      <naturalScroll>no</naturalScroll>
+      <tap>yes</tap>
+      <disableWhileTyping>yes</disableWhileTyping>
+      <accelProfile>adaptive</accelProfile>
+      <pointerSpeed>0.00</pointerSpeed>
+    </device>
+  </libinput>
+
+  <keyboard>
+    <default />
+    <repeatDelay>600</repeatDelay>
+    <repeatRate>25</repeatRate>
+    <!-- PAITHOSH:BEGIN -->
+    <keybind key="W-space">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleLauncher</command></action>
+    </keybind>
+    <keybind key="A-space">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleSearch</command></action>
+    </keybind>
+    <keybind key="W-w">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleOverview</command></action>
+    </keybind>
+    <keybind key="W-v">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleClipboard</command></action>
+    </keybind>
+    <keybind key="W-C-v">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleMacroClipboard</command></action>
+    </keybind>
+    <keybind key="W-S-v">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh pasteMacroClipboard</command></action>
+    </keybind>
+    <keybind key="W-e">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh openFiles</command></action>
+    </keybind>
+    <keybind key="W-i">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh openSettings home</command></action>
+    </keybind>
+    <keybind key="W-l">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh lock</command></action>
+    </keybind>
+    <keybind key="W-S-r">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleScreenRecord</command></action>
+    </keybind>
+    <keybind key="Print">
+      <action name="Execute"><command>sh -c 'grim - | wl-copy && qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Screenshot copied"'</command></action>
+    </keybind>
+    <keybind key="W-S-s">
+      <action name="Execute"><command>sh -c 'grim -g "$(slurp)" - | wl-copy && qs -p @PAITHOSH_ROOT@/shell ipc call paithosh notifyStatus "Region copied"'</command></action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh adjustVolume 5</command></action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh adjustVolume -5</command></action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh toggleMute</command></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessUp">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh adjustBrightness 5</command></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessDown">
+      <action name="Execute"><command>qs -p @PAITHOSH_ROOT@/shell ipc call paithosh adjustBrightness -5</command></action>
+    </keybind>
+    <keybind key="W-Return">
+      <action name="Execute"><command>kitty</command></action>
+    </keybind>
+    <keybind key="W-q">
+      <action name="Close" />
+    </keybind>
+    <keybind key="W-f">
+      <action name="ToggleFullscreen" />
+    </keybind>
+    <keybind key="W-m">
+      <action name="ToggleMaximize" />
+    </keybind>
+    <keybind key="W-1">
+      <action name="GoToDesktop"><to>1</to></action>
+    </keybind>
+    <keybind key="W-2">
+      <action name="GoToDesktop"><to>2</to></action>
+    </keybind>
+    <keybind key="W-3">
+      <action name="GoToDesktop"><to>3</to></action>
+    </keybind>
+    <keybind key="W-4">
+      <action name="GoToDesktop"><to>4</to></action>
+    </keybind>
+    <!-- PAITHOSH:END -->
+  </keyboard>
+</labwc_config>

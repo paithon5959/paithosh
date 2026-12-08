@@ -150,7 +150,7 @@ PanelWindow {
                 Text {
                     Layout.fillWidth: true
                     text: {
-                        if (root.kind === "confirm") return "Reload Hyprland Config?";
+                        if (root.kind === "confirm") return "Reload " + CompositorService.compositorLabel + " Config?";
                         if (root.kind === "relogin") return "Re-login Required";
                         if (root.kind === "multi") return "Select Output Profile";
                         if (root.kind === "monitor") return "Display Arrangement";
@@ -429,8 +429,8 @@ PanelWindow {
                                 root.shellState.requestSessionAction("logout", false);
                                 return;
                             }
-                            if (root.kind === "confirm" && CompositorService.isHyprland) {
-                                Quickshell.execDetached(["hyprctl", "reload"]);
+                            if (root.kind === "confirm") {
+                                CompositorService.reloadCompositor();
                             } else if (root.kind === "monitor") {
                                 CompositorService.applyMonitorLayout(root.monitorMode);
                             }

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::wm::WmKind;
+
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub repo_root: PathBuf,
@@ -19,9 +21,10 @@ pub struct Paths {
 pub struct PreflightReport {
     pub runtime_ok: bool,
     pub qs_bin: Option<PathBuf>,
-    pub hyprland_bin: Option<PathBuf>,
-    pub hypr_config_ok: bool,
-    pub hypr_config_err: String,
+    pub wm_kind: WmKind,
+    pub wm_bin: Option<PathBuf>,
+    pub wm_config_ok: bool,
+    pub wm_config_err: String,
     pub shell_qml_ok: bool,
     pub blackspace_qml_ok: bool,
     pub blackspace_compositor_bin: Option<PathBuf>,
@@ -60,12 +63,30 @@ fn has_shell_qml(dir: &Path) -> bool {
     dir.join("shell/shell.qml").is_file()
 }
 
-fn repo_root_from_hypr_lua() -> Option<PathBuf> {
-    let config_home = env::var_os("XDG_CONFIG_HOME")
+pub fn config_home() -> PathBuf {
+    env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".config"));
-    let lua_path = config_home.join("hypr/config/paithosh.lua");
+        .unwrap_or_else(|| home_dir().join(".config"))
+}
+
+fn repo_root_from_paithosh_marker_in(cfg_home: &Path) -> Option<PathBuf> {
+    let marker = cfg_home.join("paithosh/repo.path");
+    let content = fs::read_to_string(marker).ok()?;
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let pb = PathBuf::from(trimmed);
+    if has_shell_qml(&pb) { Some(pb) } else { None }
+}
+
+fn repo_root_from_paithosh_marker() -> Option<PathBuf> {
+    repo_root_from_paithosh_marker_in(&config_home())
+}
+
+fn repo_root_from_hypr_lua() -> Option<PathBuf> {
+    let lua_path = config_home().join("hypr/config/paithosh.lua");
     let content = fs::read_to_string(lua_path).ok()?;
     for line in content.lines() {
         let trimmed = line.trim();
@@ -103,6 +124,9 @@ pub fn resolve_paths(explicit_repo: Option<&Path>) -> Paths {
                     break;
                 }
             }
+        }
+        if found.is_none() {
+            found = repo_root_from_paithosh_marker();
         }
         if found.is_none() {
             found = repo_root_from_hypr_lua();
@@ -227,34 +251,19 @@ pub fn find_blackspace_compositor(paths: &Paths) -> Option<PathBuf> {
     find_in_path("paisho-compositor")
 }
 
-pub fn run_preflight(paths: &Paths, check_hyprland: bool) -> PreflightReport {
+pub fn run_preflight(
+    paths: &Paths,
+    wm_override: Option<WmKind>,
+    check_wm: bool,
+) -> PreflightReport {
     let runtime_ok = probe_writable_dir(&paths.runtime_dir);
     let qs_bin = find_in_path("qs").or_else(|| find_in_path("quickshell"));
-    let hyprland_bin = find_in_path("Hyprland");
+    let wm_kind = wm_override.unwrap_or_else(|| crate::wm::read_configured_wm(&config_home()));
 
-    let (hypr_config_ok, hypr_config_err) = if !check_hyprland {
-        (true, String::new())
-    } else if let Some(ref bin) = hyprland_bin {
-        match Command::new(bin).arg("--verify-config").output() {
-            Ok(out) => {
-                let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                if !stderr.is_empty() {
-                    if !combined.is_empty() && !combined.ends_with('\n') {
-                        combined.push('\n');
-                    }
-                    combined.push_str(&stderr);
-                }
-                if out.status.success() {
-                    (true, String::new())
-                } else {
-                    (false, combined.trim().to_string())
-                }
-            }
-            Err(e) => (false, format!("Failed to execute Hyprland --verify-config: {e}")),
-        }
+    let (wm_bin, wm_config_ok, wm_config_err) = if !check_wm {
+        (find_in_path(wm_kind.binary_name()), true, String::new())
     } else {
-        (false, "Hyprland binary not found in PATH".to_string())
+        wm_kind.preflight(paths)
     };
 
     let shell_qml_ok = is_nonempty_file(&paths.shell_dir.join("shell.qml"));
@@ -264,9 +273,10 @@ pub fn run_preflight(paths: &Paths, check_hyprland: bool) -> PreflightReport {
     PreflightReport {
         runtime_ok,
         qs_bin,
-        hyprland_bin,
-        hypr_config_ok,
-        hypr_config_err,
+        wm_kind,
+        wm_bin,
+        wm_config_ok,
+        wm_config_err,
         shell_qml_ok,
         blackspace_qml_ok,
         blackspace_compositor_bin,
@@ -403,6 +413,20 @@ mod tests {
         assert_eq!(paths.repo_root, dir);
         assert_eq!(paths.shell_dir, dir.join("shell"));
         assert_eq!(paths.blackspace_dir, dir.join("paisho/blackspace"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_repo_root_from_paithosh_marker() {
+        let dir = temp_dir("marker");
+        let cfg = dir.join("cfg");
+        let repo = dir.join("repo");
+        fs::create_dir_all(cfg.join("paithosh")).unwrap();
+        fs::create_dir_all(repo.join("shell")).unwrap();
+        fs::write(repo.join("shell/shell.qml"), "ShellRoot {}").unwrap();
+        fs::write(cfg.join("paithosh/repo.path"), format!("{}\n", repo.display())).unwrap();
+
+        assert_eq!(repo_root_from_paithosh_marker_in(&cfg), Some(repo));
         let _ = fs::remove_dir_all(&dir);
     }
 }

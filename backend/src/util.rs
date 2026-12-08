@@ -167,6 +167,14 @@ pub fn resolve_repo_root() -> Option<PathBuf> {
         }
     }
 
+    let marker_path = config_home().join("paithosh").join("repo.path");
+    if let Ok(txt) = fs::read_to_string(&marker_path) {
+        let p = expand_tilde(txt.trim());
+        if p.join("shell").join("shell.qml").is_file() {
+            return Some(p);
+        }
+    }
+
     let lua_path = config_home().join("hypr").join("config").join("paithosh.lua");
     if let Ok(txt) = fs::read_to_string(&lua_path) {
         for line in txt.lines() {

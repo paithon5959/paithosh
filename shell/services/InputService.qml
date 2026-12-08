@@ -265,7 +265,7 @@ Singleton {
                 touchpadDisableWhileTyping: root.touchpadDisableWhileTyping,
                 touchpadScrollFactor: root.touchpadScrollFactor
             });
-            writeProc.command = ["python3", root._scriptPath, "write-hypr-input", payload];
+            writeProc.command = ["python3", root._scriptPath, "write-hypr-input", "--wm", CompositorService.compositorId, payload];
             writeProc.running = false;
             writeProc.running = true;
         }
@@ -273,7 +273,7 @@ Singleton {
 
     Process {
         id: readProc
-        command: ["python3", root._scriptPath, "read-hypr-input"]
+        command: ["python3", root._scriptPath, "read-hypr-input", "--wm", CompositorService.compositorId]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

@@ -46,7 +46,7 @@ Singleton {
     property string arch: "x86_64"
     property string kernel: ""
     property string hostname: "localhost"
-    property string hyprVersion: "Hyprland (Wayland)"
+    property string hyprVersion: CompositorService.compositorVersion
     property string shellName: "zsh"
     property string cpuModel: "Processor"
     property string cpuCores: ""
@@ -393,9 +393,29 @@ Singleton {
 
     Process {
         id: appsProc
-        command: ["hyprctl", "clients", "-j"]
+        command: CompositorService.isHyprland ? ["hyprctl", "clients", "-j"] : ["true"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!CompositorService.isHyprland) {
+                    const tls = CompositorService.toplevelsList();
+                    const out = [];
+                    for (let i = 0; i < tls.length; ++i) {
+                        const tl = tls[i];
+                        out.push({
+                            pid: tl.pid || 0,
+                            name: tl.appClass || tl.appId || "App",
+                            title: tl.title || "",
+                            address: tl.address || "",
+                            workspace: tl.workspaceId || 1,
+                            cpu: "0.0",
+                            cpuVal: 0,
+                            memText: "--",
+                            rssKb: 0
+                        });
+                    }
+                    root.appList = out;
+                    return;
+                }
                 try {
                     const clients = JSON.parse(text);
                     const out = [];
@@ -426,12 +446,12 @@ Singleton {
 
     function focusApp(address) {
         if (!address) return;
-        Quickshell.execDetached(["hyprctl", "dispatch", "focuswindow", "address:" + address]);
+        CompositorService.focusWindow(address);
     }
 
     function closeApp(address, pid) {
         if (address) {
-            Quickshell.execDetached(["hyprctl", "dispatch", "closewindow", "address:" + address]);
+            CompositorService.closeWindow(address);
         } else if (pid > 0) {
             Quickshell.execDetached(["kill", "-TERM", String(pid)]);
         }

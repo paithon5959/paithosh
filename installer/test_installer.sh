@@ -45,15 +45,19 @@ run_self_checks() {
         "$REPO_ROOT/installer/lib/build-native.sh"
         "$REPO_ROOT/installer/lib/update-shell.sh"
         "$REPO_ROOT/installer/lib/sync-hypr.sh"
+        "$REPO_ROOT/installer/lib/wm/hyprland.sh"
+        "$REPO_ROOT/installer/lib/wm/labwc.sh"
+        "$REPO_ROOT/installer/lib/wm/mangowm.sh"
         "$REPO_ROOT/installer/test_installer.sh"
         "$REPO_ROOT/shell/scripts/xdph-share-picker.sh"
+        "$REPO_ROOT/shell/scripts/wlr-share-picker.sh"
         "$REPO_ROOT/shell/scripts/screen-record.sh"
         "$REPO_ROOT/shell/scripts/paithosh-btrfs.sh"
     )
     for sf in "${sh_files[@]}"; do
         bash -n "$sf"
     done
-    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py"
+    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py" "$REPO_ROOT/shell/scripts/wm/labwc_adapter.py" "$REPO_ROOT/shell/scripts/wm/mango_adapter.py"
     python3 "$REPO_ROOT/shell/scripts/test-app-chooser.py" >/dev/null
     python3 "$REPO_ROOT/shell/scripts/test-theme-sync.py" >/dev/null
     echo "  PASS: syntax checks clean"
@@ -137,8 +141,29 @@ elif os_name in ("debian", "ubuntu"):
 PY
     done
     # polkit-agent probe must use exec: and ignore polkit-agent-helper-1 / .so libs
-    grep -Fq '"system|polkit-agent|exec:' "$REPO_ROOT/installer/lib/audit.sh"
+    grep -Fq '"system|all|polkit-agent|exec:' "$REPO_ROOT/installer/lib/audit.sh"
     grep -Fq 'polkit-agent-helper' "$REPO_ROOT/installer/lib/audit.sh"
+    # Verify multi-WM audit scoping (--wm labwc / --wm mangowm exclude Hyprland core packages)
+    for wm_mode in labwc mangowm; do
+        local wm_json
+        local mock_os="arch"
+        [[ "$wm_mode" == "mangowm" ]] && mock_os="fedora"
+        wm_json="$(HOME="$TMP_HOME" PAITHOSH_MOCK_OS="$mock_os" bash "$REPO_ROOT/installer/lib/audit.sh" --json --wm "$wm_mode")"
+        python3 - "$wm_mode" "$wm_json" <<'PY'
+import json, sys
+wm_mode, raw = sys.argv[1], sys.argv[2]
+d = json.loads(raw)
+pkgs = {p["id"]: p for p in d["packages"]}
+assert d["compositors"]["selected"] == wm_mode, d["compositors"]
+for hypr_only in ("hyprctl", "hyprland-guiutils", "hyprcursor", "hyprlock"):
+    assert hypr_only not in pkgs, f"{hypr_only} leaked into --wm {wm_mode}"
+assert "wlr-randr" in pkgs and "xdg-portal-wlr" in pkgs and "wtype" in pkgs, list(pkgs.keys())
+if wm_mode == "labwc":
+    assert "labwc" in pkgs
+else:
+    assert "mango" in pkgs and pkgs["mango"].get("sourceBuildAvailable") is True, pkgs.get("mango")
+PY
+    done
     # --verify-pkgs must pass for installed core tools and fail on nonexistent package
     bash "$REPO_ROOT/installer/lib/audit.sh" --verify-pkgs "python3,git" >/dev/null
     local vrc=0
@@ -165,9 +190,9 @@ PY
     local has_missing cli_in cli_out
     has_missing="$(HOME="$cli_home" bash "$REPO_ROOT/installer/lib/audit.sh" --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print("1" if any((not p["installed"]) and (not p.get("required")) and p.get("group") != "core" for p in d["packages"]) else "0")')"
     if [[ "$has_missing" == "1" ]]; then
-        cli_in=$'2\n\n\n3\n6\nBOTTOM\ny\ny\ny\n'
+        cli_in=$'1\n2\n\n\n3\n6\nBOTTOM\ny\ny\ny\n'
     else
-        cli_in=$'2\n\n\n6\nBOTTOM\ny\ny\ny\n'
+        cli_in=$'1\n2\n\n\n6\nBOTTOM\ny\ny\ny\n'
     fi
     cli_out="$(printf '%s' "$cli_in" | HOME="$cli_home" PAITHOSH_INSTALLER_DRY_RUN=1 bash "$REPO_ROOT/installer/install_cli.sh")"
     grep -q "Update stream         : release" <<<"$cli_out"
@@ -255,9 +280,9 @@ txt = open(sys.argv[1], encoding="utf-8").read()
 assert "sudo -S -k -p" in txt, "apply.sh must pass -k to sudo -S"
 assert "trap cleanup EXIT INT TERM" in txt, "apply.sh must trap INT and TERM to wipe askpass"
 assert "--sudoloop" in txt, "apply.sh must pass --sudoloop to AUR helpers"
-assert txt.index("sync-hypr.sh") < txt.index("paithosh-cursor-gen.py"), "cursor-gen must run after sync-hypr.sh"
-assert txt.index("sync-hypr.sh") < txt.index('paithosh" theme-sync'), "theme-sync must run after sync-hypr.sh"
-assert txt.index("backend/Cargo.toml") < txt.index("sync-hypr.sh"), "paithosh backend must build before sync-hypr.sh"
+assert txt.index("wm_sync replace") < txt.index("paithosh-cursor-gen.py"), "cursor-gen must run after wm_sync"
+assert txt.index("wm_sync replace") < txt.index('paithosh" theme-sync'), "theme-sync must run after wm_sync"
+assert txt.index("backend/Cargo.toml") < txt.index("wm_sync replace"), "paithosh backend must build before wm_sync"
 assert txt.index("backend/Cargo.toml") < txt.index('paithosh" theme-sync'), "paithosh backend must build before theme-sync"
 PY
     local glob_out
@@ -278,7 +303,8 @@ PY
     prev_commit="$(git -C "$rel_repo" rev-parse HEAD)"
     git -C "$rel_repo" tag "v1.0" "$prev_commit"
     cp "$REPO_ROOT/installer/lib/apply.sh" "$rel_repo/installer/lib/apply.sh"
-    git -C "$rel_repo" add installer/lib/apply.sh
+    cp -a "$REPO_ROOT/installer/lib/wm" "$rel_repo/installer/lib/"
+    git -C "$rel_repo" add installer/lib/apply.sh installer/lib/wm
     git -C "$rel_repo" commit --allow-empty -q -m "use updated apply.sh"
     orig_head="$(git -C "$rel_repo" rev-parse HEAD)"
 
@@ -305,6 +331,7 @@ PY
     local mod_repo="$mod_data/paithosh"
     mkdir -p "$mod_repo/installer/lib" "$mod_repo/modules/tasks" "$mod_repo/defaults/hypr"
     cp -a "$REPO_ROOT/installer/lib/"*.sh "$mod_repo/installer/lib/"
+    cp -a "$REPO_ROOT/installer/lib/wm" "$mod_repo/installer/lib/"
     cp -a "$REPO_ROOT/modules/tasks/." "$mod_repo/modules/tasks/"
     cp -a "$REPO_ROOT/defaults/hypr/." "$mod_repo/defaults/hypr/"
     PAITHOSH_SKIP_SYS_INSTALL=1 HOME="$TMP_HOME/mod-home" XDG_DATA_HOME="$mod_data" bash "$mod_repo/installer/lib/apply.sh" \

@@ -608,6 +608,7 @@ class Test02LocalModificationsAndConflictRecovery(unittest.TestCase, UpdaterTest
             shutil.copy2(INSTALL_SH, work / "install.sh")
             shutil.copy2(APPLY_SH, work / "installer" / "lib" / "apply.sh")
             shutil.copy2(REPO_ROOT / "installer" / "lib" / "audit.sh", work / "installer" / "lib" / "audit.sh")
+            shutil.copytree(REPO_ROOT / "installer" / "lib" / "wm", work / "installer" / "lib" / "wm", dirs_exist_ok=True)
             shutil.copy2(REPO_ROOT / "installer" / "install_cli.sh", work / "installer" / "install_cli.sh")
             (work / "README.md").write_text("v2-from-install\n", encoding="utf-8")
             git(work, "add", ".")
