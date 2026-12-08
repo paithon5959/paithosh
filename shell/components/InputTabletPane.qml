@@ -1012,6 +1012,7 @@ ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 6
                                 hoverEnabled: true
+                                preventStealing: true
                                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                 property real startX: 0
                                 property real startY: 0
@@ -1051,6 +1052,7 @@ ColumnLayout {
                                         id: hMouse
                                         anchors.fill: parent
                                         hoverEnabled: true; cursorShape: modelData.cur
+                                        preventStealing: true
                                         property real startPxX: 0
                                         property real startPxY: 0
                                         property real origW: 0
