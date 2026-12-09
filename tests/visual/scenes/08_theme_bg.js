@@ -80,6 +80,19 @@ var SUITE = {
                 { type: "action", label: "Switch → Adaptive Gradient + Next Wallpaper", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Gradient"] }, { target: "visualtest", fn: "nextWallpaper" }], afterMs: 850 },
                 { type: "reset", label: "Disable Adaptive & restore OLED", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["false", "Solid"] }, { target: "visualtest", fn: "setPreset", args: ["OLED Pure"] }, { target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "bg.live-wallpaper-preview",
+            title: "Live Wallpaper First-Frame Preview",
+            source: "shell/components/BackgroundLayer.qml",
+            description: "Verifies static first-frame thumbnail extraction for live video wallpapers across Wallpaper Gallery, Desktop Preview, Display, and Recording Preview.",
+            steps: [
+                { type: "setup", label: "Open Settings Wallpaper page", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openSettingsPage", args: ["wallpaper", ""] }], afterMs: 480 },
+                { type: "action", label: "Inspect Personalization Desktop Preview", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["personalization", ""] }], afterMs: 480 },
+                { type: "action", label: "Inspect Display Preview", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["display", ""] }], afterMs: 480 },
+                { type: "action", label: "Inspect Recording Preview", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["accessibility", ""] }], afterMs: 480 },
+                { type: "reset", label: "Close Settings", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

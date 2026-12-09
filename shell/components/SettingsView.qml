@@ -2732,7 +2732,7 @@ Item {
                                             // Wallpaper scaled to preview resolution so sharpness difference is visible
                                             Image {
                                                 anchors.fill: parent
-                                                source: (typeof bgLayer !== "undefined" && bgLayer.currentWallpaperPath) ? ("file://" + bgLayer.currentWallpaperPath) : ""
+                                                source: (typeof bgLayer !== "undefined") ? bgLayer.currentWallpaperPreviewUrl : ""
                                                 fillMode: Image.PreserveAspectCrop
                                                 smooth: accessibilityPage.activeRecRes !== "480p"
                                                 sourceSize.width: accessibilityPage.activeRecRes === "480p" ? 160 : (accessibilityPage.activeRecRes === "720p" ? 360 : 960)
@@ -4093,9 +4093,7 @@ Item {
 
                                             Image {
                                                 anchors.fill: parent
-                                                source: (typeof bgLayer !== "undefined" && bgLayer.wallpapers && bgLayer.wallpapers.length > 0)
-                                                    ? bgLayer.wallpapers[Math.max(0, Math.min(bgLayer.currentIndex, bgLayer.wallpapers.length - 1))]
-                                                    : ""
+                                                source: (typeof bgLayer !== "undefined") ? bgLayer.currentWallpaperPreviewUrl : ""
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true; smooth: true
                                                 sourceSize.width: 480; sourceSize.height: 270
@@ -8123,9 +8121,7 @@ Item {
                                         // Real active wallpaper from bgLayer
                                         Image {
                                             anchors.fill: parent
-                                            source: (typeof bgLayer !== "undefined" && bgLayer.wallpapers && bgLayer.wallpapers.length > 0)
-                                                ? bgLayer.wallpapers[Math.max(0, Math.min(bgLayer.currentIndex, bgLayer.wallpapers.length - 1))]
-                                                : ""
+                                            source: (typeof bgLayer !== "undefined") ? bgLayer.currentWallpaperPreviewUrl : ""
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             smooth: true
@@ -9374,6 +9370,7 @@ Item {
                                             readonly property bool isActive: bgLayer.currentIndex === index
                                             readonly property bool isVideo: bgLayer.isVideoPath(modelData)
                                             readonly property bool isGif: bgLayer.isAnimatedImagePath(modelData)
+                                            readonly property string previewUrl: bgLayer.previewUrlFor(modelData)
 
                                             Layout.fillWidth: true
                                             implicitHeight: 168
@@ -9403,9 +9400,10 @@ Item {
                                                     color: Theme.surfaceRaised
 
                                                     Image {
+                                                        id: wpPreviewImg
                                                         anchors.fill: parent
-                                                        source: wpCard.isVideo ? "" : wpCard.modelData
-                                                        visible: !wpCard.isVideo
+                                                        source: wpCard.previewUrl
+                                                        visible: wpCard.previewUrl !== ""
                                                         fillMode: Image.PreserveAspectCrop
                                                         asynchronous: true
                                                         cache: true
@@ -9419,10 +9417,12 @@ Item {
 
                                                     SvgIcon {
                                                         anchors.centerIn: parent
-                                                        visible: wpCard.isVideo
+                                                        opacity: (wpCard.isVideo && wpPreviewImg.status !== Image.Ready) ? 1.0 : 0.0
+                                                        visible: opacity > 0.01
                                                         sourceName: "video"
                                                         iconSize: 28
                                                         color: Theme.textSub
+                                                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                                     }
 
                                                     Rectangle {
@@ -10754,9 +10754,7 @@ Item {
 
                                             Image {
                                                 anchors.fill: parent
-                                                source: (typeof bgLayer !== "undefined" && bgLayer.wallpapers && bgLayer.wallpapers.length > 0)
-                                                    ? bgLayer.wallpapers[Math.max(0, Math.min(bgLayer.currentIndex, bgLayer.wallpapers.length - 1))]
-                                                    : ""
+                                                source: (typeof bgLayer !== "undefined") ? bgLayer.currentWallpaperPreviewUrl : ""
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
                                                 smooth: true

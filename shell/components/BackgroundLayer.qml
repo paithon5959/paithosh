@@ -10,6 +10,7 @@ Scope {
 
     property bool visible: true
     readonly property string wallpaperDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh/wallpapers"
+    readonly property string videoThumbDir: (Quickshell.env("XDG_CACHE_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.cache")) + "/paithosh/wallpaper-thumbs"
     readonly property string defaultWallpaperAsset: Quickshell.shellDir + "/assets/wallpapers/default.png"
     readonly property int maxWallpapers: 16
 
@@ -22,8 +23,11 @@ Scope {
     property bool _bootRevealed: false
     property bool _reloadVeilSettled: false
     property var wallpapers: []
+    property var videoThumbMap: ({})
+    property bool _videoThumbPending: false
     property int currentIndex: 0
     property string currentWallpaperPath: ""
+    readonly property string currentWallpaperPreviewUrl: previewUrlFor(currentWallpaperPath)
     property int _pendingIndex: -1
     property string _pendingPath: ""
     property url imgASource: ""
@@ -100,6 +104,51 @@ Scope {
     function isAnimatedImagePath(path) {
         if (!path) return false;
         return String(path).toLowerCase().endsWith(".gif");
+    }
+
+    function previewUrlFor(path) {
+        const local = _toLocalPath(path);
+        if (!local) return "";
+        if (!isVideoPath(local)) return _toUrl(local);
+        return videoThumbMap[local] || "";
+    }
+
+    function ensureVideoThumbs() {
+        const missing = [];
+        const seen = {};
+        const consider = function(p) {
+            const local = _toLocalPath(p);
+            if (!local || seen[local] || !isVideoPath(local)) return;
+            seen[local] = true;
+            if (!videoThumbMap[local]) missing.push(local);
+        };
+        consider(currentWallpaperPath);
+        for (let i = 0; i < wallpapers.length; i++) consider(wallpapers[i]);
+        if (missing.length === 0) return;
+        if (videoThumbProc.running) {
+            _videoThumbPending = true;
+            return;
+        }
+        _videoThumbPending = false;
+        videoThumbProc.command = [
+            "sh", "-c",
+            "dir=\"$1\"; shift; command -v ffmpeg >/dev/null 2>&1 || exit 0; mkdir -p \"$dir\"; " +
+            "for src in \"$@\"; do " +
+            "  [ -f \"$src\" ] || continue; " +
+            "  key=$(printf '%s' \"$src\" | sha256sum | cut -c1-16); " +
+            "  sig=$(stat -c '%Y-%s' -- \"$src\" 2>/dev/null || echo 0); " +
+            "  dst=\"$dir/${key}-${sig}.jpg\"; " +
+            "  if [ ! -s \"$dst\" ]; then " +
+            "    tmp=\"$dir/.tmp-${key}-${sig}-$$.jpg\"; " +
+            "    if ffmpeg -nostdin -hide_banner -loglevel error -y -i \"$src\" -frames:v 1 -vf \"scale='min(960,iw)':-2\" -q:v 3 \"$tmp\" 2>/dev/null && [ -s \"$tmp\" ]; then " +
+            "      mv -f \"$tmp\" \"$dst\"; " +
+            "    else rm -f \"$tmp\"; continue; fi; " +
+            "  fi; " +
+            "  printf '%s\\t%s\\n' \"$src\" \"$dst\"; " +
+            "done",
+            "_", videoThumbDir
+        ].concat(missing);
+        videoThumbProc.running = true;
     }
 
     function _promoteInList(url) {
@@ -210,7 +259,16 @@ Scope {
         const url = _toUrl(path);
         const local = _toLocalPath(url);
         currentWallpaperPath = local;
-        if (isVideoPath(local)) return;
+        if (isVideoPath(local)) {
+            ensureVideoThumbs();
+            const thumb = previewUrlFor(local);
+            if (thumb === "") return;
+            const activeThumb = usingA ? imgASource.toString() : imgBSource.toString();
+            if (activeThumb === thumb) return;
+            if (usingA) { imgBSource = thumb; usingA = false; }
+            else { imgASource = thumb; usingA = true; }
+            return;
+        }
         const activeUrl = usingA ? imgASource.toString() : imgBSource.toString();
         if (activeUrl === url) return;
         if (usingA) {
@@ -219,6 +277,45 @@ Scope {
         } else {
             imgASource = url;
             usingA = true;
+        }
+    }
+
+    Process {
+        id: videoThumbProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = (this.text || "").split("\n");
+                let changed = false;
+                const next = Object.assign({}, root.videoThumbMap);
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (!line) continue;
+                    const tab = line.indexOf("\t");
+                    if (tab <= 0) continue;
+                    const src = line.slice(0, tab);
+                    const dst = line.slice(tab + 1);
+                    if (src && dst) {
+                        const url = root._toUrl(dst);
+                        if (next[src] !== url) {
+                            next[src] = url;
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) {
+                    root.videoThumbMap = next;
+                    if (root.isCurrentVideo && next[root.currentWallpaperPath]) {
+                        root.setWallpaper(root.currentWallpaperPath);
+                    }
+                }
+            }
+        }
+        onExited: {
+            if (root._videoThumbPending) {
+                root._videoThumbPending = false;
+                root.ensureVideoThumbs();
+            }
         }
     }
 
@@ -269,6 +366,7 @@ Scope {
                 const lines = (this.text || "").split("\n").map(s => s.trim()).filter(s => s.length > 0);
                 const list = lines.map(p => root._toUrl(p));
                 root.wallpapers = list;
+                root.ensureVideoThumbs();
                 if (list.length > 0) {
                     let cl = 0;
                     if (root._pendingPath !== "") {

@@ -548,11 +548,12 @@ ShellRoot {
     Process {
         id: wallpaperColorProc
         property string requestedPath: ""
+        property string analysisPath: ""
         property string requestedMode: "Solid"
         property int requestSeq: 0
         property bool animateOnApply: true
         property string errBuf: ""
-        command: BackendService.cmd("wallpaper-color", [requestedPath, "--mode", requestedMode.toLowerCase()])
+        command: BackendService.cmd("wallpaper-color", [analysisPath || requestedPath, "--mode", requestedMode.toLowerCase()])
         stdout: StdioCollector {
             onStreamFinished: {
                 const seq = wallpaperColorProc.requestSeq;
@@ -719,6 +720,11 @@ ShellRoot {
                 stateObj.syncWallpaperColors(true, false);
             }
         }
+        function onCurrentWallpaperPreviewUrlChanged() {
+            if (stateObj.settingsLoaded && Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled && bgLayer.isCurrentVideo && bgLayer.currentWallpaperPreviewUrl !== "") {
+                stateObj.syncWallpaperColors(true, false);
+            }
+        }
         function onTransitionModeChanged() { if (!stateObj._applyingExternalState) stateObj.saveSettings(); }
     }
 
@@ -754,7 +760,17 @@ ShellRoot {
         function syncWallpaperColors(animate, force) {
             if (!Theme.wallpaperColorEnabled || Theme.wallpapersDisabled) return;
             const path = bgLayer.currentWallpaperPath;
-            if (!path || path === "" || bgLayer.isVideoPath(path)) return;
+            if (!path || path === "") return;
+            let analysisPath = path;
+            if (bgLayer.isVideoPath(path)) {
+                const thumbLocal = bgLayer._toLocalPath(bgLayer.currentWallpaperPreviewUrl);
+                if (!thumbLocal) {
+                    bgLayer.ensureVideoThumbs();
+                    Theme.wallpaperColorBusy = false;
+                    return;
+                }
+                analysisPath = thumbLocal;
+            }
             const mode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
             const key = path + "|" + mode;
             const anim = (animate !== false);
@@ -770,6 +786,7 @@ ShellRoot {
             wallpaperColorProc.running = false;
             wallpaperColorProc.errBuf = "";
             wallpaperColorProc.requestedPath = path;
+            wallpaperColorProc.analysisPath = analysisPath;
             wallpaperColorProc.requestedMode = mode;
             wallpaperColorProc.animateOnApply = anim;
             wallpaperColorProc.requestSeq = nextSeq;
@@ -2754,7 +2771,7 @@ ShellRoot {
             if (source.toString() === "") {
                 setSource("components/LockScreen.qml", {
                     shellState: stateObj,
-                    wallpaperPath: bgLayer.currentWallpaperPath
+                    wallpaperPath: bgLayer.currentWallpaperPreviewUrl || bgLayer.currentWallpaperPath
                 });
             }
         }
@@ -2763,7 +2780,7 @@ ShellRoot {
     Binding {
         target: lockScreenLoader.item
         property: "wallpaperPath"
-        value: bgLayer.currentWallpaperPath
+        value: bgLayer.currentWallpaperPreviewUrl || bgLayer.currentWallpaperPath
         when: lockScreenLoader.status === Loader.Ready
     }
 
