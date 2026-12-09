@@ -41,7 +41,6 @@ git
 rust                  # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf               # Bat buoc cho Rust native builds (pkg-config)
-sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland] Screenshot, clipboard, quay man hinh, XDG Portal
 grim
@@ -55,7 +54,7 @@ python-gobject
 
 # [system] Am thanh, den nen, mang, pin, quyen polkit, luu tru, VPN
 wireplumber
-pipewire              # Cung cap `pw-play` cho am thanh UI
+pipewire-audio        # Cung cap `pw-play` cho am thanh UI
 libpulse              # Cung cap `pactl` cho mix audio khi quay man hinh
 brightnessctl
 networkmanager
@@ -86,7 +85,7 @@ libnotify
 sudo pacman -S --needed --noconfirm \
   quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc pkgconf \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python-dbus python-gobject \
-  wireplumber pipewire libpulse brightnessctl networkmanager upower power-profiles-daemon \
+  wireplumber pipewire-audio libpulse brightnessctl networkmanager upower power-profiles-daemon \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kdeconnect
 
 # Lenh cai dat them nhom [optional] (Font + Btrfs + FFmpeg):
@@ -129,7 +128,6 @@ git
 cargo                 # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf-pkg-config    # Bat buoc cho Rust native builds (pkg-config)
-sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland]
 grim
@@ -192,7 +190,6 @@ sudo dnf5 install -y \
 # [core]
 # quickshell          # (Build/cai thu cong tu https://quickshell.org)
 hyprland
-hyprland-guiutils     # Bat buoc cho dialog / GUI utils
 hyprcursor-util       # Bat buoc cho custom cursor (.hlc)
 python3-cairo         # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 gir1.2-rsvg-2.0       # Bat buoc de render SVG cursor & icon
@@ -216,7 +213,6 @@ git
 cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)
 build-essential       # Bat buoc lam C linker (cc) cho Rust build
 pkg-config            # Bat buoc cho Rust native builds (pkg-config)
-sunshine              # Bat buoc cho Remote Desktop (Virtual Display)
 
 # [wayland]
 grim

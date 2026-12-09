@@ -181,7 +181,6 @@ audit_json() {
         "core|all|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
         "core|all|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
         "core|all|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
-        "core|all|sunshine|bin:sunshine|Sunshine (Remote Desktop)"
         "wayland|all|grim|bin:grim|Grim (Screenshots)"
         "wayland|all|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|all|wl-copy|bin:wl-copy|wl-clipboard"
@@ -199,7 +198,7 @@ audit_json() {
         "system|all|upower|glob:/usr/share/dbus-1/system-services/org.freedesktop.UPower.service|UPower (Battery)"
         "system|all|powerprofiles|glob:/usr/share/dbus-1/system-services/net.hadess.PowerProfiles.service;/usr/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service|Power Profiles Daemon"
         "system|all|pkexec|bin:pkexec|Polkit (pkexec)"
-        "system|all|polkit-agent|exec:/usr/bin/hyprpolkitagent;/usr/libexec/hyprpolkitagent;/usr/lib/hyprpolkitagent;/usr/libexec/kf6/polkit-kde-authentication-agent-1;/usr/libexec/polkit-kde-authentication-agent-1;/usr/lib/*/libexec/polkit-kde-authentication-agent-1;/usr/lib/polkit-kde-authentication-agent-1;/usr/libexec/polkit-gnome-authentication-agent-1;/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1;/usr/bin/lxpolkit;/usr/libexec/polkit-mate-authentication-agent-1;/usr/libexec/xfce-polkit|Polkit Auth Agent"
+        "system|all|polkit-agent|exec:/usr/bin/hyprpolkitagent;/usr/libexec/hyprpolkitagent;/usr/lib/hyprpolkitagent/hyprpolkitagent;/usr/lib/hyprpolkitagent;/usr/libexec/kf6/polkit-kde-authentication-agent-1;/usr/libexec/polkit-kde-authentication-agent-1;/usr/lib/*/libexec/polkit-kde-authentication-agent-1;/usr/lib/polkit-kde-authentication-agent-1;/usr/libexec/polkit-gnome-authentication-agent-1;/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1;/usr/bin/lxpolkit;/usr/libexec/polkit-mate-authentication-agent-1;/usr/libexec/xfce-polkit|Polkit Auth Agent"
         "system|all|xdg-open|bin:xdg-open|XDG Utils"
         "system|all|unzip|bin:unzip|Unzip (Archives)"
         "system|all|lspci|bin:lspci|PCI Utils (GPU Info)"
@@ -215,6 +214,7 @@ audit_json() {
         "optional|all|btrfs|bin:btrfs|Btrfs Progs (Snapshots)"
         "optional|all|checkupdates|bin:checkupdates|Pacman Contrib (Updates)"
         "optional|all|notify-send|bin:notify-send|Libnotify"
+        "optional|all|sunshine|bin:sunshine|Sunshine (Remote Desktop — AUR)"
         "optional|all|opentabletdriver|bin:otd-daemon|OpenTabletDriver (Only for osu! players)"
     )
 
@@ -254,7 +254,7 @@ def pkg_name(fam, mgr, item_id):
         return "ffmpeg" if (not is_mock and fedora_uses_rpmfusion_ffmpeg()) else "ffmpeg-free"
     m = {
         "hyprctl": {"arch": "hyprland", "fedora": "hyprland", "debian": "hyprland"},
-        "hyprland-guiutils": {"arch": "hyprland-guiutils", "fedora": "hyprland-guiutils", "debian": "hyprland-guiutils"},
+        "hyprland-guiutils": {"arch": "hyprland-guiutils", "fedora": "hyprland-guiutils"},
         "hyprcursor": {"arch": "hyprcursor", "fedora": "hyprcursor", "debian": "hyprcursor-util"},
         "labwc": {"arch": "labwc", "fedora": "labwc", "debian": "labwc"},
         "mango": {"arch": "mangowc-git" if mgr in ("paru", "yay") else "", "fedora": "mango-source", "debian": "mango-source"},
@@ -281,7 +281,7 @@ def pkg_name(fam, mgr, item_id):
         "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
         "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
         "pkg-config": {"arch": "pkgconf", "fedora": "pkgconf-pkg-config", "debian": "pkg-config"},
-        "sunshine": {"arch": "sunshine", "fedora": "sunshine", "debian": "sunshine"},
+        "sunshine": {"arch": "sunshine" if mgr in ("paru", "yay") else ""},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},
         "wl-copy": {"arch": "wl-clipboard", "fedora": "wl-clipboard", "debian": "wl-clipboard"},
@@ -290,7 +290,7 @@ def pkg_name(fam, mgr, item_id):
         "xdph": {"arch": "xdg-desktop-portal-hyprland", "fedora": "xdg-desktop-portal-hyprland", "debian": "xdg-desktop-portal-hyprland"},
         "portal-py": {"arch": "python-dbus python-gobject", "fedora": "python3-dbus python3-gobject", "debian": "python3-dbus python3-gi"},
         "wpctl": {"arch": "wireplumber", "fedora": "wireplumber", "debian": "wireplumber"},
-        "pw-play": {"arch": "pipewire", "fedora": "pipewire-utils", "debian": "pipewire-bin"},
+        "pw-play": {"arch": "pipewire-audio", "fedora": "pipewire-utils", "debian": "pipewire-bin"},
         "pactl": {"arch": "libpulse", "fedora": "pulseaudio-utils", "debian": "pulseaudio-utils"},
         "brightnessctl": {"arch": "brightnessctl", "fedora": "brightnessctl", "debian": "brightnessctl"},
         "nmcli": {"arch": "networkmanager", "fedora": "NetworkManager", "debian": "network-manager"},
@@ -437,7 +437,7 @@ for s in specs:
         "group": group,
         "wm": wm_scope,
         "required": (group == "core") and not is_source_pkg,
-        "optInOnly": (item_id == "opentabletdriver") or is_source_pkg,
+        "optInOnly": (item_id in ("opentabletdriver", "sunshine")) or is_source_pkg,
         "sourceBuildAvailable": is_source_pkg,
         "bin": item_id,
         "pkg": "" if is_source_pkg else pkg,
