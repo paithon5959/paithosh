@@ -25,6 +25,7 @@ Scope {
     property var wallpapers: []
     property var videoThumbMap: ({})
     property bool _videoThumbPending: false
+    property bool _wallpaperOrderDirty: false
     property int currentIndex: 0
     property string currentWallpaperPath: ""
     readonly property string currentWallpaperPreviewUrl: previewUrlFor(currentWallpaperPath)
@@ -215,9 +216,21 @@ Scope {
         const local = _toLocalPath(path);
         if (!local) return;
         const url = _toUrl(local);
-        _promoteInList(url);
+        const idx = wallpapers.indexOf(url);
+        if (idx >= 0) currentIndex = idx;
+        currentWallpaperPath = local;
         setWallpaper(url);
         Quickshell.execDetached(["touch", "--", local]);
+        _wallpaperOrderDirty = true;
+    }
+
+    function commitWallpaperSort() {
+        if (!_wallpaperOrderDirty) return;
+        _wallpaperOrderDirty = false;
+        if (currentWallpaperPath !== "") {
+            _promoteInList(_toUrl(currentWallpaperPath));
+        }
+        refreshWallpapers();
     }
 
     function addAndApplyWallpaper(sourcePath) {

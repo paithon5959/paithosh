@@ -227,9 +227,13 @@ Item {
         }
     }
 
-    Component.onDestruction: SoundService.stopPreviewAmbient()
+    Component.onDestruction: {
+        SoundService.stopPreviewAmbient();
+        if (typeof bgLayer !== "undefined") bgLayer.commitWallpaperSort();
+    }
     onVisibleChanged: {
         if (!visible) {
+            if (typeof bgLayer !== "undefined") bgLayer.commitWallpaperSort();
             SoundService.stopPreviewAmbient();
             if (hasPendingDisplayChanges) resetDisplayDraft();
         }
@@ -563,6 +567,9 @@ Item {
         }
         if (resolved !== "lockscreen") SoundService.stopPreviewAmbient();
         if (resolved !== "display" && hasPendingDisplayChanges) resetDisplayDraft();
+        if ((currentPage === "appearance" && resolved !== "appearance") || resolved === "appearance") {
+            if (typeof bgLayer !== "undefined") bgLayer.commitWallpaperSort();
+        }
         if (resolved === "updates") {
             if (!PackageService.shellCheckedOnce) PackageService.checkShellUpdate();
             PackageService.checkHyprSyncStatus();
