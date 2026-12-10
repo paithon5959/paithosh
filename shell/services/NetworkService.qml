@@ -7,15 +7,38 @@ import Quickshell.Networking
 Singleton {
     id: root
 
-    readonly property bool wifiEnabled: Networking.wifiEnabled
-    property string wifiDevice: "wlan0"
-    property var networks: []
+    // Opt-in preview overrides for VisualTestBridge (zero impact in production)
+    property bool previewActive: false
+    property bool previewWifiEnabled: true
+    property string previewDevice: "wlp2s0"
+    property var previewNetworks: []
+
+    property bool _nmcliRadioKnown: false
+    property bool _nmcliWifiEnabled: false
+    property bool _deviceDetected: false
+    property bool _pendingRefresh: false
+    property bool _pendingRescan: false
+
+    readonly property bool wifiEnabled: previewActive
+        ? previewWifiEnabled
+        : (Networking.wifiEnabled || (_nmcliRadioKnown && _nmcliWifiEnabled))
+    property string _detectedWifiDevice: "wlan0"
+    readonly property string wifiDevice: previewActive ? previewDevice : _detectedWifiDevice
+    property var _liveNetworks: []
+    readonly property var networks: previewActive ? previewNetworks : _liveNetworks
     property bool scanning: false
     property bool connecting: false
     property string connectingSsid: ""
     property string lastError: ""
 
     readonly property string activeSsid: {
+        if (!wifiEnabled) return "Off";
+        if (previewActive) {
+            for (let p = 0; p < previewNetworks.length; ++p) {
+                if (previewNetworks[p].inUse) return previewNetworks[p].ssid;
+            }
+            return "Disconnected";
+        }
         const devs = Networking.devices ? Networking.devices.values : [];
         if (devs) {
             for (let i = 0; i < devs.length; ++i) {
@@ -30,10 +53,31 @@ Singleton {
                 }
             }
         }
-        for (let k = 0; k < networks.length; ++k) {
-            if (networks[k].inUse) return networks[k].ssid;
+        for (let k = 0; k < _liveNetworks.length; ++k) {
+            if (_liveNetworks[k].inUse) return _liveNetworks[k].ssid;
         }
-        return wifiEnabled ? "Disconnected" : "Off";
+        return "Disconnected";
+    }
+
+    Component.onCompleted: {
+        if (!deviceProc.running) deviceProc.running = true;
+        if (!radioStateProc.running) radioStateProc.running = true;
+    }
+
+    Connections {
+        target: Networking
+        function onWifiEnabledChanged() {
+            root._nmcliWifiEnabled = Networking.wifiEnabled;
+            root._nmcliRadioKnown = true;
+            if (Networking.wifiEnabled && (root._pendingRefresh || root._liveNetworks.length === 0)) {
+                const rescan = root._pendingRescan;
+                root._pendingRefresh = false;
+                root._pendingRescan = false;
+                root.refreshNetworks(rescan);
+            } else if (!Networking.wifiEnabled) {
+                root._liveNetworks = [];
+            }
+        }
     }
 
     function splitNmcliLine(line) {
@@ -70,8 +114,30 @@ Singleton {
                 for (let i = 0; i < lines.length; ++i) {
                     const cols = root.splitNmcliLine(lines[i]);
                     if (cols.length >= 2 && cols[1] === "wifi" && cols[0] !== "") {
-                        root.wifiDevice = cols[0];
+                        root._detectedWifiDevice = cols[0];
+                        root._deviceDetected = true;
                         break;
+                    }
+                }
+            }
+        }
+    }
+
+    Process {
+        id: radioStateProc
+        command: ["nmcli", "radio", "wifi"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const val = text.trim().toLowerCase();
+                if (val === "enabled" || val === "disabled") {
+                    root._nmcliWifiEnabled = (val === "enabled");
+                    root._nmcliRadioKnown = true;
+                    if (root.wifiEnabled && (root._pendingRefresh || root._liveNetworks.length === 0)) {
+                        const rescan = root._pendingRescan;
+                        root._pendingRefresh = false;
+                        root._pendingRescan = false;
+                        root.refreshNetworks(rescan);
                     }
                 }
             }
@@ -115,7 +181,7 @@ Singleton {
                     if (a.inUse !== b.inUse) return a.inUse ? -1 : 1;
                     return b.signal - a.signal;
                 });
-                root.networks = list;
+                root._liveNetworks = list;
             }
         }
         onExited: {
@@ -128,10 +194,11 @@ Singleton {
         property bool targetEnabled: true
         command: ["nmcli", "radio", "wifi", targetEnabled ? "on" : "off"]
         onExited: {
+            if (!radioStateProc.running) radioStateProc.running = true;
             if (radioProc.targetEnabled) {
                 root.refreshNetworks(true);
             } else {
-                root.networks = [];
+                root._liveNetworks = [];
             }
         }
     }
@@ -169,6 +236,12 @@ Singleton {
     }
 
     function setWifiEnabled(enabled) {
+        if (previewActive) {
+            previewWifiEnabled = enabled;
+            return;
+        }
+        _nmcliWifiEnabled = enabled;
+        _nmcliRadioKnown = true;
         if (Networking.wifiEnabled !== enabled) {
             Networking.wifiEnabled = enabled;
         }
@@ -178,11 +251,17 @@ Singleton {
     }
 
     function refreshNetworks(rescan) {
+        if (previewActive) return;
+        if (!_deviceDetected && !deviceProc.running) deviceProc.running = true;
         if (!wifiEnabled) {
-            networks = [];
+            _liveNetworks = [];
+            if (!_nmcliRadioKnown) {
+                _pendingRefresh = true;
+                _pendingRescan = !!rescan;
+                if (!radioStateProc.running) radioStateProc.running = true;
+            }
             return;
         }
-        if (wifiDevice === "" && !deviceProc.running) deviceProc.running = true;
         scanning = true;
         scanProc.rescan = !!rescan;
         scanProc.running = false;

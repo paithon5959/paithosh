@@ -187,6 +187,11 @@ Scope {
 
             VpnProxyService.activeTunnel = "";
 
+            NetworkService.previewActive = false;
+            NetworkService.previewWifiEnabled = true;
+            NetworkService.previewDevice = "wlp2s0";
+            NetworkService.previewNetworks = [];
+
             ModuleApi.clearAllStatuses();
             ModuleApi.clearSplitPill("vtest");
             ModuleApi.clearSplitPill("tasks");
@@ -605,6 +610,17 @@ Scope {
             });
         }
 
+        function setWifiPreview(active: bool, enabled: bool, device: string): void {
+            NetworkService.previewActive = active;
+            NetworkService.previewWifiEnabled = enabled;
+            if (device && device !== "") NetworkService.previewDevice = device;
+            NetworkService.previewNetworks = (active && enabled) ? [
+                { ssid: "Paithosh-5G", signal: 92, security: "WPA2", band: "5 GHz", inUse: true },
+                { ssid: "Studio-Guest", signal: 68, security: "WPA2", band: "2.4 GHz", inUse: false },
+                { ssid: "Coffee-Open", signal: 44, security: "", band: "2.4 GHz", inUse: false }
+            ] : [];
+        }
+
         function getState(): string {
             const st = bridge.shellState;
             const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
@@ -623,6 +639,9 @@ Scope {
                 mediaActive: MediaService.active,
                 notifBadge: NotificationService.hasUnreadBadge,
                 alertMode: st.previewAlertMode,
+                wifiEnabled: NetworkService.wifiEnabled,
+                wifiDevice: NetworkService.wifiDevice,
+                wifiNetworkCount: NetworkService.networks ? NetworkService.networks.length : 0,
                 filesPath: fv ? fv.filesPath : "",
                 filesSearch: fv ? fv.filesSearch : "",
                 filesSearchFocused: fv ? fv.filesSearchFocused : false,

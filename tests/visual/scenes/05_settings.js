@@ -79,6 +79,24 @@ var SUITE = {
             ]
         },
         {
+            id: "settings.wifi-states",
+            title: "Wi-Fi Radio, Device & Network List",
+            source: "shell/services/NetworkService.qml",
+            description: "Verifies Wi-Fi ON/OFF states, detected adapter name (wlp2s0), connected SSID, and available networks list.",
+            steps: [
+                { type: "setup", label: "Reset & seed Wi-Fi ON (wlp2s0)", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "setWifiPreview", args: ["true", "true", "wlp2s0"] }] },
+                { type: "action", label: "Open Network & Internet", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["network", ""] }], afterMs: 420 },
+                { type: "action", label: "Open Wi-Fi page", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["wifi", ""] }], afterMs: 420 },
+                { type: "assert", label: "Verify Wi-Fi enabled", prop: "wifiEnabled", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify adapter wlp2s0", prop: "wifiDevice", expect: "wlp2s0", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify 3 networks listed", prop: "wifiNetworkCount", expect: 3, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "toggle", label: "Wi-Fi Radio Preview", initial: true, onCmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "true", "wlp2s0"] }], offCmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "false", "wlp2s0"] }] },
+                { type: "action", label: "Switch Wi-Fi OFF", cmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "false", "wlp2s0"] }], afterMs: 360 },
+                { type: "assert", label: "Verify Wi-Fi disabled", prop: "wifiEnabled", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "settings.connectivity-audio",
             title: "Network, Wi-Fi, VPN, Sound & KDE",
             source: "shell/components/SettingsView.qml",
