@@ -769,6 +769,8 @@ Item {
                         required property var modelData
                         property bool removing: false
 
+                        property string pendingAction: ""
+
                         width: procListView.width
                         height: removing ? 0 : 44
                         opacity: removing ? 0.0 : 1.0
@@ -782,11 +784,11 @@ Item {
                             interval: 220
                             repeat: false
                             onTriggered: {
-                                if (root.activeSection === "apps") {
-                                    TelemetryService.closeApp(procWrap.modelData.address, procWrap.modelData.pid);
-                                } else {
-                                    TelemetryService.killProcess(procWrap.modelData.pid);
-                                }
+                                TelemetryService.pruneItem(
+                                    procWrap.modelData.address || "",
+                                    procWrap.modelData.pid || 0,
+                                    root.activeSection === "apps" || procWrap.pendingAction === "kill-tree"
+                                );
                             }
                         }
 
@@ -814,8 +816,8 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: root.activeSection === "apps" ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: {
-                                    if (root.activeSection === "apps" && procWrap.modelData.address) {
-                                        TelemetryService.focusApp(procWrap.modelData.address);
+                                    if (root.activeSection === "apps") {
+                                        TelemetryService.focusApp(procWrap.modelData.address, procWrap.modelData.trayItem);
                                     }
                                 }
                             }
@@ -863,16 +865,37 @@ Item {
                                 }
 
                                 PillButton {
-                                    text: root.activeSection === "apps" ? "Close" : "Kill"
+                                    visible: root.activeSection === "apps"
+                                    text: "Close"
                                     textColorOverride: Theme.accent
                                     fontSize: 11
-                                    horizontalPadding: 10
+                                    horizontalPadding: 8
                                     verticalPadding: 4
                                     radius: 9
                                     Layout.alignment: Qt.AlignVCenter
                                     onClicked: {
                                         if (!procWrap.removing) {
+                                            procWrap.pendingAction = "close";
                                             procWrap.removing = true;
+                                            TelemetryService.closeApp(procWrap.modelData.address, procWrap.modelData.pid, true);
+                                            killDelay.restart();
+                                        }
+                                    }
+                                }
+
+                                PillButton {
+                                    text: "Kill"
+                                    active: true
+                                    fontSize: 11
+                                    horizontalPadding: 8
+                                    verticalPadding: 4
+                                    radius: 9
+                                    Layout.alignment: Qt.AlignVCenter
+                                    onClicked: {
+                                        if (!procWrap.removing) {
+                                            procWrap.pendingAction = root.activeSection === "apps" ? "kill-tree" : "kill";
+                                            procWrap.removing = true;
+                                            TelemetryService.killProcess(procWrap.modelData.pid, root.activeSection === "apps", true);
                                             killDelay.restart();
                                         }
                                     }

@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.SystemTray
 
 Singleton {
     id: root
@@ -96,6 +97,100 @@ Singleton {
         return kb >= 1048576
             ? (kb / 1048576).toFixed(1) + " GB"
             : Math.round(kb / 1024) + " MB";
+    }
+
+    function getTreePids(rootPid) {
+        if (!rootPid || rootPid <= 0) return [];
+        const out = [];
+        const queue = [rootPid];
+        const visited = {};
+        while (queue.length > 0) {
+            const p = queue.shift();
+            if (visited[p]) continue;
+            visited[p] = true;
+            out.push(String(p));
+            const children = pidChildrenMap[p];
+            if (children) {
+                for (let i = 0; i < children.length; ++i) {
+                    if (!visited[children[i]]) queue.push(children[i]);
+                }
+            }
+        }
+        return out;
+    }
+
+    function _findPidForTrayItem(id, title) {
+        const candidates = [];
+        const idLow = (id || "").toLowerCase().replace(/[^a-z0-9._-]/g, "");
+        const titleLow = (title || "").toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9._-]/g, "");
+        const keys = [];
+        if (idLow.length >= 2) keys.push(idLow);
+        if (titleLow.length >= 2 && titleLow !== idLow) keys.push(titleLow);
+        if (keys.length === 0) return 0;
+
+        for (let i = 0; i < processList.length; ++i) {
+            const proc = processList[i];
+            const comm = (proc.name || "").toLowerCase();
+            if (!comm) continue;
+            let score = 0;
+            for (let k = 0; k < keys.length; ++k) {
+                const key = keys[k];
+                if (comm === key) { score = Math.max(score, 3); }
+                else if (comm.startsWith(key) || key.startsWith(comm)) { score = Math.max(score, 2); }
+            }
+            if (score > 0) candidates.push({ pid: proc.pid, ppid: proc.ppid || 0, score: score, rssKb: proc.rssKb || 0 });
+        }
+        if (candidates.length === 0) return 0;
+        const matchedPids = {};
+        for (let i = 0; i < candidates.length; ++i) matchedPids[candidates[i].pid] = true;
+        candidates.sort((a, b) => {
+            const aRoot = matchedPids[a.ppid] ? 0 : 1;
+            const bRoot = matchedPids[b.ppid] ? 0 : 1;
+            if (b.score !== a.score) return b.score - a.score;
+            if (bRoot !== aRoot) return bRoot - aRoot;
+            return b.rssKb - a.rssKb;
+        });
+        return candidates[0].pid;
+    }
+
+    function _mergeBackgroundApps(windowedApps) {
+        const out = windowedApps.slice();
+        const seenPids = {};
+        const seenNames = {};
+        for (let i = 0; i < out.length; ++i) {
+            if (out[i].pid > 0) seenPids[out[i].pid] = true;
+            const n = (out[i].name || "").toLowerCase();
+            if (n) seenNames[n] = true;
+        }
+        const trayValues = (SystemTray.items && SystemTray.items.values) ? SystemTray.items.values : [];
+        for (let i = 0; i < trayValues.length; ++i) {
+            const item = trayValues[i];
+            if (!item) continue;
+            const id = (item.id || "").trim();
+            const title = (item.title || item.tooltipTitle || id).trim();
+            if (!id && !title) continue;
+            const displayName = title || id;
+            const key = (id || displayName).toLowerCase();
+            const pid = _findPidForTrayItem(id, title);
+            if ((pid > 0 && seenPids[pid]) || seenNames[key] || seenNames[displayName.toLowerCase()]) continue;
+            if (pid > 0) seenPids[pid] = true;
+            seenNames[key] = true;
+            const st = pid > 0 ? root.getTreeStats(pid) : null;
+            out.push({
+                pid: pid,
+                name: displayName,
+                title: "Background",
+                address: "",
+                workspace: 0,
+                isBackground: true,
+                trayItem: item,
+                cpu: st ? st.cpu : "0.0",
+                cpuVal: st ? st.cpuVal : 0,
+                memText: st ? st.memText : "--",
+                rssKb: st ? st.rssKb : 0
+            });
+        }
+        return out;
     }
 
     function getTreeStats(rootPid) {
@@ -354,7 +449,7 @@ Singleton {
                     pmap[pid] = { cpuVal: rawCpu, rssKb: rssKb, memText: memStr };
                     if (!cmap[ppid]) cmap[ppid] = [];
                     cmap[ppid].push(pid);
-                    out.push({ pid: pid, name: name, cpu: cpu, cpuVal: normCpu, memText: memStr, rssKb: rssKb });
+                    out.push({ pid: pid, ppid: ppid, name: name, cpu: cpu, cpuVal: normCpu, memText: memStr, rssKb: rssKb });
                 }
                 root.pidStatsMap = pmap;
                 root.pidChildrenMap = cmap;
@@ -363,13 +458,16 @@ Singleton {
                     const updatedApps = [];
                     for (let i = 0; i < root.appList.length; ++i) {
                         const a = root.appList[i];
-                        const st = root.getTreeStats(a.pid);
+                        const pid = a.pid > 0 ? a.pid : (a.isBackground ? root._findPidForTrayItem(a.name, a.name) : 0);
+                        const st = root.getTreeStats(pid);
                         updatedApps.push({
-                            pid: a.pid,
+                            pid: pid,
                             name: a.name,
                             title: a.title,
                             address: a.address,
                             workspace: a.workspace,
+                            isBackground: !!a.isBackground,
+                            trayItem: a.trayItem || null,
                             cpu: st ? st.cpu : a.cpu,
                             cpuVal: st ? st.cpuVal : (a.cpuVal || 0),
                             memText: st ? st.memText : a.memText,
@@ -382,13 +480,32 @@ Singleton {
         }
     }
 
-    function killProcess(pid) {
-        Quickshell.execDetached(["kill", "-TERM", String(pid)]);
-        const next = [];
+    function _pruneFromLists(address, pidsSet) {
+        const nextProcs = [];
         for (let i = 0; i < processList.length; ++i) {
-            if (processList[i].pid !== pid) next.push(processList[i]);
+            if (!pidsSet[processList[i].pid]) nextProcs.push(processList[i]);
         }
-        processList = next;
+        processList = nextProcs;
+
+        const nextApps = [];
+        for (let i = 0; i < appList.length; ++i) {
+            const a = appList[i];
+            if (address && a.address === address) continue;
+            if (a.pid > 0 && pidsSet[a.pid]) continue;
+            nextApps.push(a);
+        }
+        appList = nextApps;
+    }
+
+    function killProcess(pid, killTree, deferPrune) {
+        if (!pid || pid <= 0) return;
+        const pids = killTree ? getTreePids(pid) : [String(pid)];
+        Quickshell.execDetached(["kill", "-KILL"].concat(pids));
+        if (!deferPrune) {
+            const set = {};
+            for (let i = 0; i < pids.length; ++i) set[parseInt(pids[i], 10)] = true;
+            _pruneFromLists("", set);
+        }
     }
 
     Process {
@@ -413,7 +530,7 @@ Singleton {
                             rssKb: 0
                         });
                     }
-                    root.appList = out;
+                    root.appList = root._mergeBackgroundApps(out);
                     return;
                 }
                 try {
@@ -430,13 +547,15 @@ Singleton {
                             title: c.title || "",
                             address: c.address || "",
                             workspace: c.workspace ? c.workspace.id : 0,
+                            isBackground: false,
+                            trayItem: null,
                             cpu: st ? st.cpu : "0.0",
                             cpuVal: st ? st.cpuVal : 0,
                             memText: st ? st.memText : "--",
                             rssKb: st ? st.rssKb : 0
                         });
                     }
-                    root.appList = out;
+                    root.appList = root._mergeBackgroundApps(out);
                 } catch (e) {
                     // ignore malformed hyprctl output
                 }
@@ -444,22 +563,34 @@ Singleton {
         }
     }
 
-    function focusApp(address) {
-        if (!address) return;
-        CompositorService.focusWindow(address);
+    function focusApp(address, trayItem) {
+        if (address) {
+            CompositorService.focusWindow(address);
+        } else if (trayItem && typeof trayItem.activate === "function") {
+            trayItem.activate();
+        }
     }
 
-    function closeApp(address, pid) {
+    function closeApp(address, pid, deferPrune) {
         if (address) {
             CompositorService.closeWindow(address);
-        } else if (pid > 0) {
-            Quickshell.execDetached(["kill", "-TERM", String(pid)]);
         }
-        const next = [];
-        for (let i = 0; i < appList.length; ++i) {
-            if (appList[i].address !== address) next.push(appList[i]);
+        const pids = pid > 0 ? getTreePids(pid) : [];
+        if (pids.length > 0) {
+            Quickshell.execDetached(["kill", "-TERM"].concat(pids));
         }
-        appList = next;
+        if (!deferPrune) {
+            const set = {};
+            for (let i = 0; i < pids.length; ++i) set[parseInt(pids[i], 10)] = true;
+            _pruneFromLists(address || "", set);
+        }
+    }
+
+    function pruneItem(address, pid, killTree) {
+        const pids = (pid > 0) ? (killTree ? getTreePids(pid) : [String(pid)]) : [];
+        const set = {};
+        for (let i = 0; i < pids.length; ++i) set[parseInt(pids[i], 10)] = true;
+        _pruneFromLists(address || "", set);
     }
 
     Process {

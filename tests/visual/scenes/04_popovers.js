@@ -78,6 +78,18 @@ var SUITE = {
             ]
         },
         {
+            id: "popover.taskmanager-apps-procs",
+            title: "TaskManagerTab (Apps, Background & Force Close/Kill)",
+            source: "shell/components/tabs/TaskManagerTab.qml",
+            description: "Spawns a dummy window and opens Task Manager to verify Applications (with Close + Kill buttons), background tray apps, and Processes layout.",
+            steps: [
+                { type: "setup", label: "Reset & spawn dummy app", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "ctl", fn: "dummy-spawn", args: ["Dummy App", "1", ""] }], afterMs: 500 },
+                { type: "action", label: "Open Task Manager", cmds: [{ target: "visualtest", fn: "setDashboardTab", args: ["tasks"] }], afterMs: 600 },
+                { type: "assert", label: "Verify dashboard popover open", prop: "activePopover", expect: "dashboard", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Close & cleanup dummy", cmds: [{ target: "visualtest", fn: "openPopover", args: [""] }, { target: "ctl", fn: "dummy-close-all" }] }
+            ]
+        },
+        {
             id: "popover.workspace-overview",
             title: "WorkspaceOverview (With Live Windows)",
             source: "shell/components/WorkspaceOverview.qml",
