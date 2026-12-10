@@ -38,6 +38,13 @@ Singleton {
     property real penNormX: 0.5
     property real penNormY: 0.5
     property real penPressure: 0.0
+    property int penRateHz: 0
+    property real penLatencyMs: 0.0
+
+    onSelectedTabletIndexChanged: {
+        penRateHz = 0;
+        penLatencyMs = 0.0;
+    }
 
     // Analyze Area (in-memory pen trail + 64x40 heatmap; persists across Settings close while recording)
     property bool analyzeRecording: false
@@ -667,6 +674,10 @@ Singleton {
                     root.daemonRunning = Boolean(d.daemonRunning);
                     root.otdVersion = String(d.version || "");
                     root.tablets = Array.isArray(d.tablets) ? d.tablets : [];
+                    if (root.tablets.length === 0) {
+                        root.penRateHz = 0;
+                        root.penLatencyMs = 0.0;
+                    }
                     if (root.selectedTabletIndex >= root.tablets.length) root.selectedTabletIndex = 0;
                     root.installedPlugins = Array.isArray(d.installedPlugins) ? d.installedPlugins : [];
                     root.filterSchemas = d.filterSchemas || ({});
@@ -803,6 +814,10 @@ Singleton {
                         root.penNormX = nx;
                         root.penNormY = ny;
                         root.penPressure = Number(ev.pressure || 0);
+                        if (Number(ev.rateHz) > 0) {
+                            root.penRateHz = Number(ev.rateHz);
+                            root.penLatencyMs = Number(ev.latencyMs || 0);
+                        }
                         if (root.analyzeRecording) {
                             root._recordPenSample(nx, ny, prevActive);
                         }

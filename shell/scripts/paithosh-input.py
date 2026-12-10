@@ -26,6 +26,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -1354,6 +1355,7 @@ def otd_watch() -> int:
         last_emit = 0.0
         last_report = 0.0
         was_active = False
+        report_times: deque[float] = deque(maxlen=256)
         try:
             stdin_fd = sys.stdin.fileno()
             stdin_is_pipe = stat.S_ISFIFO(os.fstat(stdin_fd).st_mode)
@@ -1377,8 +1379,18 @@ def otd_watch() -> int:
                     now = time.monotonic()
                     if parsed:
                         last_report = now
+                        report_times.append(now)
+                        while report_times and (now - report_times[0]) > 0.5:
+                            report_times.popleft()
                         if (now - last_emit) >= 0.016:
                             max_x, max_y, max_p = tablet_bounds.get(parsed["tablet"], default_bounds)
+                            rate_hz = 0
+                            latency_ms = 0.0
+                            if len(report_times) >= 4:
+                                span = report_times[-1] - report_times[0]
+                                if span > 0.05:
+                                    rate_hz = int(round((len(report_times) - 1) / span))
+                                    latency_ms = round(1000.0 / max(1, rate_hz), 2)
                             out_ev = {
                                 "active": True,
                                 "tablet": parsed["tablet"],
@@ -1386,11 +1398,14 @@ def otd_watch() -> int:
                                 "normY": round(_clamp(parsed["y"] / max_y, 0.0, 1.0), 4),
                                 "pressure": round(_clamp(parsed["pressure"] / max_p, 0.0, 1.0), 4),
                                 "buttons": parsed["buttons"],
+                                "rateHz": rate_hz,
+                                "latencyMs": latency_ms,
                             }
                             print(json.dumps(out_ev), flush=True)
                             last_emit = now
                             was_active = True
                     elif was_active and (now - last_emit) >= 0.016:
+                        report_times.clear()
                         print(json.dumps({"active": False}), flush=True)
                         last_emit = now
                         was_active = False
@@ -1423,6 +1438,7 @@ def otd_watch() -> int:
                 client._buf += chunk
             else:
                 if was_active and (time.monotonic() - last_report) >= 0.4:
+                    report_times.clear()
                     print(json.dumps({"active": False}), flush=True)
                     was_active = False
     finally:

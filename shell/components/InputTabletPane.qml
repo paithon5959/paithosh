@@ -777,6 +777,122 @@ ColumnLayout {
             }
         }
 
+        // Tablet Specs (compact live rate, latency & hardware overview)
+        TabCard {
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 12
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    SvgIcon {
+                        sourceName: "gauge"
+                        iconSize: 14
+                        color: TabletService.penActive ? Theme.accent : Theme.textSub
+                        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    }
+                    Text {
+                        text: "Tablet Specs"
+                        color: Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        horizontalAlignment: Text.AlignRight
+                        text: TabletService.penActive && TabletService.penRateHz > 0
+                            ? "Live"
+                            : (TabletService.penRateHz > 0 ? "Last measured" : "Touch pen to measure rate")
+                        color: TabletService.penActive && TabletService.penRateHz > 0 ? Theme.accent : Theme.textMuted
+                        font.family: TabletService.penActive && TabletService.penRateHz > 0 ? Theme.fontMono : Theme.fontSans
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Repeater {
+                        model: [
+                            {
+                                label: "Input Rate",
+                                value: TabletService.penRateHz > 0 ? (TabletService.penRateHz + " Hz") : "—",
+                                active: TabletService.penActive && TabletService.penRateHz > 0
+                            },
+                            {
+                                label: "Latency",
+                                value: TabletService.penLatencyMs > 0 ? (TabletService.penLatencyMs.toFixed(1) + " ms") : "—",
+                                active: TabletService.penActive && TabletService.penLatencyMs > 0
+                            },
+                            {
+                                label: "Active Area",
+                                value: root.draftTabletInfo && root.draftTabletInfo.widthMm > 0
+                                    ? (root.draftTabletInfo.widthMm.toFixed(1) + "×" + root.draftTabletInfo.heightMm.toFixed(1) + " mm")
+                                    : "—",
+                                active: false
+                            },
+                            {
+                                label: "Pressure",
+                                value: root.draftTabletInfo && root.draftTabletInfo.maxPressure > 0
+                                    ? (Math.round(root.draftTabletInfo.maxPressure) + " lv")
+                                    : "—",
+                                active: false
+                            }
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            radius: 8
+                            color: Theme.surfaceRaised
+                            border.width: 1
+                            border.color: modelData.active
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                                : Theme.borderSubtle
+                            clip: true
+                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                anchors.topMargin: 6
+                                anchors.bottomMargin: 6
+                                spacing: 1
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: modelData.label
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: modelData.value
+                                    color: modelData.active ? Theme.accent : Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // ==================== INTERACTIVE TABLET AREA PREVIEW (AUTO-ADAPTS TO DISPLAY RATIO) ====================
         TabCard {
             visible: !root.isRelativeMode
@@ -795,8 +911,7 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         horizontalAlignment: Text.AlignRight
-                        text: root.tabletPhysW.toFixed(1) + " × " + root.tabletPhysH.toFixed(1) + " mm • Display "
-                            + Math.round(root.activeMonW) + "×" + Math.round(root.activeMonH) + " • Right-click"
+                        text: "Display " + Math.round(root.activeMonW) + "×" + Math.round(root.activeMonH) + " • Right-click"
                         color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
                         elide: Text.ElideRight
                     }
