@@ -14,6 +14,8 @@ Singleton {
 
     // Shared & Persistent UI/Manager State (synced between Island Files, Detached Files & Picker)
     property var starredPaths: []
+    property var quickActionFolders: []
+    property var folderVisits: ({})
     property var clipboardPaths: []
     property string clipboardMode: "" // "" | "copy" | "cut"
     property string lastPath: homeDir
@@ -110,6 +112,8 @@ Singleton {
                 if (raw !== "") {
                     const obj = JSON.parse(raw);
                     if (Array.isArray(obj.starredPaths)) starredPaths = obj.starredPaths.filter(p => typeof p === "string" && p !== "");
+                    if (Array.isArray(obj.quickActionFolders)) quickActionFolders = obj.quickActionFolders.filter(p => typeof p === "string" && p !== "").slice(0, 6);
+                    if (obj.folderVisits && typeof obj.folderVisits === "object" && !Array.isArray(obj.folderVisits)) folderVisits = obj.folderVisits;
                     if (typeof obj.prefListView === "boolean") prefListView = obj.prefListView;
                     if (typeof obj.prefShowHidden === "boolean") prefShowHidden = obj.prefShowHidden;
                     if (typeof obj.prefSortBy === "string") prefSortBy = obj.prefSortBy;
@@ -279,6 +283,8 @@ Singleton {
     function writeStateNow() {
         const data = JSON.stringify({
             starredPaths: starredPaths || [],
+            quickActionFolders: quickActionFolders || [],
+            folderVisits: folderVisits || {},
             prefListView: prefListView,
             prefShowHidden: prefShowHidden,
             prefSortBy: prefSortBy,
@@ -317,6 +323,196 @@ Singleton {
         else next.splice(idx, 1);
         starredPaths = next;
         saveState();
+    }
+
+    // --- Home Page: Most Visited & User-Pinned Quick Actions (3-6 folders) ---
+    function defaultQuickActionFolders() {
+        const defaults = [
+            homeDir + "/Desktop",
+            homeDir + "/Documents",
+            homeDir + "/Downloads",
+            homeDir + "/Pictures"
+        ];
+        const places = resolvedPlaces || [];
+        const out = [];
+        for (let i = 0; i < places.length && out.length < 4; ++i) {
+            const p = places[i].path;
+            if (p && p !== homeDir && p !== trashDir) out.push(p);
+        }
+        return out.length >= 3 ? out : defaults;
+    }
+
+    function effectiveQuickActionFolders() {
+        if (quickActionFolders && quickActionFolders.length > 0) return quickActionFolders;
+        return defaultQuickActionFolders();
+    }
+
+    function isQuickAction(path) {
+        if (!path) return false;
+        return effectiveQuickActionFolders().indexOf(path) !== -1;
+    }
+
+    function addQuickAction(path) {
+        if (!path || path === trashDir) return false;
+        const cur = effectiveQuickActionFolders().slice();
+        if (cur.indexOf(path) !== -1) return true;
+        if (cur.length >= 6) return false;
+        cur.push(path);
+        quickActionFolders = cur;
+        saveState();
+        return true;
+    }
+
+    function removeQuickAction(path) {
+        if (!path) return false;
+        const cur = effectiveQuickActionFolders().slice();
+        const idx = cur.indexOf(path);
+        if (idx === -1) return false;
+        cur.splice(idx, 1);
+        quickActionFolders = cur;
+        saveState();
+        return true;
+    }
+
+    function toggleQuickAction(path) {
+        if (!path) return false;
+        return isQuickAction(path) ? removeQuickAction(path) : addQuickAction(path);
+    }
+
+    function recordFolderVisit(path) {
+        if (!path || path === "/" || path === trashDir || path.startsWith(trashDir + "/")) return;
+        const next = Object.assign({}, folderVisits || {});
+        const prev = next[path] || { count: 0, lastTs: 0 };
+        next[path] = {
+            count: (Number(prev.count) || 0) + 1,
+            lastTs: Math.floor(Date.now() / 1000)
+        };
+        // ponytail: cap at 64 entries by trimming lowest-count/oldest if exceeded
+        const keys = Object.keys(next);
+        if (keys.length > 64) {
+            keys.sort((a, b) => (next[a].count - next[b].count) || (next[a].lastTs - next[b].lastTs));
+            for (let i = 0; i < keys.length - 64; ++i) delete next[keys[i]];
+        }
+        folderVisits = next;
+        saveState();
+    }
+
+    function folderMetaFor(path) {
+        if (!path) return { label: "Folder", icon: "folder", path: "" };
+        if (path === homeDir) return { label: "Home (~)", icon: "home", path: path };
+        if (path === "/") return { label: "Root (/)", icon: "hard-drive", path: "/" };
+        const places = resolvedPlaces || [];
+        for (let i = 0; i < places.length; ++i) {
+            if (places[i].path === path) return { label: places[i].label, icon: places[i].icon || "folder", path: path };
+        }
+        const parts = path.split("/").filter(Boolean);
+        return { label: parts.length > 0 ? parts[parts.length - 1] : "/", icon: "folder", path: path };
+    }
+
+    function getMostVisitedFolders(limit) {
+        const cap = limit || 4;
+        const visits = folderVisits || {};
+        const entries = [];
+        const keys = Object.keys(visits);
+        for (let i = 0; i < keys.length; ++i) {
+            const p = keys[i];
+            const v = visits[p];
+            if (!v || !(v.count > 0)) continue;
+            const meta = folderMetaFor(p);
+            entries.push({
+                path: p,
+                label: meta.label,
+                icon: meta.icon,
+                count: Number(v.count) || 0,
+                lastTs: Number(v.lastTs) || 0
+            });
+        }
+        entries.sort((a, b) => (b.count - a.count) || (b.lastTs - a.lastTs));
+        const result = entries.slice(0, cap);
+        // Fill remaining slots with sensible defaults so Row 1 is never empty on first run
+        const seen = {};
+        for (let i = 0; i < result.length; ++i) seen[result[i].path] = true;
+        const fallbacks = [homeDir].concat(defaultQuickActionFolders());
+        for (let i = 0; i < fallbacks.length && result.length < cap; ++i) {
+            const fp = fallbacks[i];
+            if (!fp || seen[fp]) continue;
+            seen[fp] = true;
+            const meta = folderMetaFor(fp);
+            result.push({
+                path: fp,
+                label: meta.label,
+                icon: meta.icon,
+                count: 0,
+                lastTs: 0
+            });
+        }
+        return result;
+    }
+
+    function getStorageVolumes(cb) {
+        runCmd([
+            "sh", "-c",
+            "df -B1 -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs -x ramfs --output=source,fstype,size,used,avail,pcent,target 2>/dev/null | tail -n +2"
+        ], (ok, out) => {
+            if (!ok || !out) {
+                if (cb) cb([]);
+                return;
+            }
+            const lines = out.trim().split("\n");
+            const seenSources = {};
+            const volumes = [];
+            for (let i = 0; i < lines.length; ++i) {
+                const line = lines[i].trim();
+                if (!line) continue;
+                const m = line.match(/^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$/);
+                if (!m) continue;
+                const source = m[1];
+                const fstype = m[2];
+                const size = parseInt(m[3], 10) || 0;
+                const used = parseInt(m[4], 10) || 0;
+                const avail = parseInt(m[5], 10) || 0;
+                const pcent = parseInt(m[6], 10) || 0;
+                const target = m[7].trim();
+                if (size <= 0 || !source.startsWith("/dev/")) continue;
+                if (target.startsWith("/boot") || target.startsWith("/sys") || target.startsWith("/proc")) continue;
+                if (seenSources[source]) {
+                    // Prefer "/" over subvolume mountpoints like "/home" on same btrfs device
+                    if (target === "/") seenSources[source].mountpoint = "/";
+                    continue;
+                }
+                const drv = driveForPath(target);
+                let label = (drv && drv.label) ? drv.label : "";
+                if (!label) {
+                    if (target === "/") label = "System";
+                    else if (target === homeDir) label = "Home";
+                    else {
+                        const segs = target.split("/").filter(Boolean);
+                        label = segs.length > 0 ? segs[segs.length - 1] : target;
+                    }
+                }
+                const icon = (drv && drv.icon) ? drv.icon : (target === "/" ? "hard-drive" : "hard-drive");
+                const vol = {
+                    source: source,
+                    fstype: fstype,
+                    size: size,
+                    used: used,
+                    avail: avail,
+                    pcent: Math.max(0, Math.min(100, pcent)),
+                    mountpoint: target,
+                    label: label,
+                    icon: icon,
+                    removable: Boolean(drv && drv.removable)
+                };
+                seenSources[source] = vol;
+                volumes.push(vol);
+            }
+            volumes.sort((a, b) => {
+                if (a.mountpoint === "/") return -1;
+                if (b.mountpoint === "/") return 1;
+                return (a.label || "").localeCompare(b.label || "");
+            });
+            if (cb) cb(volumes);
+        });
     }
 
     function setClipboard(paths, mode) {

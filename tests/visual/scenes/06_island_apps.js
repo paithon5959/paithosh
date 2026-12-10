@@ -17,6 +17,23 @@ var SUITE = {
             ]
         },
         {
+            id: "files.home-page-overview",
+            title: "FilesView (Home Page: Quick Actions & Storage)",
+            source: "shell/components/FilesHomeView.qml",
+            description: "Verifies Home page Quick Actions (Most Visited + Pinned 3-6 folders), Storage volume cards, pinning/unpinning, and navigation.",
+            steps: [
+                { type: "setup", label: "Open FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Open Home Page", cmds: [{ target: "visualtest", fn: "filesAction", args: ["home", ""] }], afterMs: 360 },
+                { type: "assert", label: "Verify virtualMode === home", prop: "filesVirtualMode", expect: "home", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Pin ~ to Quick Actions", cmds: [{ target: "visualtest", fn: "filesAction", args: ["pin-quick", "~"] }], afterMs: 300 },
+                { type: "action", label: "Navigate to ~/Documents", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~/Documents"] }], afterMs: 360 },
+                { type: "action", label: "Return to Home Page", cmds: [{ target: "visualtest", fn: "filesAction", args: ["home", ""] }], afterMs: 360 },
+                { type: "assert", label: "Verify back on Home", prop: "filesVirtualMode", expect: "home", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Unpin ~ from Quick Actions", cmds: [{ target: "visualtest", fn: "filesAction", args: ["unpin-quick", "~"] }], afterMs: 260 },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "files.type-to-search-and-enter",
             title: "FilesView (Type-to-Search → Enter → Folder Clear)",
             source: "shell/components/FilesView.qml",

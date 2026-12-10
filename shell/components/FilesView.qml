@@ -202,7 +202,9 @@ FocusScope {
 
     readonly property var breadcrumbSegments: {
         let segs = [];
-        if (virtualMode === "recent") {
+        if (virtualMode === "home") {
+            segs = [{ label: "Overview", path: "", clickable: false }];
+        } else if (virtualMode === "recent") {
             segs = [{ label: "Recent Files", path: "", clickable: false }];
         } else if (virtualMode === "starred") {
             segs = [{ label: "Starred Items", path: "", clickable: false }];
@@ -375,6 +377,7 @@ FocusScope {
     property bool _switchingTab: false
 
     function tabMetaFor(path, vMode) {
+        if (vMode === "home") return { label: "Overview", icon: "layout" };
         if (vMode === "recent") return { label: "Recent", icon: "clock" };
         if (vMode === "starred") return { label: "Starred", icon: "star" };
         const p = path || FileService.homeDir;
@@ -441,7 +444,7 @@ FocusScope {
         let list = (FileService.tabs || []).slice();
         const start = FileService.lastPath || FileService.homeDir;
         if (list.length === 0) {
-            list = [_makeTabObj(start, "")];
+            list = [_makeTabObj(start, "home")];
             FileService.tabs = list;
             FileService.activeTabIndex = 0;
         }
@@ -804,6 +807,10 @@ FocusScope {
             openArchiveInspector({ path: archiverArchivePath, name: archiverArchiveName });
             return;
         }
+        if (virtualMode === "home") {
+            loadHome();
+            return;
+        }
         if (virtualMode === "recent") {
             loadRecent();
             return;
@@ -943,6 +950,24 @@ FocusScope {
         });
     }
 
+    function loadHome() {
+        ++_navSeq;
+        virtualMode = "home";
+        archiverActive = false;
+        isDeepSearch = false;
+        loadError = "";
+        isLoading = false;
+        _hasLoadedOnce = true;
+        selectedPaths = [];
+        lastSelectedIdx = -1;
+        currentItems = [];
+        searchQuery = "";
+        if (searchField && searchField.text !== "") searchField.text = "";
+        syncActiveTab();
+        if (homePageView) homePageView.refreshStorage();
+        statusMessage = "Overview";
+    }
+
     function loadRecent() {
         const seq = ++_navSeq;
         virtualMode = "recent";
@@ -1041,7 +1066,10 @@ FocusScope {
         }
         currentPath = target;
         currentItems = [];
-        if (!isPicker) FileService.lastPath = target;
+        if (!isPicker) {
+            FileService.lastPath = target;
+            FileService.recordFolderVisit(target);
+        }
         syncActiveTab();
         refreshCurrent();
     }
@@ -1735,6 +1763,10 @@ FocusScope {
             }
             if (single) {
                 menu.push({ text: FileService.isStarred(sel.path) ? "Unstar" : "Star", iconName: "star", action: () => { FileService.toggleStar(sel.path); if (virtualMode === "starred") loadStarred(); } });
+                if (sel.type === "folder" && !isPicker) {
+                    const isPinned = FileService.isQuickAction(sel.path);
+                    menu.push({ text: isPinned ? "Unpin from Quick Actions" : "Pin to Quick Actions", iconName: "home", action: () => { FileService.toggleQuickAction(sel.path); } });
+                }
             }
             if (virtualMode === "") {
                 menu.push({ text: "Compress (.zip)", iconName: "archive", action: () => compressItems(targetItems) });
@@ -1931,12 +1963,20 @@ FocusScope {
             openTab(arg || currentPath, "", true);
         } else if (action === "close-tab") {
             if (tabsModel.count > 1) closeTab(activeTabIndex);
+        } else if (action === "home") {
+            loadHome();
+        } else if (action === "pin-quick") {
+            FileService.addQuickAction(expandUserPath(arg || FileService.homeDir));
+        } else if (action === "unpin-quick") {
+            FileService.removeQuickAction(expandUserPath(arg || FileService.homeDir));
         }
     }
 
     function vtestState() {
         return {
             filesPath: currentPath,
+            filesVirtualMode: virtualMode,
+            filesPinnedCount: FileService.effectiveQuickActionFolders().length,
             filesSearch: searchQuery,
             filesSearchFocused: searchField ? searchField.activeFocus : false,
             filesSelectedCount: selectedPaths.length,
@@ -2411,6 +2451,56 @@ FocusScope {
                         id: treeCol
                         width: parent.width
                         spacing: 2
+
+                        // Overview (Home Page: Quick Actions + Storage)
+                        Rectangle {
+                            id: overviewNav
+                            readonly property bool isActive: root.virtualMode === "home"
+                            visible: !root.isPicker
+                            Layout.fillWidth: true; height: 28; radius: 8
+                            color: overviewNav.isActive ? Theme.cardHover : (overviewMouse.containsMouse ? Theme.cardBg : "transparent")
+                            scale: overviewMouse.pressed ? 0.98 : 1.0
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+
+                            Rectangle {
+                                width: 3; height: overviewNav.isActive ? 15 : 6; radius: 2
+                                anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.accent
+                                opacity: overviewNav.isActive ? 1.0 : 0.0
+                                Behavior on opacity { NumberAnimation { duration: 150 } }
+                                Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 11; anchors.rightMargin: 8; spacing: 8
+                                SvgIcon {
+                                    sourceName: "layout"
+                                    iconSize: 14
+                                    color: overviewNav.isActive ? Theme.accent : Theme.textSub
+                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                }
+                                Text {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    text: "Overview"
+                                    color: overviewNav.isActive ? Theme.text : Theme.textSub
+                                    font.family: Theme.fontSans; font.pixelSize: 13
+                                    font.weight: overviewNav.isActive ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                }
+                            }
+
+                            MouseArea {
+                                id: overviewMouse
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.MiddleButton) root.openTab(FileService.homeDir, "home", true);
+                                    else root.loadHome();
+                                }
+                            }
+                        }
 
                         // Places Tree Group
                         Rectangle {
@@ -3030,8 +3120,8 @@ FocusScope {
                                     spacing: 2
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: index === root.breadcrumbSegments.length - 1 ? 42 : 24
-                                    Layout.preferredWidth: (index > 0 ? 12 : 0) + segText.implicitWidth + 12
-                                    Layout.maximumWidth: (index > 0 ? 12 : 0) + Math.min(160, segText.implicitWidth + 12)
+                                    Layout.preferredWidth: (index > 0 ? 12 : 0) + Math.ceil(segText.implicitWidth) + 20
+                                    Layout.maximumWidth: (index > 0 ? 12 : 0) + Math.min(180, Math.ceil(segText.implicitWidth) + 20)
 
                                     Text {
                                         visible: index > 0
@@ -3045,8 +3135,8 @@ FocusScope {
                                         height: 22
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: index === root.breadcrumbSegments.length - 1 ? 36 : 20
-                                        Layout.preferredWidth: segText.implicitWidth + (modelData.isArchive ? 28 : 12)
-                                        Layout.maximumWidth: Math.min(200, segText.implicitWidth + (modelData.isArchive ? 28 : 12))
+                                        Layout.preferredWidth: Math.ceil(segText.implicitWidth) + (modelData.isArchive ? 32 : 18)
+                                        Layout.maximumWidth: Math.min(200, Math.ceil(segText.implicitWidth) + (modelData.isArchive ? 32 : 18))
                                         radius: 6
                                         color: segDrop.containsDrag
                                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
@@ -3721,7 +3811,7 @@ FocusScope {
                         anchors.centerIn: parent
                         width: Math.min(320, parent.width - 40)
                         spacing: 10
-                        opacity: (!root.archiverActive && !root.isLoading && root._hasLoadedOnce && root.visibleItems.length === 0) ? 1.0 : 0.0
+                        opacity: (!root.archiverActive && root.virtualMode !== "home" && !root.isLoading && root._hasLoadedOnce && root.visibleItems.length === 0) ? 1.0 : 0.0
                         visible: opacity > 0.01
                         z: 2
                         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -3800,10 +3890,19 @@ FocusScope {
                         }
                     }
 
+                    // Home Page (Quick Actions + Storage Overview)
+                    FilesHomeView {
+                        id: homePageView
+                        anchors.fill: parent
+                        active: !root.archiverActive && root.virtualMode === "home"
+                        onNavigateRequested: (path) => root.navigateTo(path)
+                        onOpenInNewTabRequested: (path) => root.openTab(path, "", true)
+                    }
+
                     // Virtualized Grid View (Balanced col math from target width + ScrollBar gutter)
                     GridView {
                         id: filesGrid
-                        opacity: (!root.archiverActive && !root.isListView) ? 1.0 : 0.0
+                        opacity: (!root.archiverActive && root.virtualMode !== "home" && !root.isListView) ? 1.0 : 0.0
                         visible: opacity > 0.01
                         anchors.fill: parent
                         clip: true
@@ -4058,7 +4157,7 @@ FocusScope {
 
                     // Virtualized List View with Sortable Column Header
                     ColumnLayout {
-                        opacity: (!root.archiverActive && root.isListView) ? 1.0 : 0.0
+                        opacity: (!root.archiverActive && root.virtualMode !== "home" && root.isListView) ? 1.0 : 0.0
                         visible: opacity > 0.01
                         anchors.fill: parent
                         spacing: 4

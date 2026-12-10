@@ -643,6 +643,8 @@ Scope {
                 wifiDevice: NetworkService.wifiDevice,
                 wifiNetworkCount: NetworkService.networks ? NetworkService.networks.length : 0,
                 filesPath: fv ? fv.filesPath : "",
+                filesVirtualMode: fv ? fv.filesVirtualMode : "",
+                filesPinnedCount: fv ? fv.filesPinnedCount : 0,
                 filesSearch: fv ? fv.filesSearch : "",
                 filesSearchFocused: fv ? fv.filesSearchFocused : false,
                 filesSelectedCount: fv ? fv.filesSelectedCount : 0,
