@@ -76,6 +76,7 @@ Singleton {
     property string previewTitle: ""
     property string previewMonitorMode: "extend-right"
     property var monitorDetails: []
+    property string primaryScreenName: ""
 
     // Visual, Layout, Animations & Blur config state
     property bool animationsEnabled: true
@@ -181,9 +182,52 @@ Singleton {
         if (_backend && _backend.pollSuperKeyDown) _backend.pollSuperKeyDown(cb);
     }
 
+    function primaryScreen() {
+        const screens = Quickshell.screens || [];
+        if (screens.length === 0) return null;
+        if (primaryScreenName !== "") {
+            for (let i = 0; i < screens.length; ++i) {
+                if (screens[i].name === primaryScreenName) return screens[i];
+            }
+        }
+        for (let i = 0; i < screens.length; ++i) {
+            if (screens[i].name !== "PAITHOSH-VIRTUAL") return screens[i];
+        }
+        return screens[0];
+    }
+
+    function resolvedPrimaryName() {
+        const scr = primaryScreen();
+        if (scr && scr.name) return scr.name;
+        const details = monitorDetails || [];
+        if (primaryScreenName !== "") {
+            for (let i = 0; i < details.length; ++i) {
+                if (details[i].name === primaryScreenName) return primaryScreenName;
+            }
+        }
+        for (let i = 0; i < details.length; ++i) {
+            if (details[i].name && details[i].name !== "PAITHOSH-VIRTUAL") return details[i].name;
+        }
+        return details.length > 0 ? (details[0].name || "eDP-1") : "eDP-1";
+    }
+
+    function setPrimaryScreen(name) {
+        const clean = String(name || "").trim();
+        if (clean === primaryScreenName) return;
+        primaryScreenName = clean;
+        if (clean !== "") {
+            Quickshell.execDetached([
+                "sh", "-c",
+                "command -v xrandr >/dev/null 2>&1 && xrandr --output \"$1\" --primary >/dev/null 2>&1 || true",
+                "_", clean
+            ]);
+        }
+        refreshMonitorDetails();
+    }
+
     function focusedScreen() {
         if (_backend && _backend.focusedScreen) return _backend.focusedScreen();
-        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+        return primaryScreen();
     }
 
     function workspaceIdFor(screen) {

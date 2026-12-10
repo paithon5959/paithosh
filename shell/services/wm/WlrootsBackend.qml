@@ -215,6 +215,7 @@ Scope {
     }
 
     function monitorsList() {
+        const priName = service.resolvedPrimaryName();
         if (service.monitorDetails && service.monitorDetails.length > 0) {
             const out = [];
             for (let i = 0; i < service.monitorDetails.length; ++i) {
@@ -224,7 +225,7 @@ Scope {
                     width: m.width || 1920,
                     height: m.height || 1080,
                     refreshRate: Math.round(m.refreshRate || 60),
-                    primary: i === 0
+                    primary: priName !== "" ? (m.name === priName) : (i === 0)
                 });
             }
             return out;
@@ -233,12 +234,13 @@ Scope {
             const out = [];
             for (let i = 0; i < Quickshell.screens.length; ++i) {
                 const s = Quickshell.screens[i];
+                const name = s.name || ("Output-" + (i + 1));
                 out.push({
-                    name: s.name || ("Output-" + (i + 1)),
+                    name: name,
                     width: s.width || 1920,
                     height: s.height || 1080,
                     refreshRate: 60,
-                    primary: i === 0
+                    primary: priName !== "" ? (name === priName) : (i === 0)
                 });
             }
             return out;
@@ -417,8 +419,16 @@ Scope {
 
     function applyMonitorLayout(mode, primaryOverride, extOverride) {
         const mons = service.monitorsList();
-        const primary = primaryOverride || (mons.length > 0 ? mons[0].name : "");
-        const ext = extOverride || (mons.length > 1 ? mons[1].name : "");
+        const resolvedPri = service.resolvedPrimaryName();
+        let primary = primaryOverride || "";
+        if (!primary && resolvedPri !== "" && mons.some(m => m.name === resolvedPri)) primary = resolvedPri;
+        if (!primary && mons.length > 0) primary = mons[0].name;
+        let ext = extOverride || "";
+        if (!ext) {
+            for (let i = 0; i < mons.length; ++i) {
+                if (mons[i].name !== primary) { ext = mons[i].name; break; }
+            }
+        }
         if (!primary || !ext || primary === ext) return;
         const pDet = service.monitorDetails.find(m => m.name === primary);
         const pw = pDet ? (pDet.width || 1920) : 1920;

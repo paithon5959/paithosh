@@ -283,6 +283,9 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
     let mut watcher = match InotifyWatcher::new() {
         Ok(w) => w,
         Err(e) => {

@@ -48,8 +48,9 @@ PanelWindow {
     }
 
     readonly property bool isBottom: shellState.barPosition === "bottom"
+    readonly property bool isPrimaryScreen: shellState.primaryScreen === modelData || (!shellState.primaryScreen && Quickshell.screens.length > 0 && modelData === Quickshell.screens[0])
     readonly property bool isActiveScreen: shellState.activeScreen === modelData
-    readonly property bool isPopoverTargetScreen: isActiveScreen || (!shellState.activeScreen && Quickshell.screens.length > 0 && modelData === Quickshell.screens[0])
+    readonly property bool isPopoverTargetScreen: isActiveScreen || (!shellState.activeScreen && isPrimaryScreen)
     readonly property bool isPopoverOpenOnThisScreen: isActiveScreen && shellState.openPopover !== ""
     readonly property bool isSearchOnThisScreen: isActiveScreen && shellState.openPopover === "search"
     readonly property bool isAppExpandedOnScreen: isActiveScreen && shellState.islandApp !== ""
@@ -584,7 +585,7 @@ PanelWindow {
         Item {
             id: gooSource
             anchors.fill: parent
-            layer.enabled: Theme.effectiveGooey && !root.isAppExpandedOnScreen
+            layer.enabled: Theme.effectiveGooey && !root.isAppExpandedOnScreen && root.isPrimaryScreen && !RemoteDesktopService.virtualActive
             layer.effect: ShaderEffect {
                 fragmentShader: Qt.resolvedUrl("../assets/shaders/gooey.frag.qsb")
                 property size texelSize: Qt.size(1.0 / Math.max(1, gooSource.width), 1.0 / Math.max(1, gooSource.height))
@@ -2224,7 +2225,7 @@ PanelWindow {
                                     transform: Scale { id: sc; origin.y: bar.height / 2; yScale: 0.3 }
 
                                     SequentialAnimation {
-                                        running: MediaService.isPlaying && root.hasMedia && !Theme.reduceMotion
+                                        running: MediaService.isPlaying && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen)
                                         loops: Animation.Infinite
                                         onStopped: sc.yScale = 0.3
                                         NumberAnimation { target: sc; property: "yScale"; to: 1.0; duration: eq.durs[index]; easing.type: Easing.InOutSine }

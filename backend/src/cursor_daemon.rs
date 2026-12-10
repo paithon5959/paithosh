@@ -769,6 +769,9 @@ fn query_suppress_pen_cursor(sock1: &PathBuf) -> bool {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
     let mut style = "sharp".to_string();
     let mut auto_contrast = 0i32;
     let mut motion_blur = 0i32;

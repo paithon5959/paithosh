@@ -17,7 +17,7 @@ PanelWindow {
     property string monitorMode: CompositorService.previewMonitorMode
     property int progressVal: 0
 
-    screen: shellState.activeScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+    screen: shellState.activeScreen || shellState.primaryScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
     anchors {
         top: true
         bottom: true

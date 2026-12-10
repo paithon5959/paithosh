@@ -50,6 +50,9 @@ Singleton {
     property bool _autoStartedOnce: false
     property bool _pendingRestartOnApply: false
     property bool settingsPageOpen: false
+    onSettingsPageOpenChanged: {
+        if (settingsPageOpen && BackendService.ready) refreshStatus();
+    }
 
     signal configChanged()
 
@@ -123,7 +126,7 @@ Singleton {
 
     function refreshStatus() {
         if (!BackendService.ready || statusProc.running) return;
-        statusProc.command = BackendService.cmd("remote-desktop", ["status"]);
+        statusProc.command = BackendService.cmd("remote-desktop", settingsPageOpen ? ["status"] : ["status", "--light"]);
         statusProc.running = true;
     }
 
@@ -216,7 +219,7 @@ Singleton {
 
     Timer {
         id: pollTimer
-        interval: (root.settingsPageOpen && root.running) ? 2000 : 5000
+        interval: (root.settingsPageOpen && root.running) ? 2000 : 10000
         repeat: true
         running: BackendService.ready && (root.running || root.settingsPageOpen)
         onTriggered: root.refreshStatus()
@@ -230,14 +233,16 @@ Singleton {
                     const d = JSON.parse(this.text);
                     root.available = Boolean(d.available);
                     root.running = Boolean(d.running);
-                    root.apiReady = Boolean(d.apiReady);
                     root.virtualActive = Boolean(d.virtualActive);
                     if (d.virtualOutput) root.virtualOutput = String(d.virtualOutput);
                     root.virtualMode = String(d.virtualMode || "");
                     if (d.hostIp) root.hostIp = String(d.hostIp);
                     if (typeof d.webUiPort === "number") root.webUiPort = d.webUiPort;
-                    root.pairedClients = Array.isArray(d.pairedClients) ? d.pairedClients : [];
-                    root.pendingPairings = Array.isArray(d.pendingPairings) ? d.pendingPairings : [];
+                    if (!d.light) {
+                        root.apiReady = Boolean(d.apiReady);
+                        root.pairedClients = Array.isArray(d.pairedClients) ? d.pairedClients : [];
+                        root.pendingPairings = Array.isArray(d.pendingPairings) ? d.pendingPairings : [];
+                    }
                     root._maybeAutoStart();
                 } catch (e) {}
             }

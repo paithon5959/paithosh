@@ -392,6 +392,35 @@ fn detect_host_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+fn configured_primary_screen() -> Option<String> {
+    let raw = fs::read_to_string(paithosh_config_dir().join("settings.json")).ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    val.get("primaryScreen")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn pick_primary_monitor_name(mons: &[Value], preferred: Option<&str>) -> String {
+    if let Some(pref) = preferred
+        && !pref.is_empty()
+        && pref != VIRTUAL_OUTPUT_NAME
+        && mons
+            .iter()
+            .any(|m| m.get("name").and_then(Value::as_str) == Some(pref))
+    {
+        return pref.to_string();
+    }
+    for m in mons {
+        let name = m.get("name").and_then(Value::as_str).unwrap_or("");
+        if !name.is_empty() && name != VIRTUAL_OUTPUT_NAME {
+            return name.to_string();
+        }
+    }
+    String::new()
+}
+
 fn query_virtual_monitor() -> (bool, String, String) {
     let Ok(out) = Command::new("hyprctl").args(["monitors", "-j"]).output() else {
         return (false, String::new(), String::new());
@@ -402,7 +431,7 @@ fn query_virtual_monitor() -> (bool, String, String) {
     let Ok(mons) = serde_json::from_slice::<Vec<Value>>(&out.stdout) else {
         return (false, String::new(), String::new());
     };
-    let mut primary = String::new();
+    let primary = pick_primary_monitor_name(&mons, configured_primary_screen().as_deref());
     let mut virt_active = false;
     let mut virt_mode = String::new();
     for m in &mons {
@@ -419,8 +448,6 @@ fn query_virtual_monitor() -> (bool, String, String) {
             if w > 0 && h > 0 {
                 virt_mode = format!("{w} × {h} @ {hz}Hz");
             }
-        } else if primary.is_empty() && !name.is_empty() {
-            primary = name.to_string();
         }
     }
     (virt_active, virt_mode, primary)
@@ -575,7 +602,8 @@ pub fn format_virtual_monitor_rule(
     format!("{VIRTUAL_OUTPUT_NAME},{mode},{pos},{scale},transform,{tr}")
 }
 
-fn cmd_status() -> i32 {
+fn cmd_status(args: &[String]) -> i32 {
+    let light = args.iter().any(|a| a == "--light");
     let cfg = load_config();
     let sunshine_bin = find_sunshine_bin();
     let available = sunshine_bin.is_some();
@@ -587,7 +615,8 @@ fn cmd_status() -> i32 {
     let mut api_ready = false;
     let mut paired_clients = Vec::new();
     let mut pending_pairings = Vec::new();
-    if running
+    if !light
+        && running
         && let Ok(creds) = ensure_creds(sunshine_bin.as_deref())
         && let Ok(clients) = fetch_clients(cfg.port, &creds)
     {
@@ -602,6 +631,7 @@ fn cmd_status() -> i32 {
         "available": available,
         "running": running,
         "pid": pid,
+        "light": light,
         "apiReady": api_ready,
         "virtualActive": virtual_active,
         "virtualOutput": VIRTUAL_OUTPUT_NAME,
@@ -1156,7 +1186,7 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     match args[0].as_str() {
-        "status" => cmd_status(),
+        "status" => cmd_status(&args[1..]),
         "start" => cmd_start(),
         "stop" => cmd_stop(),
         "restart" => cmd_restart(),
@@ -1260,5 +1290,18 @@ origin_web_ui_allowed = wan
         let s = serde_json::to_string(&cfg).unwrap();
         let back: RemoteDesktopConfig = serde_json::from_str(&s).unwrap();
         assert_eq!(cfg, back);
+    }
+
+    #[test]
+    fn test_pick_primary_monitor_name() {
+        let mons = vec![
+            json!({ "name": "eDP-1" }),
+            json!({ "name": "HDMI-A-1" }),
+            json!({ "name": "PAITHOSH-VIRTUAL" }),
+        ];
+        assert_eq!(pick_primary_monitor_name(&mons, Some("HDMI-A-1")), "HDMI-A-1");
+        assert_eq!(pick_primary_monitor_name(&mons, Some("DP-9")), "eDP-1");
+        assert_eq!(pick_primary_monitor_name(&mons, Some("PAITHOSH-VIRTUAL")), "eDP-1");
+        assert_eq!(pick_primary_monitor_name(&mons, None), "eDP-1");
     }
 }

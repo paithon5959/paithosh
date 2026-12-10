@@ -18,6 +18,7 @@ QtObject {
             ["system-blackspace-preview", "Can i see inside?", "Do you want to see?", "can i see inside blackspace fallback recovery paisho preview omori", "eye"]
         ]],
         ["display", "Display", [
+            ["display-primary", "Primary screen", "Choose which monitor is the primary display for shell UI and layout", "primary main screen monitor display anchor", "monitor"],
             ["display-scale", "Scale", "Change the size of text, apps, and other items", "hidpi dpi zoom fractional scaling", "maximize"],
             ["display-resolution", "Display resolution", "Adjust the resolution to fit your connected display", "monitor screen 1080p 1440p 4k refresh rate", "monitor"],
             ["display-orientation", "Display orientation", "Rotate screen layout for Wayland output", "rotate portrait landscape", "refresh"],

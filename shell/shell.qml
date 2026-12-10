@@ -183,6 +183,9 @@ ShellRoot {
                     if (obj.remoteDesktop && typeof obj.remoteDesktop === "object") {
                         RemoteDesktopService.importConfig(obj.remoteDesktop);
                     }
+                    if (typeof obj.primaryScreen === "string") {
+                        CompositorService.primaryScreenName = obj.primaryScreen;
+                    }
                     if (typeof obj.recordSaveDir === "string") {
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
@@ -1006,7 +1009,12 @@ ShellRoot {
             saveSettings();
         }
 
-        property var activeScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        readonly property var primaryScreen: {
+            void CompositorService.primaryScreenName;
+            void Quickshell.screens.length;
+            return CompositorService.primaryScreen();
+        }
+        property var activeScreen: primaryScreen
         property string clockText: Qt.formatTime(new Date(), "hh:mm")
         property string openPopover: "" // "" | "launcher" | "dashboard" | "search" | "overview"
         property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
@@ -1497,6 +1505,7 @@ ShellRoot {
                 macroClipboardEnabled: macroClipboardEnabled,
                 mouseEmu: MouseEmuService.exportConfig(),
                 remoteDesktop: RemoteDesktopService.exportConfig(),
+                primaryScreen: CompositorService.primaryScreenName,
                 islandCornerRadius: islandCornerRadius,
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
@@ -1655,8 +1664,8 @@ ShellRoot {
         function ensureScreen(scr) {
             if (scr) {
                 activeScreen = scr;
-            } else if (!activeScreen && Quickshell.screens.length > 0) {
-                activeScreen = Quickshell.screens[0];
+            } else if (!activeScreen) {
+                activeScreen = primaryScreen;
             }
         }
 
@@ -2627,6 +2636,16 @@ ShellRoot {
         target: MouseEmuService
         function onConfigChanged() {
             if (!stateObj._applyingExternalState) stateObj.saveSettings();
+        }
+    }
+
+    Connections {
+        target: CompositorService
+        function onPrimaryScreenNameChanged() {
+            if (!stateObj._applyingExternalState) {
+                stateObj.activeScreen = stateObj.primaryScreen;
+                stateObj.saveSettings();
+            }
         }
     }
 

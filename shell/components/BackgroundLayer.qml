@@ -495,8 +495,8 @@ Scope {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     smooth: true
-                    sourceSize.width: Theme.reduceMotion ? Math.max(1, bgWin.width) : 0
-                    sourceSize.height: Theme.reduceMotion ? Math.max(1, bgWin.height) : 0
+                    sourceSize.width: Math.max(1, Math.round(bgWin.width * (bgWin.screen ? (bgWin.screen.devicePixelRatio || 1) : 1)))
+                    sourceSize.height: Math.max(1, Math.round(bgWin.height * (bgWin.screen ? (bgWin.screen.devicePixelRatio || 1) : 1)))
                     opacity: root.usingA ? 1.0 : 0.0
                     scale: root.usingA ? 1.0 : (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0)
                     onStatusChanged: {
@@ -528,8 +528,8 @@ Scope {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     smooth: true
-                    sourceSize.width: Theme.reduceMotion ? Math.max(1, bgWin.width) : 0
-                    sourceSize.height: Theme.reduceMotion ? Math.max(1, bgWin.height) : 0
+                    sourceSize.width: Math.max(1, Math.round(bgWin.width * (bgWin.screen ? (bgWin.screen.devicePixelRatio || 1) : 1)))
+                    sourceSize.height: Math.max(1, Math.round(bgWin.height * (bgWin.screen ? (bgWin.screen.devicePixelRatio || 1) : 1)))
                     opacity: root.usingA ? 0.0 : 1.0
                     scale: root.usingA ? (root.effectiveTransitionMode === "crossfade-scale" ? 1.03 : 1.0) : 1.0
                     onStatusChanged: {

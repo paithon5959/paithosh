@@ -3927,12 +3927,29 @@ Item {
                                 }
                                 return list;
                             }
+                            readonly property var physicalMonitorNames: {
+                                const names = [];
+                                for (let i = 0; i < physicalMonitors.length; ++i) {
+                                    if (physicalMonitors[i].name) names.push(physicalMonitors[i].name);
+                                }
+                                return names.length > 0 ? names : ["eDP-1"];
+                            }
                             readonly property bool hasExternalPhysical: physicalMonitors.length > 1
                             readonly property bool showSecondaryDisplay: hasExternalPhysical || RemoteDesktopService.virtualActive
                             readonly property bool isVirtualSelected: RemoteDesktopService.virtualActive && root.selectedDisplayKey === "__virtual__"
-                            readonly property string primaryName: physicalMonitors[0].name || "eDP-1"
+                            readonly property string primaryName: {
+                                const pref = CompositorService.primaryScreenName;
+                                if (pref !== "" && physicalMonitorNames.indexOf(pref) !== -1) return pref;
+                                return physicalMonitorNames[0] || "eDP-1";
+                            }
+                            readonly property var secondaryPhysical: {
+                                for (let i = 0; i < physicalMonitors.length; ++i) {
+                                    if (physicalMonitors[i].name !== primaryName) return physicalMonitors[i];
+                                }
+                                return null;
+                            }
                             readonly property string secondaryLabel: hasExternalPhysical
-                                ? (physicalMonitors[1].name || "External")
+                                ? ((secondaryPhysical && secondaryPhysical.name) ? secondaryPhysical.name : "External")
                                 : "Virtual Display"
                             readonly property string activeArrangementMode: (!hasExternalPhysical || isVirtualSelected)
                                 ? RemoteDesktopService.vdLayoutMode
@@ -4127,7 +4144,7 @@ Item {
                                                 Text {
                                                     id: priLbl
                                                     anchors.centerIn: parent
-                                                    text: "1 • " + displayPage.primaryName
+                                                    text: "1 • " + displayPage.primaryName + " (Primary)"
                                                     color: Theme.text
                                                     font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
                                                 }
@@ -4147,7 +4164,7 @@ Item {
                                             visible: opacity > 0.01
                                             opacity: monitorStage.dualMode ? 1.0 : 0.0
                                             readonly property bool selected: displayPage.hasExternalPhysical
-                                                ? (!displayPage.isVirtualSelected && root.activeMonitorName === displayPage.physicalMonitors[1].name)
+                                                ? (!displayPage.isVirtualSelected && displayPage.secondaryPhysical && root.activeMonitorName === displayPage.secondaryPhysical.name)
                                                 : displayPage.isVirtualSelected
                                             x: monitorStage.mode === "extend-left"
                                                 ? monitorStage.baseX
@@ -4214,14 +4231,36 @@ Item {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
-                                                    if (displayPage.hasExternalPhysical) {
-                                                        root.selectDisplay(displayPage.physicalMonitors[1].name);
+                                                    if (displayPage.hasExternalPhysical && displayPage.secondaryPhysical) {
+                                                        root.selectDisplay(displayPage.secondaryPhysical.name);
                                                     } else {
                                                         root.selectDisplay("__virtual__");
                                                     }
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Primary Display Selection
+                            SectionLabel {
+                                text: "Primary display"
+                                visible: !displayPage.isVirtualSelected
+                            }
+                            SettingGroup {
+                                visible: !displayPage.isVirtualSelected
+                                SettingRow {
+                                    showDivider: false
+                                    iconName: "monitor"
+                                    title: "Primary screen"
+                                    subtitle: displayPage.hasExternalPhysical
+                                        ? "Main display for Dynamic Island, popovers, XWayland apps, and layout anchor"
+                                        : ("Active primary display: " + displayPage.primaryName + " (connect a 2nd monitor to switch)")
+                                    CtrlSelect {
+                                        options: displayPage.physicalMonitorNames
+                                        currentText: displayPage.primaryName
+                                        onSelected: (v) => CompositorService.setPrimaryScreen(v)
                                     }
                                 }
                             }
@@ -4429,7 +4468,7 @@ Item {
                                             title: "Virtual refresh rate"
                                             subtitle: "Target frame rate for the virtual output"
                                             CtrlSelect {
-                                                options: ["60 Hz", "90 Hz", "120 Hz"]
+                                                options: ["30 Hz", "60 Hz", "90 Hz", "120 Hz"]
                                                 currentText: RemoteDesktopService.vdRefreshRate + " Hz"
                                                 onSelected: (v) => {
                                                     RemoteDesktopService.vdRefreshRate = parseInt(v, 10) || 60;

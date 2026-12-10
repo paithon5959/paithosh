@@ -148,7 +148,7 @@ Scope {
                 if (Quickshell.screens[i].name === monName) return Quickshell.screens[i];
             }
         }
-        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+        return service.primaryScreen();
     }
 
     function workspaceIdFor(screen) {
@@ -283,14 +283,16 @@ Scope {
         if (Hyprland.monitors && Hyprland.monitors.values && Hyprland.monitors.values.length > 0) {
             const out = [];
             const vals = Hyprland.monitors.values;
+            const priName = service.resolvedPrimaryName();
             for (let i = 0; i < vals.length; ++i) {
                 const m = vals[i];
+                const name = m.name || ("Monitor " + (i + 1));
                 out.push({
-                    name: m.name || ("Monitor " + (i + 1)),
+                    name: name,
                     width: m.width || 1920,
                     height: m.height || 1080,
                     refreshRate: Math.round(m.refreshRate || 60),
-                    primary: i === 0
+                    primary: priName !== "" ? (name === priName) : (i === 0)
                 });
             }
             return out;
@@ -551,8 +553,17 @@ Scope {
         for (let i = 0; i < mons.length; ++i) {
             if (mons[i].name !== "PAITHOSH-VIRTUAL") physical.push(mons[i]);
         }
-        const primary = primaryOverride || (physical.length > 0 ? physical[0].name : (mons.length > 0 ? mons[0].name : ""));
-        const ext = extOverride || (physical.length > 1 ? physical[1].name : (mons.length > 1 ? mons[1].name : ""));
+        const pool = physical.length > 0 ? physical : mons;
+        const resolvedPri = service.resolvedPrimaryName();
+        let primary = primaryOverride || "";
+        if (!primary && resolvedPri !== "" && pool.some(m => m.name === resolvedPri)) primary = resolvedPri;
+        if (!primary && pool.length > 0) primary = pool[0].name;
+        let ext = extOverride || "";
+        if (!ext) {
+            for (let i = 0; i < pool.length; ++i) {
+                if (pool[i].name !== primary) { ext = pool[i].name; break; }
+            }
+        }
         if (!primary || !ext || primary === ext) return;
         const rules = {
             "extend-right": [primary + ",preferred,0x0,1", ext + ",preferred,auto-right,1"],
