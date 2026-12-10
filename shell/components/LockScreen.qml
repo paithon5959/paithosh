@@ -826,11 +826,11 @@ Scope {
                             IslandSlot {
                                 id: slotNotif
                                 open: surface.hasLockNotifBadge
-                                maxSlotWidth: 72
+                                maxSlotWidth: 76
 
                                 Item {
                                     id: notifSlotBox
-                                    width: NotificationService.unreadCount > 1 ? 54 : 38
+                                    width: NotificationService.unreadCount > 1 ? 58 : 40
                                     height: Theme.islandHeight
                                     scale: notifSlotMouse.pressed ? 0.92 : 1.0
 
@@ -846,14 +846,15 @@ Scope {
                                         spacing: 5
 
                                         Item {
-                                            width: 22
-                                            height: 22
+                                            width: 24
+                                            height: 24
                                             anchors.verticalCenter: parent.verticalCenter
 
                                             SvgIcon {
+                                                id: lockNotifBellIcon
                                                 anchors.centerIn: parent
                                                 sourceName: "bell"
-                                                iconSize: 17
+                                                iconSize: 19
                                                 color: surface.notifTrayOpen ? Theme.accent : Theme.text
                                             }
 
@@ -861,13 +862,13 @@ Scope {
                                                 width: 8
                                                 height: 8
                                                 radius: 4
-                                                color: Theme.danger
-                                                border.width: 2
+                                                color: Theme.accent
+                                                border.width: 1.5
                                                 border.color: Theme.pillBg
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.rightMargin: 1
-                                                anchors.topMargin: 1
+                                                anchors.right: lockNotifBellIcon.right
+                                                anchors.top: lockNotifBellIcon.top
+                                                anchors.rightMargin: -1
+                                                anchors.topMargin: -1
                                             }
                                         }
 

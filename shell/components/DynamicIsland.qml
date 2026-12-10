@@ -1827,23 +1827,26 @@ PanelWindow {
                         Item {
                             width: 44
                             height: Theme.islandHeight
+
                             SvgIcon {
+                                id: notifBellIcon
                                 anchors.centerIn: parent
                                 sourceName: "bell"
-                                iconSize: 20
+                                iconSize: 22
                                 color: Theme.text
                             }
+
                             Rectangle {
                                 width: 9
                                 height: 9
                                 radius: 4.5
-                                color: Theme.danger
+                                color: Theme.accent
                                 border.width: 2
                                 border.color: Theme.pillBg
-                                anchors.right: parent.right
-                                anchors.rightMargin: 9
-                                anchors.top: parent.top
-                                anchors.topMargin: 15
+                                anchors.right: notifBellIcon.right
+                                anchors.top: notifBellIcon.top
+                                anchors.rightMargin: -1
+                                anchors.topMargin: -1
                             }
                         }
                     }
