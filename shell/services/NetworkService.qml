@@ -196,9 +196,10 @@ Singleton {
         onExited: {
             if (!radioStateProc.running) radioStateProc.running = true;
             if (radioProc.targetEnabled) {
-                root.refreshNetworks(true);
+                root.checkEthernetBeforeWifi();
             } else {
                 root._liveNetworks = [];
+                root.checkDisconnectedWifi();
             }
         }
     }
@@ -228,6 +229,65 @@ Singleton {
         onExited: {
             root.lastError = "";
             root.refreshNetworks(false);
+            root.checkDisconnectedWifi();
+        }
+    }
+
+    Process {
+        id: checkWifiEthProc
+        property string mode: "disconnect"
+        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                let wifiDisconnected = false;
+                const connectedEth = [];
+                const disconnectedEth = [];
+                for (let i = 0; i < lines.length; ++i) {
+                    const cols = root.splitNmcliLine(lines[i]);
+                    if (cols.length < 3) continue;
+                    const dev = cols[0];
+                    const type = cols[1];
+                    const state = cols[2];
+                    const isWifi = (type === "wifi" || dev.indexOf("wlp") === 0);
+                    const isEth = (type === "ethernet" || dev.indexOf("enp") === 0);
+                    if (isWifi && state !== "connected" && state.indexOf("connecting") !== 0) {
+                        wifiDisconnected = true;
+                    } else if (isEth) {
+                        if (state.indexOf("connected") === 0) {
+                            connectedEth.push(dev);
+                        } else if (state === "disconnected") {
+                            disconnectedEth.push(dev);
+                        }
+                    }
+                }
+                if (checkWifiEthProc.mode === "connect") {
+                    if (disconnectedEth.length > 0 && !ethActionProc.running) {
+                        ethActionProc.command = ["nmcli", "device", "connect"].concat(disconnectedEth);
+                        ethActionProc.running = true;
+                    } else {
+                        root.refreshNetworks(true);
+                    }
+                } else if (wifiDisconnected && connectedEth.length > 0 && !ethActionProc.running) {
+                    ethActionProc.command = ["nmcli", "device", "disconnect"].concat(connectedEth);
+                    ethActionProc.running = true;
+                }
+            }
+        }
+    }
+
+    Process {
+        id: ethActionProc
+        running: false
+        onExited: {
+            root.refreshNetworks(false);
+        }
+    }
+
+    onActiveSsidChanged: {
+        if (!previewActive && (activeSsid === "Disconnected" || activeSsid === "Off")) {
+            checkDisconnectedWifi();
         }
     }
 
@@ -293,5 +353,17 @@ Singleton {
     function disconnectActive() {
         if (disconnectProc.running) return;
         disconnectProc.running = true;
+    }
+
+    function checkDisconnectedWifi() {
+        if (previewActive || checkWifiEthProc.running) return;
+        checkWifiEthProc.mode = "disconnect";
+        checkWifiEthProc.running = true;
+    }
+
+    function checkEthernetBeforeWifi() {
+        if (previewActive || checkWifiEthProc.running) return;
+        checkWifiEthProc.mode = "connect";
+        checkWifiEthProc.running = true;
     }
 }
