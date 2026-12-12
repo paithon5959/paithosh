@@ -503,16 +503,14 @@ FocusScope {
                     Rectangle {
                         width: 34
                         height: 34
-                        radius: 10
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: Theme.borderSubtle
+                        radius: 17
+                        color: Theme.accent
 
                         SvgIcon {
                             anchors.centerIn: parent
                             sourceName: "music"
-                            iconSize: 16
-                            color: Theme.accent
+                            iconSize: 17
+                            color: Theme.accentFg
                         }
                     }
 
