@@ -6,6 +6,7 @@ const API_BASE = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
 const ENDPOINTS = {
   modules: `${API_BASE}/contents/modules?ref=${REPO_BRANCH}`,
   commit: `${API_BASE}/commits/${REPO_BRANCH}`,
+  commits: `${API_BASE}/commits?sha=${REPO_BRANCH}&per_page=15`,
   release: `${API_BASE}/releases/latest`,
   tags: `${API_BASE}/tags?per_page=1`,
 };
