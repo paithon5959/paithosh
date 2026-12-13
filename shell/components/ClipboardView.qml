@@ -4,6 +4,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -628,17 +629,17 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    PillButton {
+                    UI.Button {
                         text: "Clear"
-                        subtle: true
+                        variant: "subtle"
                         fixedHeight: 28
                         radius: 10
                         onClicked: root.macroSelectedIds = []
                     }
 
-                    PillButton {
+                    UI.Button {
                         text: "Multi-Paste (" + root.macroSelectedIds.length + ")"
-                        active: true
+                        variant: "primary"
                         fixedHeight: 28
                         radius: 10
                         onClicked: root.armMacroSelection()

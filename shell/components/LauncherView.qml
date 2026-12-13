@@ -5,6 +5,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -264,7 +265,7 @@ Item {
 
             Repeater {
                 model: ["All", "System", "Games", "Dev", "Media"]
-                delegate: PillButton {
+                delegate: UI.Button {
                     required property string modelData
                     text: modelData
                     active: root.selectedCategory === modelData

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "common"
+import "ui" as UI
 import "../services"
 
 FocusScope {
@@ -272,31 +273,31 @@ FocusScope {
                         elide: Text.ElideRight
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: root.totalCount > 1
                         iconName: "arrow-left"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                         onClicked: root.stepRequested(-1)
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: root.totalCount > 1
                         iconName: "arrow-right"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                         onClicked: root.stepRequested(1)
                     }
 
-                    PillButton {
+                    UI.Button {
                         iconName: "external-link"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                         onClicked: {
                             if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
                         }
                     }
 
-                    PillButton {
+                    UI.Button {
                         iconName: "close"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                         onClicked: root.closeRequested()
                     }
                 }
@@ -494,14 +495,14 @@ FocusScope {
                             anchors.centerIn: parent
                             spacing: 4
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "minus"; iconSize: 13
-                                fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                                fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                                 enabled: root.zoom > root.minZoom + 0.01
                                 onClicked: root.zoomBy(1 / 1.25, undefined, undefined, true)
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: Math.round(root.zoom * 100) + "%"
                                 fontFamily: Theme.fontMono
                                 fontSize: 11
@@ -511,9 +512,9 @@ FocusScope {
                                 onClicked: root.resetView(true)
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "plus"; iconSize: 13
-                                fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                                fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                                 enabled: root.zoom < root.maxZoom - 0.01
                                 onClicked: root.zoomBy(1.25, undefined, undefined, true)
                             }
@@ -576,7 +577,7 @@ FocusScope {
                         wrapMode: Text.WordWrap
                     }
 
-                    PillButton {
+                    UI.Button {
                         Layout.alignment: Qt.AlignHCenter
                         text: "Open Externally"
                         iconName: "external-link"

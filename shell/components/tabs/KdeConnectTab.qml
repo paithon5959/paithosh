@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../.."
 import "../../services"
 import "../common"
+import "../ui" as UI
 
 Item {
     id: root
@@ -157,10 +158,10 @@ Item {
                     }
                 }
 
-                PillButton {
+                UI.Button {
                     iconName: "refresh"
                     iconSize: 13
-                    subtle: true
+                    variant: "subtle"
                     fixedWidth: 28
                     fixedHeight: 28
                     radius: 8
@@ -210,7 +211,7 @@ Item {
 
             Repeater {
                 model: root._actionDefs()
-                delegate: PillButton {
+                delegate: UI.Button {
                     id: kdeBtn
                     required property var modelData
                     property bool flashed: false

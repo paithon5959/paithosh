@@ -4,6 +4,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 ColumnLayout {
     id: root
@@ -135,7 +136,7 @@ ColumnLayout {
             }
         }
 
-        PillButton {
+        UI.Button {
             text: StorageService.scanning ? "Scanning..." : "Rescan"
             iconName: "refresh"
             enabled: !StorageService.scanning && !StorageService.cleaning
@@ -642,7 +643,7 @@ ColumnLayout {
                     }
                 }
 
-                PillButton {
+                UI.Button {
                     text: "Clean User Cache (" + StorageService.formatBytes(StorageService.userCacheBytes) + ")"
                     iconName: "trash"
                     enabled: !StorageService.cleaning && StorageService.userCacheBytes > 0
@@ -658,10 +659,10 @@ ColumnLayout {
                     })
                 }
 
-                PillButton {
+                UI.Button {
                     text: "System Cache (" + StorageService.formatBytes(StorageService.systemCacheBytes) + ")"
                     iconName: "archive"
-                    danger: true
+                    variant: "danger"
                     enabled: !StorageService.cleaning && StorageService.systemCacheBytes > 0
                     onClicked: root.confirmActionRequested({
                         kind: "system-cache",
@@ -693,7 +694,7 @@ ColumnLayout {
 
                 Repeater {
                     model: [14, 30, 60, 90]
-                    delegate: PillButton {
+                    delegate: UI.Button {
                         text: modelData + "d"
                         fixedHeight: 26
                         horizontalPadding: 9
@@ -752,7 +753,7 @@ ColumnLayout {
 
                 Repeater {
                     model: [10, 50, 100, 500]
-                    delegate: PillButton {
+                    delegate: UI.Button {
                         text: modelData + "MB"
                         fixedHeight: 26
                         horizontalPadding: 8
@@ -769,10 +770,10 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
-                PillButton {
+                UI.Button {
                     text: (root.selectedCount === (StorageService.staleFiles || []).length && root.selectedCount > 0) ? "Deselect All" : "Select All"
                     fixedHeight: 28
-                    subtle: true
+                    variant: "subtle"
                     enabled: (StorageService.staleFiles || []).length > 0
                     onClicked: root.selectAllStale()
                 }
@@ -788,12 +789,12 @@ ColumnLayout {
                     elide: Text.ElideRight
                 }
 
-                PillButton {
+                UI.Button {
                     text: root.selectedCount > 0
                         ? ("Shred " + root.selectedCount + " (" + StorageService.formatBytes(root.selectedBytes) + ")")
                         : "Shred Selected"
                     iconName: "trash"
-                    danger: true
+                    variant: "danger"
                     active: root.selectedCount > 0
                     enabled: root.selectedCount > 0 && !StorageService.cleaning
                     onClicked: {
@@ -948,13 +949,13 @@ ColumnLayout {
                                 font.weight: Font.DemiBold
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "external-link"
                                 iconSize: 12
                                 fixedWidth: 26
                                 fixedHeight: 26
                                 radius: 6
-                                subtle: true
+                                variant: "subtle"
                                 onClicked: {
                                     if (root.shellState) root.shellState.openFilesAt(modelData.parentDir, modelData.path);
                                     else StorageService.revealInFiles(modelData.parentDir);

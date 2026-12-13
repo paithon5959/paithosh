@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtMultimedia
 import ".."
 import "common"
+import "ui" as UI
 import "../services"
 
 Item {
@@ -246,7 +247,7 @@ Item {
                 elide: Text.ElideRight
             }
 
-            PillButton {
+            UI.Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Open Externally"
                 iconName: "external-link"
@@ -361,7 +362,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
 
-                PillButton {
+                UI.Button {
                     iconName: player.playbackState === MediaPlayer.PlayingState ? "media-pause" : "media-play"
                     iconSize: 13
                     fixedWidth: 32; fixedHeight: 28; radius: 8
@@ -384,7 +385,7 @@ Item {
                     implicitWidth: speedBtn.implicitWidth
                     implicitHeight: speedBtn.implicitHeight
 
-                    PillButton {
+                    UI.Button {
                         id: speedBtn
                         text: root.formatSpeed(root.speedSteps[root.speedIdx])
                         fontFamily: Theme.fontMono
@@ -402,12 +403,12 @@ Item {
                 }
 
                 // Mute Toggle
-                PillButton {
+                UI.Button {
                     iconName: (audioOut.muted || audioOut.volume <= 0.01)
                         ? "media-vol-mute"
                         : (audioOut.volume < 0.5 ? "media-vol-low" : "media-vol-high")
                     iconSize: 14
-                    fixedWidth: 28; fixedHeight: 28; radius: 8; subtle: true
+                    fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
                     onClicked: root.toggleMute()
                 }
 

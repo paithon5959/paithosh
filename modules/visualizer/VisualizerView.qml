@@ -4,6 +4,7 @@ import QtQuick.Controls
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 FocusScope {
     id: root
@@ -36,123 +37,11 @@ FocusScope {
         }
     }
 
-    // Inline toggle switch following Paithosh CtrlSwitch geometry (38x22, r: 11, thumb 16x16, r: 8)
-    component ToggleSwitch: Item {
-        id: sw
-        property bool checked: false
-        signal toggled(bool value)
+    component ToggleSwitch: UI.Toggle {}
 
-        implicitWidth: 38
-        implicitHeight: 22
-        scale: swMouse.pressed ? 0.92 : 1.0
-        Behavior on scale {
-            NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 11
-            color: sw.checked
-                ? Theme.accent
-                : (swMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
-            border.width: 1
-            border.color: sw.checked ? Theme.accent : Theme.borderSubtle
-            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-            Rectangle {
-                width: 16
-                height: 16
-                radius: 8
-                y: 3
-                x: sw.checked ? 19 : 3
-                color: sw.checked ? Theme.accentFg : Theme.text
-                Behavior on x {
-                    NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
-                }
-                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            }
-        }
-
-        MouseArea {
-            id: swMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sw.toggled(!sw.checked)
-        }
-    }
-
-    // Inline slider following Paithosh CtrlSlider geometry (h: 6, r: 3, handle 14x14, r: 7)
-    component TuneSlider: Item {
-        id: sl
-        property real from: 0
-        property real to: 100
-        property real value: 50
-        property real stepSize: 1
-        signal moved(real nextValue)
-
-        implicitHeight: 24
-        implicitWidth: 200
-
-        readonly property real ratio: to > from ? Math.max(0, Math.min(1, (value - from) / (to - from))) : 0
-
-        function _updateFromX(px) {
-            const usable = Math.max(1, width - 14);
-            const t = Math.max(0, Math.min(1, (px - 7) / usable));
-            let next = from + t * (to - from);
-            if (stepSize > 0) {
-                next = Math.round(next / stepSize) * stepSize;
-            }
-            next = Math.max(from, Math.min(to, next));
-            sl.moved(next);
-        }
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: 6
-            radius: 3
-            color: Theme.surfaceRaised
-            border.width: 1
-            border.color: Theme.borderSubtle
-            clip: true
-
-            Rectangle {
-                height: parent.height
-                width: Math.max(0, parent.width * sl.ratio)
-                radius: 3
-                color: Theme.accent
-            }
-        }
-
-        Rectangle {
-            id: handle
-            width: 14
-            height: 14
-            radius: 7
-            anchors.verticalCenter: parent.verticalCenter
-            x: Math.max(0, Math.min(parent.width - width, sl.ratio * (parent.width - width)))
-            color: Theme.text
-            border.width: 2
-            border.color: Theme.accent
-            scale: slMouse.pressed ? 0.90 : (slMouse.containsMouse ? 1.12 : 1.0)
-            Behavior on scale {
-                NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
-            }
-        }
-
-        MouseArea {
-            id: slMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onPressed: function(mouse) { sl._updateFromX(mouse.x); }
-            onPositionChanged: function(mouse) {
-                if (pressed) sl._updateFromX(mouse.x);
-            }
-        }
+    component TuneSlider: UI.Slider {
+        showValue: false
+        fillSlider: true
     }
 
     // PresetCard following Paithosh r: 11, earned active accent border + fill
@@ -300,7 +189,7 @@ FocusScope {
                         }
                     }
 
-                    PillButton {
+                    UI.Button {
                         text: root.previewActive ? "Stop Preview" : "Preview"
                         iconName: root.previewActive ? "close" : "play"
                         active: root.previewActive
@@ -422,7 +311,7 @@ FocusScope {
 
                                 Repeater {
                                     model: [5, 15, 30, 60]
-                                    delegate: PillButton {
+                                    delegate: UI.Button {
                                         required property int modelData
                                         text: modelData + "s"
                                         active: root.idleSeconds === modelData
@@ -492,7 +381,7 @@ FocusScope {
                             RowLayout {
                                 spacing: 6
 
-                                PillButton {
+                                UI.Button {
                                     text: "Always"
                                     active: root.visibleMode === "always"
                                     onClicked: {
@@ -500,7 +389,7 @@ FocusScope {
                                     }
                                 }
 
-                                PillButton {
+                                UI.Button {
                                     text: "Background"
                                     active: root.visibleMode === "background"
                                     onClicked: {
@@ -815,7 +704,7 @@ FocusScope {
 
                                 Item { Layout.fillWidth: true }
 
-                                PillButton {
+                                UI.Button {
                                     text: "Reset Defaults"
                                     iconName: "refresh"
                                     onClicked: {

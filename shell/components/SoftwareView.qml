@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Widgets
 import ".."
 import "common"
+import "ui" as UI
 import "../services"
 
 FocusScope {
@@ -282,7 +283,7 @@ FocusScope {
     }
 
     Keys.onPressed: (event) => {
-        if (!modalOpen) searchInput.handleTypeToSearch(event);
+        if (!modalOpen) searchInput.inputItem.handleTypeToSearch(event);
     }
 
     Keys.onEscapePressed: function(event) {
@@ -305,7 +306,7 @@ FocusScope {
     }
 
     // Settings-matched compact button
-    component SoftBtn: PillButton {
+    component SoftBtn: UI.Button {
         property bool ghost: false
         property bool busy: false
         subtle: ghost
@@ -534,93 +535,29 @@ FocusScope {
                 }
 
                 // Sidebar Search Box (matches "Find a setting" in SettingsView)
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 34
+                UI.InputField {
+                    id: searchInput
+                    typeToSearch: true
+                    iconName: "search"
+                    placeholder: root.activeSection === "discover" ? "Find software..." : "Filter..."
+                    surface: "pill"
+                    fieldHeight: 34
                     radius: 9
-                    clip: true
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, searchInput.activeFocus ? 0.10 : 0.06)
-                    border.width: 1
-                    border.color: searchInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-
-                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 8
-                        spacing: 7
-
-                        SvgIcon {
-                            sourceName: "search"
-                            iconSize: 14
-                            color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+                    onTextChanged: {
+                        root.searchQuery = text;
+                        if (root.activeSection === "discover") {
+                            searchDebounce.restart();
                         }
-
-                        AnimatedTextInput {
-                            id: searchInput
-                            typeToSearch: true
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.fillHeight: true
-                            verticalAlignment: TextInput.AlignVCenter
-                            textColor: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            clip: true
-                            selectByMouse: true
-                            onTextChanged: {
-                                root.searchQuery = text;
-                                if (root.activeSection === "discover") {
-                                    searchDebounce.restart();
-                                }
-                            }
-                            Keys.onReturnPressed: {
-                                if (root.activeSection === "discover") {
-                                    searchDebounce.stop();
-                                    SoftwareService.search(root.searchQuery, root.sourceFilter, 32);
-                                }
-                            }
-
-                            Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: root.activeSection === "discover" ? "Find software..." : "Filter..."
-                                color: Theme.textMuted
-                                font: searchInput.font
-                                visible: searchInput.text.length === 0 && searchInput.preeditText.length === 0
-                                elide: Text.ElideRight
-                            }
+                    }
+                    onAccepted: {
+                        if (root.activeSection === "discover") {
+                            searchDebounce.stop();
+                            SoftwareService.search(root.searchQuery, root.sourceFilter, 32);
                         }
-
-                        Rectangle {
-                            width: searchInput.text !== "" ? 18 : 0
-                            height: 18
-                            radius: 6
-                            clip: true
-                            opacity: searchInput.text !== "" ? 1.0 : 0.0
-                            visible: width > 0.5 || opacity > 0.01
-                            color: clearMouse.containsMouse ? Theme.cardHover : "transparent"
-                            scale: clearMouse.pressed ? 0.90 : 1.0
-                            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                            SvgIcon { anchors.centerIn: parent; sourceName: "close"; iconSize: 10; color: Theme.textSub }
-
-                            MouseArea {
-                                id: clearMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    searchInput.text = "";
-                                    root.searchQuery = "";
-                                    SoftwareService.clearSearch();
-                                }
-                            }
-                        }
+                    }
+                    onCleared: {
+                        root.searchQuery = "";
+                        SoftwareService.clearSearch();
                     }
                 }
 
@@ -943,11 +880,11 @@ FocusScope {
                                         font.weight: Font.DemiBold
                                     }
 
-                                    PillButton {
+                                    UI.Button {
                                         visible: !SoftwareService.isBusy
                                         iconName: "close"
                                         iconSize: 10
-                                        subtle: true
+                                        variant: "subtle"
                                         fixedWidth: 22
                                         fixedHeight: 22
                                         radius: 6
@@ -958,21 +895,10 @@ FocusScope {
                                     }
                                 }
 
-                                Rectangle {
+                                UI.ProgressBar {
                                     visible: SoftwareService.isBusy
-                                    Layout.fillWidth: true
-                                    height: 4
-                                    radius: 2
-                                    color: Theme.cardBg
-                                    clip: true
-
-                                    Rectangle {
-                                        height: parent.height
-                                        radius: 2
-                                        color: Theme.accent
-                                        width: parent.width * Math.max(0.05, Math.min(1.0, SoftwareService.busyProgress / 100.0))
-                                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    }
+                                    value: Math.max(0.05, Math.min(1.0, SoftwareService.busyProgress / 100.0))
+                                    barHeight: 4
                                 }
                             }
                         }
@@ -1969,424 +1895,149 @@ FocusScope {
     }
 
     // ============================================================
-    // Root-Hoisted Confirmation Modal (lazy-loaded, z: 82, r: 14)
+    // Root-Hoisted Confirmation Modal (UI.Modal, z: 82)
     // ============================================================
-    Loader {
-        id: modalOverlayLoader
-        anchors.fill: parent
+    UI.Modal {
+        id: confirmModal
         z: 82
-        active: root.modalOpen || Boolean(item && item.opacity > 0.01)
-        sourceComponent: Rectangle {
-            id: modalOverlay
-            anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.58)
-            opacity: 0.0
-            visible: opacity > 0.01
-            Component.onCompleted: opacity = Qt.binding(() => root.modalOpen ? 1.0 : 0.0)
+        open: root.modalOpen
+        cardWidth: 440
+        title: (root.modalKind === "deps" || root.modalKind === "install")
+            ? ("Install " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Application"))
+            : ("Remove " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Item"))
+        subtitle: {
+            if (root.modalKind === "deps") return "Additional system components are needed";
+            const src = root.sourceDisplayName(root.modalItem ? root.modalItem.source : "modules");
+            const ver = (root.modalItem && root.modalItem.version) ? (" • v" + root.modalItem.version) : "";
+            return src + ver;
+        }
+        cancelText: "Cancel"
+        confirmText: root.modalKind === "deps"
+            ? "Install & Continue"
+            : (root.modalKind === "install" ? "Install" : "Remove")
+        confirmDanger: root.modalKind === "remove"
+        onClosed: root.closeModal()
+        onConfirmed: root.confirmModal()
 
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: root.modalOpen
-            hoverEnabled: true
-            onClicked: root.closeModal()
+        Text {
+            Layout.fillWidth: true
+            text: {
+                if (root.modalKind === "deps") {
+                    return "Paithosh will install the required components below before activating this module.";
+                }
+                if (root.modalKind === "install") {
+                    return (root.modalItem && root.modalItem.summary)
+                        ? root.modalItem.summary
+                        : "Install this application from the selected software source.";
+                }
+                if (root.modalItem && root.modalItem.source === "modules") {
+                    return "This removes the module from Paithosh while keeping your saved preferences and system packages intact.";
+                }
+                return "This removes the application using your system software manager.";
+            }
+            color: Theme.textSub
+            font.family: Theme.fontSans
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
         }
 
         Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(440, parent.width - 32)
-            implicitHeight: modalCol.implicitHeight + 36
-            radius: 14
+            visible: root.modalKind === "deps" && root.modalItem !== null
+            Layout.fillWidth: true
+            implicitHeight: depsListCol.implicitHeight + 16
+            radius: Theme.radiusControl + 2
             clip: true
-            color: Theme.surfaceBg
+            color: Theme.cardBg
             border.width: 1
             border.color: Theme.borderSubtle
-            scale: root.modalOpen ? 1.0 : 0.94
-
-            ThemeGradientFill {
-                anchors.fill: parent
-                enabled: Theme.effectiveSurfaceGradient
-                color1: Theme.surfaceBg
-                colorMid: Theme.surfaceBgMid
-                color2: Theme.surfaceBg2
-                cornerRadius: 14
-            }
-
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: function(m) { m.accepted = true; }
-            }
 
             ColumnLayout {
-                id: modalCol
-                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 18 }
-                spacing: 12
+                id: depsListCol
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                spacing: 6
+
+                Repeater {
+                    model: (root.modalItem && Array.isArray(root.modalItem.deps)) ? root.modalItem.deps : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        visible: !modelData.satisfied && modelData.required
+                        Layout.fillWidth: true
+                        spacing: 8
+                        SvgIcon { sourceName: "download"; iconSize: 13; color: Theme.accent }
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: modelData.label || modelData.id
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 10
-                        color: root.modalKind === "remove"
-                            ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16)
-                            : Theme.surfaceRaised
-                        border.width: 1
-                        border.color: root.modalKind === "remove"
-                            ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35)
-                            : Theme.borderSubtle
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: root.modalKind === "remove" ? "trash" : "download"
-                            iconSize: 16
-                            color: root.modalKind === "remove" ? Theme.dangerText : Theme.accent
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 1
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: (root.modalKind === "deps" || root.modalKind === "install")
-                                ? ("Install " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Application"))
-                                : ("Remove " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Item"))
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: {
-                                if (root.modalKind === "deps") return "Additional system components are needed";
-                                const src = root.sourceDisplayName(root.modalItem ? root.modalItem.source : "modules");
-                                const ver = (root.modalItem && root.modalItem.version) ? (" • v" + root.modalItem.version) : "";
-                                return src + ver;
-                            }
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    PillButton {
-                        iconName: "close"
-                        iconSize: 12
-                        subtle: true
-                        fixedWidth: 28
-                        fixedHeight: 28
-                        radius: 8
-                        onClicked: root.closeModal()
+                    UI.Button {
+                        text: root.modalDetailsOpen ? "Hide package details" : "Package details"
+                        variant: "subtle"
+                        fontSize: 11
+                        verticalPadding: 3
+                        horizontalPadding: 8
+                        radius: 7
+                        onClicked: root.modalDetailsOpen = !root.modalDetailsOpen
                     }
                 }
 
                 Text {
+                    visible: root.modalDetailsOpen && root.modalItem && Array.isArray(root.modalItem.missingPackages)
                     Layout.fillWidth: true
-                    text: {
-                        if (root.modalKind === "deps") {
-                            return "Paithosh will install the required components below before activating this module.";
-                        }
-                        if (root.modalKind === "install") {
-                            return (root.modalItem && root.modalItem.summary)
-                                ? root.modalItem.summary
-                                : "Install this application from the selected software source.";
-                        }
-                        if (root.modalItem && root.modalItem.source === "modules") {
-                            return "This removes the module from Paithosh while keeping your saved preferences and system packages intact.";
-                        }
-                        return "This removes the application using your system software manager.";
-                    }
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
+                    text: (root.modalItem && Array.isArray(root.modalItem.missingPackages)) ? root.modalItem.missingPackages.join("  ") : ""
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
                     wrapMode: Text.WordWrap
-                }
-
-                Rectangle {
-                    visible: root.modalKind === "deps" && root.modalItem !== null
-                    Layout.fillWidth: true
-                    implicitHeight: depsListCol.implicitHeight + 16
-                    radius: 10
-                    clip: true
-                    color: Theme.cardBg
-                    border.width: 1
-                    border.color: Theme.borderSubtle
-
-                    ColumnLayout {
-                        id: depsListCol
-                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
-                        spacing: 6
-
-                        Repeater {
-                            model: (root.modalItem && Array.isArray(root.modalItem.deps)) ? root.modalItem.deps : []
-                            delegate: RowLayout {
-                                required property var modelData
-                                visible: !modelData.satisfied && modelData.required
-                                Layout.fillWidth: true
-                                spacing: 8
-                                SvgIcon { sourceName: "download"; iconSize: 13; color: Theme.accent }
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: modelData.label || modelData.id
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            PillButton {
-                                text: root.modalDetailsOpen ? "Hide package details" : "Package details"
-                                subtle: true
-                                fontSize: 11
-                                verticalPadding: 3
-                                horizontalPadding: 8
-                                radius: 7
-                                onClicked: root.modalDetailsOpen = !root.modalDetailsOpen
-                            }
-                        }
-
-                        Text {
-                            visible: root.modalDetailsOpen && root.modalItem && Array.isArray(root.modalItem.missingPackages)
-                            Layout.fillWidth: true
-                            text: (root.modalItem && Array.isArray(root.modalItem.missingPackages)) ? root.modalItem.missingPackages.join("  ") : ""
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Item { Layout.fillWidth: true }
-
-                    SoftBtn {
-                        text: "Cancel"
-                        onClicked: root.closeModal()
-                    }
-
-                    SoftBtn {
-                        text: root.modalKind === "deps"
-                            ? "Install & Continue"
-                            : (root.modalKind === "install" ? "Install" : "Remove")
-                        active: true
-                        danger: root.modalKind === "remove"
-                        onClicked: root.confirmModal()
-                    }
                 }
             }
         }
-        }
     }
 
-    // Root-hoisted Sudo Password Dialog (lazy-loaded, z: 95)
-    Loader {
-        id: authModalLoader
-        anchors.fill: parent
+    // Root-hoisted Sudo Password Dialog (UI.Modal, z: 95)
+    UI.Modal {
+        id: authModal
         z: 95
-        active: SoftwareService.authPromptOpen || Boolean(item && item.opacity > 0.01)
-        sourceComponent: Item {
-            id: authModalOverlay
-            anchors.fill: parent
-            opacity: 0.0
-            visible: opacity > 0.01
-            Component.onCompleted: opacity = Qt.binding(() => SoftwareService.authPromptOpen ? 1.0 : 0.0)
-
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        open: SoftwareService.authPromptOpen
+        cardWidth: 400
+        title: SoftwareService.authPromptTitle
+        subtitle: SoftwareService.authPromptDesc
+        cancelText: "Cancel"
+        confirmText: SoftwareService.authPromptActionLabel
+        errorText: SoftwareService.authPromptError
+        onClosed: SoftwareService.cancelAuthPrompt()
+        onConfirmed: SoftwareService.submitAuthPassword(sudoPwdInput.text)
 
         Connections {
             target: SoftwareService
             function onAuthPromptOpenChanged() {
+                sudoPwdInput.text = "";
                 if (SoftwareService.authPromptOpen) {
-                    sudoPwdInput.text = "";
-                    sudoPwdInput.forceActiveFocus();
-                } else {
-                    sudoPwdInput.text = "";
+                    sudoPwdInput.forceFocus();
                 }
             }
         }
 
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.55)
-            MouseArea {
-                anchors.fill: parent
-                onClicked: SoftwareService.cancelAuthPrompt()
-            }
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(400, parent.width - 40)
-            implicitHeight: authModalCol.implicitHeight + 36
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: SoftwareService.authPromptOpen ? 1.0 : 0.94
-
-            Behavior on scale {
-                NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
-            }
-
-            MouseArea { anchors.fill: parent }
-
-            ColumnLayout {
-                id: authModalCol
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        width: 34; height: 34; radius: 10
-                        color: Theme.surfaceRaised
-                        border.width: 1; border.color: Theme.borderSubtle
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: "lock"
-                            iconSize: 16
-                            color: Theme.accent
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: SoftwareService.authPromptTitle
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: SoftwareService.authPromptDesc
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    PillButton {
-                        iconName: "close"
-                        iconSize: 12
-                        subtle: true
-                        fixedWidth: 28
-                        fixedHeight: 28
-                        radius: 8
-                        onClicked: SoftwareService.cancelAuthPrompt()
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 38
-                    radius: 9
-                    clip: true
-                    color: Theme.pillBg
-                    border.width: 1
-                    border.color: sudoPwdInput.activeFocus
-                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
-                        : Theme.borderSubtle
-
-                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 8
-
-                        AnimatedTextInput {
-                            id: sudoPwdInput
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            textColor: Theme.text
-                            echoMode: TextInput.Password
-                            font.family: Theme.fontSans
-                            font.pixelSize: 13
-                            clip: true
-                            Keys.onReturnPressed: SoftwareService.submitAuthPassword(sudoPwdInput.text)
-                            Keys.onEnterPressed: SoftwareService.submitAuthPassword(sudoPwdInput.text)
-                            Keys.onEscapePressed: SoftwareService.cancelAuthPrompt()
-
-                            Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "Enter sudo password..."
-                                color: Theme.textMuted
-                                font: sudoPwdInput.font
-                                visible: sudoPwdInput.text.length === 0
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    visible: SoftwareService.authPromptError !== ""
-                    Layout.fillWidth: true
-                    text: SoftwareService.authPromptError
-                    color: Theme.dangerText
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Item { Layout.fillWidth: true }
-
-                    SoftBtn {
-                        text: "Cancel"
-                        onClicked: SoftwareService.cancelAuthPrompt()
-                    }
-
-                    SoftBtn {
-                        text: SoftwareService.authPromptActionLabel
-                        active: true
-                        onClicked: SoftwareService.submitAuthPassword(sudoPwdInput.text)
-                    }
-                }
-            }
-        }
+        UI.InputField {
+            id: sudoPwdInput
+            password: true
+            clearable: false
+            surface: "pill"
+            fieldHeight: 38
+            radius: 9
+            fontSize: 13
+            iconName: "lock"
+            placeholder: "Enter sudo password..."
+            onAccepted: SoftwareService.submitAuthPassword(sudoPwdInput.text)
+            onEscapePressed: SoftwareService.cancelAuthPrompt()
         }
     }
 }

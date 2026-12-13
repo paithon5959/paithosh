@@ -40,6 +40,32 @@ Singleton {
     property int splitGap: 14
     property int shaderPad: 32
 
+    // Unified Component Design Tokens (Single Source of Truth for qs.components.ui)
+    property int radiusCard: 12
+    property int radiusLargeCard: 12
+    property int radiusControl: 8
+    property int radiusInput: 8
+    property int radiusModal: 14
+    property int radiusCheckbox: 5
+    property int controlHeight: 30
+    property int inputHeight: 32
+    property int rowMinHeight: 54
+    property int sidebarWidth: 248
+    property int sidebarCompactWidth: 224
+    property int sliderTrackHeight: 6
+    property int sliderHandleSize: 14
+    property int progressHeight: 5
+    property int toggleWidth: 38
+    property int toggleHeight: 22
+    property int cardPadding: 14
+    property int modalPadding: 18
+    property int sectionSpacing: 12
+    property int gridGap: 10
+    property int controlSpacing: 8
+    property int hoverMs: 140
+    property real pressScaleBtn: 0.94
+    property real pressScaleCard: 0.98
+
     // Motion Curves (Zero Dead Animations)
     property bool reduceMotion: false
     property real speedMultiplier: 1.0

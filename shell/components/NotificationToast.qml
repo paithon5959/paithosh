@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -188,19 +189,19 @@ Item {
             Layout.fillWidth: true
             spacing: 8
 
-            PillButton {
+            UI.Button {
                 visible: !(root.toast && root.toast.hideOpen)
                 fillWidth: true
                 fixedHeight: 34
                 radius: 10
-                active: true
+                variant: "primary"
                 iconName: "external-link"
                 iconSize: 14
                 text: "Open"
                 onClicked: NotificationService.activateToast()
             }
 
-            PillButton {
+            UI.Button {
                 visible: root.toast && root.toast.body !== ""
                 fillWidth: true
                 fixedHeight: 34
@@ -218,7 +219,7 @@ Item {
                 }
             }
 
-            PillButton {
+            UI.Button {
                 fillWidth: true
                 fixedHeight: 34
                 radius: 10

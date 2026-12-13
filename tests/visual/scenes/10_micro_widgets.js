@@ -29,11 +29,11 @@ var SUITE = {
         },
         {
             id: "widget.pill-button",
-            title: "PillButton (All Variants & Press Spring)",
-            source: "shell/components/common/PillButton.qml",
-            description: "Displays all PillButton variants and triggers synthetic 0.94 spring press scale.",
+            title: "UI.Button (All Variants & Press Spring)",
+            source: "shell/components/ui/Button.qml",
+            description: "Displays all UI.Button variants and triggers synthetic 0.94 spring press scale.",
             steps: [
-                { type: "setup", label: "Open Sandbox → PillButton", cmds: [{ target: "ctl", fn: "sandbox-open", args: ["pill-button"] }], afterMs: 500 },
+                { type: "setup", label: "Open Sandbox → Button", cmds: [{ target: "ctl", fn: "sandbox-open", args: ["pill-button"] }], afterMs: 500 },
                 { type: "action", label: "Synthetic Press (scale 0.94)", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["press-buttons", "true"] }], afterMs: 320 },
                 { type: "action", label: "Release Spring (scale 1.0)", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["press-buttons", "false"] }], afterMs: 380 },
                 { type: "reset", label: "Close sandbox", cmds: [{ target: "ctl", fn: "sandbox-close" }] }

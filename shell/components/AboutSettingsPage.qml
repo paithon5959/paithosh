@@ -6,6 +6,7 @@ import Quickshell.Io
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 ColumnLayout {
     id: root
@@ -355,274 +356,21 @@ ColumnLayout {
         }
     }
 
-    // ==================== NATIVE PAITHOSH PRIMITIVES ====================
-    component AboutSectionLabel: Text {
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        font.family: Theme.fontSans
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        color: Theme.textMuted
-        elide: Text.ElideRight
-    }
-
-    component AboutGroup: Rectangle {
-        default property alias rows: groupCol.data
-        Layout.fillWidth: true
-        implicitHeight: groupCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-
-        ColumnLayout {
-            id: groupCol
-            width: parent.width
-            spacing: 0
-        }
-    }
-
-    component AboutRow: Item {
-        id: aRow
-        property string iconName: ""
-        property string title: ""
-        property string subtitle: ""
-        property bool monoSubtitle: false
-        property bool showDivider: true
-        default property alias control: ctrlSlot.data
-
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, rowLay.implicitHeight + 20)
-        clip: true
-
-        Rectangle {
-            visible: aRow.showDivider
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: rowLay
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            anchors.topMargin: 10
-            anchors.bottomMargin: 10
-            spacing: 12
-
-            Rectangle {
-                visible: aRow.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                clip: true
-                SvgIcon {
-                    anchors.centerIn: parent
-                    sourceName: aRow.iconName
-                    iconSize: 15
-                    color: Theme.textSub
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: aRow.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: aRow.subtitle !== ""
-                    Layout.fillWidth: true
-                    text: aRow.subtitle
-                    color: Theme.textSub
-                    font.family: aRow.monoSubtitle ? Theme.fontMono : Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
-
-            RowLayout {
-                id: ctrlSlot
-                spacing: 8
-            }
-        }
-    }
-
-    component AboutActionBtn: Rectangle {
-        id: btn
+    // Unified Design System bindings
+    component AboutSectionLabel: UI.SectionLabel {}
+    component AboutGroup: UI.SettingGroup {}
+    component AboutRow: UI.SettingRow {}
+    component AboutActionBtn: UI.Button {
         property string label: ""
-        property string iconName: ""
-        property bool active: false
-        property color activeBg: Theme.accent
-        property color activeFg: Theme.accentFg
+        text: label
+        variant: active ? "primary" : "secondary"
+        horizontalPadding: label !== "" ? 10 : 6
         signal triggered()
-
-        implicitWidth: Math.max(30, btnRow.implicitWidth + (label !== "" ? 20 : 12))
-        height: 30
-        radius: 8
-        clip: true
-        color: active ? activeBg : (btnMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
-        border.width: 1
-        border.color: active ? activeBg : Theme.borderSubtle
-        scale: btnMouse.pressed ? 0.94 : 1.0
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        RowLayout {
-            id: btnRow
-            anchors.centerIn: parent
-            spacing: 6
-            SvgIcon {
-                visible: btn.iconName !== ""
-                sourceName: btn.iconName
-                iconSize: 13
-                color: btn.active ? btn.activeFg : Theme.text
-            }
-            Text {
-                visible: btn.label !== ""
-                text: btn.label
-                color: btn.active ? btn.activeFg : Theme.text
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: btnMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: btn.triggered()
-        }
+        onClicked: triggered()
     }
-
-    component AboutExpandableSection: Rectangle {
-        id: expRoot
-        property bool expanded: false
-        property string iconName: "sliders"
-        property string title: "Hardware & Runtime Details"
-        property string subtitle: "Kernel, graphics, storage & session info"
-        default property alias content: expCol.data
-
-        Layout.fillWidth: true
-        implicitHeight: expHeader.height + (expanded ? expBody.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: expMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
-        scale: expMouse.pressed ? 0.99 : 1.0
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        Rectangle {
-            id: expHeader
-            width: parent.width
-            height: 54
-            color: expMouse.containsMouse ? Theme.cardHover : "transparent"
-            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 12
-
-                Rectangle {
-                    width: 30; height: 30; radius: 8
-                    color: Theme.surfaceRaised
-                    border.width: 1; border.color: Theme.borderSubtle
-                    clip: true
-                    SvgIcon {
-                        anchors.centerIn: parent
-                        sourceName: expRoot.iconName
-                        iconSize: 15
-                        color: expMouse.containsMouse ? Theme.text : Theme.textSub
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 2
-                    Text {
-                        Layout.fillWidth: true
-                        text: expRoot.title
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: expRoot.subtitle
-                        color: Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Rectangle {
-                    width: 26; height: 26; radius: 8
-                    color: expMouse.containsMouse ? Theme.surfaceRaised : "transparent"
-                    border.width: 1
-                    border.color: expMouse.containsMouse ? Theme.borderSubtle : "transparent"
-                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                    SvgIcon {
-                        anchors.centerIn: parent
-                        sourceName: "chevron-right"
-                        iconSize: 14
-                        color: expMouse.containsMouse ? Theme.text : Theme.textSub
-                        rotation: expRoot.expanded ? 90 : 0
-                        Behavior on rotation { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-                    }
-                }
-            }
-
-            MouseArea {
-                id: expMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: expRoot.expanded = !expRoot.expanded
-            }
-        }
-
-        Item {
-            id: expBody
-            y: expHeader.height
-            width: parent.width
-            implicitHeight: expCol.implicitHeight
-            opacity: expRoot.expanded ? 1.0 : 0.0
-            enabled: expRoot.expanded
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-            ColumnLayout {
-                id: expCol
-                width: parent.width
-                spacing: 0
-            }
-        }
+    component AboutExpandableSection: UI.AdvancedSection {
+        title: "Hardware & Runtime Details"
+        subtitle: "Kernel, graphics, storage breakdown & active profile"
     }
 
     // ==================== 1. SHELL OVERVIEW CARD ====================
@@ -703,8 +451,6 @@ ColumnLayout {
                     iconName: root.copiedFeedback ? "check" : "copy"
                     label: root.copiedFeedback ? "Copied" : "Copy"
                     active: root.copiedFeedback
-                    activeBg: Theme.accent
-                    activeFg: Theme.accentFg
                     onTriggered: root.copySystemSummary()
                 }
                 AboutActionBtn {
@@ -749,11 +495,11 @@ ColumnLayout {
     }
 
     AboutExpandableSection {
-        iconName: "sliders"
         title: "Hardware & Runtime Details"
         subtitle: "Kernel, graphics, storage breakdown & active profile"
 
         AboutRow {
+            showDivider: false
             iconName: "code"
             title: "Kernel"
             monoSubtitle: true
@@ -820,7 +566,7 @@ ColumnLayout {
         }
 
         AboutActionBtn {
-            height: 28
+            fixedHeight: 28
             iconName: root.healthRunning ? "clock" : "refresh"
             label: root.healthRunning ? "Running" : "Run Check"
             onTriggered: root.runHealthCheck()

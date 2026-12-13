@@ -5,13 +5,15 @@ import Quickshell.Wayland
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 PanelWindow {
     id: root
 
     required property var shellState
 
-    readonly property bool isOpen: shellState.modalKind !== ""
+    readonly property bool isApiConfirm: shellState.modalKind === "" && ModuleApi.confirmOpen
+    readonly property bool isOpen: shellState.modalKind !== "" || ModuleApi.confirmOpen
     readonly property string kind: shellState.modalKind
 
     property string monitorMode: CompositorService.previewMonitorMode
@@ -57,8 +59,15 @@ PanelWindow {
         if (kind === "monitor") {
             monitorMode = CompositorService.previewMonitorMode;
         }
-        if (kind !== "") {
+        if (kind !== "" || ModuleApi.confirmOpen) {
             modalFocus.forceActiveFocus();
+        }
+    }
+
+    Connections {
+        target: ModuleApi
+        function onConfirmOpenChanged() {
+            if (ModuleApi.confirmOpen) modalFocus.forceActiveFocus();
         }
     }
 
@@ -76,7 +85,10 @@ PanelWindow {
         id: modalFocus
         anchors.fill: parent
         focus: true
-        Keys.onEscapePressed: root.shellState.closeModal()
+        Keys.onEscapePressed: {
+            if (root.isApiConfirm) ModuleApi.cancelConfirm();
+            else root.shellState.closeModal();
+        }
     }
 
     Rectangle {
@@ -97,7 +109,10 @@ PanelWindow {
             anchors.fill: parent
             enabled: root.isOpen
             hoverEnabled: true
-            onClicked: root.shellState.closeModal()
+            onClicked: {
+                if (root.isApiConfirm) ModuleApi.cancelConfirm();
+                else root.shellState.closeModal();
+            }
         }
 
         Rectangle {
@@ -111,8 +126,8 @@ PanelWindow {
             transformOrigin: root.kind === "monitor" ? (backdrop.isBottom ? Item.Bottom : Item.Top) : Item.Center
             width: Math.min(parent.width - 32, root.kind === "monitor" ? 640 : 380)
             height: cardCol.implicitHeight + 40
-            radius: 20
-            color: Theme.surfaceBg
+            radius: root.isApiConfirm ? Theme.radiusModal : 20
+            color: root.isApiConfirm ? Theme.surfaceRaised : Theme.surfaceBg
             border.width: 1
             border.color: Theme.borderSubtle
             clip: true
@@ -150,6 +165,7 @@ PanelWindow {
                 Text {
                     Layout.fillWidth: true
                     text: {
+                        if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.title;
                         if (root.kind === "confirm") return "Reload " + CompositorService.compositorLabel + " Config?";
                         if (root.kind === "relogin") return "Re-login Required";
                         if (root.kind === "multi") return "Select Output Profile";
@@ -159,14 +175,16 @@ PanelWindow {
                     }
                     color: Theme.text
                     font.family: Theme.fontSans
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
+                    font.pixelSize: root.isApiConfirm ? 15 : 16
+                    font.weight: root.isApiConfirm ? Font.DemiBold : Font.Bold
                     elide: Text.ElideRight
                 }
 
                 Text {
                     Layout.fillWidth: true
+                    visible: text !== ""
                     text: {
+                        if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.body;
                         if (root.kind === "confirm") return "Unsaved decoration tweaks will be applied immediately across all windows.";
                         if (root.kind === "relogin") return "The Paisho session supervisor was updated. Log out and sign back in to apply the new session binary.";
                         if (root.kind === "multi") return "Choose a display & power preset for your current session:";
@@ -336,7 +354,7 @@ PanelWindow {
                                     { key: "mirror", label: "Mirror", sub: "1 = 2" },
                                     { key: "ext-only", label: "External Only", sub: "HDMI-A-1" }
                                 ]
-                                delegate: PillButton {
+                                delegate: UI.Button {
                                     required property var modelData
                                     text: modelData.label + " (" + modelData.sub + ")"
                                     active: root.monitorMode === modelData.key
@@ -400,30 +418,38 @@ PanelWindow {
                 // Footer Actions
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: Theme.controlSpacing
 
                     Item { Layout.fillWidth: true }
 
-                    PillButton {
-                        visible: root.kind !== "progress" || root.progressVal < 100
-                        text: root.kind === "relogin" ? "Later" : "Cancel"
-                        horizontalPadding: 16
-                        verticalPadding: 8
-                        onClicked: root.shellState.closeModal()
+                    UI.Button {
+                        visible: root.isApiConfirm || root.kind !== "progress" || root.progressVal < 100
+                        text: root.isApiConfirm && ModuleApi.confirmState
+                            ? ModuleApi.confirmState.cancelText
+                            : (root.kind === "relogin" ? "Later" : "Cancel")
+                        variant: "secondary"
+                        onClicked: {
+                            if (root.isApiConfirm) ModuleApi.cancelConfirm();
+                            else root.shellState.closeModal();
+                        }
                     }
 
-                    PillButton {
-                        visible: root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
+                    UI.Button {
+                        visible: root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
                         text: {
+                            if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.confirmText;
                             if (root.kind === "relogin") return "Log Out Now";
                             if (root.kind === "monitor") return "Apply";
                             if (root.kind === "progress") return "Done";
                             return "Confirm";
                         }
+                        variant: (root.isApiConfirm && ModuleApi.confirmState && ModuleApi.confirmState.danger) ? "danger" : "primary"
                         active: true
-                        horizontalPadding: 16
-                        verticalPadding: 8
                         onClicked: {
+                            if (root.isApiConfirm) {
+                                ModuleApi.acceptConfirm();
+                                return;
+                            }
                             if (root.kind === "relogin") {
                                 root.shellState.closeModal();
                                 root.shellState.requestSessionAction("logout", false);

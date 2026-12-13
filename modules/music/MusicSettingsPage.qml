@@ -4,6 +4,7 @@ import QtQuick.Controls
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 Item {
     id: root
@@ -14,7 +15,7 @@ Item {
     required property var menuHost
     required property var selectMenu
 
-    readonly property bool inputFocused: duckIgnoreInput ? duckIgnoreInput.activeFocus : false
+    readonly property bool inputFocused: duckIgnoreInput ? duckIgnoreInput.inputFocused : false
     readonly property string activeTab: root.mixcloud.settingsTab || "audio"
     readonly property int tabIndex: {
         const t = activeTab;
@@ -463,140 +464,10 @@ Item {
         }
     }
 
-    component MCtrlSwitch: Rectangle {
-        id: sw
-        property bool checked: false
-        signal toggled(bool nextVal)
+    component MCtrlSwitch: UI.Toggle {}
 
-        width: 38
-        height: 22
-        radius: 11
-        clip: true
-        opacity: enabled ? 1.0 : 0.40
-        color: checked ? Theme.accent : (swMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14))
-        border.width: 1
-        border.color: checked ? Theme.accent : (swMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: (sw.enabled && swMouse.pressed) ? 0.94 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on border.color { ColorAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: sw.checked && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: 10
-        }
-
-        Rectangle {
-            width: 16
-            height: 16
-            radius: 8
-            y: 3
-            x: sw.checked ? 19 : 3
-            color: sw.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        }
-
-        MouseArea {
-            id: swMouse
-            anchors.fill: parent
-            enabled: sw.enabled
-            hoverEnabled: sw.enabled
-            cursorShape: sw.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: sw.toggled(!sw.checked)
-        }
-    }
-
-    component MCtrlSlider: RowLayout {
-        id: cSlider
-        property real from: 0
-        property real to: 100
-        property real value: 50
-        property string unit: "%"
-        property string valueText: ""
-        property int sliderWidth: 128
-        property real stepSize: 0
-        signal moved(real newVal)
-
-        spacing: 10
-        opacity: enabled ? 1.0 : 0.42
-
-        Slider {
-            id: sl
-            Layout.preferredWidth: cSlider.sliderWidth
-            implicitHeight: 22
-            padding: 0
-            from: cSlider.from
-            to: cSlider.to
-            value: cSlider.value
-            stepSize: cSlider.stepSize
-            onMoved: {
-                const v = (cSlider.stepSize > 0 && cSlider.stepSize < 1)
-                    ? Math.round(value / cSlider.stepSize) * cSlider.stepSize
-                    : Math.round(value);
-                cSlider.moved(v);
-            }
-
-            HoverHandler {
-                cursorShape: cSlider.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
-
-            background: Rectangle {
-                x: sl.leftPadding
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                implicitWidth: cSlider.sliderWidth
-                implicitHeight: 6
-                width: sl.availableWidth
-                height: 6
-                radius: 3
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                clip: true
-
-                Rectangle {
-                    width: Math.max(0, Math.min(parent.width, sl.visualPosition * parent.width))
-                    height: parent.height
-                    radius: 3
-                    clip: true
-                    color: Theme.accent
-                    ThemeGradientFill {
-                        anchors.fill: parent
-                        enabled: Theme.accentGradientEnabled
-                        color1: Theme.accent
-                        colorMid: Theme.accentMid
-                        color2: Theme.accent2
-                        cornerRadius: 3
-                    }
-                }
-            }
-
-            handle: Rectangle {
-                x: sl.leftPadding + sl.visualPosition * (sl.availableWidth - width)
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                width: 14
-                height: 14
-                radius: 7
-                color: Theme.accent
-                border.width: 1
-                border.color: Qt.rgba(0, 0, 0, 0.45)
-                scale: sl.pressed ? 1.18 : (sl.hovered ? 1.08 : 1.0)
-                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-            }
-        }
-
-        Text {
-            Layout.preferredWidth: 64
-            horizontalAlignment: Text.AlignRight
-            text: cSlider.valueText !== "" ? cSlider.valueText : (Math.round(cSlider.value) + cSlider.unit)
-            color: Theme.textSub
-            font.family: Theme.fontMono
-            font.pixelSize: 11
-            elide: Text.ElideRight
-        }
+    component MCtrlSlider: UI.Slider {
+        sliderWidth: 128
     }
 
     component MCtrlSelect: Rectangle {
@@ -900,7 +771,7 @@ Item {
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: "Flat"
                                 iconName: "refresh"
                                 iconSize: 12
@@ -1309,7 +1180,7 @@ Item {
                             iconName: "refresh"
                             title: "Reset Audio Parameters"
                             subtitle: "Restore Standard flat response & default DSP settings"
-                            PillButton {
+                            UI.Button {
                                 text: "Reset Audio"
                                 iconName: "refresh"
                                 fixedHeight: 28
@@ -1463,7 +1334,7 @@ Item {
                                     }
                                 }
 
-                                PillButton {
+                                UI.Button {
                                     readonly property bool canMix: root.mixcloud.isMixing || (root.mixcloud.hasTrack && root.mixcloud.peekNextQueueEntry() !== null)
                                     text: root.mixcloud.isMixing ? "Cancel" : "Mix Now"
                                     iconName: root.mixcloud.isMixing ? "close" : "play"
@@ -1489,24 +1360,12 @@ Item {
                                 Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                 Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
-                                Rectangle {
+                                UI.ProgressBar {
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left
                                     anchors.right: parent.right
-                                    height: 4
-                                    radius: 2
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                                    clip: true
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.top: parent.top
-                                        anchors.bottom: parent.bottom
-                                        radius: 2
-                                        color: Theme.accent
-                                        width: Math.max(0, Math.min(parent.width, parent.width * root.mixcloud.mixProgress))
-                                        Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-                                    }
+                                    value: root.mixcloud.mixProgress
+                                    barHeight: 4
                                 }
                             }
                         }
@@ -1936,7 +1795,7 @@ Item {
                             iconName: "refresh"
                             title: "Reset Mix Settings"
                             subtitle: "Restore Progressive DJ default configuration"
-                            PillButton {
+                            UI.Button {
                                 text: "Reset Mix"
                                 iconName: "refresh"
                                 fixedHeight: 28
@@ -2245,62 +2104,39 @@ Item {
                             title: "Ignored Apps"
                             subtitle: "Comma-separated PipeWire app names that never trigger ducking"
 
-                            Rectangle {
-                                width: 156
-                                height: 30
-                                radius: 8
-                                clip: true
-                                color: Theme.pillBg
-                                border.width: 1
-                                border.color: duckIgnoreInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                                AnimatedTextInput {
-                                    id: duckIgnoreInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 9
-                                    anchors.rightMargin: 9
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    textColor: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    clip: true
-                                    selectByMouse: true
-                                    Component.onCompleted: text = root.mixcloud.duckIgnoredApps
-                                    Connections {
-                                        target: root.mixcloud
-                                        function onDuckIgnoredAppsChanged() {
-                                            if (!duckIgnoreInput.activeFocus && duckIgnoreInput.text !== root.mixcloud.duckIgnoredApps) {
-                                                duckIgnoreInput.text = root.mixcloud.duckIgnoredApps;
-                                            }
+                            UI.InputField {
+                                id: duckIgnoreInput
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: 156
+                                fieldHeight: 30
+                                clearable: false
+                                surface: "pill"
+                                fontFamily: Theme.fontMono
+                                fontSize: 11
+                                placeholder: "e.g. obs, steam"
+                                Component.onCompleted: text = root.mixcloud.duckIgnoredApps
+                                Connections {
+                                    target: root.mixcloud
+                                    function onDuckIgnoredAppsChanged() {
+                                        if (!duckIgnoreInput.inputFocused && duckIgnoreInput.text !== root.mixcloud.duckIgnoredApps) {
+                                            duckIgnoreInput.text = root.mixcloud.duckIgnoredApps;
                                         }
                                     }
-                                    onEditingFinished: {
-                                        root.mixcloud.duckIgnoredApps = text.trim();
-                                        root.mixcloud.syncDuckingNow();
-                                    }
-                                    Keys.onReturnPressed: {
-                                        root.mixcloud.duckIgnoredApps = text.trim();
-                                        root.mixcloud.syncDuckingNow();
-                                        root.duckApplyLabel = "Saved!";
-                                        transientResetTimer.restart();
-                                        duckIgnoreInput.focus = false;
-                                    }
-
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "e.g. obs, steam"
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 10
-                                        visible: duckIgnoreInput.text === ""
-                                        elide: Text.ElideRight
-                                    }
+                                }
+                                inputItem.onEditingFinished: {
+                                    root.mixcloud.duckIgnoredApps = text.trim();
+                                    root.mixcloud.syncDuckingNow();
+                                }
+                                onAccepted: {
+                                    root.mixcloud.duckIgnoredApps = text.trim();
+                                    root.mixcloud.syncDuckingNow();
+                                    root.duckApplyLabel = "Saved!";
+                                    transientResetTimer.restart();
+                                    duckIgnoreInput.inputItem.focus = false;
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: root.duckApplyLabel
                                 iconName: root.duckApplyLabel === "Saved!" ? "check" : ""
                                 fixedHeight: 30
@@ -2318,7 +2154,7 @@ Item {
                             iconName: "refresh"
                             title: "Reset Ducking Defaults"
                             subtitle: "Restore Balanced sidechain timings & threshold"
-                            PillButton {
+                            UI.Button {
                                 text: "Reset Ducking"
                                 iconName: "refresh"
                                 fixedHeight: 28
@@ -2681,7 +2517,7 @@ Item {
                             iconName: "list"
                             title: "Clear Up Next Queue"
                             subtitle: root.mixcloud.queue.length + " queued mix(es)"
-                            PillButton {
+                            UI.Button {
                                 text: root.confirmAction === "queue" ? "Confirm?" : "Clear Queue"
                                 iconName: root.confirmAction === "queue" ? "check" : "trash"
                                 danger: true
@@ -2697,7 +2533,7 @@ Item {
                             iconName: "clock"
                             title: "Clear Recently Played"
                             subtitle: root.mixcloud.recent.length + " history item(s)"
-                            PillButton {
+                            UI.Button {
                                 text: root.confirmAction === "recent" ? "Confirm?" : "Clear History"
                                 iconName: root.confirmAction === "recent" ? "check" : "trash"
                                 danger: true
@@ -2713,7 +2549,7 @@ Item {
                             iconName: "star"
                             title: "Clear Favorites"
                             subtitle: root.mixcloud.favorites.length + " saved favorite(s)"
-                            PillButton {
+                            UI.Button {
                                 text: root.confirmAction === "favorites" ? "Confirm?" : "Clear Favorites"
                                 iconName: root.confirmAction === "favorites" ? "check" : "trash"
                                 danger: true
@@ -2734,7 +2570,7 @@ Item {
                             iconName: "copy"
                             title: "Copy State JSON"
                             subtitle: "Copy settings, queue & favorites snapshot to clipboard"
-                            PillButton {
+                            UI.Button {
                                 text: root.jsonCopied ? "Copied!" : "Copy JSON"
                                 iconName: root.jsonCopied ? "check" : "copy"
                                 fixedHeight: 28
@@ -2754,7 +2590,7 @@ Item {
                                 ? root.mixcloud.lastBackupStatus
                                 : "Save timestamped snapshot to ~/.config/paithosh/backups"
 
-                            PillButton {
+                            UI.Button {
                                 text: "Backup"
                                 iconName: "download"
                                 fixedHeight: 28
@@ -2762,7 +2598,7 @@ Item {
                                 onClicked: root.mixcloud.exportBackup()
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: "Restore Latest"
                                 iconName: "restore"
                                 enabled: root.mixcloud.backupCount > 0
@@ -2776,7 +2612,7 @@ Item {
                             iconName: "refresh"
                             title: "Recheck Audio Engine"
                             subtitle: "Verify playback, streaming, mixing & ducking components"
-                            PillButton {
+                            UI.Button {
                                 text: "Recheck"
                                 iconName: "refresh"
                                 fixedHeight: 28
@@ -2792,7 +2628,7 @@ Item {
                             iconName: "alert-triangle"
                             title: "Reset Music Settings"
                             subtitle: "Restore EQ, Mix, Ducking & Playback defaults (keeps Favorites)"
-                            PillButton {
+                            UI.Button {
                                 text: root.confirmAction === "resetAll" ? "Confirm Reset?" : "Reset Settings"
                                 iconName: root.confirmAction === "resetAll" ? "check" : "refresh"
                                 danger: true

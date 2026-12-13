@@ -5,6 +5,7 @@ import Quickshell.Io
 import "../../../shell"
 import "../../../shell/components"
 import "../../../shell/components/common"
+import "../../../shell/components/ui" as UI
 
 FloatingWindow {
     id: root
@@ -34,7 +35,7 @@ FloatingWindow {
         }
     }
 
-    // 2. PillButton synthetic press state
+    // 2. Button synthetic press state
     property bool synthPressBtn: false
 
     // 4. Sparkline datasets
@@ -134,7 +135,7 @@ FloatingWindow {
                 root.demoModalOpen = (arg === "true");
             } else if (action === "modal-shake") {
                 root.demoModalError = "Validation failed: invalid sandbox token";
-                shakeAnim.restart();
+                sandboxModal.shake();
             } else if (action === "switch-toggle") {
                 root.demoSwitchOn = (arg === "true");
             } else if (action === "slider-set") {
@@ -254,7 +255,7 @@ FloatingWindow {
                     }
                 }
 
-                // 2. PillButton
+                // 2. UI.Button
                 GridLayout {
                     anchors.centerIn: parent
                     columns: 3
@@ -262,12 +263,12 @@ FloatingWindow {
                     rowSpacing: 12
                     visible: root.activeWidget === "pill-button"
 
-                    PillButton { text: "Default Pill"; iconName: "layers"; scale: root.synthPressBtn ? 0.94 : 1.0 }
-                    PillButton { text: "Subtle Pill"; subtle: true; iconName: "eye"; scale: root.synthPressBtn ? 0.94 : 1.0 }
-                    PillButton { text: "Active Accent"; active: true; iconName: "check"; scale: root.synthPressBtn ? 0.94 : 1.0 }
-                    PillButton { text: "Danger Ghost"; danger: true; iconName: "alert-triangle"; scale: root.synthPressBtn ? 0.94 : 1.0 }
-                    PillButton { text: "Danger Solid"; danger: true; active: true; iconName: "close"; scale: root.synthPressBtn ? 0.94 : 1.0 }
-                    PillButton { text: "Disabled"; enabled: false; iconName: "lock" }
+                    UI.Button { text: "Default Pill"; iconName: "layers"; scale: root.synthPressBtn ? 0.94 : 1.0 }
+                    UI.Button { text: "Subtle Pill"; variant: "subtle"; iconName: "eye"; scale: root.synthPressBtn ? 0.94 : 1.0 }
+                    UI.Button { text: "Active Accent"; variant: "primary"; iconName: "check"; scale: root.synthPressBtn ? 0.94 : 1.0 }
+                    UI.Button { text: "Danger Ghost"; danger: true; iconName: "alert-triangle"; scale: root.synthPressBtn ? 0.94 : 1.0 }
+                    UI.Button { text: "Danger Solid"; danger: true; active: true; iconName: "close"; scale: root.synthPressBtn ? 0.94 : 1.0 }
+                    UI.Button { text: "Disabled"; enabled: false; iconName: "lock" }
                 }
 
                 // 3. ContextMenu 4-corner showcase
@@ -287,10 +288,10 @@ FloatingWindow {
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 8
-                        PillButton { text: "Top-Left"; onClicked: root._openCornerMenu("top-left") }
-                        PillButton { text: "Top-Right"; onClicked: root._openCornerMenu("top-right") }
-                        PillButton { text: "Bottom-Left"; onClicked: root._openCornerMenu("bottom-left") }
-                        PillButton { text: "Bottom-Right"; onClicked: root._openCornerMenu("bottom-right") }
+                        UI.Button { text: "Top-Left"; onClicked: root._openCornerMenu("top-left") }
+                        UI.Button { text: "Top-Right"; onClicked: root._openCornerMenu("top-right") }
+                        UI.Button { text: "Bottom-Left"; onClicked: root._openCornerMenu("bottom-left") }
+                        UI.Button { text: "Bottom-Right"; onClicked: root._openCornerMenu("bottom-right") }
                     }
                 }
 
@@ -310,7 +311,7 @@ FloatingWindow {
                             font.pixelSize: 11
                             Layout.fillWidth: true
                         }
-                        PillButton { text: "Replay"; iconName: "refresh"; onClicked: sparkWidget.animateDraw() }
+                        UI.Button { text: "Replay"; iconName: "refresh"; onClicked: sparkWidget.animateDraw() }
                     }
 
                     Rectangle {
@@ -490,100 +491,41 @@ FloatingWindow {
                         Layout.fillWidth: true
                         spacing: 14
 
-                        // Switch
-                        Rectangle {
-                            width: 38; height: 22; radius: 11
-                            color: root.demoSwitchOn ? Theme.accent : Theme.cardBg
-                            border.width: 1; border.color: Theme.borderSubtle
-                            Behavior on color { ColorAnimation { duration: 180 } }
-                            Rectangle {
-                                x: root.demoSwitchOn ? 19 : 3; y: 3
-                                width: 16; height: 16; radius: 8
-                                color: root.demoSwitchOn ? Theme.accentFg : Theme.text
-                                Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                            }
+                        UI.Toggle {
+                            checked: root.demoSwitchOn
+                            onToggled: (nextVal) => root.demoSwitchOn = nextVal
                         }
 
-                        // Slider
-                        Rectangle {
+                        UI.Slider {
                             Layout.fillWidth: true
-                            height: 6; radius: 3
-                            color: Theme.cardBg
-                            Rectangle {
-                                width: parent.width * root.demoSliderVal
-                                height: parent.height; radius: 3
-                                color: Theme.accent
-                                Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            }
-                            Rectangle {
-                                x: parent.width * root.demoSliderVal - 7
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 14; height: 14; radius: 7
-                                color: Theme.text
-                                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            }
-                        }
-
-                        Text {
-                            text: Math.round(root.demoSliderVal * 100) + "%"
-                            color: Theme.text
-                            font.family: Theme.fontMono
-                            font.pixelSize: 12
+                            fillSlider: true
+                            from: 0
+                            to: 100
+                            value: Math.round(root.demoSliderVal * 100)
+                            unit: "%"
+                            onMoved: (newVal) => root.demoSliderVal = newVal / 100.0
                         }
                     }
                 }
             }
         }
 
-        // Hoisted In-App Modal + 4-Beat Validation Shake (z: 85)
-        Rectangle {
-            anchors.fill: parent
+        // Hoisted In-App Modal + 4-Beat Validation Shake (UI.Modal, z: 85)
+        UI.Modal {
+            id: sandboxModal
             z: 85
-            color: Qt.rgba(0, 0, 0, 0.58)
-            opacity: root.demoModalOpen ? 1.0 : 0.0
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            Rectangle {
-                id: modalCard
-                anchors.centerIn: parent
-                width: 380
-                height: 170
-                radius: 14
-                color: Theme.surfaceBg
-                border.width: 1
-                border.color: root.demoModalError !== "" ? Theme.danger : Theme.borderSubtle
-                scale: root.demoModalOpen ? 1.0 : 0.94
-                Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 18
-                    spacing: 10
-
-                    Text {
-                        text: "Validation Shake Modal"
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 15
-                        font.weight: Font.Bold
-                    }
-                    Text {
-                        text: root.demoModalError !== "" ? root.demoModalError : "Ready for validation test."
-                        color: root.demoModalError !== "" ? Theme.dangerText : Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 12
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                    }
-                    Item { Layout.fillHeight: true }
-                    RowLayout {
-                        Layout.alignment: Qt.AlignRight
-                        spacing: 8
-                        PillButton { text: "Close"; subtle: true; onClicked: root.demoModalOpen = false }
-                        PillButton { text: "Trigger Error"; danger: true; active: true; onClicked: { root.demoModalError = "Invalid input"; shakeAnim.restart(); } }
-                    }
-                }
+            open: root.demoModalOpen
+            cardWidth: 380
+            title: "Validation Shake Modal"
+            subtitle: root.demoModalError === "" ? "Ready for validation test." : ""
+            errorText: root.demoModalError
+            cancelText: "Close"
+            confirmText: "Trigger Error"
+            confirmDanger: true
+            onClosed: root.demoModalOpen = false
+            onConfirmed: {
+                root.demoModalError = "Invalid input";
+                sandboxModal.shake();
             }
         }
 

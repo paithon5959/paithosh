@@ -7,6 +7,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 PanelWindow {
     id: root
@@ -208,7 +209,7 @@ PanelWindow {
         if (hasModSplit) modSplitSide = _pickBalancedSide("modSplit");
     }
 
-    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus
+    readonly property bool anyTransientSlot: isSearchOnThisScreen || shellState.osdOpen || shellState.inputSlotOpen || shellState.wsSlotOpen || shellState.kdeSlotOpen || root.dropHovered || shellState.chargeSlotOpen || shellState.reloadSlotOpen || PackageService.statusEventOpen || PackageService.activeOpText !== "" || BackupService.busy || ModuleApi.hasStatus || ModuleApi.hasProgress
 
     property bool bootEntered: false
     readonly property bool isReloadExiting: shellState.reloadPhase === "exiting" || shellState.reloadPhase === "committing" || shellState.reloadPhase === "revealing"
@@ -234,6 +235,8 @@ PanelWindow {
         return items;
     }
     readonly property bool updateRingActive: PackageService.backingUpBeforeUpdate || PackageService.updating || PackageService._verifyCheckPending || PackageService.shellUpdating || PackageService.buildingCoreBackends || SoftwareService.isBusy
+    readonly property bool coreRingActive: KdeConnectService.transferActive || root.updateRingActive
+    readonly property bool moduleRingActive: !coreRingActive && ModuleApi.hasProgress
     property real shownOsdVal: shellState.osdValue
     property real shownKdePct: KdeConnectService.transferActive
         ? KdeConnectService.transferProgress
@@ -241,7 +244,9 @@ PanelWindow {
             ? SoftwareService.busyProgress
             : ((PackageService.shellUpdating || PackageService.buildingCoreBackends)
                 ? PackageService.shellUpdateProgress
-                : (updateRingActive ? PackageService.updateProgress : 0)))
+                : (updateRingActive
+                    ? PackageService.updateProgress
+                    : (ModuleApi.hasProgress ? ModuleApi.activeProgress.progress : 0))))
 
     Behavior on shownOsdVal {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -700,105 +705,24 @@ PanelWindow {
             }
         }
 
-        // Perimeter Progress Ring (runs clockwise around mainPill for KDE Connect transfers & Package updates)
-        Canvas {
+        // Perimeter Progress Ring (unified UI.ProgressIsland for core transfers/updates & ModuleApi.setProgress)
+        UI.ProgressIsland {
             id: kdePerimeterProgress
-            readonly property real pad: 4
-            readonly property real strokeWidth: 2.5
-            readonly property real cornerRadius: mainPill.radius
-            readonly property real pct: root.shownKdePct
-            property color activeColor: KdeConnectService.transferActive
-                ? (KdeConnectService.sending ? Theme.accent : Theme.ok)
-                : (SoftwareService.isBusy ? Theme.accent : Theme.info)
-            readonly property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-
             x: Theme.shaderPad + mainPill.x - pad
             y: Theme.shaderPad + mainPill.y - pad
             width: mainPill.width + pad * 2
             height: mainPill.height + pad * 2
             z: 50
-            opacity: (KdeConnectService.transferActive || root.updateRingActive) ? 1.0 : 0.0
-            visible: opacity > 0.01
-
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on activeColor { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-            onWidthChanged: if (visible) requestPaint()
-            onHeightChanged: if (visible) requestPaint()
-            onCornerRadiusChanged: if (visible) requestPaint()
-            onPctChanged: if (visible) requestPaint()
-            onActiveColorChanged: if (visible) requestPaint()
-            onTrackColorChanged: if (visible) requestPaint()
-            onVisibleChanged: if (visible) requestPaint()
-
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                const rx = pad - 0.5;
-                const ry = pad - 0.5;
-                const rw = Math.max(2, width - pad * 2 + 1);
-                const rh = Math.max(2, height - pad * 2 + 1);
-                const rr = Math.max(0, Math.min(cornerRadius + 0.5, rw / 2, rh / 2));
-
-                ctx.lineWidth = strokeWidth;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-
-                // Full perimeter track
-                ctx.beginPath();
-                ctx.roundedRect(rx, ry, rw, rh, rr, rr);
-                ctx.strokeStyle = trackColor.toString();
-                ctx.stroke();
-
-                const frac = Math.max(0, Math.min(1, pct / 100.0));
-                if (frac <= 0.001) return;
-
-                ctx.strokeStyle = activeColor.toString();
-                if (frac >= 0.999) {
-                    ctx.beginPath();
-                    ctx.roundedRect(rx, ry, rw, rh, rr, rr);
-                    ctx.stroke();
-                    return;
-                }
-
-                const topHalf = Math.max(0, rw / 2 - rr);
-                const rightLen = Math.max(0, rh - 2 * rr);
-                const bottomLen = Math.max(0, rw - 2 * rr);
-                const leftLen = rightLen;
-                const arcLen = Math.PI * rr / 2;
-                const total = topHalf * 2 + rightLen + bottomLen + leftLen + arcLen * 4;
-                let rem = total * frac;
-
-                const cx = rx + rw / 2;
-                ctx.beginPath();
-                ctx.moveTo(cx, ry);
-
-                function lineSeg(x0, y0, x1, y1, len) {
-                    if (rem <= 0 || len <= 0) return;
-                    const t = Math.min(1, rem / len);
-                    ctx.lineTo(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
-                    rem -= len;
-                }
-                function arcSeg(acx, acy, a0, a1) {
-                    if (rem <= 0 || rr <= 0) return;
-                    const len = (a1 - a0) * rr;
-                    const t = Math.min(1, rem / len);
-                    ctx.arc(acx, acy, rr, a0, a0 + (a1 - a0) * t, false);
-                    rem -= len;
-                }
-
-                // Clockwise from top-center
-                lineSeg(cx, ry, rx + rw - rr, ry, topHalf);
-                arcSeg(rx + rw - rr, ry + rr, -Math.PI / 2, 0);
-                lineSeg(rx + rw, ry + rr, rx + rw, ry + rh - rr, rightLen);
-                arcSeg(rx + rw - rr, ry + rh - rr, 0, Math.PI / 2);
-                lineSeg(rx + rw - rr, ry + rh, rx + rr, ry + rh, bottomLen);
-                arcSeg(rx + rr, ry + rh - rr, Math.PI / 2, Math.PI);
-                lineSeg(rx, ry + rh - rr, rx, ry + rr, leftLen);
-                arcSeg(rx + rr, ry + rr, Math.PI, 1.5 * Math.PI);
-                lineSeg(rx + rr, ry, cx, ry, topHalf);
-
-                ctx.stroke();
+            cornerRadius: mainPill.radius
+            active: root.coreRingActive || root.moduleRingActive
+            progress: root.shownKdePct
+            indeterminate: root.moduleRingActive && Boolean(ModuleApi.activeProgress && ModuleApi.activeProgress.indeterminate)
+            tone: {
+                if (KdeConnectService.transferActive) return KdeConnectService.sending ? "accent" : "ok";
+                if (SoftwareService.isBusy) return "accent";
+                if (root.updateRingActive) return "info";
+                if (ModuleApi.activeProgress && ModuleApi.activeProgress.tone) return ModuleApi.activeProgress.tone;
+                return "accent";
             }
         }
 
@@ -1741,6 +1665,63 @@ PanelWindow {
                         }
                     }
 
+                    // 7.6. Internal Module Progress Slot (populated via ModuleApi.setProgress)
+                    IslandSlot {
+                        id: slotModuleProgress
+                        readonly property var pr: ModuleApi.activeProgress
+                        open: root.moduleRingActive && !ModuleApi.hasStatus && !root.isSearchOnThisScreen && Boolean(pr && pr.text !== "")
+                        maxSlotWidth: 310
+
+                        readonly property color modTint: {
+                            if (!pr) return Theme.accent;
+                            if (pr.tone === "ok") return Theme.ok;
+                            if (pr.tone === "warn") return Theme.warn;
+                            if (pr.tone === "danger") return Theme.dangerText;
+                            if (pr.tone === "info") return Theme.info;
+                            return Theme.accent;
+                        }
+
+                        Item {
+                            width: Math.min(310, modProgRow.implicitWidth + 24)
+                            height: Theme.islandHeight
+                            clip: true
+
+                            Row {
+                                id: modProgRow
+                                anchors.centerIn: parent
+                                spacing: 7
+
+                                SvgIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    sourceName: (slotModuleProgress.pr && slotModuleProgress.pr.icon) ? slotModuleProgress.pr.icon : "activity"
+                                    iconSize: 15
+                                    color: slotModuleProgress.modTint
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: slotModuleProgress.pr ? (slotModuleProgress.pr.text || "") : ""
+                                    color: slotModuleProgress.modTint
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: Math.min(implicitWidth, 196)
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: slotModuleProgress.pr && !slotModuleProgress.pr.indeterminate
+                                    text: slotModuleProgress.pr ? (Math.round(slotModuleProgress.pr.progress * 100) + "%") : ""
+                                    color: slotModuleProgress.modTint
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                    }
+
                     // 7.7. Internal Module Inline Status Slot (populated via ModuleApi.setStatus)
                     IslandSlot {
                         id: slotModuleStatus
@@ -1896,6 +1877,13 @@ PanelWindow {
                                 const pt = mapToItem(slotSearch, mouse.x, mouse.y);
                                 if (pt.x >= 0 && pt.x <= slotSearch.width) {
                                     mouse.accepted = false;
+                                    return;
+                                }
+                            }
+                            if (slotModuleProgress.open && !root.isSearchOnThisScreen && mouse.button === Qt.LeftButton) {
+                                const ptProg = mapToItem(slotModuleProgress, mouse.x, mouse.y);
+                                if (ptProg.x >= 0 && ptProg.x <= slotModuleProgress.width) {
+                                    ModuleApi.triggerActiveProgressClick();
                                     return;
                                 }
                             }

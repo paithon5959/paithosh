@@ -4,6 +4,7 @@ import Quickshell
 import "../.."
 import "../../services"
 import "../common"
+import "../ui" as UI
 
 Item {
     id: root
@@ -498,68 +499,20 @@ Item {
                             font.pixelSize: 12
                         }
 
-                        Item {
+                        UI.Slider {
                             Layout.fillWidth: true
-                            height: 18
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width
-                                height: 6
-                                radius: 3
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
-                                clip: true
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    radius: 3
-                                    color: Theme.accent
-                                    width: Math.max(0, Math.min(parent.width, parent.width * (currentVal / 100.0)))
+                            fillSlider: true
+                            from: modelData.minV
+                            to: 100
+                            value: currentVal
+                            unit: "%"
+                            onMoved: (newVal) => {
+                                if (modelData.key === "volume") {
+                                    AudioService.setVolume(Math.round(newVal), false);
+                                } else {
+                                    BrightnessService.setBrightness(Math.round(newVal), false);
                                 }
                             }
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 14
-                                height: 14
-                                radius: 7
-                                color: Theme.accent
-                                border.width: 1
-                                border.color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.45)
-                                x: Math.max(0, Math.min(parent.width - width, parent.width * (currentVal / 100.0) - width / 2))
-                                scale: slMouse.pressed ? 1.15 : (slMouse.containsMouse ? 1.08 : 1.0)
-                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                            }
-
-                            MouseArea {
-                                id: slMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                preventStealing: true
-                                cursorShape: Qt.PointingHandCursor
-                                function applyX(mx) {
-                                    const ratio = Math.max(0, Math.min(1, mx / Math.max(1, width)));
-                                    const pct = Math.max(modelData.minV, Math.min(100, Math.round(ratio * 100)));
-                                    if (modelData.key === "volume") {
-                                        AudioService.setVolume(pct, false);
-                                    } else {
-                                        BrightnessService.setBrightness(pct, false);
-                                    }
-                                }
-                                onPressed: function(mouse) { applyX(mouse.x); }
-                                onPositionChanged: function(mouse) { if (pressed) applyX(mouse.x); }
-                            }
-                        }
-
-                        Text {
-                            Layout.preferredWidth: 34
-                            horizontalAlignment: Text.AlignRight
-                            text: currentVal + "%"
-                            color: Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
                         }
                     }
                 }
@@ -629,7 +582,7 @@ Item {
                         Item { Layout.fillWidth: true }
                     }
 
-                    PillButton {
+                    UI.Button {
                         text: "Clear all"
                         fontSize: 11
                         horizontalPadding: 9
@@ -742,7 +695,7 @@ Item {
                                     }
                                 }
 
-                                PillButton {
+                                UI.Button {
                                     iconName: "close"
                                     iconSize: 12
                                     horizontalPadding: 6

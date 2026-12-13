@@ -5,6 +5,7 @@ import Quickshell
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 FocusScope {
     id: root
@@ -267,98 +268,9 @@ FocusScope {
         elide: Text.ElideRight
     }
 
-    component SettingGroup: Rectangle {
-        default property alias rows: groupCol.data
-        Layout.fillWidth: true
-        implicitHeight: groupCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    component SettingGroup: UI.SettingGroup {}
 
-        ColumnLayout {
-            id: groupCol
-            width: parent.width
-            spacing: 0
-        }
-    }
-
-    component SettingRow: Item {
-        id: sRow
-        property string iconName: ""
-        property color iconColor: Theme.textSub
-        property string title: ""
-        property string subtitle: ""
-        property bool showDivider: true
-        default property alias control: ctrlSlot.data
-
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, rowLayout.implicitHeight + 20)
-        clip: true
-
-        Rectangle {
-            visible: sRow.showDivider
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: rowLayout
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            anchors.topMargin: 10
-            anchors.bottomMargin: 10
-            spacing: 12
-
-            Rectangle {
-                visible: sRow.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                SvgIcon {
-                    anchors.centerIn: parent
-                    sourceName: sRow.iconName
-                    iconSize: 15
-                    color: sRow.iconColor
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: sRow.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: sRow.subtitle !== ""
-                    Layout.fillWidth: true
-                    text: sRow.subtitle
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
-
-            RowLayout {
-                id: ctrlSlot
-                spacing: 6
-            }
-        }
-    }
+    component SettingRow: UI.SettingRow {}
 
     component PresetCard: Rectangle {
         id: pCard
@@ -450,293 +362,22 @@ FocusScope {
         }
     }
 
-    component AdvancedSection: Rectangle {
-        id: advRoot
-        property bool expanded: false
-        property string title: "Advanced Engine Tuning"
-        property string subtitle: "Fine-tune raw skill level and search duration"
-        default property alias content: advCol.data
-
-        Layout.fillWidth: true
-        implicitHeight: advHeader.height + (expanded ? advBody.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: advMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
-        scale: advMouse.pressed ? 0.99 : 1.0
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-        Rectangle {
-            id: advHeader
-            width: parent.width
-            height: 50
-            color: advMouse.containsMouse ? Theme.cardHover : "transparent"
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 10
-                SvgIcon {
-                    sourceName: "settings"
-                    iconSize: 15
-                    color: advMouse.containsMouse ? Theme.text : Theme.textMuted
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 1
-                    Text { Layout.fillWidth: true; text: advRoot.title; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                    Text { Layout.fillWidth: true; text: advRoot.subtitle; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; elide: Text.ElideRight }
-                }
-                Rectangle {
-                    implicitWidth: advToggleRow.implicitWidth + 14
-                    height: 24
-                    radius: 12
-                    color: advMouse.containsMouse ? Theme.surfaceRaised : Theme.pillBg
-                    border.width: 1
-                    border.color: advMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
-                    RowLayout {
-                        id: advToggleRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Text {
-                            text: advRoot.expanded ? "Hide" : "Show"
-                            color: advMouse.containsMouse ? Theme.text : Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                        }
-                        SvgIcon {
-                            sourceName: "chevron-right"
-                            iconSize: 11
-                            color: advMouse.containsMouse ? Theme.text : Theme.textSub
-                            rotation: advRoot.expanded ? 90 : 0
-                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        }
-                    }
-                }
-            }
-
-            MouseArea {
-                id: advMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: advRoot.expanded = !advRoot.expanded
-            }
-        }
-
-        Item {
-            id: advBody
-            y: advHeader.height
-            width: parent.width
-            implicitHeight: advCol.implicitHeight
-            visible: advRoot.expanded
-            Rectangle { width: parent.width; height: 1; color: Theme.borderSubtle }
-            ColumnLayout {
-                id: advCol
-                width: parent.width
-                spacing: 0
-            }
-        }
+    component AdvancedSection: UI.AdvancedSection {
+        subtitle: "Fine-tune raw skill level and search duration"
     }
 
-    component CtrlSwitch: Rectangle {
-        id: sw
-        property bool checked: false
-        signal toggled(bool nextVal)
+    component CtrlSwitch: UI.Toggle {}
 
-        width: 38
-        height: 22
-        radius: 11
-        clip: true
-        color: checked ? Theme.accent : (swMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14))
-        border.width: 1
-        border.color: checked ? Theme.accent : (swMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: swMouse.pressed ? 0.94 : 1.0
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on border.color { ColorAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: sw.checked && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: 10
-        }
-
-        Rectangle {
-            width: 16; height: 16; radius: 8
-            y: 3
-            x: sw.checked ? 19 : 3
-            color: sw.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        }
-
-        MouseArea {
-            id: swMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sw.toggled(!sw.checked)
-        }
+    component CtrlSlider: UI.Slider {
+        unit: ""
     }
 
-    component CtrlSlider: RowLayout {
-        id: cSlider
-        property real from: 0
-        property real to: 20
-        property real value: 10
-        property real stepSize: 1
-        property string unit: ""
-        property int sliderWidth: 136
-        signal moved(real newVal)
-
-        spacing: 10
-        Slider {
-            id: sl
-            Layout.preferredWidth: cSlider.sliderWidth
-            implicitHeight: 22
-            padding: 0
-            from: cSlider.from
-            to: cSlider.to
-            value: cSlider.value
-            stepSize: cSlider.stepSize
-            onMoved: cSlider.moved(Math.round(value))
-
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-
-            background: Rectangle {
-                x: sl.leftPadding
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                width: sl.availableWidth
-                height: 6
-                radius: 3
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                clip: true
-
-                Rectangle {
-                    width: Math.max(0, Math.min(parent.width, sl.visualPosition * parent.width))
-                    height: parent.height
-                    radius: 3
-                    color: Theme.accent
-                    ThemeGradientFill {
-                        anchors.fill: parent
-                        enabled: Theme.accentGradientEnabled
-                        color1: Theme.accent
-                        colorMid: Theme.accentMid
-                        color2: Theme.accent2
-                        cornerRadius: 3
-                    }
-                }
-            }
-
-            handle: Rectangle {
-                x: sl.leftPadding + sl.visualPosition * (sl.availableWidth - width)
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                width: 14; height: 14; radius: 7
-                color: Theme.text
-                border.width: 1
-                border.color: Theme.pillBg
-                scale: sl.pressed ? 1.15 : 1.0
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-            }
-        }
-
-        Text {
-            Layout.preferredWidth: 54
-            horizontalAlignment: Text.AlignRight
-            text: Math.round(sl.value) + cSlider.unit
-            color: Theme.textSub
-            font.family: Theme.fontMono
-            font.pixelSize: 11
-        }
-    }
-
-    component CtrlBtn: Rectangle {
-        id: cBtn
-        property string text: ""
-        property string iconName: ""
+    component CtrlBtn: UI.Button {
         property bool ghost: true
-        property bool active: false
-        property bool danger: false
-        property bool fillWidth: false
-        signal clicked()
-
-        readonly property bool isSolid: !ghost || active
-
-        Layout.fillWidth: fillWidth
-        height: 30
-        implicitWidth: Math.max(30, btnRow.implicitWidth + (cBtn.text !== "" ? 20 : 12))
+        variant: danger ? "danger" : ((!ghost || active) ? "primary" : "secondary")
+        fixedHeight: 30
         radius: 8
-        clip: true
-        color: danger
-            ? (ghost && !active
-                ? (bMouse.containsMouse && cBtn.enabled ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.20) : Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10))
-                : Theme.danger)
-            : (isSolid ? Theme.accent : (bMouse.containsMouse && cBtn.enabled ? Theme.cardHover : Theme.surfaceRaised))
-        border.width: 1
-        border.color: danger
-            ? (ghost && !active ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, (bMouse.containsMouse && cBtn.enabled) ? 0.70 : 0.40) : Theme.danger)
-            : (isSolid ? Theme.accent : (bMouse.containsMouse && cBtn.enabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle))
-        opacity: !cBtn.enabled ? 0.42 : (bMouse.containsMouse && isSolid ? 0.90 : 1.0)
-        scale: (bMouse.pressed && cBtn.enabled) ? 0.96 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: cBtn.isSolid && !cBtn.danger && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: 7
-        }
-
-        RowLayout {
-            id: btnRow
-            anchors.centerIn: parent
-            spacing: 6
-            SvgIcon {
-                visible: cBtn.iconName !== ""
-                sourceName: cBtn.iconName
-                iconSize: 13
-                color: cBtn.danger ? (cBtn.isSolid ? Theme.accentFg : Theme.dangerText) : (cBtn.isSolid ? Theme.accentFg : Theme.text)
-            }
-            Text {
-                visible: cBtn.text !== ""
-                text: cBtn.text
-                color: cBtn.danger ? (cBtn.isSolid ? Theme.accentFg : Theme.dangerText) : (cBtn.isSolid ? Theme.accentFg : Theme.text)
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: bMouse
-            anchors.fill: parent
-            enabled: cBtn.enabled
-            hoverEnabled: cBtn.enabled
-            cursorShape: cBtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: cBtn.clicked()
-        }
+        iconSize: 13
     }
 
     component MiniBoardThumb: Rectangle {
@@ -2556,19 +2197,9 @@ FocusScope {
                                 }
                             }
 
-                            Rectangle {
-                                Layout.fillWidth: true
-                                height: 6
-                                radius: 3
-                                clip: true
-                                color: Theme.surfaceRaised
-                                Rectangle {
-                                    height: parent.height
-                                    radius: 3
-                                    color: Theme.accent
-                                    width: Math.max(12, parent.width * Math.min(1.0, Math.max(0.05, (chess.deepProgress ? chess.deepProgress.pct : 5) / 100.0)))
-                                    Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                                }
+                            UI.ProgressBar {
+                                value: Math.max(0.05, Math.min(1.0, (chess.deepProgress ? chess.deepProgress.pct : 5) / 100.0))
+                                barHeight: 6
                             }
                         }
                     }
@@ -3238,56 +2869,14 @@ FocusScope {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Rectangle {
+                    UI.InputField {
+                        id: openingSearchInput
                         Layout.fillWidth: true
-                        height: 32; radius: 8; clip: true
-                        color: Theme.cardBg
-                        border.width: 1
-                        border.color: openingSearchInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                        Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 8
-                            spacing: 6
-
-                            SvgIcon { sourceName: "search"; iconSize: 13; color: openingSearchInput.activeFocus ? Theme.accent : Theme.textMuted }
-
-                            AnimatedTextInput {
-                                id: openingSearchInput
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                verticalAlignment: TextInput.AlignVCenter
-                                selectByMouse: true
-                                textColor: Theme.text
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                clip: true
-                                onTextChanged: chess.searchOpenings(text, chess.openingLevel)
-                                Text {
-                                    anchors.fill: parent
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: "Search opening, variation, or ECO (e.g. Sicilian, C50)..."
-                                    color: Theme.textMuted
-                                    font: openingSearchInput.font
-                                    visible: openingSearchInput.text.length === 0
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            SvgIcon {
-                                visible: openingSearchInput.text.length > 0
-                                sourceName: "close"
-                                iconSize: 12
-                                color: Theme.textMuted
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: openingSearchInput.text = ""
-                                }
-                            }
-                        }
+                        fieldHeight: 32
+                        iconName: "search"
+                        placeholder: "Search opening, variation, or ECO (e.g. Sicilian, C50)..."
+                        onTextChanged: chess.searchOpenings(text, chess.openingLevel)
+                        onCleared: chess.searchOpenings("", chess.openingLevel)
                     }
 
                     CtrlBtn { text: "All"; active: chess.openingLevel === "all"; onClicked: chess.searchOpenings(chess.openingQuery, "all", chess.openingSort) }
@@ -3489,39 +3078,16 @@ FocusScope {
                             title: "Save current board"
                             subtitle: "Store position, move history, and evaluation"
 
-                            Rectangle {
+                            UI.InputField {
+                                id: slotNameInput
+                                Layout.fillWidth: false
                                 Layout.preferredWidth: 190
-                                Layout.preferredHeight: 30
-                                height: 30; radius: 8; clip: true
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: slotNameInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                                AnimatedTextInput {
-                                    id: slotNameInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    selectByMouse: true
-                                    textColor: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    clip: true
-                                    onAccepted: {
-                                        chess.saveSlot(slotNameInput.text);
-                                        slotNameInput.text = "";
-                                    }
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "Position name..."
-                                        color: Theme.textMuted
-                                        font: slotNameInput.font
-                                        visible: slotNameInput.text.length === 0
-                                        elide: Text.ElideRight
-                                    }
+                                fieldHeight: 30
+                                clearable: false
+                                placeholder: "Position name..."
+                                onAccepted: {
+                                    chess.saveSlot(slotNameInput.text);
+                                    slotNameInput.text = "";
                                 }
                             }
 
@@ -3541,46 +3107,25 @@ FocusScope {
                             title: "Load FEN position"
                             subtitle: chess.errorMessage !== "" ? chess.errorMessage : "Paste a standard FEN string to simulate any board"
 
-                            Rectangle {
+                            UI.InputField {
+                                id: fenInput
+                                Layout.fillWidth: false
                                 Layout.preferredWidth: 190
-                                Layout.preferredHeight: 30
-                                height: 30; radius: 8; clip: true
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: fenInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                                AnimatedTextInput {
-                                    id: fenInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    selectByMouse: true
-                                    textColor: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    clip: true
-                                    onAccepted: {
-                                        const cleaned = fenInput.text.trim();
-                                        if (cleaned.length > 0) {
-                                            root.selectedSq = "";
-                                            root.userArrows = [];
-                                            root.userCircles = [];
-                                            root.showHint = false;
-                                            chess.newGame(cleaned);
-                                            fenInput.text = "";
-                                            chess.activeSection = "play";
-                                        }
-                                    }
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "Paste FEN..."
-                                        color: Theme.textMuted
-                                        font: fenInput.font
-                                        visible: fenInput.text.length === 0
-                                        elide: Text.ElideRight
+                                fieldHeight: 30
+                                clearable: false
+                                fontFamily: Theme.fontMono
+                                fontSize: 11
+                                placeholder: "Paste FEN..."
+                                onAccepted: {
+                                    const cleaned = fenInput.text.trim();
+                                    if (cleaned.length > 0) {
+                                        root.selectedSq = "";
+                                        root.userArrows = [];
+                                        root.userCircles = [];
+                                        root.showHint = false;
+                                        chess.newGame(cleaned);
+                                        fenInput.text = "";
+                                        chess.activeSection = "play";
                                     }
                                 }
                             }
@@ -3885,41 +3430,15 @@ FocusScope {
                             title: "Chess.com Username"
                             subtitle: "Public profile username used to watch finished games"
 
-                            Rectangle {
-                                width: 170
-                                height: 30
-                                radius: 8
-                                clip: true
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: chessComUserInput.activeFocus
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
-                                    : Theme.borderSubtle
-                                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-                                AnimatedTextInput {
-                                    id: chessComUserInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 9
-                                    anchors.rightMargin: 9
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    text: chess.chessComUsername
-                                    textColor: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    clip: true
-                                    onAccepted: chess.saveChessComConfig(text, chess.chessComAutoImport)
-
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "username"
-                                        color: Theme.textMuted
-                                        font: chessComUserInput.font
-                                        visible: chessComUserInput.text.length === 0
-                                        elide: Text.ElideRight
-                                    }
-                                }
+                            UI.InputField {
+                                id: chessComUserInput
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: 170
+                                fieldHeight: 30
+                                clearable: false
+                                text: chess.chessComUsername
+                                placeholder: "username"
+                                onAccepted: chess.saveChessComConfig(text, chess.chessComAutoImport)
                             }
 
                             CtrlBtn {
@@ -4054,63 +3573,33 @@ FocusScope {
         }
     }
 
-    // ─── Root-Hoisted Pawn Promotion Modal (z >= 80) ──────────────────────────
-    Rectangle {
-        anchors.fill: parent
+    // ─── Root-Hoisted Pawn Promotion Modal (UI.Modal, z: 85) ────────────────
+    UI.Modal {
+        id: promoModal
         z: 85
-        visible: root.promoModalOpen
-        color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.72)
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        open: root.promoModalOpen
+        cardWidth: 280
+        title: "Promote Pawn"
+        showFooter: false
+        onClosed: root.promoModalOpen = false
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.promoModalOpen = false
-        }
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 8
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: 280
-            height: 136
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
-
-                Text {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "Promote Pawn"
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 8
-
-                    Repeater {
-                        model: ["q", "r", "b", "n"]
-                        delegate: CtrlBtn {
-                            required property string modelData
-                            text: modelData.toUpperCase()
-                            implicitWidth: 48
-                            height: 44
-                            onClicked: {
-                                root.promoModalOpen = false;
-                                const fr = root.promoFromSq;
-                                const to = root.promoToSq;
-                                root.selectedSq = "";
-                                chess.makeMove(fr, to, modelData);
-                            }
-                        }
+            Repeater {
+                model: ["q", "r", "b", "n"]
+                delegate: CtrlBtn {
+                    required property string modelData
+                    text: modelData.toUpperCase()
+                    fixedWidth: 48
+                    fixedHeight: 44
+                    onClicked: {
+                        root.promoModalOpen = false;
+                        const fr = root.promoFromSq;
+                        const to = root.promoToSq;
+                        root.selectedSq = "";
+                        chess.makeMove(fr, to, modelData);
                     }
                 }
             }

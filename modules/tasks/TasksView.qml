@@ -4,6 +4,7 @@ import QtQuick.Controls
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 FocusScope {
     id: root
@@ -237,48 +238,14 @@ FocusScope {
                 }
 
                 // Filter input
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 34
+                UI.InputField {
+                    id: filterInput
+                    fieldHeight: 34
                     radius: 9
-                    clip: true
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, filterInput.activeFocus ? 0.10 : 0.06)
-                    border.width: 1
-                    border.color: filterInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50) : Theme.borderSubtle
-                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-
-                        SvgIcon {
-                            sourceName: "search"
-                            iconSize: 14
-                            color: Theme.textMuted
-                        }
-
-                        AnimatedTextInput {
-                            id: filterInput
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            textColor: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            clip: true
-                            onTextChanged: root.searchQuery = text
-                            Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "Filter..."
-                                color: Theme.textMuted
-                                font: filterInput.font
-                                visible: filterInput.text.length === 0
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
+                    surface: "pill"
+                    iconName: "search"
+                    placeholder: "Filter..."
+                    onTextChanged: root.searchQuery = text
                 }
 
                 // Primary navigation
@@ -604,75 +571,32 @@ FocusScope {
                             color: Theme.accent
                         }
 
-                        AnimatedTextInput {
+                        UI.InputField {
                             id: titleInput
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            textColor: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 13
-                            clip: true
-                            Keys.onReturnPressed: root.submitQuickAdd()
-                            Keys.onEnterPressed: root.submitQuickAdd()
-                            Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "Add a task and press Enter..."
-                                color: Theme.textMuted
-                                font: titleInput.font
-                                visible: titleInput.text.length === 0
-                                elide: Text.ElideRight
-                            }
+                            fieldHeight: 32
+                            placeholder: "Add a task and press Enter..."
+                            fontSize: 13
+                            clearable: false
+                            onAccepted: root.submitQuickAdd()
                         }
 
                         // Time input (HH:MM)
-                        Rectangle {
-                            Layout.preferredWidth: 74
-                            height: 30
-                            radius: 8
-                            clip: true
-                            color: Theme.surfaceRaised
-                            border.width: 1
-                            border.color: timeInput.activeFocus
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50)
-                                : Theme.borderSubtle
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 7
-                                anchors.rightMargin: 7
-                                spacing: 5
-
-                                SvgIcon {
-                                    sourceName: "clock"
-                                    iconSize: 12
-                                    color: Theme.textMuted
-                                }
-
-                                AnimatedTextInput {
-                                    id: timeInput
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    textColor: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    clip: true
-                                    Keys.onReturnPressed: root.submitQuickAdd()
-                                    Keys.onEnterPressed: root.submitQuickAdd()
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "HH:MM"
-                                        color: Theme.textMuted
-                                        font: timeInput.font
-                                        visible: timeInput.text.length === 0
-                                    }
-                                }
-                            }
+                        UI.InputField {
+                            id: timeInput
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 78
+                            fieldHeight: 30
+                            iconName: "clock"
+                            placeholder: "HH:MM"
+                            fontFamily: Theme.fontMono
+                            fontSize: 11
+                            clearable: false
+                            onAccepted: root.submitQuickAdd()
                         }
 
                         // Day toggle (Today / Tomorrow)
-                        PillButton {
+                        UI.Button {
                             text: root.addForTomorrow ? "Tomorrow" : "Today"
                             onClicked: root.addForTomorrow = !root.addForTomorrow
                         }
@@ -710,9 +634,9 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Add"
-                            active: true
+                            variant: "primary"
                             onClicked: root.submitQuickAdd()
                         }
                     }
@@ -876,9 +800,9 @@ FocusScope {
                             }
 
                             // Delete button
-                            PillButton {
+                            UI.Button {
                                 text: "Remove"
-                                danger: true
+                                variant: "danger"
                                 onClicked: if (root.moduleService) root.moduleService.deleteTask(modelData.id)
                             }
                         }

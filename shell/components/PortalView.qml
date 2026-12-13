@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -346,7 +347,7 @@ Item {
 
             Item { Layout.fillWidth: true }
 
-            PillButton {
+            UI.Button {
                 text: "Cancel"
                 horizontalPadding: 18
                 verticalPadding: 8
@@ -356,9 +357,9 @@ Item {
                 }
             }
 
-            PillButton {
+            UI.Button {
                 text: "Share Stream"
-                active: true
+                variant: "primary"
                 horizontalPadding: 18
                 verticalPadding: 8
                 onClicked: root.submitSelection()

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../.."
 import "../../services"
 import "../common"
+import "../ui" as UI
 
 Item {
     id: root
@@ -135,7 +136,7 @@ Item {
                     { key: "balanced", label: "Balanced" },
                     { key: "performance", label: "Performance" }
                 ]
-                delegate: PillButton {
+                delegate: UI.Button {
                     required property var modelData
                     text: modelData.label
                     active: PowerService.powerProfileKey === modelData.key
@@ -162,7 +163,7 @@ Item {
                     { label: "Reboot", flash: "Rebooting", danger: false },
                     { label: "Shutdown", flash: "Shutting down", danger: true }
                 ]
-                delegate: PillButton {
+                delegate: UI.Button {
                     id: pwrBtn
                     required property var modelData
                     property bool flashed: false

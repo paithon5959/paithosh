@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -113,7 +114,7 @@ Item {
             Row {
                 spacing: 6
 
-                PillButton {
+                UI.Button {
                     iconName: "refresh"
                     iconSize: 13
                     horizontalPadding: 8
@@ -122,7 +123,7 @@ Item {
                     onClicked: WeatherService.refresh()
                 }
 
-                PillButton {
+                UI.Button {
                     iconName: "close"
                     iconSize: 13
                     horizontalPadding: 8

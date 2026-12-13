@@ -5,6 +5,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 FocusScope {
     id: root
@@ -1544,14 +1545,13 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: 8
 
-                PillButton {
+                UI.Button {
                     visible: root.editingBindId !== ""
                     text: root.confirmDelete ? "Confirm Delete?" : "Delete"
                     iconName: "trash"
-                    danger: true
+                    variant: "danger"
                     active: root.confirmDelete
                     fixedHeight: 32
-                    radius: 8
                     onClicked: {
                         if (!root.confirmDelete) {
                             root.confirmDelete = true;
@@ -1567,18 +1567,16 @@ FocusScope {
 
                 Item { Layout.fillWidth: true }
 
-                PillButton {
+                UI.Button {
                     text: "Cancel"
                     fixedHeight: 32
-                    radius: 8
                     onClicked: root.close()
                 }
 
-                PillButton {
+                UI.Button {
                     text: "Save"
-                    active: true
+                    variant: "primary"
                     fixedHeight: 32
-                    radius: 8
                     onClicked: root.commitEditor()
                 }
             }

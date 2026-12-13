@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 Singleton {
     id: root
@@ -38,12 +39,16 @@ Singleton {
         statusExpiryTimer.stop();
         const now = Date.now();
         let soonest = -1;
-        const keys = Object.keys(_statuses);
-        for (let i = 0; i < keys.length; ++i) {
-            const st = _statuses[keys[i]];
-            if (st && st.expiresAt > 0) {
-                const rem = st.expiresAt - now;
-                if (soonest < 0 || rem < soonest) soonest = rem;
+        const maps = [_statuses, _progresses];
+        for (let m = 0; m < maps.length; ++m) {
+            const map = maps[m];
+            const keys = Object.keys(map);
+            for (let i = 0; i < keys.length; ++i) {
+                const st = map[keys[i]];
+                if (st && st.expiresAt > 0) {
+                    const rem = st.expiresAt - now;
+                    if (soonest < 0 || rem < soonest) soonest = rem;
+                }
             }
         }
         if (soonest >= 0) {
@@ -54,22 +59,40 @@ Singleton {
 
     function _pruneExpiredStatuses() {
         const now = Date.now();
-        const next = {};
-        let changed = false;
-        const keys = Object.keys(_statuses);
-        for (let i = 0; i < keys.length; ++i) {
-            const k = keys[i];
+        const nextSt = {};
+        let stChanged = false;
+        const stKeys = Object.keys(_statuses);
+        for (let i = 0; i < stKeys.length; ++i) {
+            const k = stKeys[i];
             const st = _statuses[k];
             if (!st) continue;
             if (st.expiresAt > 0 && st.expiresAt <= now) {
-                changed = true;
+                stChanged = true;
             } else {
-                next[k] = st;
+                nextSt[k] = st;
             }
         }
-        if (changed) {
-            _statuses = next;
+        if (stChanged) {
+            _statuses = nextSt;
             statusRevision += 1;
+        }
+
+        const nextProg = {};
+        let progChanged = false;
+        const progKeys = Object.keys(_progresses);
+        for (let i = 0; i < progKeys.length; ++i) {
+            const k = progKeys[i];
+            const pr = _progresses[k];
+            if (!pr) continue;
+            if (pr.expiresAt > 0 && pr.expiresAt <= now) {
+                progChanged = true;
+            } else {
+                nextProg[k] = pr;
+            }
+        }
+        if (progChanged) {
+            _progresses = nextProg;
+            progressRevision += 1;
         }
         _rescheduleExpiry();
     }
@@ -200,6 +223,92 @@ Singleton {
                 st.onActionClick();
             } catch (e) {
                 console.warn("[ModuleApi] splitPill onActionClick error:", e);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Channel 1c: Dynamic Island Perimeter Progress (ProgressIsland)
+    // ------------------------------------------------------------------
+    property var _progresses: ({})
+    property int progressRevision: 0
+
+    readonly property var activeProgress: {
+        void progressRevision;
+        const keys = Object.keys(_progresses);
+        let best = null;
+        for (let i = 0; i < keys.length; ++i) {
+            const pr = _progresses[keys[i]];
+            if (!pr) continue;
+            if (!best) {
+                best = pr;
+            } else if ((pr.priority || 0) > (best.priority || 0)) {
+                best = pr;
+            } else if ((pr.priority || 0) === (best.priority || 0) && (pr.updatedAt || 0) >= (best.updatedAt || 0)) {
+                best = pr;
+            }
+        }
+        return best;
+    }
+    readonly property bool hasProgress: activeProgress !== null
+
+    function setProgress(sourceId, opts) {
+        const id = String(sourceId || "").trim();
+        if (id === "") return;
+        const cfg = (opts && typeof opts === "object") ? opts : {};
+        const indet = Boolean(cfg.indeterminate);
+        let norm = 0;
+        if (!indet) {
+            const raw = Number(cfg.progress !== undefined ? cfg.progress : 0);
+            if (!isFinite(raw) || raw < 0) {
+                clearProgress(id);
+                return;
+            }
+            norm = raw > 1.0 ? Math.max(0, Math.min(1, raw / 100.0)) : Math.max(0, Math.min(1, raw));
+        }
+        const autoHideMs = typeof cfg.autoHideMs === "number" && cfg.autoHideMs > 0 ? Math.round(cfg.autoHideMs) : 0;
+        const next = Object.assign({}, _progresses);
+        next[id] = {
+            sourceId: id,
+            text: String(cfg.text || "").trim(),
+            icon: String(cfg.icon || "activity"),
+            progress: norm,
+            indeterminate: indet,
+            tone: String(cfg.tone || "accent"),
+            priority: typeof cfg.priority === "number" ? cfg.priority : 0,
+            onClick: typeof cfg.onClick === "function" ? cfg.onClick : null,
+            expiresAt: autoHideMs > 0 ? (Date.now() + autoHideMs) : 0,
+            updatedAt: Date.now()
+        };
+        _progresses = next;
+        progressRevision += 1;
+        _rescheduleExpiry();
+    }
+
+    function clearProgress(sourceId) {
+        const id = String(sourceId || "").trim();
+        if (id === "" || !_progresses[id]) return;
+        const next = Object.assign({}, _progresses);
+        delete next[id];
+        _progresses = next;
+        progressRevision += 1;
+        _rescheduleExpiry();
+    }
+
+    function clearAllProgress() {
+        if (Object.keys(_progresses).length === 0) return;
+        _progresses = ({});
+        progressRevision += 1;
+        _rescheduleExpiry();
+    }
+
+    function triggerActiveProgressClick() {
+        const pr = activeProgress;
+        if (pr && typeof pr.onClick === "function") {
+            try {
+                pr.onClick();
+            } catch (e) {
+                console.warn("[ModuleApi] progress onClick error:", e);
             }
         }
     }
@@ -336,19 +445,212 @@ Singleton {
         }
     }
 
-    function copyToClipboard(text) {
+    function copyToClipboard(text, feedbackMsg) {
         FileService.copyToClipboard(String(text || ""));
+        if (feedbackMsg !== undefined && String(feedbackMsg || "").trim() !== "") {
+            notifyStatus(String(feedbackMsg));
+        }
     }
 
     function playSound(kind) {
         const k = String(kind || "notify").toLowerCase();
-        if (k === "done" || k === "success") {
+        if (k === "key") {
+            SoundService.playKey();
+        } else if (k === "done" || k === "success") {
             SoundService.playTransferDone();
         } else if (k === "bell" || k === "alarm" || k === "reminder") {
             SoundService.playTaskBell();
+        } else if (k === "error") {
+            SoundService.playLockError();
+        } else if (k === "pop") {
+            SoundService.playIconPop();
         } else {
             SoundService.playNotify();
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Channel 4a: Non-Destructive Confirm Dialog
+    // ------------------------------------------------------------------
+    property var confirmState: null
+    readonly property bool confirmOpen: confirmState !== null
+
+    function confirm(opts) {
+        const cfg = (opts && typeof opts === "object") ? opts : {};
+        confirmState = {
+            title: String(cfg.title || "Confirm Action"),
+            body: String(cfg.body || ""),
+            confirmText: String(cfg.confirmText || "Confirm"),
+            cancelText: String(cfg.cancelText || "Cancel"),
+            danger: Boolean(cfg.danger),
+            _onConfirm: typeof cfg.onConfirm === "function" ? cfg.onConfirm : null,
+            _onCancel: typeof cfg.onCancel === "function" ? cfg.onCancel : null
+        };
+    }
+
+    function acceptConfirm() {
+        const st = confirmState;
+        if (!st) return;
+        confirmState = null;
+        if (st._onConfirm) {
+            try {
+                st._onConfirm();
+            } catch (e) {
+                console.warn("[ModuleApi] confirm onConfirm error:", e);
+            }
+        }
+    }
+
+    function cancelConfirm() {
+        const st = confirmState;
+        if (!st) return;
+        confirmState = null;
+        if (st._onCancel) {
+            try {
+                st._onCancel();
+            } catch (e) {
+                console.warn("[ModuleApi] confirm onCancel error:", e);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Channel 4b: Atomic Module Config Storage (~/.config/paithosh/modules/<id>.json)
+    // ------------------------------------------------------------------
+    readonly property var _validIdRe: /^[a-z0-9][a-z0-9_-]{0,47}$/
+    readonly property var _backendAllowlist: [
+        "drives", "storage", "search", "software", "wallpaper-color", "paish", "module-config"
+    ]
+
+    function _runProcess(cmd, stdinPayload, cb) {
+        const proc = Qt.createQmlObject(
+            'import QtQuick; import Quickshell.Io; Process { id: p; ' +
+            'property bool _exited: false; property int _code: -1; ' +
+            'property bool _outDone: false; property bool _errDone: false; ' +
+            'property string _outText: ""; property string _errText: ""; ' +
+            'stdout: StdioCollector { onStreamFinished: { p._outText = text; p._outDone = true; } } ' +
+            'stderr: StdioCollector { onStreamFinished: { p._errText = text; p._errDone = true; } } ' +
+            '}',
+            root,
+            "ModuleApiProc"
+        );
+        if (!proc) {
+            if (typeof cb === "function") cb({ ok: false, exitCode: -1, stdout: "", stderr: "Failed to spawn Process" });
+            return;
+        }
+        proc.command = cmd;
+        let finished = false;
+        const flushTimer = Qt.createQmlObject('import QtQuick; Timer { interval: 150; repeat: false }', proc, "ModuleApiFlush");
+
+        function tryFinish(force) {
+            if (finished || !proc._exited) return;
+            if (!force && (!proc._outDone || !proc._errDone)) return;
+            finished = true;
+            if (flushTimer) flushTimer.stop();
+            const outText = proc._outText || (proc.stdout ? String(proc.stdout.text || "") : "");
+            const errText = proc._errText || (proc.stderr ? String(proc.stderr.text || "") : "");
+            try {
+                if (typeof cb === "function") {
+                    cb({ ok: proc._code === 0, exitCode: proc._code, stdout: outText, stderr: errText });
+                }
+            } catch (e) {
+                console.warn("[ModuleApi] process callback error:", e);
+            }
+            proc.destroy();
+        }
+
+        proc.stdout.streamFinished.connect(function() { tryFinish(false); });
+        proc.stderr.streamFinished.connect(function() { tryFinish(false); });
+        if (flushTimer) {
+            flushTimer.triggered.connect(function() { tryFinish(true); });
+        }
+        proc.exited.connect(function(exitCode) {
+            proc._exited = true;
+            proc._code = exitCode;
+            if (proc._outDone && proc._errDone) {
+                tryFinish(false);
+            } else if (flushTimer) {
+                flushTimer.restart();
+            } else {
+                tryFinish(true);
+            }
+        });
+        proc.running = true;
+        if (stdinPayload !== undefined && stdinPayload !== null) {
+            proc.write(String(stdinPayload));
+            proc.stdinEnabled = false;
+        }
+    }
+
+    function readConfig(moduleId, defaults, callback) {
+        const id = String(moduleId || "").trim();
+        const base = (defaults && typeof defaults === "object") ? Object.assign({}, defaults) : {};
+        if (!_validIdRe.test(id)) {
+            if (typeof callback === "function") callback(base, false);
+            return;
+        }
+        _runProcess(BackendService.cmd("module-config", ["get", id]), null, function(res) {
+            let merged = Object.assign({}, base);
+            let ok = res.ok;
+            if (res.ok) {
+                try {
+                    const parsed = JSON.parse(String(res.stdout || "{}").trim() || "{}");
+                    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                        merged = Object.assign(merged, parsed);
+                    }
+                } catch (e) {
+                    ok = false;
+                }
+            }
+            if (typeof callback === "function") callback(merged, ok);
+        });
+    }
+
+    function writeConfig(moduleId, data, callback) {
+        const id = String(moduleId || "").trim();
+        if (!_validIdRe.test(id) || !data || typeof data !== "object" || Array.isArray(data)) {
+            if (typeof callback === "function") callback(false);
+            return;
+        }
+        let jsonStr = "{}";
+        try {
+            jsonStr = JSON.stringify(data);
+        } catch (e) {
+            if (typeof callback === "function") callback(false);
+            return;
+        }
+        _runProcess(BackendService.cmd("module-config", ["set", id, jsonStr]), null, function(res) {
+            if (typeof callback === "function") callback(Boolean(res.ok));
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Channel 4c: Navigation & Safe Backend Bridge
+    // ------------------------------------------------------------------
+    function openSettings(pageKey, spotlightQuery) {
+        if (!shellStateRef || LockService.locked) return;
+        const page = String(pageKey || "home").trim() || "home";
+        if (spotlightQuery !== undefined && spotlightQuery !== null) {
+            shellStateRef.settingsSpotlight = String(spotlightQuery);
+        }
+        shellStateRef.openSettingsPage(page);
+    }
+
+    function openFiles(dirPath, selectPath) {
+        if (!shellStateRef || LockService.locked) return;
+        shellStateRef.openFilesAt(String(dirPath || ""), String(selectPath || ""));
+    }
+
+    function runBackend(subcmd, args, callback) {
+        const sub = String(subcmd || "").trim();
+        if (_backendAllowlist.indexOf(sub) < 0) {
+            if (typeof callback === "function") {
+                callback({ ok: false, exitCode: 2, stdout: "", stderr: "Subcommand not allowlisted: " + sub });
+            }
+            return;
+        }
+        const argList = Array.isArray(args) ? args.map(function(a) { return String(a); }) : [];
+        _runProcess(BackendService.cmd(sub, argList), null, callback);
     }
 
     function hasWindowTitle(substr) {
@@ -373,6 +675,7 @@ Singleton {
         const id = String(moduleId || "").trim();
         if (id === "") return;
         clearStatus(id);
+        clearProgress(id);
         clearSplitPill(id);
         unregisterMediaProvider(id);
         offAll(id);

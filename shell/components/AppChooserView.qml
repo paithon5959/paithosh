@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 FocusScope {
     id: root
@@ -255,9 +256,9 @@ FocusScope {
                 }
             }
 
-            PillButton {
+            UI.Button {
                 visible: root.uri !== ""
-                subtle: true
+                variant: "subtle"
                 iconName: root.copiedLink ? "check" : "copy"
                 text: root.copiedLink ? "Copied!" : "Copy Link"
                 iconSize: 13
@@ -709,7 +710,7 @@ FocusScope {
             }
         }
 
-        // Bottom Bar (mirrors PortalView.qml bottom checkbox + Cancel + Primary PillButton)
+        // Bottom Bar (mirrors PortalView.qml bottom checkbox + Cancel + Primary UI.Button)
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -738,31 +739,9 @@ FocusScope {
                     anchors.rightMargin: 12
                     spacing: 10
 
-                    Rectangle {
-                        width: 18
-                        height: 18
-                        radius: 5
-                        clip: true
-                        color: root.rememberChoice ? Theme.accent : "transparent"
-                        border.width: 1.5
-                        border.color: root.rememberChoice
-                            ? Theme.accent
-                            : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.36)
-
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: "check"
-                            iconSize: 11
-                            color: Theme.accentFg
-                            opacity: root.rememberChoice ? 1.0 : 0.0
-                            scale: root.rememberChoice ? 1.0 : 0.6
-
-                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                        }
+                    UI.Checkbox {
+                        checked: root.rememberChoice
+                        onToggled: root.rememberChoice = !root.rememberChoice
                     }
 
                     Text {
@@ -790,16 +769,16 @@ FocusScope {
                 }
             }
 
-            PillButton {
+            UI.Button {
                 text: "Cancel"
                 horizontalPadding: 18
                 verticalPadding: 8
                 onClicked: root.cancelSelection()
             }
 
-            PillButton {
+            UI.Button {
                 text: (root.selectedApp && root.selectedApp.running) ? "Switch & Open" : "Open App"
-                active: true
+                variant: "primary"
                 enabled: root.selectedApp !== null
                 horizontalPadding: 18
                 verticalPadding: 8

@@ -102,6 +102,14 @@ Item {
         closed();
     }
 
+    function updateItems(nextItems) {
+        const keepIdx = highlightedIndex;
+        const keepY = menuFlick.contentY;
+        root.items = nextItems || [];
+        highlightedIndex = (keepIdx >= 0 && keepIdx < root.items.length) ? keepIdx : -1;
+        menuFlick.contentY = keepY;
+    }
+
     function stepHighlight(delta) {
         const arr = root.items || [];
         if (arr.length === 0) return;
@@ -122,7 +130,7 @@ Item {
         if (highlightedIndex < 0 || highlightedIndex >= arr.length) return;
         const it = arr[highlightedIndex];
         if (!it || it.separator === true || it.enabled === false) return;
-        root.close();
+        if (it.keepOpen !== true) root.close();
         if (it.action) it.action();
     }
 
@@ -155,7 +163,7 @@ Item {
         y: root.targetY
         width: root.menuWidth
         height: Math.min(root.effectiveMaxHeight, menuCol.implicitHeight + 12)
-        radius: 12
+        radius: Theme.radiusCard
         color: Theme.pillBg
         border.width: 1
         border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.18)
@@ -269,7 +277,7 @@ Item {
                         Rectangle {
                             visible: !isSep
                             anchors.fill: parent
-                            radius: 8
+                            radius: Theme.radiusControl
                             clip: true
                             color: {
                                 if (!isHovered) return "transparent";
@@ -285,6 +293,29 @@ Item {
                                 anchors.leftMargin: 9
                                 anchors.rightMargin: 9
                                 spacing: 8
+
+                                Item {
+                                    visible: modelData.checkStyle === "tickbox"
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+                                    Layout.alignment: Qt.AlignVCenter
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusCheckbox
+                                        color: modelData.checked === true ? Theme.accent : "transparent"
+                                        border.width: 1
+                                        border.color: modelData.checked === true ? Theme.accent : Theme.textMuted
+
+                                        SvgIcon {
+                                            anchors.centerIn: parent
+                                            visible: modelData.checked === true
+                                            sourceName: "check"
+                                            iconSize: 10
+                                            color: Theme.accentFg
+                                        }
+                                    }
+                                }
 
                                 Item {
                                     visible: root.hasAnyIcon
@@ -323,7 +354,7 @@ Item {
                                 }
 
                                 SvgIcon {
-                                    visible: modelData.checked === true
+                                    visible: modelData.checked === true && modelData.checkStyle !== "tickbox"
                                     sourceName: "check"
                                     iconSize: 13
                                     color: Theme.accent
@@ -339,7 +370,7 @@ Item {
                                 cursorShape: isEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onEntered: if (isEnabled) root.highlightedIndex = index
                                 onClicked: {
-                                    root.close();
+                                    if (modelData.keepOpen !== true) root.close();
                                     if (modelData.action) modelData.action();
                                 }
                             }

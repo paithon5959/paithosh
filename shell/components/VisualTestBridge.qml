@@ -21,6 +21,51 @@ Scope {
     property real _lastSweepX: -1.0
     property real _lastSweepY: -1.0
     property real _penPhase: 0.0
+    property bool _dsAppOpen: false
+    property string _dsInitialSection: "controls"
+    property bool _lastApiConfigOk: false
+
+    Loader {
+        id: dsWindowLoader
+        active: bridge._dsAppOpen
+        sourceComponent: FloatingWindow {
+            id: dsWin
+            title: "Paithosh Design System & API Test"
+            visible: bridge._dsAppOpen
+            implicitWidth: 880
+            implicitHeight: 560
+            minimumSize: Qt.size(720, 460)
+            color: Theme.surfaceBg
+            onVisibleChanged: if (!visible && bridge._dsAppOpen) bridge._dsAppOpen = false
+
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.surfaceBg
+
+                Loader {
+                    id: dsAppLoader
+                    anchors.fill: parent
+                    onStatusChanged: {
+                        if (status === Loader.Error) {
+                            console.warn("[VisualTestBridge] Failed loading DesignSystemTestApp.qml");
+                        }
+                    }
+                    Component.onCompleted: {
+                        setSource("file://" + BackendService.repoRoot + "/tests/visual/sandbox/DesignSystemTestApp.qml", {
+                            shellState: bridge.shellState,
+                            api: ModuleApi
+                        });
+                    }
+                    onLoaded: {
+                        if (item && bridge._dsInitialSection !== "") {
+                            item.currentSection = bridge._dsInitialSection;
+                        }
+                    }
+                }
+            }
+            readonly property var appItem: dsAppLoader.item
+        }
+    }
 
     Timer {
         id: cursorSweepTimer
@@ -193,6 +238,9 @@ Scope {
             NetworkService.previewNetworks = [];
 
             ModuleApi.clearAllStatuses();
+            ModuleApi.clearAllProgress();
+            ModuleApi.cancelConfirm();
+            bridge._dsAppOpen = false;
             ModuleApi.clearSplitPill("vtest");
             ModuleApi.clearSplitPill("tasks");
             ModuleApi.clearSplitPill("automation");
@@ -621,9 +669,78 @@ Scope {
             ] : [];
         }
 
+        function openDesignSystemTest(section: string): void {
+            bridge._dsInitialSection = section || "controls";
+            bridge._dsAppOpen = true;
+            Qt.callLater(function() {
+                if (dsWindowLoader.item && dsWindowLoader.item.appItem && section) {
+                    dsWindowLoader.item.appItem.currentSection = section;
+                }
+            });
+        }
+
+        function closeDesignSystemTest(): void {
+            bridge._dsAppOpen = false;
+        }
+
+        function dsappAction(action: string, arg: string): void {
+            Qt.callLater(function() {
+                if (dsWindowLoader.item && dsWindowLoader.item.appItem) {
+                    dsWindowLoader.item.appItem.vtestAction(action, arg);
+                }
+            });
+        }
+
+        function setModuleProgress(id: string, text: string, pct: real, tone: string): void {
+            ModuleApi.setProgress(id || "vtest", {
+                text: text || "Syncing...",
+                icon: "package-update",
+                progress: pct,
+                tone: tone || "accent"
+            });
+        }
+
+        function clearModuleProgress(id: string): void {
+            if (id && id !== "") ModuleApi.clearProgress(id);
+            else ModuleApi.clearAllProgress();
+        }
+
+        function triggerModuleConfirm(title: string, body: string, danger: bool): void {
+            ModuleApi.confirm({
+                title: title || "Confirm Action",
+                body: body || "Testing non-destructive confirm overlay.",
+                confirmText: "Proceed",
+                cancelText: "Cancel",
+                danger: Boolean(danger)
+            });
+        }
+
+        function acceptModuleConfirm(): void {
+            ModuleApi.acceptConfirm();
+        }
+
+        function cancelModuleConfirm(): void {
+            ModuleApi.cancelConfirm();
+        }
+
+        function testModuleConfig(id: string, payloadJson: string): void {
+            bridge._lastApiConfigOk = false;
+            let obj = { vtest: true };
+            try {
+                if (payloadJson && payloadJson !== "") obj = JSON.parse(payloadJson);
+            } catch (e) {}
+            ModuleApi.writeConfig(id || "vtest-bridge", obj, function(wOk) {
+                if (!wOk) return;
+                ModuleApi.readConfig(id || "vtest-bridge", {}, function(loaded, rOk) {
+                    bridge._lastApiConfigOk = Boolean(rOk && loaded && loaded.vtest === obj.vtest);
+                });
+            });
+        }
+
         function getState(): string {
             const st = bridge.shellState;
             const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
+            const dsApp = (dsWindowLoader.item && dsWindowLoader.item.appItem) ? dsWindowLoader.item.appItem : null;
             return JSON.stringify({
                 islandApp: st.islandApp,
                 detachedApp: st.detachedApp,
@@ -642,6 +759,13 @@ Scope {
                 wifiEnabled: NetworkService.wifiEnabled,
                 wifiDevice: NetworkService.wifiDevice,
                 wifiNetworkCount: NetworkService.networks ? NetworkService.networks.length : 0,
+                hasModuleProgress: ModuleApi.hasProgress,
+                moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
+                moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",
+                moduleConfirmOpen: ModuleApi.confirmOpen,
+                dsAppOpen: bridge._dsAppOpen,
+                dsAppConfigOk: dsApp ? dsApp.lastConfigRoundtripOk : bridge._lastApiConfigOk,
+                dsAppConfirmResult: dsApp ? dsApp.confirmResult : "",
                 filesPath: fv ? fv.filesPath : "",
                 filesVirtualMode: fv ? fv.filesVirtualMode : "",
                 filesPinnedCount: fv ? fv.filesPinnedCount : 0,

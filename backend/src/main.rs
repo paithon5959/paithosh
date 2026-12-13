@@ -7,6 +7,7 @@ mod drives;
 mod hypr_diff;
 mod input_indicator;
 mod macro_clip;
+mod module_config;
 mod module_watch;
 mod mouse_ctl;
 mod mouse_emu;
@@ -41,6 +42,7 @@ fn print_help() {
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
            dir-watch         Single-directory inotify watcher for live File Manager updates\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
+           module-config     Atomic per-module JSON config store (~/.config/paithosh/modules/)\n\
            module-watch      Watch repo modules/ and hot-sync installed modules\n\
            blatant-opt       Suspend/restore Quickshell automatically for games & fullscreen apps
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\
@@ -86,6 +88,7 @@ fn main() {
         "discord-rpc" => discord_rpc::run(rest),
         "dir-watch" => dir_watch::run(rest),
         "input-indicator" => input_indicator::run(rest),
+        "module-config" => module_config::run(rest),
         "module-watch" => module_watch::run(rest),
         "blatant-opt" => blatant_opt::run(rest),
         "cursor-daemon" => cursor_daemon::run(rest),

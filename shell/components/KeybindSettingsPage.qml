@@ -4,6 +4,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 ColumnLayout {
     id: root
@@ -323,82 +324,18 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
 
-        Rectangle {
+        UI.InputField {
+            id: searchInput
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            height: 34
+            fieldHeight: 34
             radius: 9
-            clip: true
-            color: Theme.cardBg
-            border.width: 1
-            border.color: searchInput.activeFocus ? Theme.accent : Theme.borderSubtle
-            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 8
-                spacing: 7
-
-                SvgIcon {
-                    sourceName: "search"
-                    iconSize: 14
-                    color: Theme.textSub
-                }
-
-                AnimatedTextInput {
-                    id: searchInput
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    textColor: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                    clip: true
-                    onTextChanged: root.searchQuery = text
-                    Keys.onEscapePressed: (event) => {
-                        if (text !== "") {
-                            text = "";
-                        } else {
-                            focus = false;
-                        }
-                        event.accepted = true;
-                    }
-
-                    Text {
-                        anchors.fill: parent
-                        verticalAlignment: Text.AlignVCenter
-                        text: "Filter shortcuts, apps, or keys..."
-                        color: Theme.textMuted
-                        font: searchInput.font
-                        visible: searchInput.text.length === 0
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Rectangle {
-                    visible: searchInput.text.length > 0
-                    width: 20
-                    height: 20
-                    radius: 5
-                    color: clrM.containsMouse ? Theme.cardHover : "transparent"
-                    scale: clrM.pressed ? 0.9 : 1.0
-                    Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutBack } }
-
-                    SvgIcon {
-                        anchors.centerIn: parent
-                        sourceName: "close"
-                        iconSize: 11
-                        color: clrM.containsMouse ? Theme.text : Theme.textMuted
-                    }
-                    MouseArea {
-                        id: clrM
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: searchInput.text = ""
-                    }
-                }
+            iconName: "search"
+            placeholder: "Filter shortcuts, apps, or keys..."
+            onTextChanged: root.searchQuery = text
+            onEscapePressed: {
+                if (text !== "") text = "";
+                else root.forceActiveFocus();
             }
         }
 
@@ -1049,11 +986,10 @@ ColumnLayout {
                 font.weight: Font.Medium
             }
 
-            PillButton {
+            UI.Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Clear Filter"
                 fixedHeight: 28
-                radius: 8
                 onClicked: {
                     searchInput.text = "";
                     root.searchQuery = "";

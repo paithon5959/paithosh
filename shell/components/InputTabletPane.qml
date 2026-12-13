@@ -4,6 +4,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 ColumnLayout {
     id: root
@@ -620,7 +621,7 @@ ColumnLayout {
                         wrapMode: Text.WordWrap
                     }
                 }
-                PillButton {
+                UI.Button {
                     visible: TabletService.checked && !TabletService.otdInstalled
                     text: PackageService.otdBusy ? "Installing..." : "Install Optional"
                     iconName: "download"
@@ -628,7 +629,7 @@ ColumnLayout {
                     enabled: !PackageService.otdBusy
                     onClicked: PackageService.installOrUpdateOtd((ok) => { if (ok) TabletService.refreshStatus(); })
                 }
-                PillButton {
+                UI.Button {
                     visible: TabletService.checked && TabletService.otdInstalled && !TabletService.daemonRunning
                     text: TabletService.startingDaemon ? "Starting..." : "Start Service"
                     iconName: "play"
@@ -636,7 +637,7 @@ ColumnLayout {
                     enabled: !TabletService.startingDaemon
                     onClicked: TabletService.startDaemon()
                 }
-                PillButton {
+                UI.Button {
                     visible: TabletService.checked && TabletService.otdInstalled && TabletService.daemonRunning && TabletService.tablets.length === 0
                     text: "Redetect"
                     iconName: "refresh"
@@ -702,20 +703,20 @@ ColumnLayout {
                         color: TabletService.lastError !== "" ? Theme.dangerText : Theme.text
                         font.family: Theme.fontSans; font.pixelSize: 12; elide: Text.ElideRight
                     }
-                    PillButton {
+                    UI.Button {
                         text: TabletService.canUndoDraft ? "Undo" : "Undo Last Apply"
                         iconName: "undo"
                         subtle: true; fixedHeight: 28; radius: 8
                         visible: TabletService.canUndoDraft || TabletService.canUndoLastApply
                         onClicked: TabletService.undoDraft()
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Discard"
                         subtle: true; fixedHeight: 28; radius: 8
                         visible: TabletService.hasDraftChanges
                         onClicked: TabletService.discardDraft()
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Apply"
                         active: true; fixedHeight: 28; radius: 8
                         visible: TabletService.hasDraftChanges
@@ -750,7 +751,7 @@ ColumnLayout {
                             root._openSelectMenu(tabletPickChip, items, 240, 200);
                         }
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Redetect"
                         iconName: "refresh"
                         subtle: true; fixedHeight: 30; radius: 8
@@ -1422,7 +1423,7 @@ ColumnLayout {
                             anchors.leftMargin: 10; anchors.rightMargin: 10
                             spacing: 8
 
-                            PillButton {
+                            UI.Button {
                                 text: TabletService.analyzeRecording ? "Stop" : "Record"
                                 iconName: TabletService.analyzeRecording ? "square-rounded" : "play"
                                 active: TabletService.analyzeRecording
@@ -1433,7 +1434,7 @@ ColumnLayout {
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: "Clear"
                                 iconName: "trash"
                                 enabled: TabletService.analyzeSampleCount > 0
@@ -1606,7 +1607,7 @@ ColumnLayout {
                     // Sub-tabs: Filter Settings | Plugin Manager
                     RowLayout {
                         Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 14; spacing: 6
-                        PillButton {
+                        UI.Button {
                             text: "Filter Settings"
                             iconName: "sliders"
                             active: root.pluginsSubTab === "filters"
@@ -1614,7 +1615,7 @@ ColumnLayout {
                             fixedHeight: 28; radius: 8
                             onClicked: root.pluginsSubTab = "filters"
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Plugin Manager"
                             iconName: "download"
                             active: root.pluginsSubTab === "manager"
@@ -1643,7 +1644,7 @@ ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
                             Repeater {
                                 model: root.availableFilters
-                                delegate: PillButton {
+                                delegate: UI.Button {
                                     required property var modelData
                                     readonly property bool isSel: root.selectedFilterPath === modelData.path
                                     text: modelData.name + (modelData.enabled ? " • On" : "")
@@ -1763,13 +1764,13 @@ ColumnLayout {
                                     }
                                 }
                             }
-                            PillButton {
+                            UI.Button {
                                 text: TabletService.repoLoading ? "Loading..." : "Refresh"
                                 iconName: "refresh"; subtle: true; fixedHeight: 32; radius: 8
                                 enabled: !TabletService.repoLoading
                                 onClicked: TabletService.loadRepoPlugins(true)
                             }
-                            PillButton {
+                            UI.Button {
                                 text: "Install .zip"
                                 iconName: "upload"; subtle: true; fixedHeight: 32; radius: 8
                                 enabled: !TabletService.pluginBusy
@@ -1821,7 +1822,7 @@ ColumnLayout {
                                             elide: Text.ElideRight
                                         }
                                     }
-                                    PillButton {
+                                    UI.Button {
                                         text: modelData.installed ? "Remove" : "Install"
                                         danger: modelData.installed
                                         active: !modelData.installed
@@ -1864,7 +1865,7 @@ ColumnLayout {
                         currentText: root._bindingLabel(root.bindingsCfg.TipButton)
                         onClicked: root._openBindingMenu(tipBindChip, "TipButton", root.bindingsCfg.TipButton)
                     }
-                    PillButton {
+                    UI.Button {
                         visible: root._isKeyBinding(root.bindingsCfg.TipButton)
                         text: root.capturingBindingSlot === "TipButton" ? "Listening..." : "Set Key"
                         active: root.capturingBindingSlot === "TipButton"
@@ -1891,7 +1892,7 @@ ColumnLayout {
                         currentText: root._bindingLabel(root.bindingsCfg.EraserButton)
                         onClicked: root._openBindingMenu(eraserBindChip, "EraserButton", root.bindingsCfg.EraserButton)
                     }
-                    PillButton {
+                    UI.Button {
                         visible: root._isKeyBinding(root.bindingsCfg.EraserButton)
                         text: root.capturingBindingSlot === "EraserButton" ? "Listening..." : "Set Key"
                         active: root.capturingBindingSlot === "EraserButton"
@@ -1924,7 +1925,7 @@ ColumnLayout {
                             currentText: root._bindingLabel(curBtn)
                             onClicked: root._openBindingMenu(penBtnChip, slotId, curBtn)
                         }
-                        PillButton {
+                        UI.Button {
                             visible: root._isKeyBinding(curBtn)
                             text: root.capturingBindingSlot === slotId ? "Listening..." : "Set Key"
                             active: root.capturingBindingSlot === slotId
@@ -2034,12 +2035,12 @@ ColumnLayout {
                             }
                         }
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Save"
                         active: true; fixedHeight: 30; radius: 8
                         onClicked: TabletService.saveProfile(root.profileNameInput)
                     }
-                    PillButton {
+                    UI.Button {
                         visible: TabletService.profiles.length > 0 && root.profileNameInput !== ""
                         iconName: "trash"; danger: true; fixedHeight: 30; fixedWidth: 30; radius: 8
                         onClicked: TabletService.deleteProfile(root.profileNameInput)
@@ -2048,22 +2049,22 @@ ColumnLayout {
 
                 Flow {
                     Layout.fillWidth: true; spacing: 6
-                    PillButton {
+                    UI.Button {
                         text: "Import File"
                         iconName: "download"; subtle: true; fixedHeight: 28; radius: 8
                         onClicked: TabletService.importProfileFromFile()
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Export File"
                         iconName: "upload"; subtle: true; fixedHeight: 28; radius: 8
                         onClicked: TabletService.exportProfileToFile(root.profileNameInput)
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Copy JSON"
                         iconName: "copy"; subtle: true; fixedHeight: 28; radius: 8
                         onClicked: TabletService.copyProfileJson(root.profileNameInput)
                     }
-                    PillButton {
+                    UI.Button {
                         text: root.pasteImportOpen ? "Hide Paste" : "Paste JSON"
                         iconName: "clipboard"; subtle: true; fixedHeight: 28; radius: 8
                         onClicked: root.pasteImportOpen = !root.pasteImportOpen
@@ -2094,7 +2095,7 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         Item { Layout.fillWidth: true }
-                        PillButton {
+                        UI.Button {
                             text: "Adapt & Load"
                             active: true; fixedHeight: 28; radius: 8
                             enabled: root.pasteImportText.trim().length > 0
@@ -2122,7 +2123,7 @@ ColumnLayout {
                             text: "Missing plugin(s): " + TabletService.missingImportPlugins.map((m) => m.name).join(", ")
                             color: Theme.warn; font.family: Theme.fontSans; font.pixelSize: 11; wrapMode: Text.WordWrap
                         }
-                        PillButton {
+                        UI.Button {
                             text: TabletService.pluginBusy ? "Installing..." : "Install Missing"
                             active: true; fixedHeight: 26; radius: 7
                             enabled: !TabletService.pluginBusy

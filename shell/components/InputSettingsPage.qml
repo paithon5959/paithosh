@@ -4,6 +4,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 ColumnLayout {
     id: root
@@ -574,10 +575,10 @@ ColumnLayout {
                             color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
                         }
                     }
-                    PillButton {
+                    UI.Button {
                         text: root.previewShiftHeld ? "Shift: On" : "Shift"
                         active: root.previewShiftHeld
-                        subtle: !root.previewShiftHeld
+                        variant: root.previewShiftHeld ? "primary" : "subtle"
                         fixedHeight: 24
                         radius: 7
                         onClicked: root.previewShiftHeld = !root.previewShiftHeld
@@ -702,10 +703,10 @@ ColumnLayout {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             visible: kbTestInput.text.length > 0 || root.measuredDelayMs > 0
                             text: "Clear"
-                            subtle: true
+                            variant: "subtle"
                             fixedHeight: 24
                             radius: 7
                             onClicked: {
@@ -978,9 +979,11 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                     }
-                    PillButton {
+                    UI.Button {
                         text: "Reset"
-                        subtle: true; fixedHeight: 24; radius: 7
+                        variant: "subtle"
+                        fixedHeight: 24
+                        radius: 7
                         onClicked: { root.peakSpeedPx = 0; root.currentSpeedPx = 0; root.targetHits = 0; root.mouseTrail = []; }
                     }
                 }

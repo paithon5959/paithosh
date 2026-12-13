@@ -4,6 +4,7 @@ import QtQuick.Controls
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 FocusScope {
     id: root
@@ -84,148 +85,15 @@ FocusScope {
     }
 
     // ------------------------------------------------------------------
-    // Canonical Paithosh Settings Primitives (1:1 visual parity)
+    // Canonical Paithosh Settings Primitives (backed by qs.components.ui)
     // ------------------------------------------------------------------
-    component SettingGroup: Rectangle {
-        default property alias rows: groupCol.data
-        Layout.fillWidth: true
-        implicitHeight: groupCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    component SettingGroup: UI.SettingGroup {}
 
-        ColumnLayout {
-            id: groupCol
-            width: parent.width
-            spacing: 0
-        }
-    }
+    component SettingRow: UI.SettingRow {}
 
-    component SettingRow: Item {
-        id: sRow
-        property string iconName: ""
-        property color iconColor: Theme.textSub
-        property string title: ""
-        property string subtitle: ""
-        property bool showDivider: true
-        default property alias control: ctrlSlot.data
+    component CtrlSwitch: UI.Toggle {}
 
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, rowLayout.implicitHeight + 20)
-        clip: true
-
-        Rectangle {
-            visible: sRow.showDivider
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: rowLayout
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            anchors.topMargin: 10
-            anchors.bottomMargin: 10
-            spacing: 12
-
-            Rectangle {
-                visible: sRow.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                SvgIcon {
-                    anchors.centerIn: parent
-                    sourceName: sRow.iconName
-                    iconSize: 15
-                    color: sRow.iconColor
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: sRow.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: sRow.subtitle !== ""
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: sRow.subtitle
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
-
-            RowLayout {
-                id: ctrlSlot
-                spacing: 6
-            }
-        }
-    }
-
-    component CtrlSwitch: Rectangle {
-        id: sw
-        property bool checked: false
-        signal toggled()
-
-        width: 38
-        height: 22
-        radius: 11
-        color: checked ? Theme.accent : Theme.surfaceRaised
-        border.width: 1
-        border.color: checked ? Theme.accent : Theme.borderSubtle
-        scale: swMouse.pressed ? 0.94 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            enabled: sw.checked && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: sw.radius
-        }
-
-        Rectangle {
-            width: 16
-            height: 16
-            radius: 8
-            y: 2
-            x: sw.checked ? 19 : 3
-            color: sw.checked ? Theme.accentFg : Theme.textSub
-            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-        }
-
-        MouseArea {
-            id: swMouse
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sw.toggled()
-        }
-    }
-
-    component CtrlBtn: PillButton {
+    component CtrlBtn: UI.Button {
         fixedHeight: 30
         radius: 8
         horizontalPadding: 12
@@ -689,49 +557,15 @@ FocusScope {
                 }
 
                 // Sidebar Search Box (matches Settings "Find a setting")
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 36
+                UI.InputField {
+                    id: sideSearchInput
+                    fieldHeight: 36
                     radius: 10
-                    clip: true
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, sideSearchInput.activeFocus ? 0.11 : 0.06)
-                    border.width: 1
-                    border.color: sideSearchInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-
-                        SvgIcon {
-                            sourceName: "search"
-                            iconSize: 14
-                            color: Theme.textMuted
-                        }
-
-                        AnimatedTextInput {
-                            id: sideSearchInput
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            textColor: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            text: root.sidebarSearch
-                            onTextChanged: root.sidebarSearch = text
-
-                            Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "Find a preset"
-                                color: Theme.textMuted
-                                font: sideSearchInput.font
-                                visible: sideSearchInput.text.length === 0
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
+                    surface: "pill"
+                    iconName: "search"
+                    placeholder: "Find a preset"
+                    text: root.sidebarSearch
+                    onTextChanged: root.sidebarSearch = text
                 }
 
                 // Navigation List
@@ -1763,25 +1597,17 @@ FocusScope {
                             title: "Stash Special Workspace"
                             subtitle: "Temporary Hyprland special workspace for non-preset windows"
 
-                            Rectangle {
-                                width: 220; height: 32; radius: 8; clip: true
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, stashBox.activeFocus ? 0.11 : 0.06)
-                                border.width: 1
-                                border.color: stashBox.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-
-                                AnimatedTextInput {
-                                    id: stashBox
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    textColor: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    text: String(root.settingsObj.stashWorkspace || "special:paithosh_auto_stash")
-                                    onEditingFinished: {
-                                        const v = text.trim();
-                                        if (v !== "") root.updateSettings(function(s) { s.stashWorkspace = v; }, "Stash workspace updated");
-                                    }
+                            UI.InputField {
+                                id: stashBox
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: 220
+                                clearable: false
+                                fontFamily: Theme.fontMono
+                                fontSize: 11
+                                text: String(root.settingsObj.stashWorkspace || "special:paithosh_auto_stash")
+                                inputItem.onEditingFinished: {
+                                    const v = text.trim();
+                                    if (v !== "") root.updateSettings(function(s) { s.stashWorkspace = v; }, "Stash workspace updated");
                                 }
                             }
                         }
@@ -1792,294 +1618,227 @@ FocusScope {
     }
 
     // ============================================================
-    // Root-Hoisted Add App Modal (z: 85)
+    // Root-Hoisted Add App Modal (UI.Modal, z: 85)
     // ============================================================
-    Rectangle {
+    UI.Modal {
         id: addModalBackdrop
-        anchors.fill: parent
         z: 85
-        visible: opacity > 0.01
-        opacity: root.addModalOpen ? 1.0 : 0.0
-        color: Qt.rgba(0, 0, 0, 0.55)
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        open: root.addModalOpen
+        cardWidth: 540
+        showFooter: false
+        onClosed: root.addModalOpen = false
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.addModalOpen = false
-        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 12
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(540, parent.width - 40)
-            height: Math.min(480, parent.height - 40)
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: root.addModalOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
 
-            ThemeGradientFill {
-                anchors.fill: parent
-                enabled: Theme.effectiveSurfaceGradient
-                color1: Theme.surfaceBg
-                colorMid: Theme.surfaceBgMid
-                color2: Theme.surfaceBg2
-                cornerRadius: 14
+                Text {
+                    Layout.fillWidth: true
+                    text: "Add Application"
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                }
+
+                CtrlBtn {
+                    text: "Installed"
+                    active: root.addModalTab === "installed"
+                    onClicked: root.addModalTab = "installed"
+                }
+
+                CtrlBtn {
+                    text: "Custom"
+                    active: root.addModalTab === "custom"
+                    onClicked: root.addModalTab = "custom"
+                }
+
+                CtrlBtn {
+                    text: ""
+                    iconName: "close"
+                    horizontalPadding: 8
+                    onClicked: root.addModalOpen = false
+                }
             }
 
-            MouseArea { anchors.fill: parent; onClicked: {} }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Add Application"
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 16
-                        font.weight: Font.Bold
-                    }
-
-                    CtrlBtn {
-                        text: "Installed"
-                        active: root.addModalTab === "installed"
-                        onClicked: root.addModalTab = "installed"
-                    }
-
-                    CtrlBtn {
-                        text: "Custom"
-                        active: root.addModalTab === "custom"
-                        onClicked: root.addModalTab = "custom"
-                    }
-
-                    CtrlBtn {
-                        text: ""
-                        iconName: "close"
-                        horizontalPadding: 8
-                        onClicked: root.addModalOpen = false
-                    }
+            // Target Workspace selector
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Text {
+                    text: "Workspace:"
+                    color: Theme.textSub
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
                 }
-
-                // Target Workspace selector
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Text {
-                        text: "Workspace:"
-                        color: Theme.textSub
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                    }
-                    Repeater {
-                        model: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-                        delegate: Rectangle {
-                            required property int modelData
-                            readonly property bool on: root.pendingWorkspace === modelData
-                            width: 26; height: 26; radius: 7
-                            color: on ? Theme.accent : Theme.surfaceRaised
-                            border.width: 1
-                            border.color: on ? Theme.accent : Theme.borderSubtle
-                            Text {
-                                anchors.centerIn: parent
-                                text: String(modelData)
-                                color: parent.on ? Theme.accentFg : Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.pendingWorkspace = modelData
-                            }
-                        }
-                    }
-                }
-
-                // Installed Apps Tab
-                ColumnLayout {
-                    visible: root.addModalTab === "installed"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 8
-
-                    Rectangle {
-                        Layout.fillWidth: true; height: 36; radius: 10; clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, appSearchBox.activeFocus ? 0.11 : 0.06)
+                Repeater {
+                    model: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+                    delegate: Rectangle {
+                        required property int modelData
+                        readonly property bool on: root.pendingWorkspace === modelData
+                        width: 26; height: 26; radius: 7
+                        color: on ? Theme.accent : Theme.surfaceRaised
                         border.width: 1
-                        border.color: appSearchBox.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-
-                        RowLayout {
+                        border.color: on ? Theme.accent : Theme.borderSubtle
+                        Text {
+                            anchors.centerIn: parent
+                            text: String(modelData)
+                            color: parent.on ? Theme.accentFg : Theme.textSub
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
+                        MouseArea {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
-                            SvgIcon { sourceName: "search"; iconSize: 14; color: Theme.textMuted }
-                            AnimatedTextInput {
-                                id: appSearchBox
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                textColor: Theme.text
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                text: root.appSearchQuery
-                                onTextChanged: root.appSearchQuery = text
-                                Text {
-                                    anchors.fill: parent
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: "Search installed apps..."
-                                    color: Theme.textMuted
-                                    font: appSearchBox.font
-                                    visible: appSearchBox.text.length === 0
-                                    elide: Text.ElideRight
-                                }
-                            }
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.pendingWorkspace = modelData
                         }
                     }
+                }
+            }
 
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        contentHeight: instCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
+            // Installed Apps Tab
+            ColumnLayout {
+                visible: root.addModalTab === "installed"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 330
+                spacing: 8
 
-                        ColumnLayout {
-                            id: instCol
-                            width: parent.width
-                            spacing: 4
+                UI.InputField {
+                    id: appSearchBox
+                    fieldHeight: 36
+                    radius: 10
+                    surface: "pill"
+                    iconName: "search"
+                    placeholder: "Search installed apps..."
+                    text: root.appSearchQuery
+                    onTextChanged: root.appSearchQuery = text
+                }
 
-                            Repeater {
-                                model: root.filteredDesktopApps
-                                delegate: Rectangle {
-                                    id: instRow
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    height: 42
-                                    radius: 9
-                                    clip: true
-                                    color: instMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                                    border.width: 1
-                                    border.color: Theme.borderSubtle
-                                    scale: instMouse.pressed ? 0.98 : 1.0
-                                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentHeight: instCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
 
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
-                                        spacing: 10
+                    ColumnLayout {
+                        id: instCol
+                        width: parent.width
+                        spacing: 4
 
-                                        Rectangle {
-                                            width: 26; height: 26; radius: 7
-                                            color: Theme.surfaceRaised
-                                            SvgIcon {
-                                                anchors.centerIn: parent
-                                                sourceName: String(instRow.modelData.fallbackSvg || "bolt")
-                                                iconSize: 14
-                                                color: Theme.textSub
-                                            }
-                                        }
+                        Repeater {
+                            model: root.filteredDesktopApps
+                            delegate: Rectangle {
+                                id: instRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                height: 42
+                                radius: 9
+                                clip: true
+                                color: instMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+                                scale: instMouse.pressed ? 0.98 : 1.0
+                                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
 
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: String(instRow.modelData.name || "")
-                                            color: Theme.text
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 12
-                                            font.weight: Font.Medium
-                                            elide: Text.ElideRight
-                                        }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 10
 
-                                        Text {
-                                            text: String(instRow.modelData.category || "")
-                                            color: Theme.textMuted
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 10
+                                    Rectangle {
+                                        width: 26; height: 26; radius: 7
+                                        color: Theme.surfaceRaised
+                                        SvgIcon {
+                                            anchors.centerIn: parent
+                                            sourceName: String(instRow.modelData.fallbackSvg || "bolt")
+                                            iconSize: 14
+                                            color: Theme.textSub
                                         }
                                     }
 
-                                    MouseArea {
-                                        id: instMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.addDesktopApp(instRow.modelData)
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: String(instRow.modelData.name || "")
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
                                     }
+
+                                    Text {
+                                        text: String(instRow.modelData.category || "")
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: instMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.addDesktopApp(instRow.modelData)
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // Custom Command Tab
-                ColumnLayout {
-                    visible: root.addModalTab === "custom"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 10
+            // Custom Command Tab
+            ColumnLayout {
+                visible: root.addModalTab === "custom"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 330
+                spacing: 10
 
-                    Text { text: "Display Name"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
-                    Rectangle {
-                        Layout.fillWidth: true; height: 34; radius: 8; clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-                        border.width: 1; border.color: Theme.borderSubtle
-                        AnimatedTextInput {
-                            id: cNameBox
-                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                            textColor: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12
-                            onTextChanged: root.customName = text
-                            Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: "e.g. Browser"; color: Theme.textMuted; font: cNameBox.font; visible: cNameBox.text.length === 0 }
-                        }
-                    }
+                Text { text: "Display Name"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
+                UI.InputField {
+                    id: cNameBox
+                    fieldHeight: 34
+                    clearable: false
+                    placeholder: "e.g. Browser"
+                    onTextChanged: root.customName = text
+                }
 
-                    Text { text: "Launch Command"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
-                    Rectangle {
-                        Layout.fillWidth: true; height: 34; radius: 8; clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-                        border.width: 1; border.color: Theme.borderSubtle
-                        AnimatedTextInput {
-                            id: cExecBox
-                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                            textColor: Theme.text; font.family: Theme.fontMono; font.pixelSize: 12
-                            onTextChanged: root.customExec = text
-                            Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: "e.g. firefox"; color: Theme.textMuted; font: cExecBox.font; visible: cExecBox.text.length === 0 }
-                        }
-                    }
+                Text { text: "Launch Command"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
+                UI.InputField {
+                    id: cExecBox
+                    fieldHeight: 34
+                    clearable: false
+                    fontFamily: Theme.fontMono
+                    placeholder: "e.g. firefox"
+                    onTextChanged: root.customExec = text
+                }
 
-                    Text { text: "Window Class (to reuse open window)"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
-                    Rectangle {
-                        Layout.fillWidth: true; height: 34; radius: 8; clip: true
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-                        border.width: 1; border.color: Theme.borderSubtle
-                        AnimatedTextInput {
-                            id: cClassBox
-                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                            textColor: Theme.text; font.family: Theme.fontMono; font.pixelSize: 12
-                            onTextChanged: root.customClass = text
-                            Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: "e.g. firefox"; color: Theme.textMuted; font: cClassBox.font; visible: cClassBox.text.length === 0 }
-                        }
-                    }
+                Text { text: "Window Class (to reuse open window)"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
+                UI.InputField {
+                    id: cClassBox
+                    fieldHeight: 34
+                    clearable: false
+                    fontFamily: Theme.fontMono
+                    placeholder: "e.g. firefox"
+                    onTextChanged: root.customClass = text
+                }
 
-                    Item { Layout.fillHeight: true }
+                Item { Layout.fillHeight: true }
 
-                    CtrlBtn {
-                        Layout.alignment: Qt.AlignRight
-                        text: "Add Custom App"
-                        iconName: "plus"
-                        active: true
-                        onClicked: root.addCustomApp()
-                    }
+                CtrlBtn {
+                    Layout.alignment: Qt.AlignRight
+                    text: "Add Custom App"
+                    iconName: "plus"
+                    active: true
+                    onClicked: root.addCustomApp()
                 }
             }
         }

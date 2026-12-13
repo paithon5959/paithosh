@@ -1,13 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 import "../.."
+import "../common"
 
 Item {
     id: root
 
     property string text: ""
     property string iconName: ""
-    property int iconSize: 14
+    property int iconSize: 13
+    property string variant: "secondary" // "primary" | "secondary" | "subtle" | "danger"
     property bool active: false
     property bool subtle: false
     property bool danger: false
@@ -16,25 +18,31 @@ Item {
     property int horizontalPadding: 12
     property int verticalPadding: 6
     property int fixedWidth: 0
-    property int fixedHeight: 0
-    property int radius: 10
+    property int fixedHeight: Theme.controlHeight
+    property int radius: Theme.radiusControl
     property int fontSize: 12
     property string fontFamily: Theme.fontSans
     property bool fillWidth: false
 
+    readonly property bool _isDanger: danger || variant === "danger"
+    readonly property bool _isPrimary: (variant === "primary" || active) && !subtle
+    readonly property bool _isSubtle: subtle || (variant === "subtle" && !active)
+
     signal clicked()
 
     implicitWidth: fixedWidth > 0 ? fixedWidth : (contentRow.implicitWidth + horizontalPadding * 2)
-    implicitHeight: fixedHeight > 0 ? fixedHeight : Math.max(28, contentRow.implicitHeight + verticalPadding * 2)
+    implicitHeight: fixedHeight > 0 ? fixedHeight : Math.max(Theme.controlHeight - 2, contentRow.implicitHeight + verticalPadding * 2)
     Layout.fillWidth: fillWidth
 
     opacity: root.enabled ? 1.0 : 0.36
-    scale: (root.enabled && mouseArea.pressed) ? 0.94 : 1.0
+    scale: (root.enabled && mouseArea.pressed) ? Theme.pressScaleBtn : 1.0
 
     Behavior on opacity {
+        enabled: !Theme.reduceMotion
         NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
     }
     Behavior on scale {
+        enabled: !Theme.reduceMotion
         NumberAnimation {
             duration: 180
             easing.type: Easing.OutBack
@@ -48,35 +56,39 @@ Item {
         radius: root.radius
         clip: true
         color: {
-            if (root.danger && root.active) {
+            if (root._isDanger && (root.active || root.variant === "primary")) {
                 return (root.enabled && mouseArea.containsMouse) ? Qt.darker(Theme.danger, 1.12) : Theme.danger;
             }
-            if (root.active) return Theme.accent;
+            if (root._isPrimary && !root._isDanger) return Theme.accent;
             if (root.enabled && mouseArea.containsMouse) {
-                if (root.danger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.18);
-                return root.subtle ? Theme.cardBg : Theme.cardHover;
+                if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.18);
+                return root._isSubtle ? Theme.cardBg : Theme.cardHover;
             }
             if (root.bgOverride.a > 0) return root.bgOverride;
-            return root.subtle ? "transparent" : Theme.cardBg;
+            if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10);
+            if (root._isSubtle) return "transparent";
+            return Theme.surfaceRaised;
         }
-        border.width: (root.subtle && (!root.enabled || !mouseArea.containsMouse) && !root.active) ? 0 : (root.active && !root.danger ? 0 : 1)
+        border.width: (root._isSubtle && (!root.enabled || !mouseArea.containsMouse) && !root._isPrimary) ? 0 : ((root._isPrimary && !root._isDanger) ? 0 : 1)
         border.color: {
-            if (root.danger && root.active) return Theme.danger;
-            if (root.danger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35);
-            if (root.subtle && mouseArea.containsMouse && root.enabled) return Theme.borderSubtle;
-            return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08);
+            if (root._isDanger && (root.active || root.variant === "primary")) return Theme.danger;
+            if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35);
+            if (root.enabled && mouseArea.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42);
+            return Theme.borderSubtle;
         }
 
         Behavior on color {
-            ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+            enabled: !Theme.reduceMotion
+            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
         }
         Behavior on border.color {
-            ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+            enabled: !Theme.reduceMotion
+            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
         }
 
         ThemeGradientFill {
             anchors.fill: parent
-            enabled: root.active && !root.danger && Theme.effectiveAccentGradient
+            enabled: root._isPrimary && !root._isDanger && Theme.effectiveAccentGradient
             color1: Theme.accent
             colorMid: Theme.accentMid
             color2: Theme.accent2
@@ -106,9 +118,9 @@ Item {
                 font.weight: Font.DemiBold
                 color: {
                     if (root.textColorOverride.a > 0) return root.textColorOverride;
-                    if (root.danger && root.active) return "#ffffff";
-                    if (root.danger) return Theme.dangerText;
-                    if (root.active) return Theme.accentFg;
+                    if (root._isDanger && (root.active || root.variant === "primary")) return "#ffffff";
+                    if (root._isDanger) return Theme.dangerText;
+                    if (root._isPrimary) return Theme.accentFg;
                     return Theme.text;
                 }
                 elide: Text.ElideRight

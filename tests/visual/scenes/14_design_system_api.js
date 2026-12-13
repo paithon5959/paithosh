@@ -1,0 +1,53 @@
+.pragma library
+
+var SUITE = {
+    id: "14_design_system_api",
+    title: "14. Unified Design System & Internal API",
+    scenes: [
+        {
+            id: "design.kitchen-sink-controls",
+            title: "Design System Kitchen Sink (Controls, Grids & Modals)",
+            source: "tests/visual/sandbox/DesignSystemTestApp.qml",
+            description: "Opens the live DesignSystemTestApp and exercises UI.Button, Toggle, Slider, Dropdown, MultiSelect, InputField + shake, ProgressBar, LargeButton grids, and UI.Modal.",
+            steps: [
+                { type: "setup", label: "Reset stage & open DesignSystemTestApp", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openDesignSystemTest", args: ["controls"] }], afterMs: 600 },
+                { type: "assert", label: "Verify DesignSystemTestApp open", prop: "dsAppOpen", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Type & shake InputField", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["input", "Paithosh UI Kit"] }, { target: "visualtest", fn: "dsappAction", args: ["input-shake", ""] }], afterMs: 450 },
+                { type: "action", label: "Switch → Preset Grids (3×2 & Dwindle)", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["section", "presets"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Modals & open UI.Modal", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["section", "modals"] }, { target: "visualtest", fn: "dsappAction", args: ["modal-open", "true"] }], afterMs: 450 },
+                { type: "action", label: "Trigger Modal validation shake", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["modal-shake", ""] }], afterMs: 400 },
+                { type: "reset", label: "Close DesignSystemTestApp", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "design.progress-island-api",
+            title: "ProgressIsland Perimeter Ring (ModuleApi.setProgress)",
+            source: "shell/components/ui/ProgressIsland.qml",
+            description: "Drives DynamicIsland's UI.ProgressIsland clockwise ring & inline slot via ModuleApi.setProgress across tones and 0%→100%.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Start ProgressIsland (35% accent)", cmds: [{ target: "visualtest", fn: "setModuleProgress", args: ["vtest-prog", "Syncing Assets", "0.35", "accent"] }], afterMs: 500 },
+                { type: "assert", label: "Verify hasModuleProgress === true", prop: "hasModuleProgress", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Advance to 75% info", cmds: [{ target: "visualtest", fn: "setModuleProgress", args: ["vtest-prog", "Verifying Bundle", "0.75", "info"] }], afterMs: 480 },
+                { type: "action", label: "Complete 100% ok", cmds: [{ target: "visualtest", fn: "setModuleProgress", args: ["vtest-prog", "Transfer complete", "1.0", "ok"] }], afterMs: 520 },
+                { type: "assert", label: "Verify tone === ok", prop: "moduleProgressTone", expect: "ok", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Clear ProgressIsland", cmds: [{ target: "visualtest", fn: "clearModuleProgress", args: ["vtest-prog"] }] }
+            ]
+        },
+        {
+            id: "design.internal-api-confirm-config",
+            title: "Internal API (Non-Destructive Confirm & Config Storage)",
+            source: "shell/services/ModuleApi.qml",
+            description: "Verifies ModuleApi.confirm keeps islandApp open, and ModuleApi.writeConfig/readConfig round-trips atomically via paithosh module-config.",
+            steps: [
+                { type: "setup", label: "Reset & open Settings in Island", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["settings"] }], afterMs: 580 },
+                { type: "action", label: "Trigger ModuleApi.confirm", cmds: [{ target: "visualtest", fn: "triggerModuleConfirm", args: ["Verify Confirm", "Island app must remain open underneath.", "false"] }], afterMs: 420 },
+                { type: "assert", label: "Verify confirm open", prop: "moduleConfirmOpen", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify islandApp stays settings", prop: "islandApp", expect: "settings", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Accept confirm & run Config round-trip", cmds: [{ target: "visualtest", fn: "acceptModuleConfirm" }, { target: "visualtest", fn: "openDesignSystemTest", args: ["api"] }, { target: "visualtest", fn: "dsappAction", args: ["config-roundtrip", ""] }], afterMs: 650 },
+                { type: "assert", label: "Verify Config Storage roundtrip OK", prop: "dsAppConfigOk", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        }
+    ]
+};

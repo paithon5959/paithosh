@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "common"
+import "ui" as UI
 import "../services"
 
 Item {
@@ -255,11 +256,11 @@ Item {
                     font.pixelSize: 11
                 }
 
-                PillButton {
+                UI.Button {
                     visible: homeRoot.pinnedFolders.length < 6 || homeRoot.addDrawerOpen
                     text: homeRoot.addDrawerOpen ? "Done" : "Add"
                     iconName: homeRoot.addDrawerOpen ? "check" : "folder-plus"
-                    subtle: !homeRoot.addDrawerOpen
+                    variant: homeRoot.addDrawerOpen ? "secondary" : "subtle"
                     fixedHeight: 26
                     radius: 8
                     horizontalPadding: 10
@@ -305,46 +306,19 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
 
-                            Rectangle {
+                            UI.InputField {
+                                id: customPathInput
                                 Layout.fillWidth: true
-                                height: 32
-                                radius: 8
-                                clip: true
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, customPathInput.activeFocus ? 0.10 : 0.05)
-                                border.width: 1
-                                border.color: homeRoot.addError !== ""
-                                    ? Theme.danger
-                                    : (customPathInput.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                                AnimatedTextInput {
-                                    id: customPathInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    textColor: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 12
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    clip: true
-                                    onAccepted: homeRoot.submitCustomPin()
-                                    onTextChanged: if (homeRoot.addError !== "") homeRoot.addError = ""
-
-                                    Text {
-                                        anchors.fill: parent
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: "Path to pin (e.g. ~/Projects)"
-                                        color: Theme.textMuted
-                                        font: customPathInput.font
-                                        visible: customPathInput.text.length === 0
-                                        elide: Text.ElideRight
-                                    }
-                                }
+                                fontFamily: Theme.fontMono
+                                placeholder: "Path to pin (e.g. ~/Projects)"
+                                clearable: false
+                                onAccepted: homeRoot.submitCustomPin()
+                                onTextChanged: if (homeRoot.addError !== "") homeRoot.addError = ""
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: "Pin"
-                                active: true
+                                variant: "primary"
                                 fixedHeight: 32
                                 radius: 8
                                 horizontalPadding: 14
@@ -370,7 +344,7 @@ Item {
 
                             Repeater {
                                 model: homeRoot.addableSuggestions
-                                delegate: PillButton {
+                                delegate: UI.Button {
                                     required property var modelData
                                     text: modelData.label
                                     iconName: modelData.icon || "folder"
@@ -549,9 +523,6 @@ Item {
                             id: volRow
                             required property var modelData
                             required property int index
-                            readonly property color barColor: modelData.pcent >= 95
-                                ? Theme.danger
-                                : (modelData.pcent >= 90 ? Theme.warn : Theme.accent)
 
                             Layout.fillWidth: true
                             implicitHeight: 66
@@ -631,26 +602,16 @@ Item {
                                     }
                                 }
 
-                                // Right-aligned sleek progress bar + % (matching CtrlSlider in Settings Home)
+                                // Right-aligned sleek progress bar + % (matching UI.ProgressBar)
                                 RowLayout {
                                     spacing: 10
 
-                                    Rectangle {
-                                        id: barTrack
+                                    UI.ProgressBar {
+                                        Layout.fillWidth: false
                                         Layout.preferredWidth: homeRoot.width >= 560 ? 150 : 90
-                                        height: 6
-                                        radius: 3
-                                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
-                                        clip: true
-
-                                        Rectangle {
-                                            height: parent.height
-                                            width: Math.max(4, Math.round(barTrack.width * (volRow.modelData.pcent / 100.0)))
-                                            radius: 3
-                                            color: volRow.barColor
-                                            Behavior on width { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-                                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                        }
+                                        value: (volRow.modelData.pcent || 0) / 100.0
+                                        tone: volRow.modelData.pcent >= 95 ? "danger" : (volRow.modelData.pcent >= 90 ? "warn" : "accent")
+                                        barHeight: 6
                                     }
 
                                     Text {

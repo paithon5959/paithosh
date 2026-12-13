@@ -4,6 +4,7 @@ import QtQuick.Controls
 import Quickshell.Io
 import ".."
 import "common"
+import "ui" as UI
 import "../services"
 
 FocusScope {
@@ -1395,8 +1396,8 @@ FocusScope {
                 passwordError = (password && password.length > 0) ? "Incorrect password" : "";
                 passwordField.text = "";
                 passwordOpen = true;
-                passwordField.forceActiveFocus();
-                if (password && password.length > 0) pwdShake.restart();
+                passwordField.forceFocus();
+                if (password && password.length > 0) pwdModal.shake();
                 return;
             }
             if (!ok) {
@@ -1415,7 +1416,7 @@ FocusScope {
         const pwd = passwordField.text;
         if (pwd.length === 0) {
             passwordError = "Password cannot be empty";
-            pwdShake.restart();
+            pwdModal.shake();
             return;
         }
         beginExtract(passwordTargetPath, passwordTargetName, pwd);
@@ -1455,10 +1456,10 @@ FocusScope {
         modalTextField.text = inputModalValue;
         Qt.callLater(() => {
             if (!modalTextField) return;
-            modalTextField.forceActiveFocus();
+            modalTextField.forceFocus();
             if (mode === "rename" && inputModalValue.indexOf(".") > 0) {
                 const dotIdx = inputModalValue.lastIndexOf(".");
-                modalTextField.select(0, dotIdx);
+                modalTextField.inputItem.select(0, dotIdx);
             } else {
                 modalTextField.selectAll();
             }
@@ -1469,7 +1470,7 @@ FocusScope {
         const val = modalTextField.text.trim();
         if (!val || val === "." || val === ".." || val.indexOf("/") !== -1) {
             inputModalError = val.indexOf("/") !== -1 ? "Name cannot contain '/'" : "Please enter a valid name";
-            inputShake.restart();
+            inputModal.shake();
             return;
         }
         inputModalError = "";
@@ -1478,7 +1479,7 @@ FocusScope {
                 if (!root) return;
                 if (!ok) {
                     inputModalError = err || "Failed to create folder";
-                    inputShake.restart();
+                    inputModal.shake();
                     return;
                 }
                 inputModalOpen = false;
@@ -1490,7 +1491,7 @@ FocusScope {
                 if (!root) return;
                 if (!ok) {
                     inputModalError = err || "Failed to create file";
-                    inputShake.restart();
+                    inputModal.shake();
                     return;
                 }
                 inputModalOpen = false;
@@ -1502,7 +1503,7 @@ FocusScope {
                 if (!root) return;
                 if (!ok) {
                     inputModalError = err || "Rename failed";
-                    inputShake.restart();
+                    inputModal.shake();
                     return;
                 }
                 inputModalOpen = false;
@@ -3046,19 +3047,19 @@ FocusScope {
                     spacing: 5
 
                     // Navigation Cluster
-                    PillButton {
+                    UI.Button {
                         iconName: "arrow-left"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         enabled: root.historyIdx > 0
                         onClicked: root.goBack()
                     }
-                    PillButton {
+                    UI.Button {
                         iconName: "arrow-right"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         enabled: root.historyIdx < root.history.length - 1
                         onClicked: root.goForward()
                     }
-                    PillButton {
+                    UI.Button {
                         iconName: "arrow-up"; iconSize: 14
                         fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: !upDrop.containsDrag
                         active: upDrop.containsDrag
@@ -3073,9 +3074,9 @@ FocusScope {
                             onDropped: (drop) => root.handleDropToDir(drop, root.parentPathOf(root.currentPath))
                         }
                     }
-                    PillButton {
+                    UI.Button {
                         iconName: "refresh"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         onClicked: root.refreshCurrent()
                     }
 
@@ -3243,15 +3244,15 @@ FocusScope {
                     }
 
                     // Right Action Cluster
-                    PillButton {
+                    UI.Button {
                         id: sortBtn
                         visible: !root.archiverActive
                         iconName: "sort"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         onClicked: root.openSortMenu(sortBtn)
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: !root.archiverActive
                         iconName: root.showHidden ? "eye" : "eye-off"; iconSize: 14
                         fixedWidth: 30; fixedHeight: 30; radius: 8
@@ -3264,34 +3265,34 @@ FocusScope {
                         }
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: !root.archiverActive && root.isInTrash && !root.isPicker
                         iconName: "trash"; iconSize: 13
                         text: "Empty"
                         fontSize: 11; horizontalPadding: 9; verticalPadding: 5; radius: 8
-                        danger: true
+                        variant: "danger"
                         enabled: (root.currentItems || []).length > 0
                         onClicked: root.requestEmptyTrash()
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: !root.archiverActive && root.virtualMode === "" && !root.isInTrash
                         iconName: "folder-plus"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         onClicked: root.openInputModal("mkdir", "New Folder", "New Folder", "")
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: !root.archiverActive && !root.isPicker && root.virtualMode === "" && !root.isInTrash
                         iconName: "file-plus"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         onClicked: root.openInputModal("mkfile", "New File", "untitled.txt", "")
                     }
 
-                    PillButton {
+                    UI.Button {
                         visible: !root.archiverActive && !root.isPicker && tabsModel.count <= 1
                         iconName: "plus"; iconSize: 14
-                        fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                        fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                         onClicked: root.openTab(root.currentPath, "", true)
                     }
 
@@ -3389,16 +3390,16 @@ FocusScope {
                             text: FileService.clipboardPaths.length + (FileService.clipboardPaths.length === 1 ? " item" : " items") + (FileService.clipboardMode === "cut" ? " ready to move" : " ready to copy")
                             color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; elide: Text.ElideRight
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Paste Here"
                             iconName: "clipboard"; iconSize: 12
                             fontSize: 11; horizontalPadding: 10; verticalPadding: 4; radius: 7
-                            active: true
+                            variant: "primary"
                             onClicked: root.performPaste()
                         }
-                        PillButton {
+                        UI.Button {
                             iconName: "close"; iconSize: 11
-                            fixedWidth: 24; fixedHeight: 24; radius: 6; subtle: true
+                            fixedWidth: 24; fixedHeight: 24; radius: 6; variant: "subtle"
                             onClicked: FileService.clearClipboard()
                         }
                     }
@@ -3423,9 +3424,9 @@ FocusScope {
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                         anchors.leftMargin: 8; anchors.rightMargin: 8; height: 40; spacing: 8
 
-                        PillButton {
+                        UI.Button {
                             iconName: "arrow-left"; iconSize: 13
-                            fixedWidth: 26; fixedHeight: 26; radius: 7; subtle: true
+                            fixedWidth: 26; fixedHeight: 26; radius: 7; variant: "subtle"
                             onClicked: root.archiverActive = false
                         }
 
@@ -3465,17 +3466,17 @@ FocusScope {
                             font.family: Theme.fontMono; font.pixelSize: 11
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Extract Here"
                             iconName: "extract"; iconSize: 12
                             fontSize: 11; horizontalPadding: 10; verticalPadding: 4; radius: 7
-                            active: true
+                            variant: "primary"
                             onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, "")
                         }
 
-                        PillButton {
+                        UI.Button {
                             iconName: "close"; iconSize: 11
-                            fixedWidth: 26; fixedHeight: 26; radius: 7; subtle: true
+                            fixedWidth: 26; fixedHeight: 26; radius: 7; variant: "subtle"
                             onClicked: root.archiverActive = false
                         }
                     }
@@ -3675,14 +3676,14 @@ FocusScope {
                             RowLayout {
                                 Layout.alignment: Qt.AlignHCenter
                                 spacing: 8
-                                PillButton {
+                                UI.Button {
                                     visible: !root.archiverLoading && root.archiverError !== ""
                                     text: "Extract Here"
                                     iconName: "extract"; iconSize: 12
-                                    active: true
+                                    variant: "primary"
                                     onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, "")
                                 }
-                                PillButton {
+                                UI.Button {
                                     visible: !root.archiverLoading && root.archiverError === "" && root.searchQuery.trim() !== ""
                                     text: "Clear Search"
                                     iconName: "close"; iconSize: 12
@@ -3864,14 +3865,14 @@ FocusScope {
                         RowLayout {
                             Layout.alignment: Qt.AlignHCenter
                             spacing: 8
-                            PillButton {
+                            UI.Button {
                                 visible: root.loadError !== ""
                                 text: "Go Home"
                                 iconName: "home"; iconSize: 13
-                                active: true
+                                variant: "primary"
                                 onClicked: root.navigateTo(FileService.homeDir)
                             }
-                            PillButton {
+                            UI.Button {
                                 visible: root.loadError === "" && (root.searchQuery.trim() !== "" || root.isDeepSearch)
                                 text: "Clear Search"
                                 iconName: "close"; iconSize: 12
@@ -3881,7 +3882,7 @@ FocusScope {
                                     if (root.isDeepSearch) root.refreshCurrent();
                                 }
                             }
-                            PillButton {
+                            UI.Button {
                                 visible: root.loadError === "" && root.searchQuery.trim() === "" && root.virtualMode === "" && !root.isInTrash
                                 text: "New Folder"
                                 iconName: "folder-plus"; iconSize: 13
@@ -4614,9 +4615,9 @@ FocusScope {
                                     font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                 }
-                                PillButton {
+                                UI.Button {
                                     iconName: "close"; iconSize: 12
-                                    fixedWidth: 24; fixedHeight: 24; radius: 7; subtle: true
+                                    fixedWidth: 24; fixedHeight: 24; radius: 7; variant: "subtle"
                                     onClicked: root.previewDismissed = true
                                 }
                             }
@@ -4914,9 +4915,9 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             iconName: "plus"; iconSize: 13
-                            fixedWidth: 30; fixedHeight: 30; radius: 8; subtle: true
+                            fixedWidth: 30; fixedHeight: 30; radius: 8; variant: "subtle"
                             onClicked: root.openTab(root.currentPath, "", true)
                         }
                     }
@@ -5062,12 +5063,12 @@ FocusScope {
                             font.family: Theme.fontSans; font.pixelSize: 11
                             elide: Text.ElideMiddle
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Cancel"
                             iconName: "close"; iconSize: 12
                             onClicked: root.pickerCancelled()
                         }
-                        PillButton {
+                        UI.Button {
                             text: root.pickerAcceptLabel !== ""
                                 ? root.pickerAcceptLabel
                                 : (root.pickerDirectory ? "Select Folder" : (root.pickerActionMode === "download" ? "Save" : "Open"))
@@ -5087,288 +5088,88 @@ FocusScope {
     // =========================================================================
 
     // 1. Password Modal for Encrypted Archives
-    Rectangle {
-        id: pwdOverlay
-        visible: root.passwordOpen || opacity > 0.01
-        anchors.fill: parent
-        bottomLeftRadius: root._appBottomRadius
-        bottomRightRadius: root._appBottomRadius
-        topLeftRadius: root._appTopRadius
-        topRightRadius: root._appTopRadius
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.passwordOpen ? 1.0 : 0.0
+    UI.Modal {
+        id: pwdModal
         z: 80
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        open: root.passwordOpen
+        cardWidth: 350
+        title: "Encrypted Archive"
+        subtitle: "Enter password for " + root.passwordTargetName
+        cancelText: "Cancel"
+        confirmText: "Extract"
+        errorText: root.passwordError
+        onClosed: { root.passwordOpen = false; root.forceActiveFocus(); }
+        onConfirmed: root.submitPassword()
 
-        MouseArea {
-            anchors.fill: parent
-            enabled: root.passwordOpen
-            hoverEnabled: true
-            onClicked: {
-                root.passwordOpen = false;
-                root.forceActiveFocus();
-            }
-        }
-
-        Rectangle {
-            id: pwdBox
-            width: Math.min(350, parent.width - 32); height: 204; radius: 14
-            anchors.centerIn: parent
-            color: Theme.surfaceBg
-            border.width: 1; border.color: Theme.borderSubtle
-            clip: true
-            scale: root.passwordOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
-
-            ThemeGradientFill {
-                anchors.fill: parent
-                anchors.margins: 1
-                enabled: Theme.effectiveSurfaceGradient
-                color1: Theme.surfaceBg
-                colorMid: Theme.surfaceBgMid
-                color2: Theme.surfaceBg2
-                cornerRadius: 13
-            }
-
-            MouseArea { anchors.fill: parent; onClicked: (m) => { m.accepted = true; } }
-
-            SequentialAnimation {
-                id: pwdShake
-                NumberAnimation { target: pwdBox; property: "anchors.horizontalCenterOffset"; to: -8; duration: 45 }
-                NumberAnimation { target: pwdBox; property: "anchors.horizontalCenterOffset"; to: 8; duration: 45 }
-                NumberAnimation { target: pwdBox; property: "anchors.horizontalCenterOffset"; to: -6; duration: 45 }
-                NumberAnimation { target: pwdBox; property: "anchors.horizontalCenterOffset"; to: 0; duration: 45 }
-            }
-
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 16; spacing: 10
-                Text { text: "Encrypted Archive"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 14; font.weight: Font.Bold }
-                Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Enter password for " + root.passwordTargetName; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; elide: Text.ElideRight }
-                Rectangle {
-                    Layout.fillWidth: true; height: 34; radius: 8
-                    color: Theme.cardBg; border.width: 1
-                    border.color: passwordField.activeFocus ? Theme.accent : Theme.borderSubtle
-                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    AnimatedTextInput {
-                        id: passwordField
-                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        echoMode: TextInput.Password
-                        textColor: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                        Keys.onReturnPressed: root.submitPassword()
-                        Keys.onEscapePressed: (event) => {
-                            root.passwordOpen = false;
-                            root.forceActiveFocus();
-                            event.accepted = true;
-                        }
-                    }
-                }
-                Text {
-                    opacity: root.passwordError !== "" ? 1.0 : 0.0
-                    visible: opacity > 0.01
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: root.passwordError
-                    color: Theme.dangerText
-                    font.family: Theme.fontSans; font.pixelSize: 11
-                    elide: Text.ElideRight
-                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Item { Layout.fillWidth: true }
-                    PillButton { text: "Cancel"; onClicked: { root.passwordOpen = false; root.forceActiveFocus(); } }
-                    PillButton { text: "Extract"; active: true; onClicked: root.submitPassword() }
-                }
-            }
+        UI.InputField {
+            id: passwordField
+            password: true
+            clearable: false
+            fieldHeight: 34
+            placeholder: "Archive password..."
+            onAccepted: root.submitPassword()
+            onEscapePressed: { root.passwordOpen = false; root.forceActiveFocus(); }
         }
     }
 
     // 2. Input Modal (New Folder / New File / Rename)
-    Rectangle {
-        id: inputOverlay
-        visible: root.inputModalOpen || opacity > 0.01
-        anchors.fill: parent
-        bottomLeftRadius: root._appBottomRadius
-        bottomRightRadius: root._appBottomRadius
-        topLeftRadius: root._appTopRadius
-        topRightRadius: root._appTopRadius
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.inputModalOpen ? 1.0 : 0.0
+    UI.Modal {
+        id: inputModal
         z: 81
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        open: root.inputModalOpen
+        cardWidth: 350
+        title: root.inputModalTitle
+        cancelText: "Cancel"
+        confirmText: "Confirm"
+        errorText: root.inputModalError
+        onClosed: { root.inputModalOpen = false; root.forceActiveFocus(); }
+        onConfirmed: root.submitInputModal()
 
-        MouseArea {
-            anchors.fill: parent
-            enabled: root.inputModalOpen
-            hoverEnabled: true
-            onClicked: {
-                root.inputModalOpen = false;
-                root.forceActiveFocus();
-            }
-        }
-
-        Rectangle {
-            id: inputBox
-            width: Math.min(350, parent.width - 32)
-            height: root.inputModalError !== "" ? 186 : 164
-            radius: 14
-            anchors.centerIn: parent
-            color: Theme.surfaceBg
-            border.width: 1; border.color: Theme.borderSubtle
-            clip: true
-            scale: root.inputModalOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
-            Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-            ThemeGradientFill {
-                anchors.fill: parent
-                anchors.margins: 1
-                enabled: Theme.effectiveSurfaceGradient
-                color1: Theme.surfaceBg
-                colorMid: Theme.surfaceBgMid
-                color2: Theme.surfaceBg2
-                cornerRadius: 13
-            }
-
-            MouseArea { anchors.fill: parent; onClicked: (m) => { m.accepted = true; } }
-
-            SequentialAnimation {
-                id: inputShake
-                NumberAnimation { target: inputBox; property: "anchors.horizontalCenterOffset"; to: -8; duration: 45 }
-                NumberAnimation { target: inputBox; property: "anchors.horizontalCenterOffset"; to: 8; duration: 45 }
-                NumberAnimation { target: inputBox; property: "anchors.horizontalCenterOffset"; to: -6; duration: 45 }
-                NumberAnimation { target: inputBox; property: "anchors.horizontalCenterOffset"; to: 0; duration: 45 }
-            }
-
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 16; spacing: 10
-                Text { text: root.inputModalTitle; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 14; font.weight: Font.Bold }
-                Rectangle {
-                    Layout.fillWidth: true; height: 34; radius: 8
-                    color: Theme.cardBg; border.width: 1
-                    border.color: root.inputModalError !== "" ? Theme.danger : (modalTextField.activeFocus ? Theme.accent : Theme.borderSubtle)
-                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    AnimatedTextInput {
-                        id: modalTextField
-                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        textColor: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                        onTextChanged: if (root.inputModalError !== "") root.inputModalError = ""
-                        Keys.onReturnPressed: root.submitInputModal()
-                        Keys.onEscapePressed: (event) => {
-                            root.inputModalOpen = false;
-                            root.forceActiveFocus();
-                            event.accepted = true;
-                        }
-                    }
-                }
-                Text {
-                    opacity: root.inputModalError !== "" ? 1.0 : 0.0
-                    visible: opacity > 0.01
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: root.inputModalError
-                    color: Theme.dangerText
-                    font.family: Theme.fontSans; font.pixelSize: 11
-                    elide: Text.ElideRight
-                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Item { Layout.fillWidth: true }
-                    PillButton { text: "Cancel"; onClicked: { root.inputModalOpen = false; root.forceActiveFocus(); } }
-                    PillButton { text: "Confirm"; active: true; onClicked: root.submitInputModal() }
-                }
-            }
+        UI.InputField {
+            id: modalTextField
+            clearable: false
+            fieldHeight: 34
+            onTextChanged: if (root.inputModalError !== "") root.inputModalError = ""
+            onAccepted: root.submitInputModal()
+            onEscapePressed: { root.inputModalOpen = false; root.forceActiveFocus(); }
         }
     }
 
-    // 3. Confirm Delete / Empty Trash / Overwrite Modal (lazy-loaded)
-    Loader {
-        id: confirmLoader
-        anchors.fill: parent
+    // 3. Confirm Delete / Empty Trash / Overwrite Modal
+    UI.Modal {
+        id: confirmModal
         z: 82
-        active: root.confirmOpen || Boolean(item && item.opacity > 0.01)
-        onLoaded: if (root.confirmOpen && item) item.forceActiveFocus()
-        sourceComponent: Rectangle {
-            id: confirmOverlay
-            visible: opacity > 0.01
-            anchors.fill: parent
-            bottomLeftRadius: root._appBottomRadius
-            bottomRightRadius: root._appBottomRadius
-            topLeftRadius: root._appTopRadius
-            topRightRadius: root._appTopRadius
-            color: Qt.rgba(0, 0, 0, 0.58)
-            opacity: 0.0
-            Component.onCompleted: opacity = Qt.binding(() => root.confirmOpen ? 1.0 : 0.0)
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        open: root.confirmOpen
+        cardWidth: 368
+        title: root.confirmTitle
+        confirmDanger: root.confirmMode === "permanent" || root.confirmMode === "empty_trash" || root.confirmMode === "overwrite"
+        cancelText: "Cancel"
+        confirmText: root.confirmMode === "empty_trash" ? "Empty Trash" : (root.confirmMode === "permanent" ? "Delete" : (root.confirmMode === "overwrite" ? "Replace" : "Move to Trash"))
+        onClosed: { root.confirmOpen = false; root.forceActiveFocus(); }
+        onConfirmed: root.executeConfirm()
+        Keys.onReturnPressed: if (root.confirmOpen) root.executeConfirm()
+        Keys.onEnterPressed: if (root.confirmOpen) root.executeConfirm()
 
-        Keys.onPressed: (event) => {
-            if (!root.confirmOpen) return;
-            if (event.key === Qt.Key_Escape) {
-                root.confirmOpen = false;
-                root.forceActiveFocus();
-                event.accepted = true;
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                root.executeConfirm();
-                event.accepted = true;
-            }
+        Text {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: root.confirmLabel
+            color: Theme.text
+            font.family: Theme.fontSans
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
         }
 
-        MouseArea {
-            anchors.fill: parent
-            enabled: root.confirmOpen
-            hoverEnabled: true
-            onClicked: {
-                root.confirmOpen = false;
-                root.forceActiveFocus();
-            }
-        }
-
-        Rectangle {
-            width: Math.min(368, parent.width - 32); height: 174; radius: 14
-            anchors.centerIn: parent
-            color: Theme.surfaceBg
-            border.width: 1; border.color: Theme.borderSubtle
-            clip: true
-            scale: root.confirmOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
-
-            ThemeGradientFill {
-                anchors.fill: parent
-                anchors.margins: 1
-                enabled: Theme.effectiveSurfaceGradient
-                color1: Theme.surfaceBg
-                colorMid: Theme.surfaceBgMid
-                color2: Theme.surfaceBg2
-                cornerRadius: 13
-            }
-
-            MouseArea { anchors.fill: parent; onClicked: (m) => { m.accepted = true; } }
-
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 16; spacing: 8
-                Text { text: root.confirmTitle; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 14; font.weight: Font.Bold }
-                Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.confirmLabel; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.confirmSub; color: (root.confirmMode === "permanent" || root.confirmMode === "empty_trash") ? Theme.dangerText : Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; elide: Text.ElideRight }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Item { Layout.fillWidth: true }
-                    PillButton { text: "Cancel"; onClicked: { root.confirmOpen = false; root.forceActiveFocus(); } }
-                    PillButton {
-                        readonly property bool isDestructive: root.confirmMode === "permanent" || root.confirmMode === "empty_trash" || root.confirmMode === "overwrite"
-                        text: root.confirmMode === "empty_trash" ? "Empty Trash" : (root.confirmMode === "permanent" ? "Delete" : (root.confirmMode === "overwrite" ? "Replace" : "Move to Trash"))
-                        danger: isDestructive
-                        active: true
-                        onClicked: root.executeConfirm()
-                    }
-                }
-            }
-        }
+        Text {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: root.confirmSub
+            color: (root.confirmMode === "permanent" || root.confirmMode === "empty_trash") ? Theme.dangerText : Theme.textSub
+            font.family: Theme.fontSans
+            font.pixelSize: 11
+            elide: Text.ElideRight
         }
     }
 
@@ -5619,7 +5420,7 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             visible: root.propsData !== null && !root.propsData.isDir
                             fillWidth: true
                             text: (root.propsData && root.propsData.executable) ? "Disable Run as Program" : "Allow Run as Program"
@@ -5654,7 +5455,7 @@ FocusScope {
                                 font.family: Theme.fontSans; font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
-                            PillButton {
+                            UI.Button {
                                 visible: root.propsData !== null
                                 text: (root.propsData && (root.propsData.othersRead || root.propsData.othersWrite)) ? "Make Private" : "Allow Read"
                                 fontSize: 12; horizontalPadding: 10; verticalPadding: 5; radius: 8
@@ -5671,7 +5472,7 @@ FocusScope {
                 // Footer Actions
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
-                    PillButton {
+                    UI.Button {
                         text: propsOverlay.pathCopied ? "Copied" : "Copy Path"
                         iconName: propsOverlay.pathCopied ? "check" : "copy"
                         iconSize: 14
@@ -5685,10 +5486,10 @@ FocusScope {
                         }
                     }
                     Item { Layout.fillWidth: true }
-                    PillButton {
+                    UI.Button {
                         text: "Close"
                         fontSize: 12; horizontalPadding: 16; verticalPadding: 7; radius: 8
-                        active: true
+                        variant: "primary"
                         onClicked: { root.propsOpen = false; root.forceActiveFocus(); }
                     }
                 }

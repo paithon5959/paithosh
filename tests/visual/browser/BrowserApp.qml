@@ -5,6 +5,7 @@ import Quickshell.Io
 import "../../../shell"
 import "../../../shell/components"
 import "../../../shell/components/common"
+import "../../../shell/components/ui" as UI
 import "../scenes/Catalog.js" as Catalog
 
 FloatingWindow {
@@ -198,7 +199,7 @@ FloatingWindow {
                         Layout.fillWidth: true
                         spacing: 5
 
-                        PillButton {
+                        UI.Button {
                             text: root.sidebarVisible ? "Tree" : "Tree +"
                             iconName: "list"
                             active: root.sidebarVisible
@@ -207,7 +208,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: root.sidebarVisible = !root.sidebarVisible
                         }
-                        PillButton {
+                        UI.Button {
                             text: runner.runningAll ? "Stop" : "Run All"
                             iconName: runner.runningAll ? "close" : "media-play"
                             active: true
@@ -216,7 +217,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: runner.runningAll ? runner.stop() : runner.runAll()
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Step"
                             iconName: "media-next"
                             subtle: true
@@ -224,7 +225,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: runner.stepNext()
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Reset"
                             iconName: "refresh"
                             subtle: true
@@ -232,7 +233,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: runner.resetScene()
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Loop"
                             iconName: "media-repeat"
                             active: runner.loopEnabled
@@ -241,7 +242,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: runner.loopEnabled = !runner.loopEnabled
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Reload"
                             iconName: "refresh"
                             subtle: true
@@ -249,7 +250,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: runner.hotReload()
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Shot"
                             iconName: "image"
                             subtle: true
@@ -262,7 +263,7 @@ FloatingWindow {
                                 });
                             }
                         }
-                        PillButton {
+                        UI.Button {
                             text: root.recording ? "Stop Rec" : "Rec"
                             iconName: "video"
                             danger: root.recording
@@ -279,7 +280,7 @@ FloatingWindow {
                                 });
                             }
                         }
-                        PillButton {
+                        UI.Button {
                             text: root.logErrorCount > 0 ? ("Logs (" + root.logErrorCount + ")") : "Logs"
                             iconName: root.logErrorCount > 0 ? "alert-triangle" : "code"
                             danger: root.logErrorCount > 0
@@ -289,7 +290,7 @@ FloatingWindow {
                             radius: 8
                             onClicked: root.logDrawerOpen = !root.logDrawerOpen
                         }
-                        PillButton {
+                        UI.Button {
                             text: root.showAllPlatformSuites ? (root.compositorLabel + " · All") : root.compositorLabel
                             iconName: "layers"
                             active: root.showAllPlatformSuites
@@ -366,7 +367,7 @@ FloatingWindow {
 
                         Repeater {
                             model: [0.1, 0.25, 0.5, 1.0, 2.0]
-                            delegate: PillButton {
+                            delegate: UI.Button {
                                 required property real modelData
                                 text: Math.round(modelData * 100) + "%"
                                 active: Math.abs(runner.rate - modelData) < 0.03
@@ -377,7 +378,7 @@ FloatingWindow {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Bar: " + (root.barPosition === "top" ? "Top" : "Bottom")
                             iconName: "layout"
                             subtle: true
@@ -391,7 +392,7 @@ FloatingWindow {
 
                         Repeater {
                             model: ["OLED Pure", "Nord Frost", "Mica Monochrome"]
-                            delegate: PillButton {
+                            delegate: UI.Button {
                                 required property string modelData
                                 text: modelData.split(" ")[0]
                                 active: root.activePreset === modelData
@@ -405,7 +406,7 @@ FloatingWindow {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Reduce"
                             active: root.reduceMotion
                             subtle: !root.reduceMotion
@@ -416,7 +417,7 @@ FloatingWindow {
                                 runner.sendBridge("setReduceMotion", [root.reduceMotion]);
                             }
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Gooey"
                             active: root.gooeyEnabled
                             subtle: !root.gooeyEnabled
@@ -427,7 +428,7 @@ FloatingWindow {
                                 runner.sendBridge("setGooey", [root.gooeyEnabled]);
                             }
                         }
-                        PillButton {
+                        UI.Button {
                             text: root.soundEnabled ? "Sound" : "Muted"
                             iconName: root.soundEnabled ? "media-vol-high" : "media-vol-mute"
                             active: root.soundEnabled
@@ -1068,7 +1069,7 @@ FloatingWindow {
                             font.pixelSize: 10
                         }
                         Item { Layout.fillWidth: true }
-                        PillButton {
+                        UI.Button {
                             text: root.logErrorsOnly ? "Errors Only" : "All Logs"
                             active: root.logErrorsOnly
                             subtle: !root.logErrorsOnly
@@ -1076,7 +1077,7 @@ FloatingWindow {
                             radius: 7
                             onClicked: root.logErrorsOnly = !root.logErrorsOnly
                         }
-                        PillButton {
+                        UI.Button {
                             text: "Clear"
                             subtle: true
                             fixedHeight: 24

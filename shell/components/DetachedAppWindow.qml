@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 FloatingWindow {
     id: root
@@ -257,7 +258,7 @@ FloatingWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
-                        PillButton {
+                        UI.Button {
                             text: root.shellState.barPosition === "bottom" ? "Attach ↓" : "Attach ↑"
                             radius: 8
                             fixedHeight: 26
@@ -269,10 +270,10 @@ FloatingWindow {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             iconName: "close"
                             iconSize: 12
-                            subtle: true
+                            variant: "subtle"
                             radius: 8
                             fixedWidth: 26
                             fixedHeight: 26

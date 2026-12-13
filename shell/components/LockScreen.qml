@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Scope {
     id: lockRoot
@@ -1236,14 +1237,14 @@ Scope {
 
                             Item { Layout.fillWidth: true }
 
-                            PillButton {
+                            UI.Button {
                                 visible: NotificationService.historyList.length > 0
                                 text: "Clear All"
                                 iconName: "trash"
                                 iconSize: 12
                                 fixedHeight: 28
                                 radius: 9
-                                danger: true
+                                variant: "danger"
                                 onClicked: {
                                     NotificationService.clearAll();
                                     surface.notifTrayOpen = false;
@@ -1557,12 +1558,12 @@ Scope {
                             Layout.fillWidth: true
                             spacing: 8
 
-                            PillButton {
+                            UI.Button {
                                 visible: NotificationService.historyList.length > 1
                                 fillWidth: true
                                 fixedHeight: 32
                                 radius: 10
-                                subtle: true
+                                variant: "subtle"
                                 iconName: "bell"
                                 iconSize: 13
                                 text: "View All (" + NotificationService.historyList.length + ")"
@@ -1573,7 +1574,7 @@ Scope {
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 fillWidth: true
                                 fixedHeight: 32
                                 radius: 10

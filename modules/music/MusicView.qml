@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import qs
 import qs.components
 import qs.components.common
+import qs.components.ui as UI
 
 FocusScope {
     id: root
@@ -192,7 +193,7 @@ FocusScope {
         urlModalBusy = false;
         urlInput.text = "";
         urlModalOpen = true;
-        Qt.callLater(() => { if (urlInput) urlInput.forceActiveFocus(); });
+        Qt.callLater(() => { if (urlInput) urlInput.forceFocus(); });
     }
 
     function closeUrlModal() {
@@ -225,7 +226,7 @@ FocusScope {
 
     function triggerUrlShake(msg) {
         urlModalError = msg || "Invalid music URL";
-        urlShakeAnim.restart();
+        urlModal.shake();
     }
 
     function submitUrlModal(playNow) {
@@ -1171,7 +1172,7 @@ FocusScope {
                         anchors.margins: 8
                         spacing: 7
 
-                        PillButton {
+                        UI.Button {
                             text: "Paste URL"
                             iconName: "link"
                             iconSize: 12
@@ -1241,7 +1242,7 @@ FocusScope {
                     anchors.rightMargin: 16
                     spacing: 8
 
-                    PillButton {
+                    UI.Button {
                         visible: root.mixcloud.activeSection === "creator" || root.mixcloud.activeSection === "settings"
                         iconName: "arrow-left"
                         iconSize: 13
@@ -1433,7 +1434,7 @@ FocusScope {
                     }
 
                     // View Toggle (Grid / List)
-                    PillButton {
+                    UI.Button {
                         visible: root.mixcloud.activeSection !== "settings"
                         iconName: root.isListView ? "grid" : "list"
                         iconSize: 14
@@ -1452,7 +1453,7 @@ FocusScope {
                         width: 30
                         height: 30
 
-                        PillButton {
+                        UI.Button {
                             id: refreshBtn
                             anchors.fill: parent
                             iconName: ""
@@ -1482,7 +1483,7 @@ FocusScope {
                     }
 
                     // Clear Queue
-                    PillButton {
+                    UI.Button {
                         visible: root.mixcloud.activeSection === "queue" && root.mixcloud.queue.length > 0
                         text: "Clear"
                         iconName: "trash"
@@ -1495,7 +1496,7 @@ FocusScope {
                     }
 
                     // Quit Music App (saves playback position, stops mpv, closes view)
-                    PillButton {
+                    UI.Button {
                         text: "Quit"
                         iconName: "power"
                         iconSize: 12
@@ -1582,7 +1583,7 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: root.hintCopied ? "Copied!" : "Copy"
                             iconName: root.hintCopied ? "check" : "copy"
                             iconSize: 12
@@ -1596,7 +1597,7 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Recheck"
                             iconName: "refresh"
                             iconSize: 12
@@ -1650,7 +1651,7 @@ FocusScope {
                             elide: Text.ElideRight
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Retry"
                             iconName: "refresh"
                             iconSize: 12
@@ -1666,7 +1667,7 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             iconName: "close"
                             iconSize: 11
                             fixedWidth: 26
@@ -1797,12 +1798,12 @@ FocusScope {
                             Layout.alignment: Qt.AlignHCenter
                             spacing: 8
 
-                            PillButton {
+                            UI.Button {
                                 visible: root.mixcloud.activeSection === "search"
                                     && (root.mixcloud.sourceMode === "mixcloud" || root.mixcloud.ytMode === "music")
                                 text: "Search YouTube Videos"
                                 iconName: "search"
-                                active: true
+                                variant: "primary"
                                 onClicked: {
                                     if (root.mixcloud.sourceMode === "mixcloud") root.mixcloud.sourceMode = "both";
                                     root.mixcloud.ytMode = "video";
@@ -1811,7 +1812,7 @@ FocusScope {
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 visible: root.mixcloud.activeSection !== "discover"
                                 text: "Browse Discover"
                                 iconName: "sparkles"
@@ -1820,7 +1821,7 @@ FocusScope {
                                 onClicked: root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false)
                             }
 
-                            PillButton {
+                            UI.Button {
                                 text: "Paste URL"
                                 iconName: "link"
                                 onClicked: root.openUrlModal()
@@ -1858,7 +1859,7 @@ FocusScope {
                         width: mixGrid.width
                         height: (root.isFeedSection && root.mixcloud.hasMoreFeed) ? 48 : 4
 
-                        PillButton {
+                        UI.Button {
                             anchors.centerIn: parent
                             visible: root.isFeedSection && root.mixcloud.hasMoreFeed
                             text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
@@ -2094,7 +2095,7 @@ FocusScope {
                         width: mixList.width
                         height: (root.isFeedSection && root.mixcloud.hasMoreFeed) ? 48 : 4
 
-                        PillButton {
+                        UI.Button {
                             anchors.centerIn: parent
                             visible: root.isFeedSection && root.mixcloud.hasMoreFeed
                             text: root.mixcloud.feedLoadingMore ? "Loading..." : "Load More"
@@ -2251,7 +2252,7 @@ FocusScope {
                                 font.pixelSize: 11
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: isFav ? "media-heart-filled" : "media-heart"
                                 iconSize: 13
                                 subtle: !isFav
@@ -2262,7 +2263,7 @@ FocusScope {
                                 onClicked: root.mixcloud.toggleFavorite(modelData)
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: root.mixcloud.activeSection === "queue" ? "minus" : "plus"
                                 iconSize: 13
                                 subtle: true
@@ -2594,7 +2595,7 @@ FocusScope {
                             Layout.alignment: Qt.AlignCenter
                             spacing: 6
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "media-shuffle"
                                 iconSize: 14
                                 subtle: !root.mixcloud.shuffle
@@ -2605,10 +2606,10 @@ FocusScope {
                                 onClicked: root.mixcloud.toggleShuffle()
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "media-prev"
                                 iconSize: 15
-                                subtle: true
+                                variant: "subtle"
                                 fixedWidth: 30
                                 fixedHeight: 30
                                 radius: 9
@@ -2620,12 +2621,12 @@ FocusScope {
                                 width: 36
                                 height: 36
 
-                                PillButton {
+                                UI.Button {
                                     id: playBtn
                                     anchors.fill: parent
                                     iconName: root.mixcloud.isBusy ? "" : (root.mixcloud.isPlaying ? "media-pause" : "media-play")
                                     iconSize: 16
-                                    active: true
+                                    variant: "primary"
                                     fixedWidth: 36
                                     fixedHeight: 36
                                     radius: 18
@@ -2649,10 +2650,10 @@ FocusScope {
                                 }
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: "media-next"
                                 iconSize: 15
-                                subtle: true
+                                variant: "subtle"
                                 fixedWidth: 30
                                 fixedHeight: 30
                                 radius: 9
@@ -2660,7 +2661,7 @@ FocusScope {
                                 onClicked: root.mixcloud.next()
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: root.mixcloud.repeatMode === "one" ? "media-repeat-one" : "media-repeat"
                                 iconSize: 14
                                 subtle: root.mixcloud.repeatMode === "off"
@@ -2677,7 +2678,7 @@ FocusScope {
                             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                             spacing: 6
 
-                            PillButton {
+                            UI.Button {
                                 readonly property bool curFav: root.mixcloud.currentTrack !== null && root.mixcloud.isFavorite(root.mixcloud.currentTrack.key)
                                 iconName: curFav ? "media-heart-filled" : "media-heart"
                                 iconSize: 14
@@ -2783,12 +2784,12 @@ FocusScope {
                                 color: Theme.borderSubtle
                             }
 
-                            PillButton {
+                            UI.Button {
                                 iconName: (root.mixcloud.muted || root.mixcloud.volume === 0)
                                     ? "media-vol-mute"
                                     : (root.mixcloud.volume < 50 ? "media-vol-low" : "media-vol-high")
                                 iconSize: 14
-                                subtle: true
+                                variant: "subtle"
                                 fixedWidth: 28
                                 fixedHeight: 28
                                 radius: 8
@@ -2874,186 +2875,59 @@ FocusScope {
     }
 
     // ============================================================
-    // Root-Hoisted Modal 1: Paste Mixcloud URL (z: 82, r: 14)
+    // Root-Hoisted Modal 1: Paste Mixcloud URL (UI.Modal, z: 82)
     // ============================================================
-    Rectangle {
-        id: urlOverlay
-        anchors.fill: parent
+    UI.Modal {
+        id: urlModal
         z: 82
-        color: Qt.rgba(0, 0, 0, 0.58)
-        opacity: root.urlModalOpen ? 1.0 : 0.0
-        visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        open: root.urlModalOpen
+        cardWidth: 440
+        title: "Open Music URL"
+        subtitle: "Paste a Mixcloud or YouTube Music link to stream or queue"
+        errorText: root.urlModalError
+        showFooter: false
+        onClosed: root.closeUrlModal()
 
-        MouseArea {
-            anchors.fill: parent
-            enabled: root.urlModalOpen
-            hoverEnabled: true
-            onClicked: root.closeUrlModal()
+        UI.InputField {
+            id: urlInput
+            clearable: false
+            surface: "pill"
+            fieldHeight: 38
+            radius: 10
+            iconName: "link"
+            fontFamily: Theme.fontMono
+            fontSize: 12
+            placeholder: "https://music.youtube.com/watch?v=... or mixcloud.com/..."
+            onTextChanged: if (root.urlModalError !== "") root.urlModalError = ""
+            onAccepted: root.submitUrlModal(true)
+            onEscapePressed: root.closeUrlModal()
         }
 
-        Rectangle {
-            id: urlDialog
-            anchors.centerIn: parent
-            width: Math.min(440, parent.width - 32)
-            implicitHeight: urlCol.implicitHeight + 36
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: root.urlModalOpen ? 1.0 : 0.94
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
 
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+            Item { Layout.fillWidth: true }
 
-            SequentialAnimation {
-                id: urlShakeAnim
-                NumberAnimation { target: urlDialog; property: "anchors.horizontalCenterOffset"; to: -8; duration: 45 }
-                NumberAnimation { target: urlDialog; property: "anchors.horizontalCenterOffset"; to: 8; duration: 45 }
-                NumberAnimation { target: urlDialog; property: "anchors.horizontalCenterOffset"; to: -6; duration: 45 }
-                NumberAnimation { target: urlDialog; property: "anchors.horizontalCenterOffset"; to: 0; duration: 45 }
+            UI.Button {
+                text: "Cancel"
+                variant: "subtle"
+                onClicked: root.closeUrlModal()
             }
 
-            MouseArea {
-                anchors.fill: parent
-                onClicked: (m) => m.accepted = true
+            UI.Button {
+                text: "Add to Queue"
+                iconName: "plus"
+                enabled: !root.urlModalBusy
+                onClicked: root.submitUrlModal(false)
             }
 
-            ColumnLayout {
-                id: urlCol
-                anchors.fill: parent
-                anchors.margins: 18
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        width: 32
-                        height: 32
-                        radius: 9
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: Theme.borderSubtle
-                        SvgIcon { anchors.centerIn: parent; sourceName: "link"; iconSize: 15; color: Theme.accent }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 1
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: "Open Music URL"
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: "Paste a Mixcloud or YouTube Music link to stream or queue"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    PillButton {
-                        iconName: "close"
-                        iconSize: 12
-                        subtle: true
-                        fixedWidth: 28
-                        fixedHeight: 28
-                        radius: 8
-                        onClicked: root.closeUrlModal()
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 38
-                    radius: 10
-                    clip: true
-                    color: Theme.pillBg
-                    border.width: 1
-                    border.color: root.urlModalError !== ""
-                        ? Theme.danger
-                        : (urlInput.activeFocus ? Theme.accent : Theme.borderSubtle)
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                    AnimatedTextInput {
-                        id: urlInput
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        verticalAlignment: TextInput.AlignVCenter
-                        textColor: Theme.text
-                        font.family: Theme.fontMono
-                        font.pixelSize: 12
-                        clip: true
-                        selectByMouse: true
-                        onTextChanged: if (root.urlModalError !== "") root.urlModalError = ""
-                        Keys.onReturnPressed: root.submitUrlModal(true)
-                        Keys.onEscapePressed: root.closeUrlModal()
-
-                        Text {
-                            anchors.fill: parent
-                            verticalAlignment: Text.AlignVCenter
-                            text: "https://music.youtube.com/watch?v=... or mixcloud.com/..."
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                            visible: urlInput.text === ""
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-
-                Text {
-                    visible: root.urlModalError !== ""
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: root.urlModalError
-                    color: Theme.dangerText
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Item { Layout.fillWidth: true }
-
-                    PillButton {
-                        text: "Cancel"
-                        subtle: true
-                        onClicked: root.closeUrlModal()
-                    }
-
-                    PillButton {
-                        text: "Add to Queue"
-                        iconName: "plus"
-                        enabled: !root.urlModalBusy
-                        onClicked: root.submitUrlModal(false)
-                    }
-
-                    PillButton {
-                        text: root.urlModalBusy ? "Resolving..." : "Play Now"
-                        iconName: "play"
-                        active: true
-                        enabled: !root.urlModalBusy
-                        onClicked: root.submitUrlModal(true)
-                    }
-                }
+            UI.Button {
+                text: root.urlModalBusy ? "Resolving..." : "Play Now"
+                iconName: "play"
+                variant: "primary"
+                enabled: !root.urlModalBusy
+                onClicked: root.submitUrlModal(true)
             }
         }
     }
@@ -3193,11 +3067,11 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             Layout.alignment: Qt.AlignTop
                             iconName: "close"
                             iconSize: 12
-                            subtle: true
+                            variant: "subtle"
                             fixedWidth: 28
                             fixedHeight: 28
                             radius: 8
@@ -3282,7 +3156,7 @@ FocusScope {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        PillButton {
+                        UI.Button {
                             text: root.detailLinkCopied ? "Copied!" : "Copy URL"
                             iconName: root.detailLinkCopied ? "check" : "link"
                             onClicked: {
@@ -3294,7 +3168,7 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Browser"
                             iconName: "external-link"
                             onClicked: if (root.detailTrack) Quickshell.execDetached(["xdg-open", root.detailTrack.url])
@@ -3302,7 +3176,7 @@ FocusScope {
 
                         Item { Layout.fillWidth: true }
 
-                        PillButton {
+                        UI.Button {
                             text: "Queue"
                             iconName: "plus"
                             onClicked: {
@@ -3310,10 +3184,10 @@ FocusScope {
                             }
                         }
 
-                        PillButton {
+                        UI.Button {
                             text: "Play"
                             iconName: "play"
-                            active: true
+                            variant: "primary"
                             onClicked: {
                                 const tr = root.detailTrack;
                                 root.closeDetailModal();

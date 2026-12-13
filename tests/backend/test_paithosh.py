@@ -156,6 +156,42 @@ class Test02CoreSubcommands(unittest.TestCase):
         r = run_rust("cursor-daemon", ["--help"])
         self.assertIn(r.returncode, (0, 2))
 
+    def test_module_config_roundtrip_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            env = os.environ.copy()
+            env["HOME"] = str(td_p)
+            env["XDG_CONFIG_HOME"] = str(td_p / "config")
+
+            # Missing config returns {}
+            get0 = run_rust("module-config", ["get", "vtest-demo"], env=env)
+            self.assertEqual(get0.returncode, 0, get0.stderr)
+            self.assertEqual(json.loads(get0.stdout), {})
+
+            # Set via stdin
+            payload = {"enabled": True, "threshold": 42, "tags": ["alpha", "beta"]}
+            set_res = run_rust(
+                "module-config",
+                ["set", "vtest-demo"],
+                env=env,
+                stdin_data=json.dumps(payload),
+            )
+            self.assertEqual(set_res.returncode, 0, set_res.stderr)
+
+            cfg_file = td_p / "config" / "paithosh" / "modules" / "vtest-demo.json"
+            self.assertTrue(cfg_file.is_file())
+
+            get1 = run_rust("module-config", ["get", "vtest-demo"], env=env)
+            self.assertEqual(get1.returncode, 0, get1.stderr)
+            self.assertEqual(json.loads(get1.stdout), payload)
+
+            # Reject path traversal and non-object JSON
+            bad_id = run_rust("module-config", ["get", "../secret"], env=env)
+            self.assertNotEqual(bad_id.returncode, 0)
+
+            bad_json = run_rust("module-config", ["set", "vtest-demo"], env=env, stdin_data="[1,2,3]")
+            self.assertNotEqual(bad_json.returncode, 0)
+
 
 class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
     @staticmethod

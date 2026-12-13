@@ -5,6 +5,7 @@ import Quickshell
 import ".."
 import "../services"
 import "common"
+import "ui" as UI
 
 Item {
     id: root
@@ -26,7 +27,7 @@ Item {
 
     Keys.onPressed: (event) => {
         if (!forceUpdateConfirmOpen && pendingHyprMode === "")
-            searchInput.handleTypeToSearch(event);
+            settingsSidebar.searchField.inputItem.handleTypeToSearch(event);
     }
 
     // Display (live applied state)
@@ -174,8 +175,8 @@ Item {
 
     function applyExternalSearch(query) {
         const q = (query || "").trim();
-        if (searchInput && searchInput.text !== q) {
-            searchInput.text = q;
+        if (settingsSidebar && settingsSidebar.searchField && settingsSidebar.searchField.text !== q) {
+            settingsSidebar.searchField.text = q;
         }
         root.searchQuery = q;
     }
@@ -688,588 +689,36 @@ Item {
         return false;
     }
 
-    // Inline reusable components matching settings.html CSS
-    component SectionLabel: Text {
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        font.family: Theme.fontSans
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        color: Theme.textMuted
-        elide: Text.ElideRight
-        opacity: (root.isSpotlightActive() && !root._currentPageMatchesQuery()) ? 0.55 : 1.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    // Unified Design System bindings (single source in shell/components/ui/)
+    component SectionLabel: UI.SectionLabel {
+        spotlightDimmed: root.isSpotlightActive() && !root._currentPageMatchesQuery()
     }
 
-    component SettingGroup: Rectangle {
-        default property alias rows: groupCol.data
-        property bool animateHeight: true
-        Layout.fillWidth: true
-        implicitHeight: groupCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { enabled: animateHeight; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    component SettingGroup: UI.SettingGroup {}
 
-        ColumnLayout {
-            id: groupCol
-            width: parent.width
-            spacing: 0
-        }
-    }
-
-    component PresetCard: Rectangle {
-        id: pCard
-        property string title: ""
-        property string subtitle: ""
-        property string badge: ""
-        property string iconName: ""
+    component PresetCard: UI.LargeButton {
         property string searchKeywords: ""
-        property bool active: false
-        readonly property bool spotActive: root.isSpotlightActive()
-        readonly property bool spotMatched: !spotActive || root.matchesSpotlight(title, subtitle, searchKeywords)
-        signal triggered()
-
-        Layout.fillWidth: true
-        implicitHeight: 74
-        radius: 11
-        clip: true
-        opacity: spotMatched ? 1.0 : 0.28
-        color: (spotActive && spotMatched)
-            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-            : (active ? Theme.cardHover : ((pCard.enabled && pMouse.containsMouse) ? Theme.cardHover : Theme.cardBg))
-        border.width: (active || (spotActive && spotMatched)) ? 2 : 1
-        border.color: (active || (spotActive && spotMatched)) ? Theme.accent : ((pCard.enabled && pMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: (pCard.enabled && pMouse.pressed) ? 0.98 : 1.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 11
-            spacing: 4
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                SvgIcon {
-                    visible: pCard.iconName !== ""
-                    sourceName: pCard.iconName
-                    iconSize: 15
-                    color: pCard.active ? Theme.accent : Theme.textSub
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: pCard.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-                Rectangle {
-                    visible: pCard.active || pCard.badge !== ""
-                    implicitWidth: badgeLbl.implicitWidth + 10
-                    height: 18
-                    radius: 9
-                    clip: true
-                    color: pCard.active ? Theme.accent : Theme.pillBg
-                    ThemeGradientFill {
-                        anchors.fill: parent
-                        enabled: pCard.active && Theme.accentGradientEnabled
-                        color1: Theme.accent
-                        colorMid: Theme.accentMid
-                        color2: Theme.accent2
-                        cornerRadius: 9
-                    }
-                    Text {
-                        id: badgeLbl
-                        anchors.centerIn: parent
-                        text: pCard.active ? "Active" : pCard.badge
-                        color: pCard.active ? Theme.accentFg : Theme.textMuted
-                        font.family: Theme.fontSans
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
-                    }
-                }
-            }
-            Text {
-                Layout.fillWidth: true
-                text: pCard.subtitle
-                color: Theme.textSub
-                font.family: Theme.fontSans
-                font.pixelSize: 11
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: pMouse
-            anchors.fill: parent
-            enabled: pCard.enabled
-            hoverEnabled: pCard.enabled
-            cursorShape: pCard.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: pCard.triggered()
-        }
+        spotlightActive: root.isSpotlightActive()
+        spotlightMatched: !spotlightActive || root.matchesSpotlight(title, subtitle, searchKeywords)
     }
 
-    component AdvancedSection: Rectangle {
-        id: advRoot
-        property bool expanded: false
-        property string title: "Advanced Settings"
-        property string subtitle: "Fine-tune raw parameters & custom overrides"
-        default property alias content: advCol.data
+    component AdvancedSection: UI.AdvancedSection {}
 
-        Layout.fillWidth: true
-        implicitHeight: advHeader.height + (expanded ? advBody.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: (advRoot.enabled && advMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
-        scale: (advRoot.enabled && advMouse.pressed) ? 0.99 : 1.0
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-        Rectangle {
-            id: advHeader
-            width: parent.width
-            height: 50
-            color: (advRoot.enabled && advMouse.containsMouse) ? Theme.cardHover : "transparent"
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 10
-                SvgIcon {
-                    sourceName: "settings"
-                    iconSize: 15
-                    color: (advRoot.enabled && advMouse.containsMouse) ? Theme.text : Theme.textMuted
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 1
-                    Text { text: advRoot.title; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold }
-                    Text { text: advRoot.subtitle; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
-                }
-                Rectangle {
-                    implicitWidth: advToggleLbl.implicitWidth + 16
-                    height: 24
-                    radius: 12
-                    color: (advRoot.enabled && advMouse.containsMouse) ? Theme.surfaceRaised : Theme.pillBg
-                    border.width: 1
-                    border.color: (advRoot.enabled && advMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
-                    Text {
-                        id: advToggleLbl
-                        anchors.centerIn: parent
-                        text: advRoot.expanded ? "Hide ▴" : "Show ▾"
-                        color: (advRoot.enabled && advMouse.containsMouse) ? Theme.text : Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
-                        font.weight: Font.Medium
-                        Behavior on color { ColorAnimation { duration: 140 } }
-                    }
-                }
-            }
-
-            MouseArea {
-                id: advMouse
-                anchors.fill: parent
-                enabled: advRoot.enabled
-                hoverEnabled: advRoot.enabled
-                cursorShape: advRoot.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: advRoot.expanded = !advRoot.expanded
-            }
-        }
-
-        Item {
-            id: advBody
-            y: advHeader.height
-            width: parent.width
-            implicitHeight: advCol.implicitHeight
-            visible: advRoot.expanded
-            Rectangle { width: parent.width; height: 1; color: Theme.borderSubtle }
-            ColumnLayout {
-                id: advCol
-                width: parent.width
-                spacing: 0
-            }
-        }
+    component SettingRow: UI.SettingRow {
+        spotlightActive: root.isSpotlightActive()
+        spotlightMatched: !spotlightActive || root.matchesSpotlight(title, subtitle, searchKeywords)
     }
 
-    component SettingRow: Item {
-        id: sRow
-        property string iconName: ""
-        property color iconColor: Theme.textSub
-        property string title: ""
-        property string subtitle: ""
-        property string searchKeywords: ""
-        property bool showDivider: true
-        property string unsupportedReason: ""
-        readonly property bool isUnsupported: unsupportedReason !== ""
-        readonly property bool spotActive: root.isSpotlightActive()
-        readonly property bool spotMatched: !spotActive || root.matchesSpotlight(title, subtitle, searchKeywords)
-        default property alias control: ctrlSlot.data
-
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, rowLayout.implicitHeight + 20)
-        clip: true
-        opacity: spotMatched ? (isUnsupported ? 0.52 : 1.0) : 0.28
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 2
-            radius: 10
-            color: (sRow.spotActive && sRow.spotMatched) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : "transparent"
-            border.width: (sRow.spotActive && sRow.spotMatched) ? 1 : 0
-            border.color: (sRow.spotActive && sRow.spotMatched) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : "transparent"
-            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        }
-
-        Rectangle {
-            visible: sRow.showDivider
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: rowLayout
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            anchors.topMargin: 10
-            anchors.bottomMargin: 10
-            spacing: 12
-
-            Rectangle {
-                visible: sRow.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                SvgIcon {
-                    anchors.centerIn: parent
-                    sourceName: sRow.iconName
-                    iconSize: 15
-                    color: sRow.iconColor
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: sRow.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: sRow.subtitle !== ""
-                    Layout.fillWidth: true
-                    text: sRow.subtitle
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
-
-            Rectangle {
-                visible: sRow.isUnsupported
-                height: 20
-                implicitWidth: unsupLbl.implicitWidth + 14
-                radius: 6
-                clip: true
-                color: Theme.surfaceRaised
-                border.width: 1
-                border.color: Theme.borderSubtle
-                Text {
-                    id: unsupLbl
-                    anchors.centerIn: parent
-                    text: sRow.unsupportedReason
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            RowLayout {
-                id: ctrlSlot
-                spacing: 8
-                enabled: !sRow.isUnsupported
-            }
-        }
+    component HubCard: UI.HubCard {
+        spotlightActive: root.isSpotlightActive()
+        spotlightMatched: !spotlightActive || root.matchesSpotlight(title, subtitle, searchKeywords)
     }
 
-    component HubCard: Rectangle {
-        id: hCard
-        property string iconName: ""
-        property string title: ""
-        property string subtitle: ""
-        property string pillText: ""
-        property string searchKeywords: ""
-        readonly property bool spotActive: root.isSpotlightActive()
-        readonly property bool spotMatched: !spotActive || root.matchesSpotlight(title, subtitle, searchKeywords)
-        signal triggered()
+    component CtrlSwitch: UI.Toggle {}
 
-        Layout.fillWidth: true
-        height: 62
-        radius: 12
-        clip: true
-        opacity: spotMatched ? 1.0 : 0.28
-        color: (spotActive && spotMatched)
-            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-            : (hMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-        border.width: (spotActive && spotMatched) ? 1.5 : 1
-        border.color: (spotActive && spotMatched)
-            ? Theme.accent
-            : (hMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: hMouse.pressed ? 0.988 : 1.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    component CtrlTickBox: UI.Checkbox {}
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 12
-
-            Rectangle {
-                width: 32; height: 32; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: hMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                Behavior on border.color { ColorAnimation { duration: 140 } }
-                SvgIcon {
-                    visible: hCard.iconName !== ""
-                    anchors.centerIn: parent
-                    sourceName: hCard.iconName
-                    iconSize: 16
-                    color: Theme.text
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-                Text { Layout.fillWidth: true; text: hCard.title; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                Text { Layout.fillWidth: true; text: hCard.subtitle; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; elide: Text.ElideRight }
-            }
-
-            Rectangle {
-                visible: hCard.pillText !== ""
-                height: 24
-                implicitWidth: pillLbl.implicitWidth + 18
-                radius: 12
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: hMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                Behavior on border.color { ColorAnimation { duration: 140 } }
-                Text { id: pillLbl; anchors.centerIn: parent; text: hCard.pillText; color: hMouse.containsMouse ? Theme.text : Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10; Behavior on color { ColorAnimation { duration: 140 } } }
-            }
-
-            SvgIcon {
-                sourceName: "chevron-right"
-                iconSize: 14
-                color: hMouse.containsMouse ? Theme.text : Theme.textMuted
-                transform: Translate {
-                    x: hMouse.containsMouse ? 2 : 0
-                    Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                }
-                Behavior on color { ColorAnimation { duration: 140 } }
-            }
-        }
-
-        MouseArea {
-            id: hMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: hCard.triggered()
-        }
-    }
-
-    component CtrlSwitch: Rectangle {
-        id: sw
-        property bool checked: false
-        signal toggled(bool nextVal)
-
-        width: 38
-        height: 22
-        radius: 11
-        clip: true
-        color: checked ? Theme.accent : ((sw.enabled && swMouse.containsMouse) ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14))
-        border.width: 1
-        border.color: checked ? Theme.accent : ((sw.enabled && swMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: (sw.enabled && swMouse.pressed) ? 0.94 : 1.0
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on border.color { ColorAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: sw.checked && Theme.accentGradientEnabled
-            color1: Theme.accent
-            colorMid: Theme.accentMid
-            color2: Theme.accent2
-            cornerRadius: 10
-        }
-
-        Rectangle {
-            width: 16; height: 16; radius: 8
-            y: 3
-            x: sw.checked ? 19 : 3
-            color: sw.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        }
-
-        MouseArea {
-            id: swMouse
-            anchors.fill: parent
-            enabled: sw.enabled
-            hoverEnabled: sw.enabled
-            cursorShape: sw.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: sw.toggled(!sw.checked)
-        }
-    }
-
-    component CtrlTickBox: Rectangle {
-        id: tb
-        property bool checked: false
-        signal toggled(bool nextVal)
-
-        width: 18
-        height: 18
-        radius: 5
-        color: checked ? Theme.accent : (tbMouse.containsMouse ? Theme.cardHover : "transparent")
-        border.width: 1
-        border.color: checked ? Theme.accent : (tbMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Theme.textMuted)
-        scale: tbMouse.pressed ? 0.92 : 1.0
-        Behavior on color { ColorAnimation { duration: 130 } }
-        Behavior on border.color { ColorAnimation { duration: 130 } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-        SvgIcon {
-            anchors.centerIn: parent
-            visible: tb.checked
-            sourceName: "check"
-            iconSize: 11
-            color: Theme.accentFg
-        }
-
-        MouseArea {
-            id: tbMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: tb.toggled(!tb.checked)
-        }
-    }
-
-    component CtrlSlider: RowLayout {
-        id: cSlider
-        property real from: 0
-        property real to: 100
-        property real value: 50
-        property string unit: "%"
-        property bool showValue: true
-        property int sliderWidth: 136
-        property bool fillSlider: false
-        property real stepSize: 0
-        signal moved(real newVal)
-
-        spacing: 10
-        Slider {
-            id: sl
-            Layout.preferredWidth: cSlider.fillSlider ? -1 : cSlider.sliderWidth
-            Layout.fillWidth: cSlider.fillSlider
-            implicitHeight: 22
-            padding: 0
-            from: cSlider.from
-            to: cSlider.to
-            value: cSlider.value
-            stepSize: cSlider.stepSize
-            onMoved: cSlider.moved(cSlider.stepSize > 0 && cSlider.stepSize < 1 ? value : Math.round(value))
-
-            HoverHandler {
-                cursorShape: cSlider.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
-
-            background: Rectangle {
-                x: sl.leftPadding
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                implicitWidth: cSlider.sliderWidth
-                implicitHeight: 6
-                width: sl.availableWidth
-                height: 6
-                radius: 3
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                clip: true
-
-                Rectangle {
-                    width: Math.max(0, Math.min(parent.width, sl.visualPosition * parent.width))
-                    height: parent.height
-                    radius: 3
-                    clip: true
-                    color: Theme.accent
-                    ThemeGradientFill {
-                        anchors.fill: parent
-                        enabled: Theme.accentGradientEnabled
-                        color1: Theme.accent
-                        colorMid: Theme.accentMid
-                        color2: Theme.accent2
-                        cornerRadius: 3
-                    }
-                }
-            }
-
-            handle: Rectangle {
-                x: sl.leftPadding + sl.visualPosition * (sl.availableWidth - width)
-                y: sl.topPadding + sl.availableHeight / 2 - height / 2
-                implicitWidth: 14
-                implicitHeight: 14
-                width: 14
-                height: 14
-                radius: 7
-                color: Theme.accent
-                border.width: 1
-                border.color: Qt.rgba(0, 0, 0, 0.45)
-                scale: sl.pressed ? 1.18 : (sl.hovered ? 1.08 : 1.0)
-                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
-            }
-        }
-        Text {
-            visible: cSlider.showValue
-            Layout.preferredWidth: 42
-            horizontalAlignment: Text.AlignRight
-            text: Math.round(cSlider.value) + cSlider.unit
-            color: Theme.textSub
-            font.family: Theme.fontMono
-            font.pixelSize: 11
-        }
-    }
+    component CtrlSlider: UI.Slider {}
 
     component HueSlider: Slider {
         id: hsl
@@ -1321,68 +770,9 @@ Item {
         }
     }
 
-    component CtrlSelect: Rectangle {
-        id: cSel
-        property var options: []
-        property string currentText: ""
-        signal selected(string val)
-
-        height: 30
-        implicitWidth: Math.max(126, selLbl.implicitWidth + 32)
-        radius: 8
-        clip: true
-        color: (cSel.enabled && selMouse.containsMouse) ? Theme.cardHover : Theme.surfaceRaised
-        border.width: 1
-        border.color: (cSel.enabled && selMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: (cSel.enabled && selMouse.pressed) ? 0.96 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 8
-            spacing: 6
-            Text {
-                id: selLbl
-                Layout.fillWidth: true
-                text: cSel.currentText
-                color: Theme.text
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-            SvgIcon { sourceName: "chevron-right"; iconSize: 12; color: Theme.textMuted; rotation: 90 }
-        }
-
-        MouseArea {
-            id: selMouse
-            anchors.fill: parent
-            enabled: cSel.enabled
-            hoverEnabled: cSel.enabled
-            cursorShape: cSel.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: {
-                const mw = Math.max(196, cSel.width);
-                const pt = cSel.mapToItem(root, cSel.width - mw, cSel.height + 4);
-                const opts = [];
-                for (let i = 0; i < cSel.options.length; ++i) {
-                    const optVal = cSel.options[i];
-                    opts.push({
-                        text: optVal,
-                        checked: optVal === cSel.currentText,
-                        action: () => cSel.selected(optVal)
-                    });
-                }
-                settingsSelectMenu.menuWidth = mw;
-                settingsSelectMenu.openAt(pt.x, pt.y, opts, {
-                    anchorHeight: cSel.height,
-                    gap: 4,
-                    maxHeight: 260,
-                    alignRight: true
-                });
-            }
-        }
+    component CtrlSelect: UI.Dropdown {
+        menuRef: settingsSelectMenu
+        menuHost: root
     }
 
     ContextMenu {
@@ -1695,53 +1085,55 @@ Item {
         }
     }
 
-    component CtrlBtn: PillButton {
+    component CtrlBtn: UI.Button {
         property bool ghost: false
-        subtle: false
-        bgOverride: danger
-            ? (ghost ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10) : "transparent")
-            : (ghost ? Theme.surfaceRaised : "transparent")
+        variant: danger ? "danger" : (ghost ? "secondary" : "primary")
         active: !ghost
-        fixedHeight: 30
-        radius: 8
-        iconSize: 13
     }
 
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // Left Sidebar
-        Rectangle {
-            Layout.preferredWidth: 248
-            Layout.fillHeight: true
-            color: Theme.pillBg
-            bottomLeftRadius: (root.shellState && root.shellState.detachedApp === "settings") ? 13 : ((root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition !== "bottom") ? 17 : 0)
-            topLeftRadius: (root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition === "bottom") ? 17 : 0
-
-            ThemeGradientFill {
-                anchors.fill: parent
-                enabled: Theme.shellGradientEnabled
-                color1: Theme.pillBg
-                colorMid: Theme.pillBgMid
-                color2: Theme.pillBg2
-                cornerRadius: 0
+        // Left Sidebar (Unified Design System)
+        UI.Sidebar {
+            id: settingsSidebar
+            currentKey: root.currentPage
+            searchable: true
+            searchPlaceholder: "Find a setting"
+            emptySearchText: "No matching settings"
+            navItems: root.navItems
+            openGroups: ({
+                system: root.systemOpen,
+                network: root.networkOpen,
+                personalization: root.personalizationOpen
+            })
+            bottomLeftCorner: (root.shellState && root.shellState.detachedApp === "settings")
+                ? 13
+                : ((root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition !== "bottom") ? 17 : 0)
+            topLeftCorner: (root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition === "bottom") ? 17 : 0
+            isItemVisibleFn: function(item, q) {
+                if (String(q || "").trim() !== "") return root.matchesSearch(item);
+                if (!item.sub) return true;
+                return root.isGroupOpen(item.group);
             }
-
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: 1
-                color: Theme.borderSubtle
+            isItemActiveFn: function(item, curKey) {
+                return curKey === item.key || (item.key === "appearance" && curKey === "cursor");
             }
+            onSearchQueryChanged: root.searchQuery = searchQuery
+            onSearchEscapePressed: {
+                if (searchQuery !== "") {
+                    clearSearch();
+                    root.searchQuery = "";
+                    if (root.shellState) root.shellState.settingsSpotlight = "";
+                } else {
+                    root.forceActiveFocus();
+                }
+            }
+            onGroupToggled: (groupKey) => root.toggleGroup(groupKey)
+            onItemClicked: (item) => root.openPage(item.key)
 
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-
-                // Profile Header
+            header: [
                 RowLayout {
                     id: profileHeader
                     readonly property string currentUser: {
@@ -1770,208 +1162,7 @@ Item {
                         Text { Layout.fillWidth: true; text: profileHeader.currentUser + "@" + TelemetryService.hostname; font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
                     }
                 }
-
-                // Search Box
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 32; radius: 8
-                    color: Theme.cardBg
-                    border.width: 1
-                    border.color: searchInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
-                    clip: true
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-                        SvgIcon {
-                            sourceName: "search"
-                            iconSize: 13
-                            color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                        }
-                        AnimatedTextInput {
-                            id: searchInput
-                            typeToSearch: true
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            font.family: Theme.fontSans; font.pixelSize: 12; textColor: Theme.text; clip: true
-                            onTextChanged: root.searchQuery = text
-                            Keys.onEscapePressed: (event) => {
-                                if (text !== "") {
-                                    text = "";
-                                    root.searchQuery = "";
-                                    if (root.shellState) root.shellState.settingsSpotlight = "";
-                                } else {
-                                    root.forceActiveFocus();
-                                }
-                                event.accepted = true;
-                            }
-                            Text {
-                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                text: "Find a setting"; font.family: Theme.fontSans; font.pixelSize: 12; color: Theme.textMuted
-                                opacity: (searchInput.text.length === 0 && searchInput.preeditText === "") ? 1.0 : 0.0
-                                visible: opacity > 0.01
-                                elide: Text.ElideRight
-                                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                            }
-                        }
-                        Item {
-                            opacity: searchInput.text.length > 0 ? 1.0 : 0.0
-                            visible: opacity > 0.01
-                            width: searchInput.text.length > 0 ? 18 : 0
-                            height: 18
-                            clip: true
-                            scale: clearSearchMouse.pressed ? 0.85 : 1.0
-                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                            SvgIcon {
-                                anchors.centerIn: parent
-                                sourceName: "close"
-                                iconSize: 11
-                                color: clearSearchMouse.containsMouse ? Theme.text : Theme.textMuted
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                            }
-                            MouseArea {
-                                id: clearSearchMouse
-                                anchors.fill: parent
-                                enabled: searchInput.text.length > 0
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    searchInput.text = "";
-                                    root.searchQuery = "";
-                                    if (root.shellState) root.shellState.settingsSpotlight = "";
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
-
-                // Tree Navigation List
-                ListView {
-                    id: navList
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 0
-                    model: root.navItems
-
-                    delegate: Item {
-                        id: navDelegate
-                        required property var modelData
-                        readonly property bool isVisible: {
-                            if (root.searchQuery.trim() !== "") return root.matchesSearch(modelData);
-                            if (!modelData.sub) return true;
-                            return root.isGroupOpen(modelData.group);
-                        }
-                        readonly property bool isActive: root.currentPage === modelData.key
-                            || (modelData.key === "appearance" && root.currentPage === "cursor")
-
-                        width: navList.width
-                        height: isVisible ? (modelData.sub ? 32 : 36) : 0
-                        visible: height > 0
-                        clip: true
-
-                        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.topMargin: 1
-                            anchors.bottomMargin: 1
-                            radius: 8
-                            clip: true
-                            color: navDelegate.isActive ? Theme.cardHover : (navMouse.containsMouse ? Theme.cardBg : "transparent")
-                            scale: navMouse.pressed ? 0.96 : 1.0
-                            Behavior on color { ColorAnimation { duration: 140 } }
-                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                            Rectangle {
-                                width: 3; height: modelData.sub ? 16 : 18; radius: 2
-                                anchors.left: parent.left
-                                anchors.leftMargin: modelData.sub ? 14 : 3
-                                anchors.verticalCenter: parent.verticalCenter
-                                clip: true
-                                color: Theme.accent
-                                opacity: navDelegate.isActive ? 1.0 : 0.0
-                                Behavior on opacity { NumberAnimation { duration: 160 } }
-                                Behavior on anchors.leftMargin { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                ThemeGradientFill {
-                                    anchors.fill: parent
-                                    enabled: Theme.accentGradientEnabled
-                                    color1: Theme.accent
-                                    colorMid: Theme.accentMid
-                                    color2: Theme.accent2
-                                    cornerRadius: 2
-                                }
-                            }
-
-                            Rectangle {
-                                visible: modelData.sub
-                                width: 1
-                                anchors.top: parent.top; anchors.bottom: parent.bottom
-                                anchors.left: parent.left; anchors.leftMargin: 15
-                                color: Theme.borderSubtle
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: modelData.sub ? 26 : 12
-                                anchors.rightMargin: 8
-                                spacing: 6
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: modelData.label
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: modelData.sub ? 12 : 13
-                                    font.weight: navDelegate.isActive ? Font.DemiBold : Font.Normal
-                                    color: navDelegate.isActive ? Theme.text : Theme.textSub
-                                    elide: Text.ElideRight
-                                }
-                                SvgIcon {
-                                    visible: modelData.hasChildren === true && root.searchQuery.trim() === ""
-                                    sourceName: "chevron-right"
-                                    iconSize: 13
-                                    color: Theme.textMuted
-                                    rotation: root.isGroupOpen(modelData.group) ? 90 : 0
-                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                }
-                            }
-
-                            MouseArea {
-                                id: navMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (modelData.hasChildren) root.toggleGroup(modelData.group);
-                                    root.openPage(modelData.key);
-                                }
-                            }
-                        }
-                    }
-
-                    Text {
-                        anchors.top: parent.top
-                        anchors.topMargin: 18
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "No matching settings"
-                        font.family: Theme.fontSans
-                        font.pixelSize: 12
-                        color: Theme.textMuted
-                        elide: Text.ElideRight
-                        opacity: (!root.hasAnySearchNavMatch && root.searchQuery.trim() !== "") ? 1.0 : 0.0
-                        visible: opacity > 0.01
-                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                    }
-                }
-            }
+            ]
         }
 
         // Right Content Area
@@ -2129,185 +1320,47 @@ Item {
                             GridLayout {
                                 Layout.fillWidth: true; columns: 2; columnSpacing: 10; rowSpacing: 10
 
-                                // Wi-Fi Quick Toggle
-                                Rectangle {
-                                    Layout.fillWidth: true; height: 60; radius: 12
-                                    color: NetworkService.wifiEnabled
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, wifiTileMouse.containsMouse ? 0.16 : 0.10)
-                                        : (wifiTileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                    border.width: 1
-                                    border.color: NetworkService.wifiEnabled
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.48)
-                                        : (wifiTileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-                                    scale: wifiTileMouse.pressed ? 0.98 : 1.0
-                                    clip: true
-                                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 12; spacing: 10
-                                        Rectangle {
-                                            width: 32; height: 32; radius: 8; clip: true
-                                            color: NetworkService.wifiEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
-                                            border.width: 1
-                                            border.color: NetworkService.wifiEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            SvgIcon { anchors.centerIn: parent; sourceName: "wifi"; iconSize: 16; color: NetworkService.wifiEnabled ? Theme.accent : Theme.textSub }
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Wi-Fi"; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: NetworkService.wifiEnabled ? (NetworkService.activeSsid !== "" ? NetworkService.activeSsid : "On • Disconnected") : "Disabled"; font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
-                                        }
-                                        CtrlSwitch {
-                                            checked: NetworkService.wifiEnabled
-                                            onToggled: (v) => NetworkService.setWifiEnabled(v)
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: wifiTileMouse
-                                        anchors.fill: parent
-                                        z: -1
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.openPage("wifi")
+                                UI.HubCard {
+                                    iconName: "wifi"
+                                    title: "Wi-Fi"
+                                    subtitle: NetworkService.wifiEnabled ? (NetworkService.activeSsid !== "" ? NetworkService.activeSsid : "On • Disconnected") : "Disabled"
+                                    activeHighlight: NetworkService.wifiEnabled
+                                    onClicked: root.openPage("wifi")
+                                    CtrlSwitch {
+                                        checked: NetworkService.wifiEnabled
+                                        onToggled: (v) => NetworkService.setWifiEnabled(v)
                                     }
                                 }
 
-                                // Do Not Disturb Quick Toggle
-                                Rectangle {
-                                    Layout.fillWidth: true; height: 60; radius: 12
-                                    color: NotificationService.dnd
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, dndTileMouse.containsMouse ? 0.16 : 0.10)
-                                        : (dndTileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                    border.width: 1
-                                    border.color: NotificationService.dnd
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.48)
-                                        : (dndTileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-                                    scale: dndTileMouse.pressed ? 0.98 : 1.0
-                                    clip: true
-                                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 12; spacing: 10
-                                        Rectangle {
-                                            width: 32; height: 32; radius: 8; clip: true
-                                            color: NotificationService.dnd ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
-                                            border.width: 1
-                                            border.color: NotificationService.dnd ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            SvgIcon { anchors.centerIn: parent; sourceName: NotificationService.dnd ? "bell-off" : "bell"; iconSize: 16; color: NotificationService.dnd ? Theme.accent : Theme.textSub }
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Do Not Disturb"; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: NotificationService.dnd ? "Popups silenced" : (NotificationService.unreadCount + " unread notifications"); font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
-                                        }
-                                        CtrlSwitch {
-                                            checked: NotificationService.dnd
-                                            onToggled: (v) => NotificationService.dnd = v
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: dndTileMouse
-                                        anchors.fill: parent
-                                        z: -1
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: NotificationService.dnd = !NotificationService.dnd
+                                UI.HubCard {
+                                    iconName: NotificationService.dnd ? "bell-off" : "bell"
+                                    title: "Do Not Disturb"
+                                    subtitle: NotificationService.dnd ? "Popups silenced" : (NotificationService.unreadCount + " unread notifications")
+                                    activeHighlight: NotificationService.dnd
+                                    onClicked: NotificationService.dnd = !NotificationService.dnd
+                                    CtrlSwitch {
+                                        checked: NotificationService.dnd
+                                        onToggled: (v) => NotificationService.dnd = v
                                     }
                                 }
 
-                                // Power Profile Quick Cycler
-                                Rectangle {
-                                    Layout.fillWidth: true; height: 60; radius: 12
-                                    color: pwrTileMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                                    border.width: 1
-                                    border.color: pwrTileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle
-                                    scale: pwrTileMouse.pressed ? 0.98 : 1.0
-                                    clip: true
-                                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 12; spacing: 10
-                                        Rectangle {
-                                            width: 32; height: 32; radius: 8; clip: true
-                                            color: Theme.surfaceRaised
-                                            border.width: 1; border.color: Theme.borderSubtle
-                                            SvgIcon { anchors.centerIn: parent; sourceName: "bolt"; iconSize: 16; color: Theme.textSub }
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Power Profile"; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: PowerService.powerProfile + " • Battery " + PowerService.batteryPct + "%"; font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight }
-                                        }
-                                        CtrlBtn { text: "Cycle"; ghost: true; enabled: PowerService.powerProfilesAvailable; onClicked: PowerService.cyclePowerProfile() }
-                                    }
-                                    MouseArea {
-                                        id: pwrTileMouse
-                                        anchors.fill: parent
-                                        z: -1
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: PowerService.cyclePowerProfile()
-                                    }
+                                UI.HubCard {
+                                    iconName: "bolt"
+                                    title: "Power Profile"
+                                    subtitle: PowerService.powerProfile + " • Battery " + PowerService.batteryPct + "%"
+                                    onClicked: PowerService.cyclePowerProfile()
+                                    CtrlBtn { text: "Cycle"; ghost: true; enabled: PowerService.powerProfilesAvailable; onClicked: PowerService.cyclePowerProfile() }
                                 }
 
-                                // System Updates Quick Card
-                                Rectangle {
-                                    Layout.fillWidth: true; height: 60; radius: 12
-                                    color: PackageService.updateCount > 0
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, updTileMouse.containsMouse ? 0.16 : 0.10)
-                                        : (updTileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                    border.width: 1
-                                    border.color: PackageService.updateCount > 0
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.48)
-                                        : (updTileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-                                    scale: updTileMouse.pressed ? 0.98 : 1.0
-                                    clip: true
-                                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 12; spacing: 10
-                                        Rectangle {
-                                            width: 32; height: 32; radius: 8; clip: true
-                                            color: PackageService.updateCount > 0 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
-                                            border.width: 1
-                                            border.color: PackageService.updateCount > 0 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                            SvgIcon { anchors.centerIn: parent; sourceName: "package-update"; iconSize: 16; color: PackageService.updateCount > 0 ? Theme.accent : Theme.textSub }
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "System Updates"; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
-                                            Text {
-                                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                                text: PackageService.checking
-                                                    ? "Checking repositories..."
-                                                    : (PackageService.updateCount > 0 ? PackageService.updateCount + " updates ready" : "All packages up to date")
-                                                font.family: Theme.fontSans; font.pixelSize: 11; color: Theme.textSub; elide: Text.ElideRight
-                                            }
-                                        }
-                                        CtrlBtn { text: "Open"; ghost: true; onClicked: root.openPage("updates") }
-                                    }
-                                    MouseArea {
-                                        id: updTileMouse
-                                        anchors.fill: parent
-                                        z: -1
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.openPage("updates")
-                                    }
+                                UI.HubCard {
+                                    iconName: "package-update"
+                                    title: "System Updates"
+                                    subtitle: PackageService.checking
+                                        ? "Checking repositories..."
+                                        : (PackageService.updateCount > 0 ? PackageService.updateCount + " updates ready" : "All packages up to date")
+                                    activeHighlight: PackageService.updateCount > 0
+                                    onClicked: root.openPage("updates")
+                                    CtrlBtn { text: "Open"; ghost: true; onClicked: root.openPage("updates") }
                                 }
                             }
 
@@ -2880,7 +1933,7 @@ Item {
                                 }
                                 SettingRow {
                                     iconName: "folder"; title: "Save Location (>20MB)"; subtitle: (root.shellState && root.shellState.recordSaveDir !== "") ? root.shellState.recordSaveDir : (ScreenRecordService.saveDir !== "" ? ScreenRecordService.saveDir : "~/Videos (default)")
-                                    PillButton {
+                                    UI.Button {
                                         text: "Browse..."
                                         onClicked: if (root.shellState) root.shellState.openScreenRecordDirPicker()
                                     }
@@ -5247,48 +4300,13 @@ Item {
                                     Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
                                     Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                                    ColumnLayout {
+                                    UI.ProgressBar {
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 5
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: PackageService.shellUpdateStage !== "" ? PackageService.shellUpdateStage : "Updating Paithosh..."
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 11
-                                                elide: Text.ElideRight
-                                            }
-                                            Text {
-                                                text: PackageService.shellUpdateProgress + "%"
-                                                color: Theme.accent
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 11
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            height: 5
-                                            radius: 3
-                                            color: Theme.cardBg
-                                            clip: true
-
-                                            Rectangle {
-                                                height: parent.height
-                                                width: parent.width * Math.max(0.04, Math.min(1.0, PackageService.shellUpdateProgress / 100.0))
-                                                radius: 3
-                                                color: Theme.accent
-                                                Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                                            }
-                                        }
+                                        label: PackageService.shellUpdateStage !== "" ? PackageService.shellUpdateStage : "Updating Paithosh..."
+                                        showPercent: true
+                                        value: PackageService.shellUpdateProgress
                                     }
                                 }
                                 ColumnLayout {
@@ -10368,59 +9386,38 @@ Item {
                                         { id: "dwindle", name: "Dwindle", desc: "Binary space partitioning that splits each new window cleanly." },
                                         { id: "master", name: "Master", desc: "Large primary workspace on the left with stacked auxiliaries." }
                                     ]
-                                    delegate: Rectangle {
+                                    delegate: UI.LargeButton {
                                         required property var modelData
                                         readonly property bool selected: CompositorService.layoutName === modelData.id
-                                        Layout.fillWidth: true; height: 98; radius: 12
-                                        clip: true
-                                        color: (selected || layoutMouse.containsMouse) ? Theme.cardHover : Theme.cardBg
-                                        border.width: selected ? 2 : 1
-                                        border.color: selected ? Theme.accent : (layoutMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-                                        scale: layoutMouse.pressed ? 0.98 : 1.0
-                                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        title: modelData.name
+                                        subtitle: modelData.desc
+                                        cardHeight: 98
+                                        wrapSubtitle: true
+                                        active: selected
+                                        onClicked: CompositorService.setLayout(modelData.id)
 
-                                        RowLayout {
-                                            anchors.fill: parent; anchors.margins: 12; spacing: 12
-                                            Rectangle {
-                                                width: 64; height: 44; radius: 6; color: Theme.surfaceRaised
-                                                border.width: 1; border.color: (selected || layoutMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140 } }
+                                        Rectangle {
+                                            width: 64; height: 44; radius: 6; color: Theme.surfaceRaised
+                                            border.width: 1; border.color: selected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
 
-                                                // Dwindle: recursive binary space partitioning (alternating vertical/horizontal splits)
-                                                Item {
-                                                    anchors.fill: parent
-                                                    visible: modelData.id === "dwindle"
-                                                    Rectangle { x: 4; y: 4; width: 26; height: 36; radius: 3; color: Theme.accent; opacity: (selected || layoutMouse.containsMouse) ? 0.95 : 0.78; Behavior on opacity { NumberAnimation { duration: 140 } } }
-                                                    Rectangle { x: 33; y: 4; width: 27; height: 17; radius: 3; color: Theme.textSub; opacity: 0.65 }
-                                                    Rectangle { x: 33; y: 24; width: 12; height: 16; radius: 2; color: Theme.textSub; opacity: 0.48 }
-                                                    Rectangle { x: 48; y: 24; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.34 }
-                                                    Rectangle { x: 48; y: 33; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.22 }
-                                                }
-
-                                                // Master: wider primary workspace on the left + uniformly stacked auxiliaries on the right
-                                                Item {
-                                                    anchors.fill: parent
-                                                    visible: modelData.id === "master"
-                                                    Rectangle { x: 4; y: 4; width: 32; height: 36; radius: 3; color: Theme.accent; opacity: (selected || layoutMouse.containsMouse) ? 0.95 : 0.78; Behavior on opacity { NumberAnimation { duration: 140 } } }
-                                                    Rectangle { x: 39; y: 4; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.65 }
-                                                    Rectangle { x: 39; y: 17; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.48 }
-                                                    Rectangle { x: 39; y: 30; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.32 }
-                                                }
+                                            Item {
+                                                anchors.fill: parent
+                                                visible: modelData.id === "dwindle"
+                                                Rectangle { x: 4; y: 4; width: 26; height: 36; radius: 3; color: Theme.accent; opacity: selected ? 0.95 : 0.78 }
+                                                Rectangle { x: 33; y: 4; width: 27; height: 17; radius: 3; color: Theme.textSub; opacity: 0.65 }
+                                                Rectangle { x: 33; y: 24; width: 12; height: 16; radius: 2; color: Theme.textSub; opacity: 0.48 }
+                                                Rectangle { x: 48; y: 24; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.34 }
+                                                Rectangle { x: 48; y: 33; width: 12; height: 7; radius: 2; color: Theme.textSub; opacity: 0.22 }
                                             }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true; spacing: 3
-                                                Text { text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                                Text { Layout.fillWidth: true; text: modelData.desc; color: Theme.textSub; font.pixelSize: 11; wrapMode: Text.WordWrap }
+
+                                            Item {
+                                                anchors.fill: parent
+                                                visible: modelData.id === "master"
+                                                Rectangle { x: 4; y: 4; width: 32; height: 36; radius: 3; color: Theme.accent; opacity: selected ? 0.95 : 0.78 }
+                                                Rectangle { x: 39; y: 4; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.65 }
+                                                Rectangle { x: 39; y: 17; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.48 }
+                                                Rectangle { x: 39; y: 30; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.32 }
                                             }
-                                        }
-                                        MouseArea {
-                                            id: layoutMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: { CompositorService.setLayout(modelData.id); }
                                         }
                                     }
                                 }
@@ -11436,9 +10433,8 @@ Item {
     }
 
     // Hoisted Storage & Shredder Confirmation Modal (z: 215)
-    Rectangle {
+    UI.Modal {
         id: storageConfirmOverlay
-        property bool open: false
         property var payload: ({})
         property bool permanentDelete: false
 
@@ -11446,7 +10442,6 @@ Item {
             payload = data || ({});
             permanentDelete = false;
             open = true;
-            confirmFocusScope.forceActiveFocus();
         }
         function close() {
             open = false;
@@ -11461,179 +10456,121 @@ Item {
             else if (p.kind === "shred-files") StorageService.shredFiles(p.paths || [], perm);
         }
 
-        anchors.fill: parent
         z: 215
-        color: Qt.rgba(0, 0, 0, 0.58)
-        visible: open || opacity > 0.01
-        opacity: open ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        cardWidth: 440
+        cancelText: "Cancel"
+        confirmText: payload.needsRoot
+            ? "Continue (Root)"
+            : (permanentDelete ? "Delete Permanently" : (payload.kind === "shred-files" ? "Move to Trash" : "Clean Cache"))
+        confirmDanger: !!payload.needsRoot || permanentDelete
+        onClosed: storageConfirmOverlay.close()
+        onConfirmed: storageConfirmOverlay.execute()
 
-        MouseArea {
-            anchors.fill: parent
-            enabled: storageConfirmOverlay.open
-            hoverEnabled: true
-            onClicked: storageConfirmOverlay.close()
-        }
-
-        FocusScope {
-            id: confirmFocusScope
-            anchors.fill: parent
-            focus: storageConfirmOverlay.open
-            Keys.onEscapePressed: (event) => {
-                if (storageConfirmOverlay.open) {
-                    storageConfirmOverlay.close();
-                    event.accepted = true;
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Rectangle {
+                width: 32; height: 32; radius: Theme.radiusControl
+                color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.14)
+                SvgIcon {
+                    anchors.centerIn: parent
+                    sourceName: (storageConfirmOverlay.payload.needsRoot || storageConfirmOverlay.permanentDelete) ? "trash" : "info"
+                    iconSize: 15
+                    color: (storageConfirmOverlay.payload.needsRoot || storageConfirmOverlay.permanentDelete) ? Theme.dangerText : Theme.warn
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
+                Text {
+                    Layout.fillWidth: true
+                    text: storageConfirmOverlay.payload.title || "Confirm Cleanup"
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Reclaimable: " + StorageService.formatBytes(storageConfirmOverlay.payload.bytes || 0)
+                        + (storageConfirmOverlay.payload.needsRoot ? " • Root authentication required" : "")
+                    color: Theme.textSub
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
                 }
             }
         }
 
+        Text {
+            Layout.fillWidth: true
+            text: storageConfirmOverlay.payload.desc || ""
+            color: Theme.textSub
+            font.family: Theme.fontSans
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+
         Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 440)
-            implicitHeight: confirmCol.implicitHeight + 36
-            radius: 14
+            Layout.fillWidth: true
+            visible: (storageConfirmOverlay.payload.preview || []).length > 0
+            implicitHeight: previewCol.implicitHeight + 16
+            radius: 9
             clip: true
-            color: Theme.surfaceBg
+            color: Theme.pillBg
             border.width: 1
             border.color: Theme.borderSubtle
-            scale: storageConfirmOverlay.open ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-            MouseArea { anchors.fill: parent }
 
             ColumnLayout {
-                id: confirmCol
+                id: previewCol
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Rectangle {
-                        width: 32; height: 32; radius: 8
-                        color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.14)
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: (storageConfirmOverlay.payload.needsRoot || storageConfirmOverlay.permanentDelete) ? "trash" : "info"
-                            iconSize: 15
-                            color: (storageConfirmOverlay.payload.needsRoot || storageConfirmOverlay.permanentDelete) ? Theme.dangerText : Theme.warn
-                        }
-                    }
-                    ColumnLayout {
+                anchors.margins: 8
+                spacing: 4
+                Repeater {
+                    model: storageConfirmOverlay.payload.preview || []
+                    delegate: Text {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-                        Text {
-                            Layout.fillWidth: true
-                            text: storageConfirmOverlay.payload.title || "Confirm Cleanup"
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Reclaimable: " + StorageService.formatBytes(storageConfirmOverlay.payload.bytes || 0)
-                                + (storageConfirmOverlay.payload.needsRoot ? " • Root authentication required" : "")
-                            color: Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
+                        text: modelData
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        elide: Text.ElideMiddle
                     }
                 }
+            }
+        }
 
-                Text {
-                    Layout.fillWidth: true
-                    text: storageConfirmOverlay.payload.desc || ""
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !!storageConfirmOverlay.payload.allowPermanentToggle
+            spacing: 8
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    visible: (storageConfirmOverlay.payload.preview || []).length > 0
-                    implicitHeight: previewCol.implicitHeight + 16
-                    radius: 9
-                    clip: true
-                    color: Theme.pillBg
-                    border.width: 1
-                    border.color: Theme.borderSubtle
-
-                    ColumnLayout {
-                        id: previewCol
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 4
-                        Repeater {
-                            model: storageConfirmOverlay.payload.preview || []
-                            delegate: Text {
-                                Layout.fillWidth: true
-                                text: modelData
-                                color: Theme.textMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                                elide: Text.ElideMiddle
-                            }
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: !!storageConfirmOverlay.payload.allowPermanentToggle
-                    spacing: 8
-
-                    CtrlTickBox {
-                        checked: storageConfirmOverlay.permanentDelete
-                        onToggled: (v) => storageConfirmOverlay.permanentDelete = v
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Permanently delete (skip Trash — cannot be undone)"
-                        color: storageConfirmOverlay.permanentDelete ? Theme.dangerText : Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: storageConfirmOverlay.permanentDelete = !storageConfirmOverlay.permanentDelete
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Cancel"
-                        ghost: true
-                        onClicked: storageConfirmOverlay.close()
-                    }
-                    CtrlBtn {
-                        text: storageConfirmOverlay.payload.needsRoot
-                            ? "Continue (Root)"
-                            : (storageConfirmOverlay.permanentDelete ? "Delete Permanently" : (storageConfirmOverlay.payload.kind === "shred-files" ? "Move to Trash" : "Clean Cache"))
-                        danger: !!storageConfirmOverlay.payload.needsRoot || storageConfirmOverlay.permanentDelete
-                        onClicked: storageConfirmOverlay.execute()
-                    }
+            CtrlTickBox {
+                checked: storageConfirmOverlay.permanentDelete
+                onToggled: (v) => storageConfirmOverlay.permanentDelete = v
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Permanently delete (skip Trash — cannot be undone)"
+                color: storageConfirmOverlay.permanentDelete ? Theme.dangerText : Theme.textSub
+                font.family: Theme.fontSans
+                font.pixelSize: 12
+                elide: Text.ElideRight
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: storageConfirmOverlay.permanentDelete = !storageConfirmOverlay.permanentDelete
                 }
             }
         }
     }
 
     // Shared Sudo Password Dialog (Btrfs / Storage / Package Elevation)
-    Rectangle {
+    UI.Modal {
         id: sudoAuthOverlay
-        readonly property bool activeOpen: BackupService.authPromptOpen || StorageService.authPromptOpen
         readonly property bool isBackupAuth: BackupService.authPromptOpen
-        readonly property string errText: isBackupAuth ? BackupService.authPromptError : StorageService.authPromptError
 
         function cancelActive() {
             if (isBackupAuth) BackupService.cancelAuthPrompt();
@@ -11646,26 +10583,23 @@ Item {
             else StorageService.submitAuthPassword(pwd);
         }
 
-        anchors.fill: parent
         z: 220
-        color: Qt.rgba(0, 0, 0, 0.56)
-        visible: activeOpen || opacity > 0.01
-        opacity: activeOpen ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: sudoAuthOverlay.activeOpen
-            hoverEnabled: true
-            onClicked: sudoAuthOverlay.cancelActive()
-        }
+        open: BackupService.authPromptOpen || StorageService.authPromptOpen
+        cardWidth: 396
+        title: isBackupAuth ? BackupService.authPromptTitle : StorageService.authPromptTitle
+        subtitle: isBackupAuth ? BackupService.authPromptDesc : StorageService.authPromptDesc
+        errorText: isBackupAuth ? BackupService.authPromptError : StorageService.authPromptError
+        cancelText: "Cancel"
+        confirmText: isBackupAuth ? BackupService.authPromptActionLabel : StorageService.authPromptActionLabel
+        onClosed: cancelActive()
+        onConfirmed: submitActive()
 
         Connections {
             target: BackupService
             function onAuthPromptOpenChanged() {
                 if (BackupService.authPromptOpen) {
                     sudoPasswordField.text = "";
-                    sudoPasswordField.forceActiveFocus();
+                    Qt.callLater(() => sudoPasswordField.forceFocus());
                 }
             }
         }
@@ -11675,373 +10609,246 @@ Item {
             function onAuthPromptOpenChanged() {
                 if (StorageService.authPromptOpen) {
                     sudoPasswordField.text = "";
-                    sudoPasswordField.forceActiveFocus();
+                    Qt.callLater(() => sudoPasswordField.forceFocus());
                 }
             }
         }
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 48, 396)
-            implicitHeight: sudoCol.implicitHeight + 36
-            radius: 14
-            clip: true
-            color: Theme.surfaceRaised
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: sudoAuthOverlay.activeOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        UI.InputField {
+            id: sudoPasswordField
+            surface: "pill"
+            password: true
+            clearable: false
+            fieldHeight: 36
+            fontSize: 13
+            placeholder: "Enter password"
+            onAccepted: sudoAuthOverlay.submitActive()
+            onEscapePressed: sudoAuthOverlay.cancelActive()
+        }
+    }
 
-            MouseArea { anchors.fill: parent }
+    // Backup Inspect / Verify / Rollback Confirmation Overlay
+    UI.Modal {
+        id: inspectOverlay
+        readonly property var d: BackupService.inspectData || ({})
+        readonly property bool isPak: BackupService.inspectKind === "pak"
+        readonly property bool isRollback: BackupService.inspectKind === "rollback"
 
+        z: 205
+        open: BackupService.inspectModalOpen
+        cardWidth: 520
+        dismissOnBackdrop: !BackupService.inspectBusy && !BackupService.busy
+        onClosed: if (!BackupService.inspectBusy && !BackupService.busy) BackupService.closeInspectModal()
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
             ColumnLayout {
-                id: sudoCol
-                anchors.fill: parent
-                anchors.margins: 18
-                spacing: 12
-
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
                 Text {
                     Layout.fillWidth: true
-                    text: sudoAuthOverlay.isBackupAuth
-                        ? BackupService.authPromptTitle
-                        : StorageService.authPromptTitle
+                    text: inspectOverlay.isPak
+                        ? (".pak Backup Inspector")
+                        : (inspectOverlay.isRollback ? "Confirm Btrfs System Rollback" : "Btrfs Snapshot Verification")
                     color: Theme.text
                     font.family: Theme.fontSans
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
-
                 Text {
                     Layout.fillWidth: true
-                    text: sudoAuthOverlay.isBackupAuth
-                        ? BackupService.authPromptDesc
-                        : StorageService.authPromptDesc
+                    text: inspectOverlay.isPak ? (inspectOverlay.d.name || "") : (inspectOverlay.d.id || "")
                     color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                    elide: Text.ElideMiddle
                 }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 36
-                    radius: 8
-                    clip: true
-                    color: Theme.pillBg
-                    border.width: 1
-                    border.color: sudoPasswordField.activeFocus ? Theme.accent : Theme.borderSubtle
-
-                    AnimatedTextInput {
-                        id: sudoPasswordField
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        echoMode: TextInput.Password
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 13
-                        Keys.onReturnPressed: sudoAuthOverlay.submitActive()
-                        Keys.onEnterPressed: sudoAuthOverlay.submitActive()
-                        Keys.onEscapePressed: sudoAuthOverlay.cancelActive()
-                    }
-                }
-
+            }
+            Rectangle {
+                visible: BackupService.inspectBusy
+                radius: 6
+                color: Theme.cardBg
+                implicitWidth: busyBadgeLbl.implicitWidth + 14
+                implicitHeight: 22
+                clip: true
                 Text {
-                    Layout.fillWidth: true
-                    visible: sudoAuthOverlay.errText !== ""
-                    text: sudoAuthOverlay.errText
-                    color: Theme.dangerText
+                    id: busyBadgeLbl
+                    anchors.centerIn: parent
+                    text: "Checking..."
+                    color: Theme.info
                     font.family: Theme.fontSans
                     font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Cancel"
-                        ghost: true
-                        onClicked: sudoAuthOverlay.cancelActive()
-                    }
-                    CtrlBtn {
-                        text: sudoAuthOverlay.isBackupAuth
-                            ? BackupService.authPromptActionLabel
-                            : StorageService.authPromptActionLabel
-                        onClicked: sudoAuthOverlay.submitActive()
-                    }
+                    font.weight: Font.DemiBold
                 }
             }
         }
-    }
 
-    // Backup Inspect / Verify / Rollback Confirmation Overlay
-    Rectangle {
-        id: inspectOverlay
-        readonly property var d: BackupService.inspectData || ({})
-        readonly property bool isPak: BackupService.inspectKind === "pak"
-        readonly property bool isRollback: BackupService.inspectKind === "rollback"
-
-        anchors.fill: parent
-        z: 205
-        color: Qt.rgba(0, 0, 0, 0.56)
-        visible: BackupService.inspectModalOpen || opacity > 0.01
-        opacity: BackupService.inspectModalOpen ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: BackupService.inspectModalOpen
-            hoverEnabled: true
-            onClicked: { if (!BackupService.inspectBusy && !BackupService.busy) BackupService.closeInspectModal(); }
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 44, 520)
-            implicitHeight: Math.min(parent.height - 44, inspectCol.implicitHeight + 36)
-            radius: 14
+        Flickable {
+            Layout.fillWidth: true
+            Layout.maximumHeight: 280
+            implicitHeight: Math.min(280, inspectBodyCol.implicitHeight)
+            contentWidth: width
+            contentHeight: inspectBodyCol.implicitHeight
             clip: true
-            color: Theme.surfaceRaised
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: BackupService.inspectModalOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            MouseArea { anchors.fill: parent }
+            boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
-                id: inspectCol
-                anchors.fill: parent
-                anchors.margins: 18
-                spacing: 10
+                id: inspectBodyCol
+                width: parent.width
+                spacing: 8
 
-                RowLayout {
+                ColumnLayout {
+                    visible: inspectOverlay.isPak
                     Layout.fillWidth: true
-                    spacing: 8
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-                        Text {
-                            Layout.fillWidth: true
-                            text: inspectOverlay.isPak
-                                ? (".pak Backup Inspector")
-                                : (inspectOverlay.isRollback ? "Confirm Btrfs System Rollback" : "Btrfs Snapshot Verification")
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: inspectOverlay.isPak ? (inspectOverlay.d.name || "") : (inspectOverlay.d.id || "")
-                            color: Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                            elide: Text.ElideMiddle
-                        }
-                    }
+                    spacing: 6
+
                     Rectangle {
-                        visible: BackupService.inspectBusy
-                        radius: 6
-                        color: Theme.cardBg
-                        implicitWidth: busyBadgeLbl.implicitWidth + 14
-                        implicitHeight: 22
+                        Layout.fillWidth: true
+                        implicitHeight: pakMetaCol.implicitHeight + 16
+                        radius: 10
                         clip: true
-                        Text {
-                            id: busyBadgeLbl
-                            anchors.centerIn: parent
-                            text: "Checking..."
-                            color: Theme.info
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        ColumnLayout {
+                            id: pakMetaCol
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Format: " + (inspectOverlay.d.isZip ? (inspectOverlay.d.extIsPak ? ".pak (Standard ZIP)" : "ZIP Archive") : "Not a ZIP file")
+                                    + " • Store: " + (inspectOverlay.d.inStore ? "In Store" : "External File")
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Entries: " + (inspectOverlay.d.entryCount || 0)
+                                    + " • Size: " + BackupService.formatBytes(Number(inspectOverlay.d.sizeBytes || 0))
+                                    + " (Uncompressed: " + BackupService.formatBytes(Number(inspectOverlay.d.uncompressedBytes || 0)) + ")"
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Folders: " + ((inspectOverlay.d.folders && inspectOverlay.d.folders.length > 0) ? inspectOverlay.d.folders.join(", ") : "None detected")
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "CRC-32: " + (inspectOverlay.d.crcOk === true ? "Verified OK ✓" : (inspectOverlay.d.crcOk === false ? ("FAILED (" + (inspectOverlay.d.badMember || "") + ")") : "Not run yet (click Verify)"))
+                                    + " • Zip-Slip Check: " + ((inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0) ? ("BLOCKED (" + inspectOverlay.d.unsafePaths.length + ")") : "Safe ✓")
+                                color: (inspectOverlay.d.crcOk === false || (inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)) ? Theme.dangerText : (inspectOverlay.d.crcOk === true ? Theme.ok : Theme.textSub)
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                visible: Boolean(inspectOverlay.d.sha256)
+                                Layout.fillWidth: true
+                                text: "SHA-256: " + (inspectOverlay.d.sha256 || "")
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                elide: Text.ElideMiddle
+                            }
+                            Text {
+                                visible: Number(inspectOverlay.d.skippedCount || 0) > 0
+                                Layout.fillWidth: true
+                                text: "Skipped special files (" + (inspectOverlay.d.skippedCount || 0) + "): " + ((inspectOverlay.d.skippedSample || []).slice(0, 4).join(", "))
+                                color: Theme.warn
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
                         }
                     }
                 }
 
-                Flickable {
+                ColumnLayout {
+                    visible: !inspectOverlay.isPak
                     Layout.fillWidth: true
-                    Layout.maximumHeight: 280
-                    implicitHeight: Math.min(280, inspectBodyCol.implicitHeight)
-                    contentWidth: width
-                    contentHeight: inspectBodyCol.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    spacing: 6
 
-                    ColumnLayout {
-                        id: inspectBodyCol
-                        width: parent.width
-                        spacing: 8
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: sysCheckCol.implicitHeight + 16
+                        radius: 10
+                        clip: true
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
 
-                        // PAK Inspector Details
                         ColumnLayout {
-                            visible: inspectOverlay.isPak
-                            Layout.fillWidth: true
-                            spacing: 6
+                            id: sysCheckCol
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 5
 
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: pakMetaCol.implicitHeight + 16
-                                radius: 10
-                                clip: true
-                                color: Theme.cardBg
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-
-                                ColumnLayout {
-                                    id: pakMetaCol
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 4
-
+                            Repeater {
+                                model: inspectOverlay.d.checks || []
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    SvgIcon {
+                                        sourceName: modelData.status === "ok" ? "check" : (modelData.status === "warn" ? "alert-triangle" : "close")
+                                        iconSize: 12
+                                        color: modelData.status === "ok" ? Theme.ok : (modelData.status === "warn" ? Theme.warn : Theme.dangerText)
+                                    }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "Format: " + (inspectOverlay.d.isZip ? (inspectOverlay.d.extIsPak ? ".pak (Standard ZIP)" : "ZIP Archive") : "Not a ZIP file")
-                                            + " • Store: " + (inspectOverlay.d.inStore ? "In Store" : "External File")
+                                        Layout.minimumWidth: 0
+                                        text: modelData.name + " — " + modelData.detail
                                         color: Theme.text
                                         font.family: Theme.fontSans
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
                                     }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Entries: " + (inspectOverlay.d.entryCount || 0)
-                                            + " • Size: " + BackupService.formatBytes(Number(inspectOverlay.d.sizeBytes || 0))
-                                            + " (Uncompressed: " + BackupService.formatBytes(Number(inspectOverlay.d.uncompressedBytes || 0)) + ")"
-                                        color: Theme.textSub
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 11
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Folders: " + ((inspectOverlay.d.folders && inspectOverlay.d.folders.length > 0) ? inspectOverlay.d.folders.join(", ") : "None detected")
-                                        color: Theme.textSub
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 11
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "CRC-32: " + (inspectOverlay.d.crcOk === true ? "Verified OK ✓" : (inspectOverlay.d.crcOk === false ? ("FAILED (" + (inspectOverlay.d.badMember || "") + ")") : "Not run yet (click Verify)"))
-                                            + " • Zip-Slip Check: " + ((inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0) ? ("BLOCKED (" + inspectOverlay.d.unsafePaths.length + ")") : "Safe ✓")
-                                        color: (inspectOverlay.d.crcOk === false || (inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)) ? Theme.dangerText : (inspectOverlay.d.crcOk === true ? Theme.ok : Theme.textSub)
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 11
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    Text {
-                                        visible: Boolean(inspectOverlay.d.sha256)
-                                        Layout.fillWidth: true
-                                        text: "SHA-256: " + (inspectOverlay.d.sha256 || "")
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 10
-                                        elide: Text.ElideMiddle
-                                    }
-                                    Text {
-                                        visible: Number(inspectOverlay.d.skippedCount || 0) > 0
-                                        Layout.fillWidth: true
-                                        text: "Skipped special files (" + (inspectOverlay.d.skippedCount || 0) + "): " + ((inspectOverlay.d.skippedSample || []).slice(0, 4).join(", "))
-                                        color: Theme.warn
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 11
-                                        wrapMode: Text.WordWrap
-                                    }
                                 }
+                            }
+
+                            Text {
+                                visible: Boolean(inspectOverlay.d.btrfsUuid)
+                                Layout.fillWidth: true
+                                text: "Btrfs UUID: " + (inspectOverlay.d.btrfsUuid || "") + " • Subvol ID: " + (inspectOverlay.d.subvolId || 0)
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                elide: Text.ElideMiddle
                             }
                         }
+                    }
 
-                        // System Snapshot Verification & Rollback Checklist
-                        ColumnLayout {
-                            visible: !inspectOverlay.isPak
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: sysCheckCol.implicitHeight + 16
-                                radius: 10
-                                clip: true
-                                color: Theme.cardBg
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-
-                                ColumnLayout {
-                                    id: sysCheckCol
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 5
-
-                                    Repeater {
-                                        model: inspectOverlay.d.checks || []
-                                        delegate: RowLayout {
-                                            required property var modelData
-                                            Layout.fillWidth: true
-                                            spacing: 6
-                                            SvgIcon {
-                                                sourceName: modelData.status === "ok" ? "check" : (modelData.status === "warn" ? "alert-triangle" : "close")
-                                                iconSize: 12
-                                                color: modelData.status === "ok" ? Theme.ok : (modelData.status === "warn" ? Theme.warn : Theme.dangerText)
-                                            }
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: modelData.name + " — " + modelData.detail
-                                                color: Theme.text
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 11
-                                                wrapMode: Text.WordWrap
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        visible: Boolean(inspectOverlay.d.btrfsUuid)
-                                        Layout.fillWidth: true
-                                        text: "Btrfs UUID: " + (inspectOverlay.d.btrfsUuid || "") + " • Subvol ID: " + (inspectOverlay.d.subvolId || 0)
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 10
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                visible: inspectOverlay.isRollback
-                                Layout.fillWidth: true
-                                implicitHeight: rbWarnLbl.implicitHeight + 14
-                                radius: 10
-                                clip: true
-                                color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
-                                border.width: 1
-                                border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40)
-
-                                Text {
-                                    id: rbWarnLbl
-                                    anchors.fill: parent
-                                    anchors.margins: 7
-                                    text: "Safe Rollback Plan: subvol=home stays 100% untouched. Your active root is preserved at @paithosh-snapshots/pre-rollback-... and /boot default kernel syncs via grubby. Reboot activates the rollback."
-                                    color: Theme.warn
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 11
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
+                    Rectangle {
+                        visible: inspectOverlay.isRollback
+                        Layout.fillWidth: true
+                        implicitHeight: rbWarnLbl.implicitHeight + 14
+                        radius: 10
+                        clip: true
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40)
 
                         Text {
-                            visible: BackupService.inspectError !== ""
-                            Layout.fillWidth: true
-                            text: BackupService.inspectError
-                            color: Theme.dangerText
+                            id: rbWarnLbl
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            text: "Safe Rollback Plan: subvol=home stays 100% untouched. Your active root is preserved at @paithosh-snapshots/pre-rollback-... and /boot default kernel syncs via grubby. Reboot activates the rollback."
+                            color: Theme.warn
                             font.family: Theme.fontSans
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
@@ -12049,226 +10856,106 @@ Item {
                     }
                 }
 
-                // Footer Actions
-                Flow {
+                Text {
+                    visible: BackupService.inspectError !== ""
                     Layout.fillWidth: true
-                    spacing: 8
-
-                    CtrlBtn {
-                        text: "Close"
-                        ghost: true
-                        enabled: !BackupService.inspectBusy && !BackupService.busy
-                        onClicked: BackupService.closeInspectModal()
-                    }
-                    CtrlBtn {
-                        visible: inspectOverlay.isPak
-                        text: "Verify CRC & SHA-256"
-                        ghost: true
-                        enabled: !BackupService.inspectBusy && !BackupService.busy && Boolean(inspectOverlay.d.path)
-                        onClicked: BackupService.verifyPak(inspectOverlay.d.path)
-                    }
-                    CtrlBtn {
-                        visible: inspectOverlay.isPak && !Boolean(inspectOverlay.d.inStore) && Boolean(inspectOverlay.d.isZip)
-                        text: BackupService.importingPak ? "Importing..." : "Import to Store"
-                        ghost: true
-                        enabled: !BackupService.inspectBusy && !BackupService.busy
-                        onClicked: BackupService.importPakToStore(inspectOverlay.d.path)
-                    }
-                    CtrlBtn {
-                        visible: inspectOverlay.isPak && Boolean(inspectOverlay.d.isZip) && !(inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)
-                        text: "Restore to ~/"
-                        ghost: true
-                        danger: true
-                        enabled: !BackupService.inspectBusy && !BackupService.busy
-                        onClicked: BackupService.restoreDataBackup(inspectOverlay.d.path, "direct", "")
-                    }
-                    CtrlBtn {
-                        visible: inspectOverlay.isPak && Boolean(inspectOverlay.d.isZip) && !(inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)
-                        text: BackupService.restoringData ? "Restoring..." : "Restore Safe Copy"
-                        enabled: !BackupService.inspectBusy && !BackupService.busy
-                        onClicked: BackupService.restoreDataBackup(inspectOverlay.d.path, "staged", "")
-                    }
-                    CtrlBtn {
-                        visible: inspectOverlay.isRollback && Boolean(inspectOverlay.d.canRollback)
-                        text: BackupService.rollingBack ? "Staging..." : "Confirm Stage Rollback"
-                        danger: true
-                        enabled: !BackupService.inspectBusy && !BackupService.busy
-                        onClicked: BackupService.confirmRollbackSystemBackup(inspectOverlay.d.id)
-                    }
+                    text: BackupService.inspectError
+                    color: Theme.dangerText
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
                 }
             }
         }
+
+        footer: [
+            Flow {
+                width: parent ? parent.width : 480
+                spacing: 8
+
+                CtrlBtn {
+                    text: "Close"
+                    ghost: true
+                    enabled: !BackupService.inspectBusy && !BackupService.busy
+                    onClicked: BackupService.closeInspectModal()
+                }
+                CtrlBtn {
+                    visible: inspectOverlay.isPak
+                    text: "Verify CRC & SHA-256"
+                    ghost: true
+                    enabled: !BackupService.inspectBusy && !BackupService.busy && Boolean(inspectOverlay.d.path)
+                    onClicked: BackupService.verifyPak(inspectOverlay.d.path)
+                }
+                CtrlBtn {
+                    visible: inspectOverlay.isPak && !Boolean(inspectOverlay.d.inStore) && Boolean(inspectOverlay.d.isZip)
+                    text: BackupService.importingPak ? "Importing..." : "Import to Store"
+                    ghost: true
+                    enabled: !BackupService.inspectBusy && !BackupService.busy
+                    onClicked: BackupService.importPakToStore(inspectOverlay.d.path)
+                }
+                CtrlBtn {
+                    visible: inspectOverlay.isPak && Boolean(inspectOverlay.d.isZip) && !(inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)
+                    text: "Restore to ~/"
+                    ghost: true
+                    danger: true
+                    enabled: !BackupService.inspectBusy && !BackupService.busy
+                    onClicked: BackupService.restoreDataBackup(inspectOverlay.d.path, "direct", "")
+                }
+                CtrlBtn {
+                    visible: inspectOverlay.isPak && Boolean(inspectOverlay.d.isZip) && !(inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)
+                    text: BackupService.restoringData ? "Restoring..." : "Restore Safe Copy"
+                    enabled: !BackupService.inspectBusy && !BackupService.busy
+                    onClicked: BackupService.restoreDataBackup(inspectOverlay.d.path, "staged", "")
+                }
+                CtrlBtn {
+                    visible: inspectOverlay.isRollback && Boolean(inspectOverlay.d.canRollback)
+                    text: BackupService.rollingBack ? "Staging..." : "Confirm Stage Rollback"
+                    danger: true
+                    enabled: !BackupService.inspectBusy && !BackupService.busy
+                    onClicked: BackupService.confirmRollbackSystemBackup(inspectOverlay.d.id)
+                }
+            }
+        ]
     }
 
     // Hyprland Default Config Sync Confirmation Dialog
-    Rectangle {
+    UI.Modal {
         id: hyprConfirm
         readonly property bool isUpdate: root.pendingHyprMode === "update"
-        property bool open: root.pendingHyprMode !== ""
 
-        anchors.fill: parent
         z: 200
-        color: Qt.rgba(0, 0, 0, 0.56)
-        visible: open || opacity > 0.01
-        opacity: open ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        focus: open
-        Keys.onEscapePressed: root.pendingHyprMode = ""
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: hyprConfirm.open
-            hoverEnabled: true
-            onClicked: root.pendingHyprMode = ""
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 44, 420)
-            implicitHeight: hyprConfirmCol.implicitHeight + 40
-            height: implicitHeight
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: hyprConfirm.open ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            MouseArea { anchors.fill: parent }
-
-            ColumnLayout {
-                id: hyprConfirmCol
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 10
-
-                Text {
-                    Layout.fillWidth: true
-                    text: hyprConfirm.isUpdate ? "Update Hyprland config?" : "Replace Hyprland config?"
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    elide: Text.ElideRight
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: hyprConfirm.isUpdate
-                        ? "Apply new defaults to ~/.config/hypr. Files you customized are preserved. A backup is created first."
-                        : "This overwrites ~/.config/hypr with Paithosh defaults, including your custom changes. A backup is created first."
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Cancel"
-                        ghost: true
-                        onClicked: root.pendingHyprMode = ""
-                    }
-                    CtrlBtn {
-                        text: hyprConfirm.isUpdate ? "Update" : "Replace"
-                        danger: !hyprConfirm.isUpdate
-                        onClicked: {
-                            const m = root.pendingHyprMode;
-                            root.pendingHyprMode = "";
-                            PackageService.syncHyprConfig(m);
-                        }
-                    }
-                }
-            }
+        open: root.pendingHyprMode !== ""
+        cardWidth: 420
+        title: isUpdate ? "Update Hyprland config?" : "Replace Hyprland config?"
+        subtitle: isUpdate
+            ? "Apply new defaults to ~/.config/hypr. Files you customized are preserved. A backup is created first."
+            : "This overwrites ~/.config/hypr with Paithosh defaults, including your custom changes. A backup is created first."
+        cancelText: "Cancel"
+        confirmText: isUpdate ? "Update" : "Replace"
+        confirmDanger: !isUpdate
+        onClosed: root.pendingHyprMode = ""
+        onConfirmed: {
+            const m = root.pendingHyprMode;
+            root.pendingHyprMode = "";
+            PackageService.syncHyprConfig(m);
         }
     }
 
     // Hoisted Force Update Confirmation Dialog (z: 200)
-    Rectangle {
+    UI.Modal {
         id: forceUpdateConfirm
-        property bool open: root.forceUpdateConfirmOpen
-
-        anchors.fill: parent
         z: 200
-        color: Qt.rgba(0, 0, 0, 0.56)
-        visible: open || opacity > 0.01
-        opacity: open ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        focus: open
-        Keys.onEscapePressed: root.forceUpdateConfirmOpen = false
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: forceUpdateConfirm.open
-            hoverEnabled: true
-            onClicked: root.forceUpdateConfirmOpen = false
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 44, 420)
-            implicitHeight: forceUpdateConfirmCol.implicitHeight + 40
-            height: implicitHeight
-            radius: 14
-            clip: true
-            color: Theme.surfaceBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-            scale: forceUpdateConfirm.open ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            MouseArea { anchors.fill: parent }
-
-            ColumnLayout {
-                id: forceUpdateConfirmCol
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 10
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: "Force update via installer?"
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    elide: Text.ElideRight
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: "This runs install.sh directly to reinstall Paithosh and bypass updater compatibility issues. All existing configuration data will be wiped."
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Cancel"
-                        ghost: true
-                        onClicked: root.forceUpdateConfirmOpen = false
-                    }
-                    CtrlBtn {
-                        text: "Force Update"
-                        danger: true
-                        onClicked: {
-                            root.forceUpdateConfirmOpen = false;
-                            PackageService.forceUpdateShell();
-                        }
-                    }
-                }
-            }
+        open: root.forceUpdateConfirmOpen
+        cardWidth: 420
+        title: "Force update via installer?"
+        subtitle: "This runs install.sh directly to reinstall Paithosh and bypass updater compatibility issues. All existing configuration data will be wiped."
+        cancelText: "Cancel"
+        confirmText: "Force Update"
+        confirmDanger: true
+        onClosed: root.forceUpdateConfirmOpen = false
+        onConfirmed: {
+            root.forceUpdateConfirmOpen = false;
+            PackageService.forceUpdateShell();
         }
     }
 
@@ -12290,110 +10977,70 @@ Item {
     }
 
     // Hoisted 15-second Tablet Apply Safety Confirmation Modal (z: 218)
-    Rectangle {
+    UI.Modal {
         id: tabletConfirmOverlay
-        readonly property bool isOpen: TabletService.awaitingConfirm
-        anchors.fill: parent
         z: 218
-        color: Qt.rgba(0, 0, 0, 0.58)
-        visible: isOpen || opacity > 0.01
-        opacity: isOpen ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        onIsOpenChanged: {
-            if (isOpen) tabletConfirmFocus.forceActiveFocus();
-            else root.forceActiveFocus();
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: tabletConfirmOverlay.isOpen
-            hoverEnabled: true
-        }
-
-        FocusScope {
-            id: tabletConfirmFocus
-            anchors.fill: parent
-            focus: tabletConfirmOverlay.isOpen
-            Keys.onEscapePressed: (ev) => {
-                if (tabletConfirmOverlay.isOpen) {
-                    TabletService.revertPendingApply();
-                    ev.accepted = true;
-                }
-            }
-            Keys.onReturnPressed: (ev) => {
-                if (tabletConfirmOverlay.isOpen) {
-                    TabletService.confirmApplied();
-                    ev.accepted = true;
-                }
+        open: TabletService.awaitingConfirm
+        cardWidth: 420
+        dismissOnBackdrop: false
+        onClosed: TabletService.revertPendingApply()
+        Keys.onReturnPressed: (ev) => {
+            if (open) {
+                TabletService.confirmApplied();
+                ev.accepted = true;
             }
         }
+        onOpenChanged: if (!open) root.forceActiveFocus()
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 420)
-            implicitHeight: tcCol.implicitHeight + 36
-            radius: 14; clip: true
-            color: Theme.surfaceBg
-            border.width: 1; border.color: Theme.borderSubtle
-            scale: tabletConfirmOverlay.isOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-            MouseArea { anchors.fill: parent }
-
+        RowLayout {
+            Layout.fillWidth: true; spacing: 10
+            Rectangle {
+                width: 32; height: 32; radius: Theme.radiusControl
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                SvgIcon { anchors.centerIn: parent; sourceName: "tablet"; iconSize: 15; color: Theme.accent }
+            }
             ColumnLayout {
-                id: tcCol
-                anchors.fill: parent; anchors.margins: 18; spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10
-                    Rectangle {
-                        width: 32; height: 32; radius: 8
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                        SvgIcon { anchors.centerIn: parent; sourceName: "tablet"; iconSize: 15; color: Theme.accent }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                        Text {
-                            Layout.fillWidth: true; text: "Keep these tablet changes?"
-                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Reverting automatically in " + TabletService.confirmCountdown + "s"
-                            color: Theme.warn; font.family: Theme.fontMono; font.pixelSize: 11; elide: Text.ElideRight
-                        }
-                    }
+                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                Text {
+                    Layout.fillWidth: true; text: "Keep these tablet changes?"
+                    color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
+                    elide: Text.ElideRight
                 }
-
                 Text {
                     Layout.fillWidth: true
-                    text: "Applied live: " + TabletService.confirmSummary + ". Test your pen now — if you cannot reach this button, changes revert safely."
-                    color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12; wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Revert Now"
-                        ghost: true; danger: true
-                        onClicked: TabletService.revertPendingApply()
-                    }
-                    CtrlBtn {
-                        text: "Keep Changes"
-                        onClicked: TabletService.confirmApplied()
-                    }
+                    text: "Reverting automatically in " + TabletService.confirmCountdown + "s"
+                    color: Theme.warn; font.family: Theme.fontMono; font.pixelSize: 11; elide: Text.ElideRight
                 }
             }
         }
+
+        Text {
+            Layout.fillWidth: true
+            text: "Applied live: " + TabletService.confirmSummary + ". Test your pen now — if you cannot reach this button, changes revert safely."
+            color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12; wrapMode: Text.WordWrap
+        }
+
+        footer: [
+            RowLayout {
+                width: parent ? parent.width : 384
+                spacing: Theme.controlSpacing
+                Item { Layout.fillWidth: true }
+                CtrlBtn {
+                    text: "Revert Now"
+                    ghost: true; danger: true
+                    onClicked: TabletService.revertPendingApply()
+                }
+                CtrlBtn {
+                    text: "Keep Changes"
+                    onClicked: TabletService.confirmApplied()
+                }
+            }
+        ]
     }
 
     // Hoisted Unsaved Tablet Draft Guard Modal (z: 218)
-    Rectangle {
+    UI.Modal {
         id: tabletUnsavedOverlay
-        property bool open: false
         property string pendingTarget: ""
         property string pendingKind: "" // "tab" | "page"
 
@@ -12401,7 +11048,6 @@ Item {
             pendingTarget = target;
             pendingKind = kind;
             open = true;
-            tabletUnsavedFocus.forceActiveFocus();
         }
         function close() {
             open = false;
@@ -12424,93 +11070,59 @@ Item {
             }
         }
 
-        anchors.fill: parent
         z: 218
-        color: Qt.rgba(0, 0, 0, 0.58)
-        visible: open || opacity > 0.01
-        opacity: open ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        cardWidth: 420
+        onClosed: tabletUnsavedOverlay.close()
 
-        MouseArea {
-            anchors.fill: parent; enabled: tabletUnsavedOverlay.open; hoverEnabled: true
-            onClicked: tabletUnsavedOverlay.close()
-        }
-
-        FocusScope {
-            id: tabletUnsavedFocus
-            anchors.fill: parent; focus: tabletUnsavedOverlay.open
-            Keys.onEscapePressed: (ev) => {
-                if (tabletUnsavedOverlay.open) {
-                    tabletUnsavedOverlay.close();
-                    ev.accepted = true;
-                }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 10
+            Rectangle {
+                width: 32; height: 32; radius: Theme.radiusControl
+                color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                SvgIcon { anchors.centerIn: parent; sourceName: "alert-triangle"; iconSize: 15; color: Theme.warn }
             }
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 420)
-            implicitHeight: tuCol.implicitHeight + 36
-            radius: 14; clip: true
-            color: Theme.surfaceBg
-            border.width: 1; border.color: Theme.borderSubtle
-            scale: tabletUnsavedOverlay.open ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-            MouseArea { anchors.fill: parent }
-
             ColumnLayout {
-                id: tuCol
-                anchors.fill: parent; anchors.margins: 18; spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10
-                    Rectangle {
-                        width: 32; height: 32; radius: 8
-                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
-                        SvgIcon { anchors.centerIn: parent; sourceName: "alert-triangle"; iconSize: 15; color: Theme.warn }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                        Text {
-                            Layout.fillWidth: true; text: "Unsaved tablet changes"
-                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true; text: "Apply or discard changes before leaving?"
-                            color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
+                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                Text {
+                    Layout.fillWidth: true; text: "Unsaved tablet changes"
+                    color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 15; font.weight: Font.DemiBold
+                    elide: Text.ElideRight
                 }
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    CtrlBtn {
-                        text: "Discard"
-                        ghost: true; danger: true
-                        onClicked: {
-                            TabletService.discardDraft();
-                            tabletUnsavedOverlay._completeNav();
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
-                    CtrlBtn {
-                        text: "Stay"
-                        ghost: true
-                        onClicked: tabletUnsavedOverlay.close()
-                    }
-                    CtrlBtn {
-                        text: "Apply & Test"
-                        onClicked: {
-                            TabletService.applyDraft((ok) => {
-                                if (ok) tabletUnsavedOverlay._completeNav();
-                            });
-                        }
-                    }
+                Text {
+                    Layout.fillWidth: true; text: "Apply or discard changes before leaving?"
+                    color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                    elide: Text.ElideRight
                 }
             }
         }
+
+        footer: [
+            RowLayout {
+                width: parent ? parent.width : 384
+                spacing: Theme.controlSpacing
+                CtrlBtn {
+                    text: "Discard"
+                    ghost: true; danger: true
+                    onClicked: {
+                        TabletService.discardDraft();
+                        tabletUnsavedOverlay._completeNav();
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                CtrlBtn {
+                    text: "Stay"
+                    ghost: true
+                    onClicked: tabletUnsavedOverlay.close()
+                }
+                CtrlBtn {
+                    text: "Apply & Test"
+                    onClicked: {
+                        TabletService.applyDraft((ok) => {
+                            if (ok) tabletUnsavedOverlay._completeNav();
+                        });
+                    }
+                }
+            }
+        ]
     }
 }

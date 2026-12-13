@@ -12,6 +12,7 @@
 .import "11_hypr_compositor.js" as S11
 .import "12_qa_matrix.js" as S12
 .import "13_wlroots_compositor.js" as S13
+.import "14_design_system_api.js" as S14
 
 var _RAW_SUITES = [
     S01.SUITE,
@@ -26,7 +27,8 @@ var _RAW_SUITES = [
     S10.SUITE,
     S11.SUITE,
     S12.SUITE,
-    S13.SUITE
+    S13.SUITE,
+    S14.SUITE
 ];
 
 var SUITES = [];
