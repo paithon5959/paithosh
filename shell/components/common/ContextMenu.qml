@@ -139,6 +139,7 @@ Item {
         enabled: root.isOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: root.close()
+        onWheel: (wheel) => { wheel.accepted = true; }
     }
 
     // Subtle Elevation Halo
@@ -215,6 +216,7 @@ Item {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: function(m) { m.accepted = true; }
+            onWheel: (wheel) => { wheel.accepted = true; }
         }
 
         Flickable {
