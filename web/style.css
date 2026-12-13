@@ -267,7 +267,7 @@ a {
 
 /* Main Page Container */
 .page {
-  width: min(100%, 880px);
+  width: min(100%, 1080px);
   margin: 0 auto;
   padding: 20px 20px 64px;
   display: flex;
@@ -277,17 +277,22 @@ a {
 
 @media (prefers-reduced-motion: no-preference) {
   .landing-fold > section,
-  .page > section {
+  .bento-grid > .bento-tile {
     animation: rise var(--spring-ms) var(--smooth) both;
   }
 
   .landing-fold > section:nth-child(2) { animation-delay: 60ms; }
-  .page > section:nth-child(2) { animation-delay: 110ms; }
-  .page > section:nth-child(3) { animation-delay: 150ms; }
+  .bento-grid > .bento-tile:nth-child(1) { animation-delay: 90ms; }
+  .bento-grid > .bento-tile:nth-child(2) { animation-delay: 130ms; }
+  .bento-grid > .bento-tile:nth-child(3) { animation-delay: 170ms; }
+  .bento-grid > .bento-tile:nth-child(4) { animation-delay: 210ms; }
+  .bento-grid > .bento-tile:nth-child(5) { animation-delay: 250ms; }
 }
 
 /* Above-the-fold Hero + Emblem */
 .landing-fold {
+  width: min(100%, 880px);
+  margin-inline: auto;
   min-height: calc(100svh - 86px);
   display: flex;
   flex-direction: column;
@@ -448,6 +453,62 @@ a {
   white-space: nowrap;
 }
 
+/* Bento Grid (Lower Sections) */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    "wms wms wms wms wms wms distros distros distros distros distros distros"
+    "apps apps apps apps apps apps apps apps commit commit commit commit"
+    "changelog changelog changelog changelog changelog changelog changelog changelog changelog changelog changelog changelog";
+  gap: 14px;
+  align-items: stretch;
+}
+
+.bento-wms { grid-area: wms; }
+.bento-distros { grid-area: distros; }
+.bento-apps { grid-area: apps; }
+.bento-commit { grid-area: commit; }
+.bento-changelog { grid-area: changelog; }
+
+.bento-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 22px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+  scroll-margin-top: 84px;
+  transition:
+    background-color var(--smooth-ms) var(--smooth),
+    border-color var(--hover-ms) var(--smooth);
+}
+
+.bento-tile:hover {
+  border-color: var(--border-hover);
+}
+
+.bento-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-sub);
+}
+
+.bento-tile .info-foot {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.bento-tile .hint {
+  margin-top: auto;
+}
+
 /* Sections */
 .section {
   display: flex;
@@ -460,7 +521,8 @@ a {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
 }
 
 .section-head h2 {
@@ -750,11 +812,11 @@ a {
   text-decoration-color: var(--text);
 }
 
-/* Supported Distros */
+/* Supported Distros & Window Managers */
 .distro-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 10px;
 }
 
 .distro-item {
@@ -762,9 +824,14 @@ a {
   flex-direction: column;
   gap: 6px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
+  transition: border-color var(--hover-ms) var(--smooth);
+}
+
+.distro-item:hover {
+  border-color: var(--border-hover);
 }
 
 .distro-item--unsupported {
@@ -811,7 +878,7 @@ a {
 
 /* Footer */
 .footer {
-  width: min(100%, 880px);
+  width: min(100%, 1080px);
   margin: 0 auto;
   padding: 20px 20px 36px;
   border-top: 1px solid var(--border-subtle);
@@ -845,6 +912,35 @@ a {
 
 .footer-link:active {
   transform: scale(0.94);
+}
+
+/* Tablet & Compact Bento */
+@media (max-width: 900px) {
+  .bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "wms distros"
+      "apps apps"
+      "commit commit"
+      "changelog changelog";
+  }
+}
+
+@media (max-width: 640px) {
+  .bento-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "wms"
+      "distros"
+      "apps"
+      "commit"
+      "changelog";
+  }
+
+  .bento-tile {
+    padding: 16px;
+    border-radius: 18px;
+  }
 }
 
 /* Compact screens */
@@ -914,7 +1010,7 @@ a {
 /* Modules / Apps Grid */
 .modules-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
 }
 
@@ -923,8 +1019,8 @@ a {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 18px;
-  background: var(--card-bg, rgba(255, 255, 255, 0.05));
+  border-radius: 14px;
+  background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   overflow: hidden;
   min-width: 0;
@@ -935,8 +1031,8 @@ a {
 }
 
 .module-card:hover {
-  background: var(--card-hover, rgba(255, 255, 255, 0.09));
-  border-color: rgba(255, 255, 255, 0.24);
+  background: var(--card-hover);
+  border-color: var(--border-hover);
 }
 
 .module-card:active {
