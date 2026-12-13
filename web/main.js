@@ -329,3 +329,187 @@ async function loadChangelog() {
 loadModules();
 loadLatestCommit();
 loadChangelog();
+
+// Settings window tab switcher (Page 2)
+let activeTab = 'home';
+
+function activateTab(tabName) {
+  if (!tabName || tabName === activeTab) return;
+  activeTab = tabName;
+  document.querySelectorAll('.nav-row[data-tab]').forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('.tab-panel[data-panel]').forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== tabName;
+  });
+}
+
+document.addEventListener('click', (event) => {
+  const tabTrigger = event.target.closest('[data-tab], [data-jump-tab], [data-nav-tab]');
+  if (tabTrigger) {
+    const targetTab = tabTrigger.dataset.tab || tabTrigger.dataset.jumpTab || tabTrigger.dataset.navTab;
+    activateTab(targetTab);
+  }
+
+  const anchor = event.target.closest('a[href^="#"]');
+  if (anchor) {
+    const id = anchor.getAttribute('href').slice(1);
+    const target = id ? document.getElementById(id) : null;
+    if (target) {
+      event.preventDefault();
+      glideToPage(target.offsetTop);
+    }
+  }
+});
+
+// Elegant 2-page quartic ease-out scroll glide (replaces harsh native scroll-snap)
+const pageHero = document.getElementById('top');
+const pageWorkspace = document.getElementById('workspace');
+const settingsPane = document.querySelector('.settings-pane');
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let glideRaf = 0;
+let isGliding = false;
+let currentPageIdx = 0;
+
+function glideToPage(targetY) {
+  if (reduceMotion.matches) {
+    window.scrollTo(0, targetY);
+    return;
+  }
+  cancelAnimationFrame(glideRaf);
+  const startY = window.scrollY;
+  const dist = targetY - startY;
+  if (Math.abs(dist) < 2) return;
+
+  isGliding = true;
+  const duration = 640;
+  const startTime = performance.now();
+
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 4);
+    window.scrollTo(0, startY + dist * eased);
+    if (t < 1) {
+      glideRaf = requestAnimationFrame(step);
+    } else {
+      isGliding = false;
+    }
+  };
+  glideRaf = requestAnimationFrame(step);
+}
+
+if (pageHero && pageWorkspace) {
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.target === pageWorkspace) {
+        pageWorkspace.classList.toggle('is-inview', entry.isIntersecting);
+        if (entry.intersectionRatio > 0.5) currentPageIdx = 1;
+      } else if (entry.target === pageHero && entry.intersectionRatio > 0.5) {
+        currentPageIdx = 0;
+      }
+    });
+  }, { threshold: [0.25, 0.5] });
+
+  observer.observe(pageHero);
+  observer.observe(pageWorkspace);
+
+  window.addEventListener('wheel', (event) => {
+    if (window.innerWidth <= 820 || reduceMotion.matches) return;
+    if (Math.abs(event.deltaY) < 8) return;
+
+    // Allow inner settings-pane scrolling when it has overflow
+    if (currentPageIdx === 1 && settingsPane && settingsPane.contains(event.target)) {
+      const atTop = settingsPane.scrollTop <= 0;
+      const atBottom = settingsPane.scrollTop + settingsPane.clientHeight >= settingsPane.scrollHeight - 1;
+      if ((event.deltaY > 0 && !atBottom) || (event.deltaY < 0 && !atTop)) return;
+    }
+
+    event.preventDefault();
+    if (isGliding) return;
+
+    if (event.deltaY > 0 && currentPageIdx === 0) {
+      currentPageIdx = 1;
+      glideToPage(pageWorkspace.offsetTop);
+    } else if (event.deltaY < 0 && currentPageIdx === 1) {
+      currentPageIdx = 0;
+      glideToPage(0);
+    }
+  }, { passive: false });
+}
+
+// Interactive Hero Logo (rubber-band drag + bounce, click pulse + shell SFX; prevents native image drag)
+const logoWrap = document.getElementById('hero-logo-wrap');
+const logoSfx = new Audio('./assets/sounds/icon-pop.wav');
+logoSfx.preload = 'auto';
+logoSfx.volume = 0.75;
+
+function playLogoSfx() {
+  const sfx = logoSfx.cloneNode();
+  sfx.volume = logoSfx.volume;
+  sfx.play().catch(() => {});
+}
+
+if (logoWrap) {
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+  let moved = false;
+
+  const setVars = (tx, ty, rx, ry, sc) => {
+    logoWrap.style.setProperty('--tx', `${tx.toFixed(1)}px`);
+    logoWrap.style.setProperty('--ty', `${ty.toFixed(1)}px`);
+    logoWrap.style.setProperty('--rx', `${rx.toFixed(1)}deg`);
+    logoWrap.style.setProperty('--ry', `${ry.toFixed(1)}deg`);
+    logoWrap.style.setProperty('--sc', String(sc));
+    logoWrap.style.setProperty('--glow-x', `${(tx * 0.6).toFixed(1)}px`);
+    logoWrap.style.setProperty('--glow-y', `${(ty * 0.6).toFixed(1)}px`);
+  };
+
+  const resetLogo = () => {
+    dragging = false;
+    logoWrap.classList.remove('is-interacting', 'is-dragging');
+    setVars(0, 0, 0, 0, 1);
+  };
+
+  logoWrap.addEventListener('dragstart', (e) => e.preventDefault());
+
+  logoWrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || reduceMotion.matches) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    logoWrap.setPointerCapture(e.pointerId);
+    logoWrap.classList.add('is-interacting', 'is-dragging');
+    setVars(0, 0, 0, 0, 0.96);
+  });
+
+  logoWrap.addEventListener('pointermove', (e) => {
+    if (!dragging || reduceMotion.matches) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.hypot(dx, dy) > 4) moved = true;
+    const pullX = Math.tanh(dx / 120) * 36;
+    const pullY = Math.tanh(dy / 120) * 36;
+    setVars(pullX, pullY, -pullY * 0.28, pullX * 0.28, 0.98);
+  });
+
+  logoWrap.addEventListener('pointerup', () => {
+    if (dragging && !moved) {
+      playLogoSfx();
+      logoWrap.classList.remove('is-pulsing');
+      void logoWrap.offsetWidth;
+      logoWrap.classList.add('is-pulsing');
+      activateTab('home');
+      if (pageWorkspace) glideToPage(pageWorkspace.offsetTop);
+    }
+    resetLogo();
+  });
+
+  logoWrap.addEventListener('pointercancel', resetLogo);
+  logoWrap.addEventListener('pointerleave', () => {
+    if (!dragging) resetLogo();
+  });
+}
