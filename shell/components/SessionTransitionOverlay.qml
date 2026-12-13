@@ -21,9 +21,9 @@ PanelWindow {
         right: true
     }
     color: "transparent"
-    // Keep Wayland surface mapped across soft reload so it never unmaps/flashes windows underneath;
-    // when idle, input mask is 0x0 (100% click-through) and child rectangles are visible: false.
-    visible: true
+    // Map overlay surface only while a transition/reload is active (and never while gaming),
+    // so idle and fullscreen gaming screens stay clear for Hyprland Direct Scanout.
+    visible: root.overlayActive && !root.shellState.blatantUiSuspended
 
     readonly property bool isActiveScreen: !shellState.activeScreen || shellState.activeScreen === modelData
     readonly property bool isReloadMode: shellState.sessionPhase === "idle" && shellState.reloadOverlayActive

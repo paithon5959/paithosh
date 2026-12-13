@@ -7,6 +7,8 @@ import Quickshell.Services.SystemTray
 Singleton {
     id: root
 
+    property bool suspended: false
+
     property int cpuPct: 0
     property int ramPct: 0
     property int gpuPct: 0
@@ -660,7 +662,7 @@ Singleton {
 
     Timer {
         interval: 3000
-        running: root.monitorActive
+        running: root.monitorActive && !root.suspended
         repeat: true
         onTriggered: {
             statsProc.running = true;
@@ -671,7 +673,7 @@ Singleton {
 
     Timer {
         interval: 10000
-        running: !root.monitorActive
+        running: !root.monitorActive && !root.suspended
         repeat: true
         onTriggered: tempProc.running = true
     }

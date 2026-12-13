@@ -51,6 +51,10 @@ hl.config({
         background_color         = colors.pill_bg,
     },
 
+    render = {
+        direct_scanout = 1,
+    },
+
     cursor = {
         enable_hyprcursor    = true,
         sync_gsettings_theme = true,

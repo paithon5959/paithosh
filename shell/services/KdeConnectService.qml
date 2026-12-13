@@ -7,6 +7,8 @@ import Quickshell.Io
 Singleton {
     id: root
 
+    property bool suspended: false
+
     // Service & activity state
     property bool cliChecked: false
     property bool cliAvailable: true
@@ -1006,7 +1008,7 @@ Singleton {
     Timer {
         id: pollTimer
         interval: Math.max(5, Math.min(60, root.pollIntervalSec)) * 1000
-        running: root.cliAvailable && !LockService.locked
+        running: root.cliAvailable && !LockService.locked && !root.suspended
         repeat: true
         onTriggered: {
             if (!root._listBusy && !root.scanning) root._refreshListAndBackends(false);

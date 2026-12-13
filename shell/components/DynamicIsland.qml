@@ -62,6 +62,7 @@ PanelWindow {
     readonly property bool suppressSuperDrag: !root.isHidden && root.pointerOverIsland && root.shellState.superHeld
     readonly property bool _attachDropTarget: shellState.detachedDragNearIsland && isActiveScreen
     readonly property bool isHidden: (root.isDodged && !_attachDropTarget) || shellState.blackspacePreviewOpen || ((shellState.manualHideBar || (shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) || (shellState.autoHideOnOverlap && CompositorService.isOverlappedFor(modelData, shellState.barPosition))) && !root.hovered && !topEdgeHover.hovered && !root.dropHovered && !_attachDropTarget && !hasActivity && !(shellState.superPeekBar && isActiveScreen))
+    readonly property bool _animActive: !root.isHidden && stageContainer.opacity > 0.002
 
     function syncIslandLayoutToState() {
         if (!isPopoverTargetScreen) return;
@@ -585,7 +586,7 @@ PanelWindow {
         Item {
             id: gooSource
             anchors.fill: parent
-            layer.enabled: Theme.effectiveGooey && !root.isAppExpandedOnScreen && root.isPrimaryScreen && !RemoteDesktopService.virtualActive
+            layer.enabled: Theme.effectiveGooey && !root.isAppExpandedOnScreen && root.isPrimaryScreen && !RemoteDesktopService.virtualActive && root._animActive
             layer.effect: ShaderEffect {
                 fragmentShader: Qt.resolvedUrl("../assets/shaders/gooey.frag.qsb")
                 property size texelSize: Qt.size(1.0 / Math.max(1, gooSource.width), 1.0 / Math.max(1, gooSource.height))
@@ -1338,7 +1339,7 @@ PanelWindow {
                                 to: 360
                                 duration: 760
                                 loops: Animation.Infinite
-                                running: slotKde.open && !root.dropHovered && slotKde.effectiveTone === "info" && !Theme.reduceMotion
+                                running: slotKde.open && !root.dropHovered && slotKde.effectiveTone === "info" && !Theme.reduceMotion && root._animActive
                                 onRunningChanged: if (!running) kdeSlotIcon.rotation = 0
                             }
                         }
@@ -1465,7 +1466,7 @@ PanelWindow {
                                 to: 360
                                 duration: 760
                                 loops: Animation.Infinite
-                                running: shellState.reloadSlotOpen && shellState.reloadSlotState === "loading" && !Theme.reduceMotion
+                                running: shellState.reloadSlotOpen && shellState.reloadSlotState === "loading" && !Theme.reduceMotion && root._animActive
                                 onRunningChanged: if (!running) reloadSlotIcon.rotation = 0
                             }
                         }
@@ -1626,7 +1627,7 @@ PanelWindow {
                                     }
 
                                     SequentialAnimation on _sweepX {
-                                        running: slotPkgUpdate.open && slotPkgUpdate.showProgress && pkgProgressFill.indeterminate && !Theme.reduceMotion
+                                        running: slotPkgUpdate.open && slotPkgUpdate.showProgress && pkgProgressFill.indeterminate && !Theme.reduceMotion && root._animActive
                                         loops: Animation.Infinite
                                         NumberAnimation {
                                             from: -pkgProgressFill.width
@@ -1682,7 +1683,7 @@ PanelWindow {
                                         opacity: 0.9
 
                                         ParallelAnimation {
-                                            running: ScreenRecordService.recording && !Theme.reduceMotion
+                                            running: ScreenRecordService.recording && !Theme.reduceMotion && root._animActive
                                             loops: Animation.Infinite
 
                                             SequentialAnimation {
@@ -2225,7 +2226,7 @@ PanelWindow {
                                     transform: Scale { id: sc; origin.y: bar.height / 2; yScale: 0.3 }
 
                                     SequentialAnimation {
-                                        running: MediaService.isPlaying && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen)
+                                        running: MediaService.isPlaying && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen) && root._animActive
                                         loops: Animation.Infinite
                                         onStopped: sc.yScale = 0.3
                                         NumberAnimation { target: sc; property: "yScale"; to: 1.0; duration: eq.durs[index]; easing.type: Easing.InOutSine }
@@ -2377,7 +2378,7 @@ PanelWindow {
                                 opacity: 0.85
 
                                 ParallelAnimation {
-                                    running: ClipboardService.macroPhase === "recording" && !Theme.reduceMotion
+                                    running: ClipboardService.macroPhase === "recording" && !Theme.reduceMotion && root._animActive
                                     loops: Animation.Infinite
 
                                     NumberAnimation {

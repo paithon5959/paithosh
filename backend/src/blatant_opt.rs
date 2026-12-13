@@ -102,6 +102,48 @@ fn hypr_query(sock1: &Path, query: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
+fn parse_hypr_bool_option(raw: &str) -> Option<bool> {
+    let val: Value = serde_json::from_str(raw).ok()?;
+    if let Some(b) = val.get("bool").and_then(Value::as_bool) {
+        return Some(b);
+    }
+    val.get("int").and_then(Value::as_i64).map(|i| i != 0)
+}
+
+fn build_hypr_perf_batch(blur: bool, shadow: bool) -> String {
+    format!(
+        "[[BATCH]]keyword decoration:blur:enabled {blur};keyword decoration:shadow:enabled {shadow}"
+    )
+}
+
+struct HyprPerfGuard {
+    saved: Option<(bool, bool)>,
+}
+
+impl HyprPerfGuard {
+    fn activate(&mut self, sock1: &Path) {
+        if self.saved.is_some() {
+            return;
+        }
+        let blur = hypr_query(sock1, b"j/getoption decoration:blur:enabled")
+            .as_deref()
+            .and_then(parse_hypr_bool_option)
+            .unwrap_or(true);
+        let shadow = hypr_query(sock1, b"j/getoption decoration:shadow:enabled")
+            .as_deref()
+            .and_then(parse_hypr_bool_option)
+            .unwrap_or(true);
+        self.saved = Some((blur, shadow));
+        let _ = hypr_query(sock1, build_hypr_perf_batch(false, false).as_bytes());
+    }
+
+    fn restore(&mut self, sock1: &Path) {
+        if let Some((blur, shadow)) = self.saved.take() {
+            let _ = hypr_query(sock1, build_hypr_perf_batch(blur, shadow).as_bytes());
+        }
+    }
+}
+
 fn is_ignored_wine_helper(name_lower: &str) -> bool {
     IGNORED_WINE_HELPERS.contains(&name_lower)
 }
@@ -466,6 +508,7 @@ fn cmd_watch(args: &[String]) -> i32 {
     };
 
     let mut suspend_mode = SuspendMode::None;
+    let mut hypr_perf = HyprPerfGuard { saved: None };
     let mut keep_services = read_settings_flags()
         .map(|(_, ks)| ks)
         .unwrap_or(keep_services_cli);
@@ -544,10 +587,12 @@ fn cmd_watch(args: &[String]) -> i32 {
                     if keep_services {
                         if set_ui_suspended(&shell_dir, true) {
                             suspend_mode = SuspendMode::UiOnly;
+                            hypr_perf.activate(&sock1);
                         }
                     } else {
                         suspend_shell(&shell_dir);
                         suspend_mode = SuspendMode::Killed;
+                        hypr_perf.activate(&sock1);
                     }
                 }
             }
@@ -560,9 +605,11 @@ fn cmd_watch(args: &[String]) -> i32 {
                     match suspend_mode {
                         SuspendMode::UiOnly => {
                             let _ = set_ui_suspended(&shell_dir, false);
+                            hypr_perf.restore(&sock1);
                         }
                         SuspendMode::Killed => {
                             restore_shell(&shell_dir);
+                            hypr_perf.restore(&sock1);
                         }
                         SuspendMode::None => {}
                     }
@@ -575,6 +622,7 @@ fn cmd_watch(args: &[String]) -> i32 {
     }
 
     if sock1.exists() {
+        hypr_perf.restore(&sock1);
         match suspend_mode {
             SuspendMode::UiOnly => {
                 let _ = set_ui_suspended(&shell_dir, false);
@@ -894,5 +942,26 @@ mod tests {
 
         let idle_term = r#"{"compositor":"mangowm","activeAppId":"kitty","anyFullscreen":false,"fullscreenApps":[]}"#;
         assert!(!parse_wlroots_trigger(idle_term));
+    }
+
+    #[test]
+    fn test_parse_hypr_bool_option() {
+        assert_eq!(parse_hypr_bool_option(r#"{"bool":true,"set":true}"#), Some(true));
+        assert_eq!(parse_hypr_bool_option(r#"{"bool":false,"set":true}"#), Some(false));
+        assert_eq!(parse_hypr_bool_option(r#"{"int":1,"set":true}"#), Some(true));
+        assert_eq!(parse_hypr_bool_option(r#"{"int":0,"set":false}"#), Some(false));
+        assert_eq!(parse_hypr_bool_option("not json"), None);
+    }
+
+    #[test]
+    fn test_build_hypr_perf_batch() {
+        assert_eq!(
+            build_hypr_perf_batch(false, false),
+            "[[BATCH]]keyword decoration:blur:enabled false;keyword decoration:shadow:enabled false"
+        );
+        assert_eq!(
+            build_hypr_perf_batch(true, true),
+            "[[BATCH]]keyword decoration:blur:enabled true;keyword decoration:shadow:enabled true"
+        );
     }
 }

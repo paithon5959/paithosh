@@ -1084,6 +1084,8 @@ ShellRoot {
             const v = Boolean(suspended);
             if (blatantUiSuspended === v) return;
             blatantUiSuspended = v;
+            TelemetryService.suspended = v;
+            KdeConnectService.suspended = v;
             if (v) {
                 closePopovers();
                 collapseIslandApp();
