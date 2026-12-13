@@ -1666,8 +1666,8 @@ ShellRoot {
         function ensureScreen(scr) {
             if (scr) {
                 activeScreen = scr;
-            } else if (!activeScreen) {
-                activeScreen = primaryScreen;
+            } else if (!activeScreen || Quickshell.screens.indexOf(activeScreen) === -1) {
+                activeScreen = CompositorService.focusedScreen() || primaryScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null);
             }
         }
 
@@ -1705,6 +1705,7 @@ ShellRoot {
 
         function togglePopover(kind, scr) {
             if (LockService.locked) return;
+            if (blatantUiSuspended) setBlatantUiSuspended(false);
             clearSuperPeek();
             ensureScreen(scr);
             if (islandApp === "picker" && detachedApp !== "picker") {
@@ -1837,6 +1838,7 @@ ShellRoot {
         }
 
         function showIslandApp(appKind, scr) {
+            if (blatantUiSuspended) setBlatantUiSuspended(false);
             clearSuperPeek();
             ensureScreen(scr);
             openPopover = "";
@@ -1858,6 +1860,7 @@ ShellRoot {
 
         function openIslandApp(appKind, scr) {
             if (LockService.locked) return;
+            if (blatantUiSuspended) setBlatantUiSuspended(false);
             clearSuperPeek();
             ensureScreen(scr);
             openPopover = "";
@@ -2259,10 +2262,11 @@ ShellRoot {
             }
         }
         function onGlobalShortcutTriggered(name) {
-            if (name === "search") stateObj.togglePopover("search", null);
-            else if (name === "launcher") stateObj.togglePopover("launcher", null);
-            else if (name === "dashboard") stateObj.togglePopover("dashboard", null);
-            else if (name === "overview") stateObj.togglePopover("overview", CompositorService.focusedScreen());
+            const scr = CompositorService.focusedScreen();
+            if (name === "search") stateObj.togglePopover("search", scr);
+            else if (name === "launcher") stateObj.togglePopover("launcher", scr);
+            else if (name === "dashboard") stateObj.togglePopover("dashboard", scr);
+            else if (name === "overview") stateObj.togglePopover("overview", scr);
         }
     }
 
@@ -2868,11 +2872,11 @@ ShellRoot {
         }
 
         function toggleLauncher(): void {
-            stateObj.togglePopover("launcher", null);
+            stateObj.togglePopover("launcher", CompositorService.focusedScreen());
         }
 
         function toggleClipboard(): void {
-            stateObj.togglePopover("clipboard", null);
+            stateObj.togglePopover("clipboard", CompositorService.focusedScreen());
         }
 
         function superPressed(): void {
@@ -2885,11 +2889,11 @@ ShellRoot {
 
         function toggleDashboard(tab: string): void {
             if (tab !== "") stateObj.dashboardTab = tab;
-            stateObj.togglePopover("dashboard", null);
+            stateObj.togglePopover("dashboard", CompositorService.focusedScreen());
         }
 
         function toggleSearch(): void {
-            stateObj.togglePopover("search", null);
+            stateObj.togglePopover("search", CompositorService.focusedScreen());
         }
 
         function toggleOverview(): void {

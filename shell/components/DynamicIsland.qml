@@ -73,7 +73,13 @@ PanelWindow {
 
     onIsPopoverTargetScreenChanged: syncIslandLayoutToState()
     onIsHiddenChanged: syncIslandLayoutToState()
-    Component.onCompleted: syncIslandLayoutToState()
+    Component.onCompleted: {
+        syncIslandLayoutToState();
+        if (isSearchOnThisScreen) {
+            searchInput.text = shellState.searchQuery;
+            searchFocusTimer.restart();
+        }
+    }
 
     onSuppressSuperDragChanged: {
         if (suppressSuperDrag) {
