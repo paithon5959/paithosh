@@ -2626,6 +2626,49 @@ Item {
                                         }
                                     }
                                 }
+                                // Remote Access (Tailscale) address row when both Remote Desktop and Tailscale are active
+                                Item {
+                                    Layout.fillWidth: true
+                                    readonly property bool showTsAddr: RemoteDesktopService.running && VpnProxyService.tsConnected && VpnProxyService.tsSelfIp !== ""
+                                    Layout.preferredHeight: showTsAddr ? 54 : 0
+                                    opacity: showTsAddr ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+
+                                    Rectangle {
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        anchors.leftMargin: 16; anchors.rightMargin: 16; height: 1
+                                        color: Theme.borderSubtle
+                                    }
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 12
+                                        Rectangle {
+                                            width: 30; height: 30; radius: 8; color: Theme.surfaceRaised
+                                            SvgIcon { anchors.centerIn: parent; sourceName: "shield"; iconSize: 15; color: Theme.textSub }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                            Text {
+                                                text: "Remote Access (Tailscale)"
+                                                color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
+                                                elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            }
+                                            Text {
+                                                text: VpnProxyService.tsSelfIp + ":" + RemoteDesktopService.port
+                                                color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 11
+                                                elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            }
+                                        }
+                                        UI.Button {
+                                            text: "Copy"
+                                            iconName: "copy"
+                                            variant: "subtle"
+                                            onClicked: Quickshell.execDetached(["wl-copy", VpnProxyService.tsSelfIp])
+                                        }
+                                    }
+                                }
                             }
 
                             // 8a. Streaming Quality Presets
@@ -5458,7 +5501,15 @@ Item {
                             spacing: 10
                             SectionLabel { text: "Network options" }
                             HubCard { iconName: "wifi"; title: "Wi-Fi"; subtitle: "Wireless networks, SSID & signal"; pillText: NetworkService.wifiEnabled ? NetworkService.activeSsid : "Off"; onTriggered: { root.openPage("wifi"); NetworkService.refreshNetworks(true); } }
-                            HubCard { iconName: "shield"; title: "VPN & Proxy"; subtitle: "WireGuard tunnels & HTTP proxy"; pillText: VpnProxyService.vpnActive ? ("WireGuard • " + VpnProxyService.activeTunnel) : "WireGuard • Standby"; onTriggered: root.openPage("vpn") }
+                            HubCard {
+                                iconName: "shield"
+                                title: "VPN & Proxy"
+                                subtitle: "WireGuard, Tailscale & HTTP proxy"
+                                pillText: VpnProxyService.tsConnected
+                                    ? ("Tailscale • " + (VpnProxyService.tsShieldsUp ? "Locked" : "Connected"))
+                                    : (VpnProxyService.vpnActive ? ("WireGuard • " + VpnProxyService.activeTunnel) : "Standby")
+                                onTriggered: root.openPage("vpn")
+                            }
                             HubCard {
                                 iconName: "message-square"
                                 title: "Discord RPC"
@@ -5683,6 +5734,23 @@ Item {
                             id: vpnPage
                             spacing: 12
                             property bool showNewConfig: false
+                            property string copiedTag: ""
+
+                            Component.onCompleted: VpnProxyService.tsPageOpen = true
+                            Component.onDestruction: VpnProxyService.tsPageOpen = false
+
+                            Timer {
+                                id: tsCopyResetTimer
+                                interval: 1600
+                                onTriggered: vpnPage.copiedTag = ""
+                            }
+
+                            function copyTsValue(tag, val) {
+                                if (!val) return;
+                                Quickshell.execDetached(["wl-copy", val]);
+                                copiedTag = tag;
+                                tsCopyResetTimer.restart();
+                            }
 
                             SectionLabel { text: "WIREGUARD (WG-QUICK)" }
 
@@ -5818,6 +5886,302 @@ Item {
                                                 opacity: (VpnProxyService.busy && VpnProxyService.busyTunnel === modelData.name) ? 0.5 : 1.0
                                                 onToggled: () => VpnProxyService.toggleTunnel(modelData.name)
                                             }
+                                        }
+                                    }
+                                }
+                            }
+
+                            UI.SectionLabel { text: "TAILSCALE (REMOTE ACCESS)" }
+
+                            UI.SettingGroup {
+                                UI.SettingRow {
+                                    showDivider: false
+                                    iconName: VpnProxyService.tsConnected ? (VpnProxyService.tsShieldsUp ? "lock" : "shield") : "globe"
+                                    iconColor: VpnProxyService.tsConnected ? (VpnProxyService.tsShieldsUp ? Theme.warn : Theme.ok) : Theme.textSub
+                                    title: !VpnProxyService.tsInstalled
+                                        ? "Remote Access VPN Unavailable"
+                                        : ((!VpnProxyService.tsDaemonRunning || !VpnProxyService.tsOperatorReady)
+                                            ? "Step 1: Enable Remote Access Service"
+                                            : (!VpnProxyService.tsLoggedIn
+                                                ? "Step 2: Sign in to Tailscale"
+                                                : (VpnProxyService.tsConnected
+                                                    ? (VpnProxyService.tsShieldsUp ? "Connected (Incoming Blocked)" : "Remote Access Connected")
+                                                    : "Signed In • Disconnected")))
+                                    subtitle: !VpnProxyService.tsInstalled
+                                        ? "Required VPN package is not installed on this system"
+                                        : ((!VpnProxyService.tsDaemonRunning || !VpnProxyService.tsOperatorReady)
+                                            ? "One-time setup to start the VPN service for your account"
+                                            : (!VpnProxyService.tsLoggedIn
+                                                ? (VpnProxyService.tsWaitingLogin
+                                                    ? "Waiting for browser sign-in to complete..."
+                                                    : "Sign in with Google, GitHub, or Passkey to link this PC")
+                                                : ((VpnProxyService.tsAccountName !== "" ? VpnProxyService.tsAccountName : "Tailnet")
+                                                    + (VpnProxyService.tsSelfIp !== "" ? (" • " + VpnProxyService.tsSelfIp) : ""))))
+
+                                    RowLayout {
+                                        spacing: 8
+                                        UI.Button {
+                                            visible: VpnProxyService.tsInstalled && (!VpnProxyService.tsDaemonRunning || !VpnProxyService.tsOperatorReady)
+                                            text: VpnProxyService.tsBusy ? "Enabling..." : "Enable Service"
+                                            variant: "primary"
+                                            enabled: !VpnProxyService.tsBusy
+                                            onClicked: VpnProxyService.setupTailscale()
+                                        }
+                                        UI.Button {
+                                            visible: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning && VpnProxyService.tsOperatorReady && !VpnProxyService.tsLoggedIn && !VpnProxyService.tsWaitingLogin
+                                            text: VpnProxyService.tsBusy ? "Starting..." : "Sign In"
+                                            variant: "primary"
+                                            enabled: !VpnProxyService.tsBusy
+                                            onClicked: VpnProxyService.tailscaleSignIn("")
+                                        }
+                                        UI.Button {
+                                            visible: VpnProxyService.tsWaitingLogin && VpnProxyService.tsAuthUrl !== ""
+                                            text: "Open Login"
+                                            variant: "primary"
+                                            onClicked: VpnProxyService.openTailscaleLoginUrl()
+                                        }
+                                        UI.Button {
+                                            visible: VpnProxyService.tsWaitingLogin
+                                            text: "Cancel"
+                                            variant: "subtle"
+                                            onClicked: VpnProxyService.tailscaleCancelLogin()
+                                        }
+                                        UI.Toggle {
+                                            visible: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning && VpnProxyService.tsOperatorReady && VpnProxyService.tsLoggedIn
+                                            checked: VpnProxyService.tsConnected
+                                            enabled: !VpnProxyService.tsBusy
+                                            onToggled: (v) => VpnProxyService.tailscaleSetConnected(v)
+                                        }
+                                    }
+                                }
+
+                                // Security toggle: Shields Up (block incoming while staying connected)
+                                Item {
+                                    Layout.fillWidth: true
+                                    readonly property bool showShieldsRow: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning && VpnProxyService.tsOperatorReady && VpnProxyService.tsConnected
+                                    Layout.preferredHeight: showShieldsRow ? shieldsRowInner.implicitHeight : 0
+                                    opacity: showShieldsRow ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+
+                                    UI.SettingRow {
+                                        id: shieldsRowInner
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        showDivider: true
+                                        iconName: "lock"
+                                        iconColor: VpnProxyService.tsShieldsUp ? Theme.warn : Theme.textSub
+                                        title: "Block Incoming Connections"
+                                        subtitle: "Lock remote access from your phone while staying connected"
+                                        UI.Toggle {
+                                            checked: VpnProxyService.tsShieldsUp
+                                            enabled: !VpnProxyService.tsBusy
+                                            onToggled: (v) => VpnProxyService.tailscaleSetShieldsUp(v)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tailscale error banner
+                            Rectangle {
+                                Layout.fillWidth: true
+                                readonly property bool showTsErr: VpnProxyService.tsError !== ""
+                                Layout.preferredHeight: showTsErr ? (tsErrText.implicitHeight + 16) : 0
+                                opacity: showTsErr ? 1.0 : 0.0
+                                visible: Layout.preferredHeight > 0.5
+                                clip: true
+                                radius: 10
+                                color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.14)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+                                Text {
+                                    id: tsErrText
+                                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8
+                                    text: VpnProxyService.tsError
+                                    color: Theme.dangerText
+                                    font.family: Theme.fontSans; font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            // Phone Remote Access Guide (KDE Connect + Moonlight)
+                            Item {
+                                Layout.fillWidth: true
+                                readonly property bool showGuide: VpnProxyService.tsConnected && VpnProxyService.tsSelfIp !== ""
+                                Layout.preferredHeight: showGuide ? tsGuideGroup.implicitHeight : 0
+                                opacity: showGuide ? 1.0 : 0.0
+                                visible: Layout.preferredHeight > 0.5
+                                clip: true
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.springMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+                                Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                                UI.SettingGroup {
+                                    id: tsGuideGroup
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+
+                                    UI.SettingRow {
+                                        showDivider: false
+                                        iconName: "globe"
+                                        title: "This PC's Tailscale Address"
+                                        subtitle: VpnProxyService.tsSelfIp + (VpnProxyService.tsSelfDns !== "" ? (" • " + VpnProxyService.tsSelfDns) : "")
+                                        monoSubtitle: true
+                                        RowLayout {
+                                            spacing: 6
+                                            UI.Button {
+                                                text: vpnPage.copiedTag === "ip" ? "Copied" : "Copy IP"
+                                                iconName: "copy"
+                                                variant: "subtle"
+                                                onClicked: vpnPage.copyTsValue("ip", VpnProxyService.tsSelfIp)
+                                            }
+                                            UI.Button {
+                                                visible: VpnProxyService.tsSelfDns !== ""
+                                                text: vpnPage.copiedTag === "dns" ? "Copied" : "Copy DNS"
+                                                variant: "subtle"
+                                                onClicked: vpnPage.copyTsValue("dns", VpnProxyService.tsSelfDns)
+                                            }
+                                        }
+                                    }
+
+                                    UI.SettingRow {
+                                        iconName: "smartphone"
+                                        title: "KDE Connect (Phone)"
+                                        subtitle: "On your phone: Add devices by IP and enter the Tailscale IP above"
+                                        UI.Button {
+                                            text: "KDE Connect"
+                                            iconName: "external-link"
+                                            variant: "secondary"
+                                            onClicked: root.openPage("kde_connect")
+                                        }
+                                    }
+
+                                    UI.SettingRow {
+                                        iconName: "monitor"
+                                        title: "Remote Desktop (Moonlight)"
+                                        subtitle: "On your phone: Moonlight → Add PC and enter the Tailscale IP above"
+                                        UI.Button {
+                                            text: "Remote Desktop"
+                                            iconName: "external-link"
+                                            variant: "secondary"
+                                            onClicked: root.openPage("accessibility")
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tailnet Devices list
+                            Item {
+                                Layout.fillWidth: true
+                                readonly property bool showPeers: VpnProxyService.tsConnected && (VpnProxyService.tsPeers || []).length > 0
+                                Layout.preferredHeight: showPeers ? tsPeersGroup.implicitHeight : 0
+                                opacity: showPeers ? 1.0 : 0.0
+                                visible: Layout.preferredHeight > 0.5
+                                clip: true
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+
+                                UI.SettingGroup {
+                                    id: tsPeersGroup
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    Repeater {
+                                        model: VpnProxyService.tsPeers || []
+                                        UI.SettingRow {
+                                            required property var modelData
+                                            required property int index
+                                            showDivider: index > 0
+                                            iconName: (modelData.os === "android" || modelData.os === "iOS") ? "smartphone" : "monitor"
+                                            iconColor: modelData.online ? Theme.text : Theme.textMuted
+                                            title: modelData.name || "Device"
+                                            subtitle: (modelData.ip || "—") + " • " + (modelData.online ? "Online" : "Offline")
+                                            monoSubtitle: true
+                                            UI.Button {
+                                                visible: Boolean(modelData.ip)
+                                                text: vpnPage.copiedTag === ("peer-" + index) ? "Copied" : "Copy"
+                                                variant: "subtle"
+                                                onClicked: vpnPage.copyTsValue("peer-" + index, modelData.ip)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Advanced Tailscale options (Auth Key + Sign Out)
+                            Item {
+                                Layout.fillWidth: true
+                                readonly property bool showAdv: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning && VpnProxyService.tsOperatorReady
+                                Layout.preferredHeight: showAdv ? tsAdvSection.implicitHeight : 0
+                                opacity: showAdv ? 1.0 : 0.0
+                                visible: Layout.preferredHeight > 0.5
+                                clip: true
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+
+                                UI.AdvancedSection {
+                                    id: tsAdvSection
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    expanded: false
+                                    title: "Tailscale Advanced & Session"
+                                    subtitle: "Sign in with an auth key or revoke this device's session"
+
+                                    UI.SettingRow {
+                                        showDivider: false
+                                        iconName: "lock"
+                                        title: "Sign In with Auth Key"
+                                        subtitle: "Connect headlessly using a pre-generated Tailscale key"
+                                        RowLayout {
+                                            spacing: 8
+                                            UI.InputField {
+                                                id: tsAuthKeyInput
+                                                Layout.preferredWidth: 210
+                                                placeholder: "tskey-auth-..."
+                                                password: true
+                                                surface: "pill"
+                                                fontFamily: Theme.fontMono
+                                                fontSize: 11
+                                            }
+                                            UI.Button {
+                                                text: "Connect"
+                                                variant: "secondary"
+                                                enabled: !VpnProxyService.tsBusy && tsAuthKeyInput.text.trim() !== ""
+                                                onClicked: {
+                                                    VpnProxyService.tailscaleSignIn(tsAuthKeyInput.text);
+                                                    tsAuthKeyInput.text = "";
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    UI.SettingRow {
+                                        visible: VpnProxyService.tsLoggedIn
+                                        iconName: "power"
+                                        iconColor: Theme.dangerText
+                                        title: "Sign Out Device"
+                                        subtitle: "Deauthorize this PC from your Tailscale account"
+                                        UI.Button {
+                                            text: "Sign Out"
+                                            variant: "danger"
+                                            enabled: !VpnProxyService.tsBusy
+                                            onClicked: VpnProxyService.tailscaleSignOut()
+                                        }
+                                    }
+
+                                    UI.SettingRow {
+                                        visible: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning
+                                        iconName: "power"
+                                        iconColor: Theme.dangerText
+                                        title: "Disable Background Service"
+                                        subtitle: "Stop Tailscale completely and prevent auto-start on boot"
+                                        UI.Button {
+                                            text: "Disable Service"
+                                            variant: "danger"
+                                            enabled: !VpnProxyService.tsBusy
+                                            onClicked: VpnProxyService.disableTailscale()
                                         }
                                     }
                                 }

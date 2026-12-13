@@ -60,7 +60,8 @@ QtObject {
             ["wifi-network", "Wi-Fi", "Wireless networks, SSIDs and connection status", "wireless internet network ssid wlan", "wifi"]
         ]],
         ["vpn", "VPN & Proxy", [
-            ["vpn-wireguard", "VPN & Proxy", "WireGuard tunnel, proxy mode, custom DNS & kill switch", "wireguard wg0 tunnel dns proxy privacy", "shield"]
+            ["vpn-wireguard", "VPN & Proxy", "WireGuard tunnel, proxy mode, custom DNS & kill switch", "wireguard wg0 tunnel dns proxy privacy", "shield"],
+            ["vpn-tailscale", "Tailscale Remote Access", "Connect phone via KDE Connect & Remote Desktop from anywhere", "tailscale vpn remote access phone kde connect moonlight shields up login", "globe"]
         ]],
         ["discord_rpc", "Discord RPC", [
             ["network-discord-rpc", "Discord RPC", "Live Discord Rich Presence, Linux larper presets & custom flex", "discord rpc rich presence larper satire status custom client id yield pause", "message-square"]

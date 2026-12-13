@@ -113,6 +113,24 @@ var SUITE = {
             ]
         },
         {
+            id: "settings.vpn-tailscale",
+            title: "VPN & Proxy: Tailscale Remote Access",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies Tailscale setup, browser sign-in, connected phone guide, Shields Up lock, and Remote Desktop Tailscale IP row.",
+            steps: [
+                { type: "setup", label: "Reset & seed needs_setup", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "setTailscalePreview", args: ["needs_setup"] }] },
+                { type: "action", label: "Open VPN & Proxy", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["vpn", ""] }], afterMs: 450 },
+                { type: "action", label: "State: Needs Sign In", cmds: [{ target: "visualtest", fn: "setTailscalePreview", args: ["needs_login"] }], afterMs: 380 },
+                { type: "action", label: "State: Connected", cmds: [{ target: "visualtest", fn: "setTailscalePreview", args: ["connected"] }], afterMs: 480 },
+                { type: "assert", label: "Verify Tailscale connected", prop: "tsConnected", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify Tailscale IP", prop: "tsSelfIp", expect: "100.64.0.10", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "State: Shields Up (Locked)", cmds: [{ target: "visualtest", fn: "setTailscalePreview", args: ["shields_up"] }], afterMs: 380 },
+                { type: "assert", label: "Verify Shields Up active", prop: "tsShieldsUp", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Open Remote Desktop page", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["remote_desktop", ""] }], afterMs: 420 },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "settings.system-storage-updates",
             title: "System, Storage, Backup & Updates",
             source: "shell/components/StorageSettingsPage.qml",

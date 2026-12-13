@@ -10,9 +10,34 @@ Singleton {
     property var tunnels: []          // [{ name, path, active, endpoint, dns, address, allowedIps, userOwned }]
     property string activeTunnel: ""
     readonly property bool vpnActive: activeTunnel !== ""
+    readonly property bool anyVpnActive: vpnActive || tsConnected
     property bool busy: false
     property string busyTunnel: ""
     property string lastError: ""
+
+    // Tailscale Remote Access state
+    property bool tsInstalled: false
+    property bool tsDaemonRunning: false
+    property bool tsOperatorReady: false
+    property string tsBackendState: ""
+    property bool tsLoggedIn: false
+    property bool tsConnected: false
+    property string tsSelfIp: ""
+    property string tsSelfDns: ""
+    property string tsSelfHostname: ""
+    property string tsAccountName: ""
+    property string tsTailnetName: ""
+    property bool tsShieldsUp: false
+    property string tsAuthUrl: ""
+    property var tsPeers: []
+    property bool tsBusy: false
+    property bool tsWaitingLogin: false
+    property string tsError: ""
+    property bool tsPageOpen: false
+    property bool tsPreviewMode: false
+    onTsPageOpenChanged: {
+        if (tsPageOpen && !tsPreviewMode && BackendService.ready) refreshTailscale();
+    }
 
     signal importCompleted()
 
@@ -42,7 +67,17 @@ Singleton {
         interval: 1800
         running: true
         repeat: false
-        onTriggered: root.refresh()
+        onTriggered: {
+            root.refresh();
+            if (BackendService.ready && !root.tsPreviewMode) root.refreshTailscale();
+        }
+    }
+
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready && !root.tsPreviewMode) root.refreshTailscale();
+        }
     }
 
     function refresh() {
@@ -86,14 +121,17 @@ Singleton {
         busy = true;
         busyTunnel = name;
         const action = target.active ? "down" : "up";
+        const disconnectingTs = !target.active && root.tsConnected;
         const title = target.active ? "Disconnect WireGuard" : "Connect WireGuard";
-        const desc = (target.active ? "Disconnect" : "Connect") + " tunnel \"" + name + "\" using wg-quick.";
+        const desc = (target.active ? "Disconnect" : "Connect") + " tunnel \"" + name + "\" using wg-quick."
+            + (disconnectingTs ? " Tailscale will be disconnected first to avoid routing conflicts." : "");
         BackupService.runPrivileged(
             title,
             desc,
             target.active ? "Disconnect" : "Connect",
             [
                 "bash", "-c",
+                (disconnectingTs ? "tailscale down >/dev/null 2>&1 || true; " : "") +
                 "wg-quick \"$1\" \"$2\" || exit $?; " +
                 "ss -4 -tK state established 'not dst 127.0.0.0/8 and not dst 192.168.0.0/16 and not dst 10.0.0.0/8 and not dst 172.16.0.0/12' >/dev/null 2>&1 || true; " +
                 "ss -4 -uK state established 'not dst 127.0.0.0/8 and not dst 192.168.0.0/16 and not dst 10.0.0.0/8 and not dst 172.16.0.0/12 and dport = :443' >/dev/null 2>&1 || true; " +
@@ -112,6 +150,7 @@ Singleton {
                     }
                 }
                 root.refresh();
+                if (disconnectingTs) root.refreshTailscale();
             },
             null,
             true
@@ -386,6 +425,293 @@ Singleton {
         onExited: (exitCode) => {
             root.proxyBusy = false;
             if (exitCode !== 0) root.lastError = "Failed to update system proxy.";
+        }
+    }
+
+    // ==================== TAILSCALE REMOTE ACCESS ====================
+
+    function refreshTailscale() {
+        if (tsPreviewMode || !BackendService.ready || tsStatusProc.running) return;
+        tsStatusProc.command = BackendService.cmd("tailscale", ["status"]);
+        tsStatusProc.running = true;
+    }
+
+    function setupTailscale() {
+        if (tsPreviewMode || tsBusy) return;
+        tsError = "";
+        tsBusy = true;
+        const user = (Quickshell.env("USER") || "").trim();
+        BackupService.runPrivileged(
+            "Enable Tailscale Remote VPN",
+            "Start the Tailscale background service and allow your user to connect/disconnect without password prompts.",
+            "Enable Service",
+            [
+                "bash", "-c",
+                "systemctl enable --now tailscaled || exit $?; " +
+                "if [ -n \"$1\" ]; then tailscale set --operator=\"$1\" || exit $?; fi",
+                "sh", user
+            ],
+            (ok, parsed, out, err, code) => {
+                root.tsBusy = false;
+                if (!ok) {
+                    const msg = (err || "").trim();
+                    root.tsError = msg ? msg.split("\n").slice(-2).join(" ") : ("Setup failed (exit " + code + ")");
+                }
+                root.refreshTailscale();
+            },
+            null,
+            true
+        );
+    }
+
+    function disableTailscale() {
+        if (tsPreviewMode || tsBusy) return;
+        tsError = "";
+        tsBusy = true;
+        tsWaitingLogin = false;
+        BackupService.runPrivileged(
+            "Disable Tailscale Service",
+            "Disconnect Tailscale and stop/disable the background daemon until you enable it again.",
+            "Disable Service",
+            [
+                "bash", "-c",
+                "tailscale down >/dev/null 2>&1 || true; systemctl disable --now tailscaled || exit $?"
+            ],
+            (ok, parsed, out, err, code) => {
+                root.tsBusy = false;
+                if (!ok) {
+                    const msg = (err || "").trim();
+                    root.tsError = msg ? msg.split("\n").slice(-2).join(" ") : ("Disable failed (exit " + code + ")");
+                }
+                root.refreshTailscale();
+            },
+            null,
+            true
+        );
+    }
+
+    function _ensureWireGuardDownThen(nextFn) {
+        if (!root.vpnActive) {
+            nextFn();
+            return;
+        }
+        const activeObj = root.tunnels.find(t => t.active);
+        const targetArg = activeObj ? activeObj.path : root.activeTunnel;
+        root.tsBusy = true;
+        BackupService.runPrivileged(
+            "Switch to Tailscale",
+            "Disconnect active WireGuard tunnel \"" + root.activeTunnel + "\" before connecting Tailscale to avoid routing conflicts.",
+            "Switch",
+            [
+                "bash", "-c",
+                "wg-quick down \"$1\" || exit $?; resolvectl flush-caches >/dev/null 2>&1 || true",
+                "sh", targetArg
+            ],
+            (ok, parsed, out, err, code) => {
+                root.tsBusy = false;
+                root.refresh();
+                if (!ok) {
+                    const msg = (err || "").trim();
+                    root.tsError = msg ? msg.split("\n").slice(-2).join(" ") : ("Failed to disconnect WireGuard (exit " + code + ")");
+                    return;
+                }
+                nextFn();
+            },
+            null,
+            true
+        );
+    }
+
+    function tailscaleSignIn(authKey) {
+        if (tsPreviewMode || !BackendService.ready || tsBusy) return;
+        tsError = "";
+        const key = String(authKey || "").trim();
+        _ensureWireGuardDownThen(() => {
+            root.tsBusy = true;
+            const args = ["up"];
+            if (key !== "") {
+                args.push("--auth-key", key);
+            }
+            tsActionProc.actionKind = "up";
+            tsActionProc.command = BackendService.cmd("tailscale", args);
+            tsActionProc.running = true;
+        });
+    }
+
+    function tailscaleCancelLogin() {
+        tsWaitingLogin = false;
+    }
+
+    function tailscaleSetConnected(enable) {
+        if (tsPreviewMode || !BackendService.ready || tsBusy) return;
+        tsError = "";
+        if (enable) {
+            _ensureWireGuardDownThen(() => {
+                root.tsBusy = true;
+                tsActionProc.actionKind = "up";
+                tsActionProc.command = BackendService.cmd("tailscale", ["up"]);
+                tsActionProc.running = true;
+            });
+            return;
+        }
+        tsBusy = true;
+        tsActionProc.actionKind = "down";
+        tsActionProc.command = BackendService.cmd("tailscale", ["down"]);
+        tsActionProc.running = true;
+    }
+
+    function tailscaleSetShieldsUp(enable) {
+        if (tsPreviewMode || !BackendService.ready || tsBusy) return;
+        tsError = "";
+        tsBusy = true;
+        tsActionProc.actionKind = "shields";
+        tsActionProc.command = BackendService.cmd("tailscale", ["shields", enable ? "on" : "off"]);
+        tsActionProc.running = true;
+    }
+
+    function tailscaleSignOut() {
+        if (tsPreviewMode || !BackendService.ready || tsBusy) return;
+        tsError = "";
+        tsBusy = true;
+        tsWaitingLogin = false;
+        tsActionProc.actionKind = "logout";
+        tsActionProc.command = BackendService.cmd("tailscale", ["logout"]);
+        tsActionProc.running = true;
+    }
+
+    function openTailscaleLoginUrl() {
+        if (tsAuthUrl !== "") {
+            Quickshell.execDetached(["xdg-open", tsAuthUrl]);
+        }
+    }
+
+    function setTailscalePreview(mode) {
+        const m = String(mode || "off");
+        if (m === "off") {
+            tsPreviewMode = false;
+            tsWaitingLogin = false;
+            tsError = "";
+            if (BackendService.ready) refreshTailscale();
+            return;
+        }
+        tsPreviewMode = true;
+        tsBusy = false;
+        tsError = "";
+        tsInstalled = true;
+        if (m === "needs_setup") {
+            tsDaemonRunning = false;
+            tsOperatorReady = false;
+            tsBackendState = "DaemonStopped";
+            tsLoggedIn = false;
+            tsConnected = false;
+            tsWaitingLogin = false;
+            tsSelfIp = "";
+            tsSelfDns = "";
+            tsAccountName = "";
+            tsTailnetName = "";
+            tsShieldsUp = false;
+            tsAuthUrl = "";
+            tsPeers = [];
+        } else if (m === "needs_login") {
+            tsDaemonRunning = true;
+            tsOperatorReady = true;
+            tsBackendState = "NeedsLogin";
+            tsLoggedIn = false;
+            tsConnected = false;
+            tsWaitingLogin = true;
+            tsSelfIp = "";
+            tsSelfDns = "";
+            tsAccountName = "";
+            tsTailnetName = "";
+            tsShieldsUp = false;
+            tsAuthUrl = "https://login.tailscale.com/a/preview-token";
+            tsPeers = [];
+        } else {
+            tsDaemonRunning = true;
+            tsOperatorReady = true;
+            tsBackendState = "Running";
+            tsLoggedIn = true;
+            tsConnected = true;
+            tsWaitingLogin = false;
+            tsSelfIp = "100.64.0.10";
+            tsSelfDns = "paithosh-pc.tailnet.ts.net";
+            tsSelfHostname = "paithosh-pc";
+            tsAccountName = "user@example.com";
+            tsTailnetName = "tailnet.ts.net";
+            tsShieldsUp = (m === "shields_up");
+            tsAuthUrl = "";
+            tsPeers = [
+                { id: "peer-1", name: "pixel-phone", dnsName: "pixel-phone.tailnet.ts.net", ip: "100.64.0.18", os: "android", online: true },
+                { id: "peer-2", name: "workstation-backup", dnsName: "workstation-backup.tailnet.ts.net", ip: "100.64.0.24", os: "linux", online: false }
+            ];
+        }
+    }
+
+    Timer {
+        id: tsPollTimer
+        interval: root.tsWaitingLogin ? 2000 : 5000
+        repeat: true
+        running: !root.tsPreviewMode && BackendService.ready && (root.tsPageOpen || root.tsWaitingLogin)
+        onTriggered: root.refreshTailscale()
+    }
+
+    Process {
+        id: tsStatusProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root.tsPreviewMode) return;
+                try {
+                    const d = JSON.parse(this.text);
+                    root.tsInstalled = Boolean(d.installed);
+                    root.tsDaemonRunning = Boolean(d.daemonRunning);
+                    root.tsOperatorReady = Boolean(d.operatorReady);
+                    root.tsBackendState = String(d.backendState || "");
+                    root.tsLoggedIn = Boolean(d.loggedIn);
+                    root.tsConnected = Boolean(d.connected);
+                    root.tsSelfIp = String(d.selfIp || "");
+                    root.tsSelfDns = String(d.selfDns || "");
+                    root.tsSelfHostname = String(d.selfHostname || "");
+                    root.tsAccountName = String(d.accountName || "");
+                    root.tsTailnetName = String(d.tailnetName || "");
+                    root.tsShieldsUp = Boolean(d.shieldsUp);
+                    if (d.authUrl) root.tsAuthUrl = String(d.authUrl);
+                    root.tsPeers = Array.isArray(d.peers) ? d.peers : [];
+                    if (d.error) root.tsError = String(d.error);
+                    if (root.tsConnected || root.tsLoggedIn) {
+                        root.tsWaitingLogin = false;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: tsActionProc
+        property string actionKind: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.tsBusy = false;
+                try {
+                    const d = JSON.parse(this.text);
+                    if (d.ok) {
+                        root.tsError = "";
+                        if (d.needsLogin) {
+                            if (d.authUrl) root.tsAuthUrl = String(d.authUrl);
+                            root.tsWaitingLogin = true;
+                            if (root.tsAuthUrl !== "") {
+                                Quickshell.execDetached(["xdg-open", root.tsAuthUrl]);
+                            }
+                        } else if (tsActionProc.actionKind === "up" || tsActionProc.actionKind === "logout") {
+                            root.tsWaitingLogin = false;
+                        }
+                    } else if (d.error) {
+                        root.tsError = String(d.error);
+                    }
+                } catch (e) {
+                    root.tsError = "Tailscale command failed";
+                }
+                root.refreshTailscale();
+            }
         }
     }
 }

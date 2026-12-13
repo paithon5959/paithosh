@@ -181,6 +181,7 @@ audit_json() {
         "core|all|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
         "core|all|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
         "core|all|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
+        "core|all|tailscale|bin:tailscale|Tailscale (Remote Access VPN)"
         "wayland|all|grim|bin:grim|Grim (Screenshots)"
         "wayland|all|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|all|wl-copy|bin:wl-copy|wl-clipboard"
@@ -281,6 +282,7 @@ def pkg_name(fam, mgr, item_id):
         "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
         "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
         "pkg-config": {"arch": "pkgconf", "fedora": "pkgconf-pkg-config", "debian": "pkg-config"},
+        "tailscale": {"arch": "tailscale", "fedora": "tailscale", "debian": "tailscale"},
         "sunshine": {"arch": "sunshine" if mgr in ("paru", "yay") else ""},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},
         "slurp": {"arch": "slurp", "fedora": "slurp", "debian": "slurp"},

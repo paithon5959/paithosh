@@ -218,6 +218,7 @@ Scope {
 
             PackageService.dismissStatusEvent();
             PackageService.triggerPreviewUpdates(0);
+            VpnProxyService.setTailscalePreview("off");
 
             BackupService.backingUpSystem = false;
             BackupService.backingUpData = false;
@@ -737,6 +738,10 @@ Scope {
             });
         }
 
+        function setTailscalePreview(mode: string): void {
+            VpnProxyService.setTailscalePreview(mode);
+        }
+
         function getState(): string {
             const st = bridge.shellState;
             const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
@@ -759,6 +764,9 @@ Scope {
                 wifiEnabled: NetworkService.wifiEnabled,
                 wifiDevice: NetworkService.wifiDevice,
                 wifiNetworkCount: NetworkService.networks ? NetworkService.networks.length : 0,
+                tsConnected: VpnProxyService.tsConnected,
+                tsShieldsUp: VpnProxyService.tsShieldsUp,
+                tsSelfIp: VpnProxyService.tsSelfIp,
                 hasModuleProgress: ModuleApi.hasProgress,
                 moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
                 moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",

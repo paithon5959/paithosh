@@ -41,6 +41,7 @@ git
 rust                  # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf               # Bat buoc cho Rust native builds (pkg-config)
+tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland] Screenshot, clipboard, quay man hinh, XDG Portal
 grim
@@ -83,7 +84,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo pacman -S --needed --noconfirm \
-  quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc pkgconf \
+  quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc pkgconf tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python-dbus python-gobject \
   wireplumber pipewire-audio libpulse brightnessctl networkmanager upower power-profiles-daemon \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kdeconnect
@@ -128,6 +129,7 @@ git
 cargo                 # Bat buoc de build paithosh & paisho
 gcc                   # Bat buoc lam C linker (cc) cho Rust build
 pkgconf-pkg-config    # Bat buoc cho Rust native builds (pkg-config)
+tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland]
 grim
@@ -169,7 +171,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo dnf5 install -y \
-  quickshell hyprland hyprland-guiutils hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia libseat-devel mesa-libgbm-devel libdrm-devel libinput-devel libxkbcommon-devel systemd-devel qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git cargo gcc pkgconf-pkg-config \
+  quickshell hyprland hyprland-guiutils hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia libseat-devel mesa-libgbm-devel libdrm-devel libinput-devel libxkbcommon-devel systemd-devel qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git cargo gcc pkgconf-pkg-config tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gobject \
   wireplumber pipewire-utils pulseaudio-utils brightnessctl NetworkManager upower tuned-ppd \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kde-connect
@@ -213,6 +215,7 @@ git
 cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)
 build-essential       # Bat buoc lam C linker (cc) cho Rust build
 pkg-config            # Bat buoc cho Rust native builds (pkg-config)
+tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland]
 grim
@@ -253,7 +256,7 @@ libnotify-bin
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo apt-get update && sudo apt-get install -y \
-  hyprland hyprland-guiutils hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia libseat-dev libgbm-dev libdrm-dev libinput-dev libxkbcommon-dev libudev-dev qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git cargo build-essential pkg-config \
+  hyprland hyprland-guiutils hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia libseat-dev libgbm-dev libdrm-dev libinput-dev libxkbcommon-dev libudev-dev qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git cargo build-essential pkg-config tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gi \
   wireplumber pipewire-bin pulseaudio-utils brightnessctl network-manager upower power-profiles-daemon \
   pkexec polkit-kde-agent-1 xdg-utils unzip pciutils libgtk-3-bin \
