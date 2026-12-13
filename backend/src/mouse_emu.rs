@@ -3,6 +3,7 @@ use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::mem::{size_of, zeroed};
+use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -819,6 +820,49 @@ fn run_send(args: &[String]) -> i32 {
     0
 }
 
+struct InotifyWatch {
+    fd: RawFd,
+    _wd: i32,
+}
+
+impl InotifyWatch {
+    fn new(path: &std::path::Path) -> Option<Self> {
+        let c_path = CString::new(path.to_string_lossy().as_bytes()).ok()?;
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let wd = unsafe { libc::inotify_add_watch(fd, c_path.as_ptr(), libc::IN_MODIFY) };
+        if wd < 0 {
+            unsafe { libc::close(fd) };
+            return None;
+        }
+        Some(Self { fd, _wd: wd })
+    }
+
+    fn drain(&self) {
+        let mut buf = [0u8; 512];
+        loop {
+            let n = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+        }
+    }
+}
+
+impl AsRawFd for InotifyWatch {
+    fn as_raw_fd(&self) -> RawFd {
+        self.fd
+    }
+}
+
+impl Drop for InotifyWatch {
+    fn drop(&mut self) {
+        unsafe { libc::close(self.fd) };
+    }
+}
+
 fn run_daemon() -> i32 {
     let term = install_term_flag();
     let vmouse = match VirtualMouse::open() {
@@ -882,6 +926,7 @@ fn run_daemon() -> i32 {
     });
 
     let mut bind_guard = HyprBindGuard::new(ev_path.clone(), pid);
+    let ev_watch = InotifyWatch::new(&ev_path);
     let mut hypr_sock = open_hypr_socket2();
     let mut hypr_buf = String::new();
     let mut hypr_raw = [0u8; 2048];
@@ -982,9 +1027,29 @@ fn run_daemon() -> i32 {
             ev_offset = 0;
         }
 
-        // 120Hz (~8.3ms) active, 10ms idle for near-instant first-press pickup
+        // Block on inotify+poll when idle (~2/s safety timeout, <0.2ms wakeup); 120Hz when active
         if idle {
-            thread::sleep(Duration::from_millis(10));
+            if let Some(ref w) = ev_watch {
+                let mut fds = Vec::with_capacity(2);
+                fds.push(libc::pollfd {
+                    fd: w.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
+                if let Some(ref sock) = hypr_sock {
+                    fds.push(libc::pollfd {
+                        fd: sock.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    });
+                }
+                unsafe {
+                    libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 500);
+                }
+                w.drain();
+            } else {
+                thread::sleep(Duration::from_millis(10));
+            }
         } else {
             thread::sleep(Duration::from_micros((TICK_DT * 1_000_000.0) as u64));
         }

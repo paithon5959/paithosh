@@ -55,6 +55,10 @@ fn suspend_sentinel_path() -> PathBuf {
     runtime_dir().join("paithosh-shell-suspended")
 }
 
+fn game_active_flag_path() -> PathBuf {
+    runtime_dir().join("paithosh-game-active")
+}
+
 fn supervisor_ready() -> bool {
     env::var("PAISHO_MANAGED").as_deref() != Ok("1")
         || env::var("PAISHO_SUSPEND_PROTOCOL").as_deref() == Ok("1")
@@ -110,17 +114,26 @@ fn parse_hypr_bool_option(raw: &str) -> Option<bool> {
     val.get("int").and_then(Value::as_i64).map(|i| i != 0)
 }
 
-fn build_hypr_perf_batch(blur: bool, shadow: bool) -> String {
+fn parse_hypr_float_option(raw: &str) -> Option<f64> {
+    let val: Value = serde_json::from_str(raw).ok()?;
+    val.get("float").and_then(Value::as_f64)
+}
+
+fn build_hypr_perf_batch(blur: bool, shadow: bool, inactive_opacity: f64) -> String {
     format!(
-        "[[BATCH]]keyword decoration:blur:enabled {blur};keyword decoration:shadow:enabled {shadow}"
+        "[[BATCH]]keyword decoration:blur:enabled {blur};keyword decoration:shadow:enabled {shadow};keyword decoration:inactive_opacity {inactive_opacity:.2}"
     )
 }
 
 struct HyprPerfGuard {
-    saved: Option<(bool, bool)>,
+    saved: Option<(bool, bool, f64)>,
 }
 
 impl HyprPerfGuard {
+    fn is_active(&self) -> bool {
+        self.saved.is_some()
+    }
+
     fn activate(&mut self, sock1: &Path) {
         if self.saved.is_some() {
             return;
@@ -133,13 +146,22 @@ impl HyprPerfGuard {
             .as_deref()
             .and_then(parse_hypr_bool_option)
             .unwrap_or(true);
-        self.saved = Some((blur, shadow));
-        let _ = hypr_query(sock1, build_hypr_perf_batch(false, false).as_bytes());
+        let opacity = hypr_query(sock1, b"j/getoption decoration:inactive_opacity")
+            .as_deref()
+            .and_then(parse_hypr_float_option)
+            .unwrap_or(0.95);
+        self.saved = Some((blur, shadow, opacity));
+        let _ = hypr_query(sock1, build_hypr_perf_batch(false, false, 1.0).as_bytes());
+        let _ = fs::write(game_active_flag_path(), b"1");
     }
 
     fn restore(&mut self, sock1: &Path) {
-        if let Some((blur, shadow)) = self.saved.take() {
-            let _ = hypr_query(sock1, build_hypr_perf_batch(blur, shadow).as_bytes());
+        let _ = fs::remove_file(game_active_flag_path());
+        if let Some((blur, shadow, opacity)) = self.saved.take() {
+            let _ = hypr_query(
+                sock1,
+                build_hypr_perf_batch(blur, shadow, opacity).as_bytes(),
+            );
         }
     }
 }
@@ -168,16 +190,23 @@ fn is_paithosh_window(class_str: &str, initial_class: &str) -> bool {
     false
 }
 
-pub fn is_trigger_client(
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GameTier {
+    None,
+    Windowed,
+    Fullscreen,
+}
+
+pub fn classify_trigger_client(
     client: &Value,
     proc_cmdline: Option<&[String]>,
     proc_comm: Option<&str>,
-) -> bool {
+) -> GameTier {
     if !client.get("mapped").and_then(Value::as_bool).unwrap_or(true) {
-        return false;
+        return GameTier::None;
     }
     if client.get("hidden").and_then(Value::as_bool).unwrap_or(false) {
-        return false;
+        return GameTier::None;
     }
 
     let class_str = client.get("class").and_then(Value::as_str).unwrap_or("");
@@ -186,7 +215,7 @@ pub fn is_trigger_client(
         .and_then(Value::as_str)
         .unwrap_or("");
     if is_paithosh_window(class_str, initial_class) {
-        return false;
+        return GameTier::None;
     }
 
     let fs = client.get("fullscreen").and_then(Value::as_i64).unwrap_or(0);
@@ -195,13 +224,13 @@ pub fn is_trigger_client(
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if fs >= 2 || fs_client >= 2 {
-        return true;
+        return GameTier::Fullscreen;
     }
 
     for cls in [class_str, initial_class] {
         let lower = cls.to_ascii_lowercase();
         if lower.starts_with("steam_app_") || lower == "gamescope" {
-            return true;
+            return GameTier::Windowed;
         }
     }
 
@@ -210,7 +239,7 @@ pub fn is_trigger_client(
         .and_then(Value::as_str)
         .unwrap_or("");
     if content_type.eq_ignore_ascii_case("game") {
-        return true;
+        return GameTier::Windowed;
     }
 
     if client
@@ -218,31 +247,40 @@ pub fn is_trigger_client(
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        return true;
+        return GameTier::Windowed;
     }
 
     if is_exe_token(class_str) || is_exe_token(initial_class) {
-        return true;
+        return GameTier::Windowed;
     }
 
     if proc_comm.is_some_and(is_exe_token) {
-        return true;
+        return GameTier::Windowed;
     }
 
     if proc_cmdline.is_some_and(|args| args.iter().any(|a| is_exe_token(a))) {
-        return true;
+        return GameTier::Windowed;
     }
 
-    false
+    GameTier::None
 }
 
-fn any_trigger_active(sock1: &Path) -> bool {
+pub fn is_trigger_client(
+    client: &Value,
+    proc_cmdline: Option<&[String]>,
+    proc_comm: Option<&str>,
+) -> bool {
+    classify_trigger_client(client, proc_cmdline, proc_comm) != GameTier::None
+}
+
+fn detect_game_tier(sock1: &Path) -> GameTier {
     let Some(raw) = hypr_query(sock1, b"j/clients") else {
-        return false;
+        return GameTier::None;
     };
     let Ok(Value::Array(clients)) = serde_json::from_str::<Value>(&raw) else {
-        return false;
+        return GameTier::None;
     };
+    let mut best = GameTier::None;
     for client in &clients {
         let pid = client
             .get("pid")
@@ -251,11 +289,16 @@ fn any_trigger_active(sock1: &Path) -> bool {
             .filter(|&p| p > 0);
         let cmdline = pid.and_then(read_proc_cmdline);
         let comm = pid.and_then(read_proc_comm);
-        if is_trigger_client(client, cmdline.as_deref(), comm.as_deref()) {
-            return true;
+        best = best.max(classify_trigger_client(
+            client,
+            cmdline.as_deref(),
+            comm.as_deref(),
+        ));
+        if best == GameTier::Fullscreen {
+            return best;
         }
     }
-    false
+    best
 }
 
 fn read_settings_flags() -> Option<(bool, bool)> {
@@ -567,53 +610,69 @@ fn cmd_watch(args: &[String]) -> i32 {
 
         // Always re-evaluate periodically as a safety fallback for cmdline/process changes
         // and to advance debounce timers cleanly.
-        let trigger = if need_eval
+        let tier = if need_eval
             || pending_activate_since.is_some()
             || pending_restore_since.is_some()
             || suspend_mode != SuspendMode::None
+            || hypr_perf.is_active()
         {
             need_eval = false;
-            any_trigger_active(&sock1)
+            detect_game_tier(&sock1)
         } else {
-            false
+            GameTier::None
         };
 
-        if trigger {
+        let want_perf = tier != GameTier::None;
+        let want_ui_suspend = tier == GameTier::Fullscreen;
+
+        if want_perf {
             pending_restore_since = None;
-            if suspend_mode == SuspendMode::None && (keep_services || supervisor_ready()) {
-                let since = *pending_activate_since.get_or_insert(now);
-                if now.duration_since(since) >= ACTIVATE_DEBOUNCE {
-                    pending_activate_since = None;
+            let since = *pending_activate_since.get_or_insert(now);
+            if now.duration_since(since) >= ACTIVATE_DEBOUNCE {
+                hypr_perf.activate(&sock1);
+                if want_ui_suspend
+                    && suspend_mode == SuspendMode::None
+                    && (keep_services || supervisor_ready())
+                {
                     if keep_services {
                         if set_ui_suspended(&shell_dir, true) {
                             suspend_mode = SuspendMode::UiOnly;
-                            hypr_perf.activate(&sock1);
                         }
                     } else {
                         suspend_shell(&shell_dir);
                         suspend_mode = SuspendMode::Killed;
-                        hypr_perf.activate(&sock1);
                     }
+                } else if !want_ui_suspend && suspend_mode != SuspendMode::None {
+                    // Transitioned from Fullscreen -> Windowed: restore shell UI, keep HyprPerfGuard
+                    match suspend_mode {
+                        SuspendMode::UiOnly => {
+                            let _ = set_ui_suspended(&shell_dir, false);
+                        }
+                        SuspendMode::Killed => {
+                            restore_shell(&shell_dir);
+                        }
+                        SuspendMode::None => {}
+                    }
+                    suspend_mode = SuspendMode::None;
                 }
             }
         } else {
             pending_activate_since = None;
-            if suspend_mode != SuspendMode::None {
+            if suspend_mode != SuspendMode::None || hypr_perf.is_active() {
                 let since = *pending_restore_since.get_or_insert(now);
                 if now.duration_since(since) >= RESTORE_DEBOUNCE {
                     pending_restore_since = None;
                     match suspend_mode {
                         SuspendMode::UiOnly => {
                             let _ = set_ui_suspended(&shell_dir, false);
-                            hypr_perf.restore(&sock1);
                         }
                         SuspendMode::Killed => {
                             restore_shell(&shell_dir);
-                            hypr_perf.restore(&sock1);
                         }
                         SuspendMode::None => {}
                     }
                     suspend_mode = SuspendMode::None;
+                    hypr_perf.restore(&sock1);
                 }
             }
         }
@@ -954,14 +1013,32 @@ mod tests {
     }
 
     #[test]
+    fn test_classify_trigger_client_tiers() {
+        let fs = json!({ "class": "steam_app_730", "fullscreen": 2, "mapped": true });
+        assert_eq!(classify_trigger_client(&fs, None, None), GameTier::Fullscreen);
+
+        let win = json!({ "class": "steam_app_730", "fullscreen": 0, "mapped": true });
+        assert_eq!(classify_trigger_client(&win, None, None), GameTier::Windowed);
+
+        let term = json!({ "class": "kitty", "fullscreen": 0, "mapped": true });
+        assert_eq!(classify_trigger_client(&term, None, None), GameTier::None);
+    }
+
+    #[test]
+    fn test_parse_hypr_float_option() {
+        assert_eq!(parse_hypr_float_option(r#"{"float":0.95,"set":true}"#), Some(0.95));
+        assert_eq!(parse_hypr_float_option("bad"), None);
+    }
+
+    #[test]
     fn test_build_hypr_perf_batch() {
         assert_eq!(
-            build_hypr_perf_batch(false, false),
-            "[[BATCH]]keyword decoration:blur:enabled false;keyword decoration:shadow:enabled false"
+            build_hypr_perf_batch(false, false, 1.0),
+            "[[BATCH]]keyword decoration:blur:enabled false;keyword decoration:shadow:enabled false;keyword decoration:inactive_opacity 1.00"
         );
         assert_eq!(
-            build_hypr_perf_batch(true, true),
-            "[[BATCH]]keyword decoration:blur:enabled true;keyword decoration:shadow:enabled true"
+            build_hypr_perf_batch(true, true, 0.95),
+            "[[BATCH]]keyword decoration:blur:enabled true;keyword decoration:shadow:enabled true;keyword decoration:inactive_opacity 0.95"
         );
     }
 }

@@ -890,9 +890,11 @@ pub fn run(args: &[String]) -> i32 {
     let mut last_pen_ts: Option<Instant> = None;
     let mut last_pen_pressure = 0.0f64;
     let mut last_emitted_pressure = -1.0f64;
+    let game_active_flag = runtime_dir().join("paithosh-game-active");
 
     while !term.load(Ordering::SeqCst) {
         let now = Instant::now();
+        let game_active = game_active_flag.exists();
         if tablet_cursor {
             let (got_pen, pen_p, otd_connected) = otd_mon.poll(now);
             if suppress_pen {
@@ -1044,7 +1046,7 @@ pub fn run(args: &[String]) -> i32 {
                 );
                 let _ = io::stdout().flush();
             }
-            if auto_contrast && !pen_active {
+            if auto_contrast && !pen_active && !game_active {
                 let moved_far = match (last_sample_x, last_sample_y) {
                     (Some(sx), Some(sy)) => (cx - sx).hypot(cy - sy) >= 24.0,
                     _ => true,
@@ -1066,7 +1068,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
 
-        if auto_contrast && !pen_active && !light_theme.is_empty() && !dark_theme.is_empty() {
+        if auto_contrast && !pen_active && !game_active && !light_theme.is_empty() && !dark_theme.is_empty() {
             let settled = now.duration_since(last_move_ts).as_secs_f64() >= 0.12;
             let cooldown_ok = match last_sample_ts {
                 None => true,
@@ -1110,8 +1112,10 @@ pub fn run(args: &[String]) -> i32 {
             } else {
                 0.050
             }
-        } else if tablet_cursor {
+        } else if tablet_cursor && !game_active && idle_for < 1.5 {
             0.032
+        } else if game_active || idle_for >= 1.5 {
+            0.120
         } else {
             0.065
         };
