@@ -249,33 +249,29 @@ async function loadLatestCommit() {
   if (!card) return;
 
   try {
-    const res = await fetchGitHub('commit', `/commits/${REPO_BRANCH}`);
+    const res = await fetchGitHub('commits', `/commits?sha=${REPO_BRANCH}&per_page=15`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const fullMsg = data.commit?.message || '';
-    const [title, ...rest] = fullMsg.split('\n');
-    const body = rest.join('\n').trim();
-    const sha = (data.sha || '').slice(0, 7);
-    const author = data.commit?.author?.name || data.author?.login || 'Unknown';
-    const date = formatDate(data.commit?.author?.date);
+    const commits = await res.json();
+    if (!Array.isArray(commits) || !commits.length) throw new Error('Empty');
 
-    if (meta) meta.textContent = `${author} • ${date}`;
-    card.innerHTML = `
-      <div class="commit-head">
-        <span class="commit-title">${esc(title)}</span>
-        <a class="commit-sha" href="${esc(data.html_url)}" target="_blank" rel="noopener noreferrer">${esc(sha)}</a>
-      </div>
-      ${body ? `<pre class="commit-body">${esc(body)}</pre>` : ''}
-      <div class="info-foot">
-        <span class="meta">Branch: ${REPO_BRANCH}</span>
-        <a class="module-link" href="${esc(data.html_url)}" target="_blank" rel="noopener noreferrer">
-          <span>View commit</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M 18 13 L 18 19 C 18 20.1 17.1 21 16 21 L 5 21 C 3.9 21 3 20.1 3 19 L 3 8 C 3 6.9 3.9 6 5 6 L 11 6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        </a>
-      </div>`;
+    if (meta) meta.textContent = `${commits.length} recent • ${REPO_BRANCH}`;
+    card.innerHTML = commits.map((item) => {
+      const title = (item.commit?.message || '').split('\n')[0];
+      const sha = (item.sha || '').slice(0, 7);
+      const author = item.commit?.author?.name || item.author?.login || 'Unknown';
+      const date = formatDate(item.commit?.author?.date);
+      return `
+        <div class="commit-head" style="padding: 10px 0; border-bottom: 1px solid var(--border-subtle);">
+          <div style="min-width: 0;">
+            <div class="commit-title">${esc(title)}</div>
+            <div class="meta">${esc(author)} • ${esc(date)}</div>
+          </div>
+          <a class="commit-sha" href="${esc(item.html_url)}" target="_blank" rel="noopener noreferrer">${esc(sha)}</a>
+        </div>`;
+    }).join('');
   } catch {
     if (meta) meta.textContent = 'Unavailable';
-    card.innerHTML = '<p class="hint">Could not load latest commit from GitHub.</p>';
+    card.innerHTML = '<p class="hint">Could not load commit history from GitHub.</p>';
   }
 }
 
