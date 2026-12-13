@@ -1,3 +1,4 @@
+mod agent_helper;
 mod blatant_opt;
 mod cursor_daemon;
 mod dbus_min;
@@ -18,6 +19,7 @@ mod search;
 mod software;
 mod storage;
 mod sync_sddm;
+mod tailscale;
 mod theme_sync;
 mod util;
 mod wallpaper_color;
@@ -31,11 +33,13 @@ fn print_help() {
          USAGE:\n\
            paithosh <SUBCOMMAND> [ARGS...]\n\n\
          SUBCOMMANDS:\n\
-           sync-sddm         Sync Lock Screen & appearance settings to SDDM theme.conf\n\
+           sync-sddm         Sync Lock Screen & appearance settings to SDDM theme.conf
+           agent-helper      Antigravity Agent 2.0 <-> Dynamic Island bridge\n\
            drives            USB/Disk discovery, mount, and safe-remove\n\
            macro-clip        Macro Clipboard multi copy-paste helper\n\
            paish             Paithosh paish: v5 bit-packed theme codec\n\
            storage           Storage Sight & Shredder backend\n\
+           tailscale         Tailscale Remote Access VPN manager\n\
            pak               .pak user data backup, verify, and safe restore tool\n\
            remote-desktop    Sunshine remote desktop & virtual display manager\n\
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
@@ -78,10 +82,12 @@ fn main() {
             0
         }
         "sync-sddm" => sync_sddm::run(rest),
+        "agent-helper" => agent_helper::run(rest),
         "drives" => drives::run(rest),
         "macro-clip" => macro_clip::run(rest),
         "paish" => paish::run(rest),
         "storage" => storage::run(rest),
+        "tailscale" => tailscale::run(rest),
         "pak" => pak::run(rest),
         "remote-desktop" => remote_desktop::run(rest),
         "theme-sync" => theme_sync::run(rest),

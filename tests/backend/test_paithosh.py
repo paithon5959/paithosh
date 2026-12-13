@@ -1043,5 +1043,154 @@ class TestRemoteDesktop(unittest.TestCase):
             self.assertFalse(Path(item["desktopPath"]).exists())
 
 
+class Test09Tailscale(unittest.TestCase):
+    def test_tailscale_status_json_and_core_package_audit(self) -> None:
+        st_res = run_rust("tailscale", ["status"])
+        self.assertEqual(st_res.returncode, 0, st_res.stdout + st_res.stderr)
+        data = json.loads(st_res.stdout)
+        for key in (
+            "installed",
+            "daemonRunning",
+            "operatorReady",
+            "backendState",
+            "loggedIn",
+            "connected",
+            "selfIp",
+            "selfDns",
+            "shieldsUp",
+            "peers",
+            "error",
+        ):
+            self.assertIn(key, data)
+        self.assertIsInstance(data["peers"], list)
+
+        audit_sh = REPO_ROOT / "installer" / "lib" / "audit.sh"
+        for os_id in ("arch", "fedora", "debian"):
+            env = dict(os.environ)
+            env["PAITHOSH_MOCK_OS"] = os_id
+            proc = subprocess.run(
+                ["bash", "-c", f'source "{audit_sh}" && audit_json'],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            audit_data = json.loads(proc.stdout)
+            ts_pkgs = [p for p in audit_data.get("packages", []) if p.get("id") == "tailscale"]
+            self.assertEqual(len(ts_pkgs), 1, f"Missing tailscale in audit_json for {os_id}")
+            self.assertEqual(ts_pkgs[0]["group"], "core")
+            self.assertTrue(ts_pkgs[0]["required"])
+            self.assertEqual(ts_pkgs[0]["pkg"], "tailscale")
+
+
+class Test10AgentHelper(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.bin_path = str(RUST_BIN)
+
+    def test_agent_helper_hooks_and_roundtrip(self) -> None:
+        res = subprocess.run(
+            [self.bin_path, "agent-helper", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("daemon", res.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ)
+            env["HOME"] = tmp
+            sock_path = os.path.join(tmp, "ah.sock")
+            env["PAITHOSH_AGENT_HELPER_SOCK"] = sock_path
+
+            # Fail-open when daemon is offline
+            hook_off = subprocess.run(
+                [self.bin_path, "agent-helper", "hook"],
+                input='{"hookEventName":"Stop","conversationId":"c1"}\n',
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(hook_off.returncode, 0, hook_off.stderr)
+            self.assertEqual(hook_off.stdout.strip(), "{}")
+
+            # install-hooks & uninstall-hooks preserve existing keys
+            hooks_file = Path(tmp) / ".gemini" / "config" / "hooks.json"
+            hooks_file.parent.mkdir(parents=True, exist_ok=True)
+            hooks_file.write_text('{"keep-me":{"Stop":[]}}\n', encoding="utf-8")
+
+            inst = subprocess.run([self.bin_path, "agent-helper", "install-hooks"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(inst.returncode, 0, inst.stderr)
+            data = json.loads(hooks_file.read_text(encoding="utf-8"))
+            self.assertIn("keep-me", data)
+            self.assertIn("paithosh-agent-helper", data)
+
+            uninst = subprocess.run([self.bin_path, "agent-helper", "uninstall-hooks"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(uninst.returncode, 0, uninst.stderr)
+            data2 = json.loads(hooks_file.read_text(encoding="utf-8"))
+            self.assertIn("keep-me", data2)
+            self.assertNotIn("paithosh-agent-helper", data2)
+
+            # Live daemon roundtrip: ask_question + reply
+            daemon = subprocess.Popen(
+                [self.bin_path, "agent-helper", "daemon"],
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                assert daemon.stdout is not None and daemon.stdin is not None
+                init_state = json.loads(daemon.stdout.readline())
+                self.assertEqual(init_state["event"], "state")
+
+                q_payload = json.dumps({
+                    "hookEventName": "PreToolUse",
+                    "conversationId": "conv-1",
+                    "cwd": tmp,
+                    "toolCall": {
+                        "id": "t1",
+                        "name": "ask_question",
+                        "args": {"questions": [{"question": "Pick one?", "options": ["A", "B"]}]},
+                    },
+                })
+                hook_proc = subprocess.Popen(
+                    [self.bin_path, "agent-helper", "hook"],
+                    env=env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                assert hook_proc.stdin is not None
+                hook_proc.stdin.write(q_payload)
+                hook_proc.stdin.close()
+
+                pending_state = None
+                for _ in range(5):
+                    st = json.loads(daemon.stdout.readline())
+                    if st.get("pendingQuestions"):
+                        pending_state = st
+                        break
+                self.assertIsNotNone(pending_state)
+                req_id = pending_state["pendingQuestions"][0]["requestId"]
+
+                daemon.stdin.write(json.dumps({"cmd": "reply", "requestId": req_id, "answers": {"0": "A"}}) + "\n")
+                daemon.stdin.flush()
+
+                out, err = hook_proc.communicate(timeout=5)
+                self.assertEqual(hook_proc.returncode, 0, err)
+                decision = json.loads(out.strip())
+                self.assertEqual(decision["decision"], "deny")
+                self.assertIn("Pick one? -> A", decision["reason"])
+            finally:
+                daemon.terminate()
+                daemon.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,22 @@ var SUITE = {
                 { type: "action", label: "Collapse & show active preset split", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }, { target: "visualtest", fn: "setModSplitPreview", args: ["automation", "bolt", "Coding Preset", "accent", "close"] }], afterMs: 550 },
                 { type: "reset", label: "Clear Automation split", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "mod.agent-helper-views",
+            title: "Agent Helper Module (Tabs & Detach)",
+            source: "modules/agent-helper/AgentHelperView.qml",
+            description: "Opens Agent Helper inside Dynamic Island, switches sections, and detaches to FloatingWindow.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Agent Helper (Questions)", cmds: [{ target: "visualtest", fn: "openModule", args: ["agent-helper", "{\"section\":\"questions\"}"] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === agent-helper", prop: "islandApp", expect: "agent-helper", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Switch → Plans", cmds: [{ target: "visualtest", fn: "openModule", args: ["agent-helper", "{\"section\":\"plans\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Sessions", cmds: [{ target: "visualtest", fn: "openModule", args: ["agent-helper", "{\"section\":\"sessions\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Settings", cmds: [{ target: "visualtest", fn: "openModule", args: ["agent-helper", "{\"section\":\"settings\"}"] }], afterMs: 420 },
+                { type: "action", label: "Detach Agent Helper → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["agent-helper"] }], afterMs: 520 },
+                { type: "reset", label: "Close Agent Helper", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

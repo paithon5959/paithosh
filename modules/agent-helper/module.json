@@ -1,0 +1,21 @@
+{
+  "id": "agent-helper",
+  "name": "Agent Helper",
+  "version": "1.0.0",
+  "description": "Two-way bridge between Antigravity Agent 2.0 and Dynamic Island for answering questions and reviewing plans.",
+  "category": "Developer",
+  "icon": "sparkles",
+  "keywords": "agent antigravity helper plan question hook assistant coding",
+  "entryView": "AgentHelperView.qml",
+  "entryService": "AgentHelperService.qml",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [],
+  "configFiles": [
+    "modules/agent-helper.json"
+  ]
+}
