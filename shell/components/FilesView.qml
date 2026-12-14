@@ -49,6 +49,11 @@ FocusScope {
             label: "Video",
             mode: "video",
             load: (item, done) => FileService.requestVideoThumb(item.path, (url) => done({ source: url }))
+        },
+        music: {
+            label: "Audio",
+            mode: "audio",
+            load: (item, done) => done({ source: FileService.fileUrl(item.path) })
         }
     })
 
@@ -1327,7 +1332,7 @@ FocusScope {
             navigateTo(item.path);
         } else if (item.type === "archive") {
             openArchiveInspector(item);
-        } else if (item.type === "image" || item.type === "video") {
+        } else if (item.type === "image" || item.type === "video" || item.type === "music") {
             openMediaViewer(item);
         } else {
             FileService.openFile(item.path);
@@ -1335,8 +1340,8 @@ FocusScope {
     }
 
     function openMediaViewer(item) {
-        if (!item || (item.type !== "image" && item.type !== "video")) return;
-        const siblings = (visibleItems || []).filter(it => it && (it.type === "image" || it.type === "video"));
+        if (!item || (item.type !== "image" && item.type !== "video" && item.type !== "music")) return;
+        const siblings = (visibleItems || []).filter(it => it && (it.type === "image" || it.type === "video" || it.type === "music"));
         let idx = siblings.findIndex(it => it.path === item.path);
         if (idx < 0) {
             viewerItems = [item];
@@ -1732,10 +1737,10 @@ FocusScope {
             const menu = [];
 
             if (single) {
-                const isMedia = (sel.type === "image" || sel.type === "video");
+                const isMedia = (sel.type === "image" || sel.type === "video" || sel.type === "music");
                 menu.push({
-                    text: sel.type === "archive" ? "Inspect Archive" : (isMedia ? "View" : "Open"),
-                    iconName: isMedia ? "eye" : "external-link",
+                    text: sel.type === "archive" ? "Inspect Archive" : (sel.type === "music" ? "Listen" : (isMedia ? "View" : "Open")),
+                    iconName: sel.type === "music" ? "media-play" : (isMedia ? "eye" : "external-link"),
                     shortcut: "Enter",
                     action: () => openItem(sel)
                 });
@@ -4701,7 +4706,9 @@ FocusScope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: !root.isPicker && root._previewDisplayItem !== null
-                                        && (root._previewDisplayItem.type === "image" || root._previewDisplayItem.type === "video")
+                                        && (root._previewDisplayItem.type === "image"
+                                            || root._previewDisplayItem.type === "video"
+                                            || root._previewDisplayItem.type === "music")
                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: root.openMediaViewer(root._previewDisplayItem)
                                 }

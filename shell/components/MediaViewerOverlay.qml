@@ -21,8 +21,17 @@ FocusScope {
 
     readonly property bool isImage: Boolean(item && item.type === "image")
     readonly property bool isVideo: Boolean(item && item.type === "video")
+    readonly property bool isAudio: Boolean(item && item.type === "music")
     readonly property string mediaPath: item ? String(item.path || "") : ""
     readonly property string mediaUrl: mediaPath !== "" ? FileService.fileUrl(mediaPath) : ""
+    readonly property string audioMetaText: {
+        if (!item) return "";
+        const name = String(item.name || "");
+        const dot = name.lastIndexOf(".");
+        const ext = (dot > 0 && dot < name.length - 1) ? name.slice(dot + 1).toUpperCase() : "";
+        const sizeStr = FileService.formatSize(item.size);
+        return [ext, sizeStr].filter(Boolean).join(" • ");
+    }
 
     // Image zoom & pan state
     readonly property real minZoom: 0.5
@@ -115,6 +124,9 @@ FocusScope {
             if (videoLoader.item && videoLoader.item.stopMedia) {
                 videoLoader.item.stopMedia();
             }
+            if (audioLoader.item && audioLoader.item.stopMedia) {
+                audioLoader.item.stopMedia();
+            }
         }
     }
 
@@ -149,29 +161,30 @@ FocusScope {
             return;
         }
 
-        if (root.isVideo && videoLoader.item) {
+        const mediaPane = root.isVideo ? videoLoader.item : (root.isAudio ? audioLoader.item : null);
+        if (mediaPane) {
             if (event.key === Qt.Key_Space) {
-                videoLoader.item.togglePlay();
+                mediaPane.togglePlay();
                 event.accepted = true;
             } else if (event.key === Qt.Key_Left) {
                 if (shift && root.totalCount > 1) root.stepRequested(-1);
-                else videoLoader.item.seekRelative(-5000);
+                else mediaPane.seekRelative(-5000);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Right) {
                 if (shift && root.totalCount > 1) root.stepRequested(1);
-                else videoLoader.item.seekRelative(5000);
+                else mediaPane.seekRelative(5000);
                 event.accepted = true;
             } else if (event.key === Qt.Key_M) {
-                videoLoader.item.toggleMute();
+                mediaPane.toggleMute();
                 event.accepted = true;
             } else if (event.key === Qt.Key_BracketLeft) {
-                videoLoader.item.cycleSpeed(-1);
+                mediaPane.cycleSpeed(-1);
                 event.accepted = true;
             } else if (event.key === Qt.Key_BracketRight) {
-                videoLoader.item.cycleSpeed(1);
+                mediaPane.cycleSpeed(1);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Backspace) {
-                videoLoader.item.resetSpeed();
+                mediaPane.resetSpeed();
                 event.accepted = true;
             }
         }
@@ -244,7 +257,7 @@ FocusScope {
                     spacing: 8
 
                     SvgIcon {
-                        sourceName: root.isVideo ? "video" : "image"
+                        sourceName: root.isVideo ? "video" : (root.isAudio ? "music" : "image")
                         iconSize: 16
                         color: Theme.textSub
                     }
@@ -541,11 +554,33 @@ FocusScope {
                     }
                 }
 
+                // 3. AUDIO PREVIEW MODE (lazy-loaded so QtMultimedia only imports on demand)
+                Loader {
+                    id: audioLoader
+                    anchors.fill: parent
+                    active: root.open && root.isAudio
+                    visible: root.isAudio
+                    source: "MediaAudioPane.qml"
+                    onLoaded: {
+                        if (item) {
+                            item.active = Qt.binding(() => root.open && root.isAudio);
+                            item.entered = Qt.binding(() => root._entered && root.isAudio);
+                            item.source = Qt.binding(() => (root.open && root.isAudio) ? root.mediaUrl : "");
+                            item.title = Qt.binding(() => root.item ? String(root.item.name || "") : "");
+                            item.metaText = Qt.binding(() => root.audioMetaText);
+                            item.openExternalRequested.connect(() => {
+                                if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                            });
+                        }
+                    }
+                }
+
                 // Graceful fallback if QtMultimedia plugin is missing
                 ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 10
-                    visible: root.isVideo && videoLoader.status === Loader.Error
+                    visible: (root.isVideo && videoLoader.status === Loader.Error)
+                        || (root.isAudio && audioLoader.status === Loader.Error)
                     width: Math.min(320, parent.width - 32)
 
                     Rectangle {
@@ -555,14 +590,14 @@ FocusScope {
                         border.width: 1; border.color: Theme.borderSubtle
                         SvgIcon {
                             anchors.centerIn: parent
-                            sourceName: "video"; iconSize: 20; color: Theme.warn
+                            sourceName: root.isAudio ? "music" : "video"; iconSize: 20; color: Theme.warn
                         }
                     }
 
                     Text {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Video playback unavailable"
+                        text: root.isAudio ? "Audio playback unavailable" : "Video playback unavailable"
                         color: Theme.text
                         font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
                         elide: Text.ElideRight
@@ -571,7 +606,9 @@ FocusScope {
                     Text {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Re-run the Paithosh installer to enable built-in video playback."
+                        text: root.isAudio
+                            ? "Re-run the Paithosh installer to enable built-in audio playback."
+                            : "Re-run the Paithosh installer to enable built-in video playback."
                         color: Theme.textSub
                         font.family: Theme.fontSans; font.pixelSize: 11
                         wrapMode: Text.WordWrap
