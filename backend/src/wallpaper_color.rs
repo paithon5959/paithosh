@@ -15,8 +15,8 @@ struct Cluster {
     w: f64,
 }
 
-type Rgb = (f64, f64, f64);
-type Lch = (f64, f64, f64);
+pub(crate) type Rgb = (f64, f64, f64);
+pub(crate) type Lch = (f64, f64, f64);
 
 struct ImageStats {
     mean_l: f64,
@@ -77,7 +77,7 @@ struct AnalyzeResponse {
 }
 
 #[inline]
-fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+pub(crate) fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     if v < lo {
         lo
     } else if v > hi {
@@ -107,7 +107,7 @@ fn linear_to_srgb(u: f64) -> f64 {
     }
 }
 
-fn rgb_to_oklab(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+pub(crate) fn rgb_to_oklab(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     let lr = srgb_to_linear(r);
     let lg = srgb_to_linear(g);
     let lb = srgb_to_linear(b);
@@ -141,7 +141,7 @@ fn oklab_to_linear_rgb(ok_l: f64, a: f64, b: f64) -> Rgb {
     (lr, lg, lb)
 }
 
-fn oklab_to_oklch(ok_l: f64, a: f64, b: f64) -> Lch {
+pub(crate) fn oklab_to_oklch(ok_l: f64, a: f64, b: f64) -> Lch {
     let c = a.hypot(b);
     let h = if c > 1e-7 {
         (b.atan2(a).to_degrees() + 360.0).rem_euclid(360.0)
@@ -151,7 +151,7 @@ fn oklab_to_oklch(ok_l: f64, a: f64, b: f64) -> Lch {
     (ok_l, c, h)
 }
 
-fn oklch_to_srgb_gamut(ok_l: f64, ok_c: f64, h_deg: f64) -> Rgb {
+pub(crate) fn oklch_to_srgb_gamut(ok_l: f64, ok_c: f64, h_deg: f64) -> Rgb {
     let l = clamp(ok_l, 0.0, 1.0);
     let c = ok_c.max(0.0);
     let rad = h_deg.rem_euclid(360.0).to_radians();
@@ -191,14 +191,14 @@ fn oklch_to_srgb_gamut(ok_l: f64, ok_c: f64, h_deg: f64) -> Rgb {
     )
 }
 
-fn srgb_to_hex(rgb: Rgb) -> String {
+pub(crate) fn srgb_to_hex(rgb: Rgb) -> String {
     let r = py_round(clamp(rgb.0, 0.0, 1.0) * 255.0) as u8;
     let g = py_round(clamp(rgb.1, 0.0, 1.0) * 255.0) as u8;
     let b = py_round(clamp(rgb.2, 0.0, 1.0) * 255.0) as u8;
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn hex_to_rgb(hx: &str) -> Rgb {
+pub(crate) fn hex_to_rgb(hx: &str) -> Rgb {
     let s = hx.trim().trim_start_matches('#');
     let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(0) as f64 / 255.0;
     let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(0) as f64 / 255.0;
@@ -207,7 +207,7 @@ fn hex_to_rgb(hx: &str) -> Rgb {
 }
 
 #[inline]
-fn oklab_dist(c1: (f64, f64, f64), c2: (f64, f64, f64)) -> f64 {
+pub(crate) fn oklab_dist(c1: (f64, f64, f64), c2: (f64, f64, f64)) -> f64 {
     ((c1.0 - c2.0).powi(2) + (c1.1 - c2.1).powi(2) + (c1.2 - c2.2).powi(2)).sqrt()
 }
 
@@ -217,7 +217,7 @@ fn relative_luminance(rgb: Rgb) -> f64 {
 }
 
 #[inline]
-fn wcag_contrast(rgb1: Rgb, rgb2: Rgb) -> f64 {
+pub(crate) fn wcag_contrast(rgb1: Rgb, rgb2: Rgb) -> f64 {
     let y1 = relative_luminance(rgb1);
     let y2 = relative_luminance(rgb2);
     let hi = y1.max(y2);
@@ -226,13 +226,13 @@ fn wcag_contrast(rgb1: Rgb, rgb2: Rgb) -> f64 {
 }
 
 #[inline]
-fn hue_diff_deg(h1: f64, h2: f64) -> f64 {
+pub(crate) fn hue_diff_deg(h1: f64, h2: f64) -> f64 {
     let d = (h1 - h2).rem_euclid(360.0).abs();
     if d > 180.0 { 360.0 - d } else { d }
 }
 
 #[inline]
-fn lerp_hue_deg(h1: f64, h2: f64, t: f64) -> f64 {
+pub(crate) fn lerp_hue_deg(h1: f64, h2: f64, t: f64) -> f64 {
     let delta = (h2 - h1 + 540.0).rem_euclid(360.0) - 180.0;
     (h1 + delta * t + 360.0).rem_euclid(360.0)
 }
@@ -247,7 +247,7 @@ fn clamp_hue_step(base_h: f64, target_h: f64, min_deg: f64, max_deg: f64) -> f64
     (base_h + sign * mag + 360.0).rem_euclid(360.0)
 }
 
-fn ensure_contrast(lch: Lch, bg_rgbs: &[Rgb], min_ratio: f64, lift: bool) -> Lch {
+pub(crate) fn ensure_contrast(lch: Lch, bg_rgbs: &[Rgb], min_ratio: f64, lift: bool) -> Lch {
     let (mut l, mut c, h) = lch;
     let rgb = oklch_to_srgb_gamut(l, c, h);
     let min_cr = bg_rgbs
@@ -416,7 +416,7 @@ fn downsample_dynamic_image(img: &DynamicImage, max_dim: u32) -> Result<(u32, u3
     Ok((nw, nh, pixels))
 }
 
-fn load_and_resize_pixels(path: &Path, max_dim: u32) -> Result<(u32, u32, Vec<[u8; 3]>), String> {
+pub(crate) fn load_and_resize_pixels(path: &Path, max_dim: u32) -> Result<(u32, u32, Vec<[u8; 3]>), String> {
     let decoded = ImageReader::open(path)
         .map_err(|e| e.to_string())
         .and_then(|r| r.with_guessed_format().map_err(|e| e.to_string()))
@@ -781,18 +781,22 @@ fn pick_base_and_accent_clusters(clusters: &[Cluster]) -> (Cluster, Cluster, Clu
         .map(|&c| (oklab_to_oklch(c.l, c.a, c.b), c))
         .collect();
 
+    // Anchor base hue on dominant atmospheric tones while gently rewarding real hue over pure white/grey wash
     let (base_lch, base_c) = first_max_by(&lch_list, |(lch, c)| {
-        c.w * (1.0 - 0.35 * (lch.0 - 0.35).abs())
+        let mid_pref = 1.0 - 0.30 * (lch.0 - 0.38).abs();
+        let chroma_pref = 1.0 + 2.4 * lch.1.min(0.14);
+        c.w * mid_pref * chroma_pref
     });
 
     let salience = |lch: Lch, w: f64, ref_h: Option<f64>| -> f64 {
         let (l, c, h) = lch;
-        let sweet = (-((l - 0.62) / 0.34).powi(2)).exp();
+        let sweet = (-((l - 0.58) / 0.32).powi(2)).exp();
+        let mud_penalty = if l < 0.24 { 0.65 } else { 1.0 };
         let hue_bonus = match ref_h {
-            Some(rh) if hue_diff_deg(h, rh) >= 20.0 => 1.15,
+            Some(rh) if hue_diff_deg(h, rh) >= 18.0 => 1.12,
             _ => 1.0,
         };
-        c.max(0.002).powf(1.35) * w.max(0.005).powf(0.35) * sweet * hue_bonus
+        c.max(0.002).powf(1.35) * w.max(0.005).powf(0.35) * sweet * mud_penalty * hue_bonus
     };
 
     let (acc1_lch, acc1_c) = first_max_by(&lch_list, |(lch, c)| salience(lch, c.w, Some(base_lch.2)));
@@ -843,41 +847,42 @@ fn build_solid_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) -> 
     let (acc_l, acc_cap_c, acc_h) = oklab_to_oklch(acc_c.l, acc_c.a, acc_c.b);
 
     let (pill_lch, surf_lch, raised_lch, mut acc_lch, mut text_lch, border_lch) = if is_mono {
-        let pill_l = clamp(0.10 + 0.07 * mean_l, 0.09, 0.17);
-        let surf_l = pill_l + 0.045;
-        let raised_l = surf_l + 0.055;
+        let pill_l = clamp(0.075 + 0.055 * mean_l, 0.075, 0.130);
+        let surf_l = pill_l + 0.048;
+        let raised_l = surf_l + 0.058;
         (
             (pill_l, 0.0, 0.0),
             (surf_l, 0.0, 0.0),
             (raised_l, 0.0, 0.0),
-            (if mean_l > 0.5 { 0.90 } else { 0.88 }, 0.0, 0.0),
-            (0.96, 0.0, 0.0),
-            (0.82, 0.0, 0.0),
+            (if mean_l > 0.5 { 0.92 } else { 0.90 }, 0.0, 0.0),
+            (0.975, 0.0, 0.0),
+            (0.86, 0.0, 0.0),
         )
     } else {
-        let pill_l = clamp(0.13 + 0.075 * mean_l, 0.13, 0.205);
-        let surf_l = pill_l + 0.048;
-        let raised_l = surf_l + 0.055;
-        let pill_cap_c = clamp(base_cap_c * 0.24, 0.014, 0.030);
-        let surf_cap_c = clamp(base_cap_c * 0.28, 0.016, 0.036);
-        let raised_cap_c = clamp(base_cap_c * 0.30, 0.018, 0.040);
+        // Grounded dark glass: obsidian-anchored regardless of wallpaper brightness, faithfully tinted
+        let pill_l = clamp(0.085 + 0.060 * mean_l, 0.085, 0.145);
+        let surf_l = pill_l + 0.050;
+        let raised_l = surf_l + 0.060;
+        let pill_cap_c = clamp(base_cap_c * 0.20, 0.010, 0.026);
+        let surf_cap_c = clamp(base_cap_c * 0.24, 0.014, 0.032);
+        let raised_cap_c = clamp(base_cap_c * 0.28, 0.018, 0.038);
 
-        let target_acc_c = if acc_cap_c >= 0.045 {
-            clamp(acc_cap_c * 0.92, 0.065, 0.165)
+        let target_acc_c = if acc_cap_c >= 0.040 {
+            clamp(acc_cap_c * 0.96, 0.075, 0.155)
         } else {
             acc_cap_c.max(0.045)
         };
-        let target_acc_l = clamp(acc_l.max(0.72), 0.72, 0.83);
+        let target_acc_l = clamp(acc_l.max(0.70), 0.70, 0.82);
         (
             (pill_l, pill_cap_c, base_h),
             (surf_l, surf_cap_c, base_h),
             (raised_l, raised_cap_c, base_h),
             (target_acc_l, target_acc_c, acc_h),
-            (0.955, 0.010, base_h),
+            (0.970, 0.006, base_h),
             (
-                0.80,
-                clamp(base_cap_c * 0.35, 0.022, 0.048),
-                lerp_hue_deg(base_h, acc_h, 0.35),
+                0.86,
+                clamp(base_cap_c * 0.28, 0.016, 0.040),
+                lerp_hue_deg(base_h, acc_h, 0.30),
             ),
         )
     };
@@ -886,11 +891,11 @@ fn build_solid_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) -> 
     let surf_rgb = oklch_to_srgb_gamut(surf_lch.0, surf_lch.1, surf_lch.2);
     let bg_rgbs = [pill_rgb, surf_rgb];
 
-    text_lch = ensure_contrast(text_lch, &bg_rgbs, 11.0, true);
-    acc_lch = ensure_contrast(acc_lch, &bg_rgbs, 4.5, true);
-    let (adj_acc, _) = pick_accent_fg(&[acc_lch], base_h, is_mono, 6.0);
-    acc_lch = ensure_contrast(adj_acc[0], &bg_rgbs, 4.5, true);
-    let (_, accent_fg_hex) = pick_accent_fg(&[acc_lch], base_h, is_mono, 4.5);
+    text_lch = ensure_contrast(text_lch, &bg_rgbs, 12.5, true);
+    acc_lch = ensure_contrast(acc_lch, &bg_rgbs, 6.0, true);
+    let (adj_acc, _) = pick_accent_fg(&[acc_lch], base_h, is_mono, 7.0);
+    acc_lch = ensure_contrast(adj_acc[0], &bg_rgbs, 6.0, true);
+    let (_, accent_fg_hex) = pick_accent_fg(&[acc_lch], base_h, is_mono, 7.0);
 
     let pill_hex = srgb_to_hex(pill_rgb);
     let surf_hex = srgb_to_hex(surf_rgb);
@@ -929,9 +934,9 @@ fn build_solid_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) -> 
             shell_gradient_enabled: false,
             surface_gradient_enabled: false,
             accent_gradient_enabled: false,
-            card_alpha: if is_mono { 0.08 } else { 0.09 },
-            hover_alpha: if is_mono { 0.14 } else { 0.15 },
-            border_alpha: if is_mono { 0.15 } else { 0.17 },
+            card_alpha: if is_mono { 0.09 } else { 0.10 },
+            hover_alpha: if is_mono { 0.15 } else { 0.17 },
+            border_alpha: if is_mono { 0.18 } else { 0.20 },
         },
     }
 }
@@ -970,100 +975,80 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
     let (_, sh_cap_c, sh_h) = oklab_to_oklch(sh_c.l, sh_c.a, sh_c.b);
     let (_, md_cap_c, md_h) = oklab_to_oklch(md_c.l, md_c.a, md_c.b);
     let (a1_l, a1_cap_c, a1_h) = oklab_to_oklch(acc1_c.l, acc1_c.a, acc1_c.b);
-    let (a2_l, a2_cap_c, a2_h) = oklab_to_oklch(acc2_c.l, acc2_c.a, acc2_c.b);
+    let _ = acc2_c;
 
-    let (mut pill_stops, mut surf_stops, mut raised_lch, border_lch, mut text_lch, mut acc_stops) =
+    // Anti-slop tonal atmospheric depth: subtle same-hue sweep on dark surfaces, crisp solid accent
+    let (mut pill_stops, mut surf_stops, mut raised_lch, border_lch, mut text_lch, mut acc_lch) =
         if is_mono {
-            let pill_l = clamp(0.10 + 0.065 * mean_l, 0.095, 0.175);
+            let pill_l = clamp(0.075 + 0.050 * mean_l, 0.075, 0.125);
             let p_stops = vec![
                 (pill_l, 0.0, 0.0),
-                (pill_l + 0.032, 0.0, 0.0),
-                (pill_l + 0.064, 0.0, 0.0),
+                (pill_l + 0.022, 0.0, 0.0),
+                (pill_l + 0.044, 0.0, 0.0),
             ];
-            let surf_l = pill_l + 0.042;
+            let surf_l = pill_l + 0.048;
             let s_stops = vec![
                 (surf_l, 0.0, 0.0),
-                (surf_l + 0.032, 0.0, 0.0),
-                (surf_l + 0.062, 0.0, 0.0),
+                (surf_l + 0.022, 0.0, 0.0),
+                (surf_l + 0.044, 0.0, 0.0),
             ];
-            let r_lch = ((surf_l + 0.055).max(s_stops[2].0 + 0.015), 0.0, 0.0);
-            let a_stops = vec![(0.84, 0.0, 0.0), (0.90, 0.0, 0.0), (0.95, 0.0, 0.0)];
+            let r_lch = ((s_stops[2].0 + 0.048).min(0.32), 0.0, 0.0);
+            let a_lch = (if mean_l > 0.5 { 0.92 } else { 0.90 }, 0.0, 0.0);
             (
                 p_stops,
                 s_stops,
                 r_lch,
-                (0.82, 0.0, 0.0),
-                (0.96, 0.0, 0.0),
-                a_stops,
+                (0.86, 0.0, 0.0),
+                (0.975, 0.0, 0.0),
+                a_lch,
             )
         } else {
-            let h_s1 = if sh_cap_c > 0.015 { sh_h } else { base_h };
-            let h_s2 = clamp_hue_step(h_s1, if md_cap_c > 0.015 { md_h } else { a1_h }, 12.0, 42.0);
-            let h_s_mid = lerp_hue_deg(h_s1, h_s2, 0.45);
+            let h_s1 = if sh_cap_c > 0.015 {
+                lerp_hue_deg(base_h, sh_h, 0.45)
+            } else {
+                base_h
+            };
+            let h_s2 = clamp_hue_step(h_s1, if md_cap_c > 0.015 { md_h } else { base_h }, 3.0, 10.0);
+            let h_s_mid = lerp_hue_deg(h_s1, h_s2, 0.50);
 
-            let h_f1 = if base_cap_c > 0.015 { base_h } else { h_s1 };
-            let h_f2 = clamp_hue_step(h_f1, a1_h, 14.0, 45.0);
+            let h_f1 = base_h;
+            let h_f2 = clamp_hue_step(h_f1, if md_cap_c > 0.015 { md_h } else { a1_h }, 4.0, 12.0);
             let h_f_mid = lerp_hue_deg(h_f1, h_f2, 0.50);
 
-            let pill_l = clamp(0.125 + 0.065 * mean_l, 0.125, 0.19);
-            let pill_cap_c = clamp(sh_cap_c.max(base_cap_c) * 0.25, 0.018, 0.032);
+            let pill_l = clamp(0.085 + 0.055 * mean_l, 0.085, 0.140);
+            let pill_cap_c = clamp(sh_cap_c.max(base_cap_c) * 0.20, 0.010, 0.026);
             let p_stops = vec![
                 (pill_l, pill_cap_c, h_s1),
-                (pill_l + 0.032, pill_cap_c * 1.12, h_s_mid),
-                (pill_l + 0.064, clamp(pill_cap_c * 1.25, 0.020, 0.044), h_s2),
+                (pill_l + 0.022, clamp(pill_cap_c * 1.04, 0.010, 0.028), h_s_mid),
+                (pill_l + 0.044, clamp(pill_cap_c * 1.08, 0.012, 0.030), h_s2),
             ];
 
-            let surf_l = pill_l + 0.042;
-            let surf_cap_c = clamp(md_cap_c.max(base_cap_c) * 0.28, 0.020, 0.036);
+            let surf_l = pill_l + 0.048;
+            let surf_cap_c = clamp(md_cap_c.max(base_cap_c) * 0.24, 0.014, 0.032);
             let s_stops = vec![
                 (surf_l, surf_cap_c, h_f1),
-                (surf_l + 0.032, surf_cap_c * 1.10, h_f_mid),
-                (surf_l + 0.062, clamp(surf_cap_c * 1.22, 0.022, 0.048), h_f2),
+                (surf_l + 0.022, clamp(surf_cap_c * 1.04, 0.014, 0.034), h_f_mid),
+                (surf_l + 0.044, clamp(surf_cap_c * 1.08, 0.016, 0.036), h_f2),
             ];
 
-            let raised_l = ((surf_l + 0.055).max(s_stops[2].0 + 0.015)).min(0.34);
-            let r_lch = (raised_l, clamp(surf_cap_c * 1.15, 0.020, 0.044), h_f_mid);
+            let raised_l = (s_stops[2].0 + 0.048).min(0.32);
+            let r_lch = (raised_l, clamp(surf_cap_c * 1.12, 0.018, 0.040), h_f_mid);
             let b_lch = (
-                0.80,
-                clamp(base_cap_c * 0.35, 0.022, 0.048),
-                lerp_hue_deg(h_f1, a1_h, 0.4),
+                0.86,
+                clamp(base_cap_c * 0.28, 0.016, 0.040),
+                lerp_hue_deg(h_f1, a1_h, 0.30),
             );
-            let t_lch = (0.955, 0.010, h_f1);
+            let t_lch = (0.970, 0.006, h_f1);
 
-            let h_a1 = a1_h;
-            let h_a2 = clamp_hue_step(
-                h_a1,
-                if a2_cap_c > 0.025 {
-                    a2_h
-                } else {
-                    (h_a1 + 36.0).rem_euclid(360.0)
-                },
-                22.0,
-                72.0,
-            );
-            let h_amid = lerp_hue_deg(h_a1, h_a2, 0.50);
-
-            let (a1_t_c, a2_t_c, amid_c) = if a1_cap_c >= 0.045 {
-                let c1 = clamp(a1_cap_c * 0.95, 0.075, 0.165);
-                let c2 = clamp(a2_cap_c.max(a1_cap_c * 0.85) * 0.95, 0.075, 0.165);
-                let cm = clamp(c1.max(c2) * 1.05, 0.080, 0.170);
-                (c1, c2, cm)
+            let target_acc_c = if a1_cap_c >= 0.040 {
+                clamp(a1_cap_c * 0.96, 0.075, 0.155)
             } else {
-                (a1_cap_c.max(0.050), a1_cap_c.max(0.050), a1_cap_c.max(0.052))
+                a1_cap_c.max(0.045)
             };
+            let target_acc_l = clamp(a1_l.max(0.70), 0.70, 0.82);
+            let a_lch = (target_acc_l, target_acc_c, a1_h);
 
-            let l_a1 = clamp(a1_l.max(0.72), 0.72, 0.82);
-            let mut l_a2 = clamp(a2_l.max(0.74), 0.74, 0.85);
-            if (l_a1 - l_a2).abs() < 0.025 {
-                l_a2 = clamp(l_a1 + 0.04, 0.74, 0.85);
-            }
-            let l_amid = clamp(0.5 * (l_a1 + l_a2) + 0.02, 0.73, 0.85);
-            let a_stops = vec![
-                (l_a1, a1_t_c, h_a1),
-                (l_amid, amid_c, h_amid),
-                (l_a2, a2_t_c, h_a2),
-            ];
-            (p_stops, s_stops, r_lch, b_lch, t_lch, a_stops)
+            (p_stops, s_stops, r_lch, b_lch, t_lch, a_lch)
         };
 
     let mut dark_rgbs: Vec<Rgb> = pill_stops
@@ -1071,32 +1056,32 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
         .chain(surf_stops.iter())
         .map(|&(l, c, h)| oklch_to_srgb_gamut(l, c, h))
         .collect();
-    text_lch = ensure_contrast(text_lch, &dark_rgbs, 9.5, true);
+    text_lch = ensure_contrast(text_lch, &dark_rgbs, 12.5, true);
     let text_rgb = oklch_to_srgb_gamut(text_lch.0, text_lch.1, text_lch.2);
 
     for group in [&mut pill_stops, &mut surf_stops] {
         for item in group.iter_mut() {
             let (mut l, c, h) = *item;
-            while wcag_contrast(text_rgb, oklch_to_srgb_gamut(l, c, h)) < 9.5 && l > 0.08 {
-                l -= 0.01;
+            while wcag_contrast(text_rgb, oklch_to_srgb_gamut(l, c, h)) < 12.5 && l > 0.06 {
+                l -= 0.008;
             }
             *item = (l, c, h);
         }
         for i in 1..group.len() {
-            if group[i].0 < group[i - 1].0 + 0.018 {
-                group[i].0 = group[i - 1].0 + 0.018;
+            if group[i].0 < group[i - 1].0 + 0.016 {
+                group[i].0 = group[i - 1].0 + 0.016;
             }
         }
     }
 
-    if surf_stops[0].0 < pill_stops[0].0 + 0.030 {
-        let shift = (pill_stops[0].0 + 0.030) - surf_stops[0].0;
+    if surf_stops[0].0 < pill_stops[0].0 + 0.036 {
+        let shift = (pill_stops[0].0 + 0.036) - surf_stops[0].0;
         for s in &mut surf_stops {
             s.0 += shift;
         }
     }
-    if raised_lch.0 < surf_stops[0].0 + 0.040 {
-        raised_lch.0 = surf_stops[0].0 + 0.040;
+    if raised_lch.0 < surf_stops[2].0 + 0.042 {
+        raised_lch.0 = (surf_stops[2].0 + 0.042).min(0.34);
     }
 
     dark_rgbs = pill_stops
@@ -1104,17 +1089,10 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
         .chain(surf_stops.iter())
         .map(|&(l, c, h)| oklch_to_srgb_gamut(l, c, h))
         .collect();
-    acc_stops = acc_stops
-        .into_iter()
-        .map(|st| ensure_contrast(st, &dark_rgbs, 4.5, true))
-        .collect();
-    (acc_stops, _) = pick_accent_fg(&acc_stops, base_h, is_mono, 4.5);
-    acc_stops = acc_stops
-        .into_iter()
-        .map(|st| ensure_contrast(st, &dark_rgbs, 4.5, true))
-        .collect();
-    let accent_fg_hex;
-    (_, accent_fg_hex) = pick_accent_fg(&acc_stops, base_h, is_mono, 4.5);
+    acc_lch = ensure_contrast(acc_lch, &dark_rgbs, 6.0, true);
+    let (adj_acc, _) = pick_accent_fg(&[acc_lch], base_h, is_mono, 7.0);
+    acc_lch = ensure_contrast(adj_acc[0], &dark_rgbs, 6.0, true);
+    let (_, accent_fg_hex) = pick_accent_fg(&[acc_lch], base_h, is_mono, 7.0);
 
     let p1 = srgb_to_hex(oklch_to_srgb_gamut(pill_stops[0].0, pill_stops[0].1, pill_stops[0].2));
     let pm = srgb_to_hex(oklch_to_srgb_gamut(pill_stops[1].0, pill_stops[1].1, pill_stops[1].2));
@@ -1125,9 +1103,17 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
     let raised_hex = srgb_to_hex(oklch_to_srgb_gamut(raised_lch.0, raised_lch.1, raised_lch.2));
     let border_hex = srgb_to_hex(oklch_to_srgb_gamut(border_lch.0, border_lch.1, border_lch.2));
     let text_hex = srgb_to_hex(text_rgb);
-    let a1 = srgb_to_hex(oklch_to_srgb_gamut(acc_stops[0].0, acc_stops[0].1, acc_stops[0].2));
-    let am = srgb_to_hex(oklch_to_srgb_gamut(acc_stops[1].0, acc_stops[1].1, acc_stops[1].2));
-    let a2 = srgb_to_hex(oklch_to_srgb_gamut(acc_stops[2].0, acc_stops[2].1, acc_stops[2].2));
+    let acc_hex = srgb_to_hex(oklch_to_srgb_gamut(acc_lch.0, acc_lch.1, acc_lch.2));
+    let acc_deep_hex = srgb_to_hex(oklch_to_srgb_gamut(
+        clamp(acc_lch.0 - 0.10, 0.45, 0.85),
+        acc_lch.1 * 0.90,
+        acc_lch.2,
+    ));
+    let acc_soft_hex = srgb_to_hex(oklch_to_srgb_gamut(
+        clamp(acc_lch.0 + 0.08, 0.65, 0.92),
+        acc_lch.1 * 0.72,
+        acc_lch.2,
+    ));
 
     let refined_12 = vec![
         p1.clone(),
@@ -1138,9 +1124,9 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
         s2.clone(),
         raised_hex.clone(),
         border_hex.clone(),
-        a1.clone(),
-        am.clone(),
-        a2.clone(),
+        acc_deep_hex,
+        acc_hex.clone(),
+        acc_soft_hex,
         text_hex.clone(),
     ];
 
@@ -1160,17 +1146,17 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
             surface_raised: raised_hex,
             text: text_hex,
             border_color: border_hex,
-            accent: a1,
-            accent_mid: am,
-            accent2: a2,
+            accent: acc_hex.clone(),
+            accent_mid: acc_hex.clone(),
+            accent2: acc_hex,
             accent_fg: accent_fg_hex,
             gradient_angle: angle,
             shell_gradient_enabled: true,
             surface_gradient_enabled: true,
-            accent_gradient_enabled: true,
-            card_alpha: if is_mono { 0.08 } else { 0.09 },
-            hover_alpha: if is_mono { 0.14 } else { 0.15 },
-            border_alpha: if is_mono { 0.15 } else { 0.17 },
+            accent_gradient_enabled: false,
+            card_alpha: if is_mono { 0.09 } else { 0.10 },
+            hover_alpha: if is_mono { 0.15 } else { 0.17 },
+            border_alpha: if is_mono { 0.18 } else { 0.20 },
         },
     }
 }
@@ -1188,7 +1174,7 @@ fn analyze_pixels(w: u32, h: u32, pixels: &[[u8; 3]], mode: &str) -> AnalyzeResp
     }
 }
 
-fn expand_tilde(raw: &str) -> PathBuf {
+pub(crate) fn expand_tilde(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/") {
         home_dir().join(rest)
     } else if raw == "~" {
@@ -1280,13 +1266,23 @@ mod tests {
         assert!((3..=5).contains(&solid.extracted_colors.len()));
         assert!((10..=12).contains(&grad.extracted_colors.len()));
         assert!((10..=12).contains(&grad.refined_palette.len()));
+        assert!(!grad.palette.accent_gradient_enabled);
+        assert_eq!(grad.palette.accent, grad.palette.accent2);
         assert!(
             wcag_contrast(hex_to_rgb(&solid.palette.text), hex_to_rgb(&solid.palette.pill_bg))
-                >= 9.5
+                >= 12.5
         );
         assert!(
-            wcag_contrast(hex_to_rgb(&grad.palette.accent), hex_to_rgb(&grad.palette.pill_bg))
-                >= 4.5
+            wcag_contrast(hex_to_rgb(&grad.palette.text), hex_to_rgb(&grad.palette.surface_bg2))
+                >= 12.5
+        );
+        assert!(
+            wcag_contrast(hex_to_rgb(&grad.palette.accent), hex_to_rgb(&grad.palette.surface_bg2))
+                >= 6.0
+        );
+        assert!(
+            wcag_contrast(hex_to_rgb(&grad.palette.accent_fg), hex_to_rgb(&grad.palette.accent))
+                >= 7.0
         );
 
         let mono_pixels = vec![[128u8, 128, 128]; 32 * 32];

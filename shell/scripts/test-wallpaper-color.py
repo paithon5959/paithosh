@@ -211,7 +211,8 @@ def _assert_case(name: str, res_solid: dict[str, Any], res_grad: dict[str, Any],
     pg = res_grad["palette"]
 
     assert ps["shellGradientEnabled"] is False and ps["surfaceGradientEnabled"] is False and ps["accentGradientEnabled"] is False
-    assert pg["shellGradientEnabled"] is True and pg["surfaceGradientEnabled"] is True and pg["accentGradientEnabled"] is True
+    assert pg["shellGradientEnabled"] is True and pg["surfaceGradientEnabled"] is True and pg["accentGradientEnabled"] is False
+    assert pg["accent"] == pg["accentMid"] == pg["accent2"]
     assert 0 <= pg["gradientAngle"] <= 360
 
     metrics: dict[str, float] = {"min_text_cr": 99.0, "min_acc_cr": 99.0, "min_fg_cr": 99.0}
@@ -225,22 +226,32 @@ def _assert_case(name: str, res_solid: dict[str, Any], res_grad: dict[str, Any],
         for bk in bg_keys:
             cr = _wcag_contrast(text_rgb, _hex_to_rgb(pal[bk]))
             metrics["min_text_cr"] = min(metrics["min_text_cr"], cr)
-            assert cr >= 9.5, f"{name} [{tag}] text vs {bk} contrast {cr:.2f} < 9.5 ({pal['text']} on {pal[bk]})"
+            assert cr >= 12.5, f"{name} [{tag}] text vs {bk} contrast {cr:.2f} < 12.5 ({pal['text']} on {pal[bk]})"
 
         for ak in acc_keys:
             acc_rgb = _hex_to_rgb(pal[ak])
-            for bk in ("pillBg", "surfaceBg"):
+            for bk in ("pillBg", "surfaceBg", "surfaceBg2"):
                 cr_bg = _wcag_contrast(acc_rgb, _hex_to_rgb(pal[bk]))
                 metrics["min_acc_cr"] = min(metrics["min_acc_cr"], cr_bg)
-                assert cr_bg >= 4.5, f"{name} [{tag}] {ak} vs {bk} contrast {cr_bg:.2f} < 4.5 ({pal[ak]} on {pal[bk]})"
+                assert cr_bg >= 6.0, f"{name} [{tag}] {ak} vs {bk} contrast {cr_bg:.2f} < 6.0 ({pal[ak]} on {pal[bk]})"
             cr_fg = _wcag_contrast(fg_rgb, acc_rgb)
             metrics["min_fg_cr"] = min(metrics["min_fg_cr"], cr_fg)
-            assert cr_fg >= 4.5, f"{name} [{tag}] accentFg vs {ak} contrast {cr_fg:.2f} < 4.5 ({pal['accentFg']} on {pal[ak]})"
+            assert cr_fg >= 7.0, f"{name} [{tag}] accentFg vs {ak} contrast {cr_fg:.2f} < 7.0 ({pal['accentFg']} on {pal[ak]})"
 
         l_pill = _oklab_of_hex(pal["pillBg"])[0]
         l_surf = _oklab_of_hex(pal["surfaceBg"])[0]
         l_rais = _oklab_of_hex(pal["surfaceRaised"])[0]
         assert l_pill <= l_surf <= l_rais, f"{name} [{tag}] elevation non-monotonic: {l_pill:.3f}, {l_surf:.3f}, {l_rais:.3f}"
+
+    # Anti-slop gradient check: tonal same-hue sweep (no wide rainbow swings across surface stops)
+    if not res_grad.get("monochrome"):
+        for a, b in (("pillBg", "pillBg2"), ("surfaceBg", "surfaceBg2")):
+            _, c1, h1 = _oklch_of_hex(pg[a])
+            _, c2, h2 = _oklch_of_hex(pg[b])
+            # Ignore near-black 8-bit quantization noise when chroma is tiny (< 0.022)
+            if c1 > 0.022 and c2 > 0.022:
+                hd = _hue_diff_deg(h1, h2)
+                assert hd <= 22.0, f"{name} grad hue drift {a}->{b} too wide: {hd:.1f} deg"
 
     if name == "synth:monochrome-bw":
         for tag, pal in (("solid", ps), ("grad", pg)):

@@ -929,7 +929,7 @@ Item {
                                 text: Theme.reduceMotion
                                     ? "Gradient disabled by Reduce motion~"
                                     : (Theme.wallpaperColorMode === "Gradient"
-                                        ? "10–12 balanced light/dark spectrum stops"
+                                        ? "Subtle tonal depth on surfaces with crisp solid accents"
                                         : "3–5 prominent colors analyzed for solid UI roles")
                                 color: Theme.textSub
                                 font.family: Theme.fontSans
@@ -1018,6 +1018,63 @@ Item {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: Theme.borderSubtle
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: wpBorderRow.implicitHeight + 20
+
+                    RowLayout {
+                        id: wpBorderRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 12
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: "Adaptive Window Border"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: CompositorService.isHyprland
+                                    ? "Tint each window border to match the wallpaper behind it"
+                                    : "Requires Hyprland compositor"
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        CtrlSwitch {
+                            checked: Theme.adaptiveWindowBorder && CompositorService.isHyprland
+                            enabled: CompositorService.isHyprland
+                            onToggled: (v) => {
+                                if (root.shellState) root.shellState.setAdaptiveWindowBorder(v);
+                                else Theme.setAdaptiveWindowBorder(v);
                             }
                         }
                     }

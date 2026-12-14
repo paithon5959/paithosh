@@ -71,14 +71,30 @@ var SUITE = {
         },
         {
             id: "bg.wallpaper-adaptive-color",
-            title: "Wallpaper-Adaptive Palette (Solid & Gradient)",
+            title: "Wallpaper-Adaptive Palette (Solid & Tonal Gradient)",
             source: "shell/Theme.qml",
-            description: "Extracts live palette from sandbox wallpapers and blends Theme in Solid & Gradient modes.",
+            description: "Extracts high-contrast dark-glass palette from sandbox wallpapers and blends Theme in Solid & tonal Gradient modes.",
             steps: [
                 { type: "setup", label: "Reset & open Settings Appearance", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openSettingsPage", args: ["appearance", ""] }], afterMs: 420 },
                 { type: "action", label: "Enable Adaptive Solid + Next Wallpaper", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Solid"] }, { target: "visualtest", fn: "nextWallpaper" }], afterMs: 850 },
-                { type: "action", label: "Switch → Adaptive Gradient + Next Wallpaper", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Gradient"] }, { target: "visualtest", fn: "nextWallpaper" }], afterMs: 850 },
+                { type: "action", label: "Switch → Tonal Gradient + Next Wallpaper", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Gradient"] }, { target: "visualtest", fn: "nextWallpaper" }], afterMs: 850 },
                 { type: "reset", label: "Disable Adaptive & restore OLED", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["false", "Solid"] }, { target: "visualtest", fn: "setPreset", args: ["OLED Pure"] }, { target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "bg.adaptive-window-border",
+            title: "Adaptive Window Border (Per-Window Region Match)",
+            source: "backend/src/wallpaper_border.rs",
+            description: "Verifies the single Adaptive Window Border toggle inside Adjust Colors tints per-window Hyprland borders from the wallpaper behind each window.",
+            steps: [
+                { type: "setup", label: "Reset & open Settings Appearance", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openSettingsPage", args: ["appearance", ""] }], afterMs: 420 },
+                { type: "action", label: "Enable Adjust Colors (Gradient)", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Gradient"] }], afterMs: 650 },
+                { type: "toggle", label: "Adaptive Window Border", value: false, onCmds: [{ target: "visualtest", fn: "setAdaptiveWindowBorder", args: ["true"] }], offCmds: [{ target: "visualtest", fn: "setAdaptiveWindowBorder", args: ["false"] }] },
+                { type: "action", label: "Enable Adaptive Window Border", cmds: [{ target: "visualtest", fn: "setAdaptiveWindowBorder", args: ["true"] }], afterMs: 480 },
+                { type: "assert", label: "Verify toggle enabled", prop: "adaptiveWindowBorder", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Cycle wallpaper & re-tint borders", cmds: [{ target: "visualtest", fn: "nextWallpaper" }], afterMs: 850 },
+                { type: "action", label: "Switch → Solid mode", cmds: [{ target: "visualtest", fn: "setWallpaperColor", args: ["true", "Solid"] }], afterMs: 520 },
+                { type: "reset", label: "Disable Adaptive Border & restore OLED", cmds: [{ target: "visualtest", fn: "setAdaptiveWindowBorder", args: ["false"] }, { target: "visualtest", fn: "setWallpaperColor", args: ["false", "Solid"] }, { target: "visualtest", fn: "setPreset", args: ["OLED Pure"] }, { target: "visualtest", fn: "resetAll" }] }
             ]
         },
         {

@@ -22,6 +22,7 @@ mod sync_sddm;
 mod tailscale;
 mod theme_sync;
 mod util;
+mod wallpaper_border;
 mod wallpaper_color;
 
 use std::env;
@@ -55,6 +56,7 @@ fn print_help() {
            mouse-emu         Hold-modifier keyboard mouse emulation daemon\n\
            search            Smart fuzzy/diacritic/acronym search engine & file finder\n\
            software          Software Manager & Internal Module registry/installer\n\
+           wallpaper-border  Per-window wallpaper-region adaptive border daemon\n\
            wallpaper-color   OKLab/OKLCH adaptive wallpaper palette extractor\n\n\
          OPTIONS:\n\
            -h, --help        Show this help\n\
@@ -103,6 +105,7 @@ fn main() {
         "mouse-emu" => mouse_emu::run(rest),
         "search" => search::run(rest),
         "software" => software::run(rest),
+        "wallpaper-border" => wallpaper_border::run(rest),
         "wallpaper-color" => wallpaper_color::run(rest),
         other => {
             eprintln!("paithosh: unknown subcommand '{other}' (try --help)");

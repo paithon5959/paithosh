@@ -130,6 +130,7 @@ Singleton {
     // "Adjust colors based on what you see" (Wallpaper-Adaptive Theme)
     property bool wallpaperColorEnabled: false
     property string wallpaperColorMode: "Solid" // "Solid" | "Gradient"
+    property bool adaptiveWindowBorder: false
     property var wallpaperExtractedColors: []
     property var wallpaperRefinedPalette: []
     property bool wallpaperColorBusy: false
@@ -804,6 +805,12 @@ Singleton {
         root.wallpaperColorMode = next;
     }
 
+    function setAdaptiveWindowBorder(enabled) {
+        const next = Boolean(enabled);
+        if (root.adaptiveWindowBorder === next) return;
+        root.adaptiveWindowBorder = next;
+    }
+
     function applyWallpaperPalette(resultObj, sourcePath, animate) {
         root.wallpaperColorBusy = false;
         if (!resultObj || !resultObj.ok || !resultObj.palette) return false;
@@ -1016,7 +1023,8 @@ Singleton {
             customBorderColor: root.hasCustomBorderColor ? normalizeHex(root.customBorderColor, "") : "",
             wallpapersDisabled: Boolean(root.wallpapersDisabled),
             wallpaperColorEnabled: Boolean(root.wallpaperColorEnabled),
-            wallpaperColorMode: root.wallpaperColorMode === "Gradient" ? "Gradient" : "Solid"
+            wallpaperColorMode: root.wallpaperColorMode === "Gradient" ? "Gradient" : "Solid",
+            adaptiveWindowBorder: Boolean(root.adaptiveWindowBorder)
         };
     }
 
@@ -1075,6 +1083,9 @@ Singleton {
         root.wallpaperColorMode = (typeof obj.wallpaperColorMode === "string" && obj.wallpaperColorMode.toLowerCase() === "gradient")
             ? "Gradient"
             : "Solid";
+        if (obj.adaptiveWindowBorder !== undefined) {
+            root.adaptiveWindowBorder = Boolean(obj.adaptiveWindowBorder);
+        }
 
         const preset = presetMeta(root.activePreset) || root.presetCatalog[0];
         if (p2 === "" || (!root.manualShellGradientEnabled && obj.pillBg2 === undefined)) {

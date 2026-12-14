@@ -27,6 +27,7 @@ ShellRoot {
         property bool lastReduceMotion: false
         property bool lastWallpaperColorEnabled: false
         property string lastWallpaperColorMode: "Solid"
+        property bool lastAdaptiveWindowBorder: false
         property string lastWallpaperPaletteJson: ""
         property string lastWallpaperPalettePath: ""
         property string lastWallpaperPaletteMode: ""
@@ -37,6 +38,7 @@ ShellRoot {
             Theme.reduceMotion = lastReduceMotion;
             Theme.wallpaperColorMode = (lastWallpaperColorMode === "Gradient") ? "Gradient" : "Solid";
             Theme.wallpaperColorEnabled = !lastWallpapersDisabled && lastWallpaperColorEnabled;
+            Theme.adaptiveWindowBorder = lastAdaptiveWindowBorder;
             if (Theme.wallpaperColorEnabled && lastWallpaperPaletteJson !== "") {
                 try {
                     const cachedPal = JSON.parse(lastWallpaperPaletteJson);
@@ -273,6 +275,7 @@ ShellRoot {
                 }
                 cursorBootApplyTimer.restart();
                 stateObj.syncBlatantOptWatcher();
+                stateObj.syncAdaptiveWindowBorder();
             });
         }
         onLoadFailed: {
@@ -286,6 +289,7 @@ ShellRoot {
                 stateObj.loadProfile("default", true);
                 cursorBootApplyTimer.restart();
                 stateObj.syncBlatantOptWatcher();
+                stateObj.syncAdaptiveWindowBorder();
             });
         }
     }
@@ -305,7 +309,10 @@ ShellRoot {
     Connections {
         target: BackendService
         function onReadyChanged() {
-            if (BackendService.ready && stateObj.settingsLoaded) stateObj.syncBlatantOptWatcher();
+            if (BackendService.ready && stateObj.settingsLoaded) {
+                stateObj.syncBlatantOptWatcher();
+                stateObj.syncAdaptiveWindowBorder();
+            }
         }
         function onBackendUpdated() {
             if (!BackendService.available || !stateObj.settingsLoaded) return;
@@ -600,6 +607,13 @@ ShellRoot {
         }
     }
 
+    Process {
+        id: adaptiveBorderProc
+        property string activePath: ""
+        property string activeMode: ""
+        command: BackendService.cmd("wallpaper-border", [activePath, "--mode", activeMode.toLowerCase()])
+    }
+
     Timer {
         id: saveSettingsTimer
         interval: 320
@@ -722,11 +736,13 @@ ShellRoot {
             if (stateObj.settingsLoaded && Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled && bgLayer.currentWallpaperPath !== "") {
                 stateObj.syncWallpaperColors(true, false);
             }
+            if (stateObj.settingsLoaded) stateObj.syncAdaptiveWindowBorder();
         }
         function onCurrentWallpaperPreviewUrlChanged() {
             if (stateObj.settingsLoaded && Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled && bgLayer.isCurrentVideo && bgLayer.currentWallpaperPreviewUrl !== "") {
                 stateObj.syncWallpaperColors(true, false);
             }
+            if (stateObj.settingsLoaded) stateObj.syncAdaptiveWindowBorder();
         }
         function onTransitionModeChanged() { if (!stateObj._applyingExternalState) stateObj.saveSettings(); }
     }
@@ -796,6 +812,48 @@ ShellRoot {
             wallpaperColorProc.running = true;
         }
 
+        function syncAdaptiveWindowBorder() {
+            const shouldRun = BackendService.ready
+                && Theme.wallpaperColorEnabled
+                && Theme.adaptiveWindowBorder
+                && !Theme.wallpapersDisabled
+                && CompositorService.isHyprland;
+            if (!shouldRun) {
+                if (adaptiveBorderProc.running) {
+                    adaptiveBorderProc.running = false;
+                    adaptiveBorderProc.activePath = "";
+                    adaptiveBorderProc.activeMode = "";
+                    syncHyprThemeColors();
+                }
+                return;
+            }
+            const path = bgLayer.currentWallpaperPath;
+            if (!path || path === "") return;
+            let analysisPath = path;
+            if (bgLayer.isVideoPath(path)) {
+                const thumbLocal = bgLayer._toLocalPath(bgLayer.currentWallpaperPreviewUrl);
+                if (!thumbLocal) return;
+                analysisPath = thumbLocal;
+            }
+            const mode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
+            if (adaptiveBorderProc.running && adaptiveBorderProc.activePath === analysisPath && adaptiveBorderProc.activeMode === mode) {
+                return;
+            }
+            adaptiveBorderProc.running = false;
+            adaptiveBorderProc.activePath = analysisPath;
+            adaptiveBorderProc.activeMode = mode;
+            adaptiveBorderProc.running = true;
+        }
+
+        function setAdaptiveWindowBorder(enabled) {
+            const next = Boolean(enabled);
+            if (Theme.adaptiveWindowBorder === next) return;
+            Theme.setAdaptiveWindowBorder(next);
+            reloadState.lastAdaptiveWindowBorder = next;
+            syncAdaptiveWindowBorder();
+            saveSettings();
+        }
+
         function setWallpapersDisabled(disabled) {
             const next = Boolean(disabled);
             if (Theme.wallpapersDisabled === next) return;
@@ -806,6 +864,7 @@ ShellRoot {
                 Theme.wallpaperColorBusy = false;
             }
             Theme.setWallpapersDisabled(next);
+            syncAdaptiveWindowBorder();
             syncHyprThemeColors();
             if (!_applyingExternalState) markAppearanceCustomized();
             saveSettings();
@@ -830,6 +889,7 @@ ShellRoot {
             } else {
                 syncHyprThemeColors();
             }
+            syncAdaptiveWindowBorder();
             saveSettings();
         }
 
@@ -848,6 +908,7 @@ ShellRoot {
             } else {
                 syncHyprThemeColors();
             }
+            syncAdaptiveWindowBorder();
             if (!_applyingExternalState) markAppearanceCustomized();
             saveSettings();
         }
@@ -860,6 +921,7 @@ ShellRoot {
             if (Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled) {
                 syncWallpaperColors(true, false);
             }
+            syncAdaptiveWindowBorder();
             if (!_applyingExternalState) markAppearanceCustomized();
             saveSettings();
         }
@@ -1277,6 +1339,7 @@ ShellRoot {
             reloadState.lastWallpaperPath = bgLayer.currentWallpaperPath || reloadState.lastWallpaperPath;
             reloadState.lastWallpaperColorEnabled = Theme.wallpaperColorEnabled;
             reloadState.lastWallpaperColorMode = Theme.wallpaperColorMode;
+            reloadState.lastAdaptiveWindowBorder = Theme.adaptiveWindowBorder;
             const _reloadWpPath = bgLayer.currentWallpaperPath || reloadState.lastWallpaperPath;
             const _reloadWpMode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
             const _reloadWpKey = _reloadWpPath + "|" + _reloadWpMode;
@@ -1420,6 +1483,7 @@ ShellRoot {
             if (Theme.wallpaperColorEnabled && !Theme.wallpapersDisabled) {
                 syncWallpaperColors(true, false);
             }
+            syncAdaptiveWindowBorder();
             saveSettings();
             syncHyprThemeColors();
             CursorService.applyNow(true);

@@ -189,6 +189,10 @@ Scope {
             bridge.shellState.setWallpaperColorEnabled(enabled);
         }
 
+        function setAdaptiveWindowBorder(enabled: bool): void {
+            bridge.shellState.setAdaptiveWindowBorder(enabled);
+        }
+
         // --- Master Reset ---
         function resetAll(): void {
             bridge._stopSyntheticTimers();
@@ -756,6 +760,7 @@ Scope {
                 speed: Theme.speedMultiplier,
                 gooey: Theme.gooeyEnabled,
                 reduceMotion: Theme.reduceMotion,
+                adaptiveWindowBorder: Theme.adaptiveWindowBorder,
                 locked: LockService.locked,
                 focusTitle: CompositorService.previewTitle,
                 mediaActive: MediaService.active,
