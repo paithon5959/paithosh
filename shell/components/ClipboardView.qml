@@ -23,13 +23,14 @@ Item {
     implicitWidth: 580
     implicitHeight: {
         const listH = filteredEntries.length === 0
-            ? 96
-            : Math.min(340, filteredEntries.length * 56 + Math.max(0, filteredEntries.length - 1) * 6);
+            ? 124
+            : Math.min(296, filteredEntries.length * 56 + Math.max(0, filteredEntries.length - 1) * 6);
         const macroBarH = hasMacroSelection ? 50 : 0;
-        return 42 + 10 + 30 + 10 + listH + macroBarH;
+        return 40 + 10 + 30 + 10 + listH + macroBarH;
     }
 
     Behavior on implicitHeight {
+        enabled: !Theme.reduceMotion
         NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
     }
 
@@ -40,18 +41,13 @@ Item {
 
     function resetAndFocus() {
         query = "";
-        searchBox.text = "";
+        searchField.text = "";
         selectedFilter = "All";
         sel = 0;
         macroSelectedIds = [];
         ClipboardService.refresh();
         refreshList();
         focusTimer.restart();
-    }
-
-    function macroOrderOf(id) {
-        const idx = macroSelectedIds.indexOf(id);
-        return idx === -1 ? 0 : (idx + 1);
     }
 
     function toggleMacroSelection(id) {
@@ -84,9 +80,16 @@ Item {
             return;
         }
         if (sel < 0 || sel >= filteredEntries.length) return;
-        const item = filteredEntries[sel];
-        ClipboardService.copyEntry(item.id);
+        ClipboardService.copyEntry(filteredEntries[sel].id);
         shellState.closePopovers();
+    }
+
+    function kindIcon(kind) {
+        if (kind === "image") return "image";
+        if (kind === "video") return "video";
+        if (kind === "url") return "link";
+        if (kind === "code") return "code";
+        return "document";
     }
 
     Connections {
@@ -102,7 +105,7 @@ Item {
     Timer {
         id: focusTimer
         interval: 40
-        onTriggered: searchBox.forceActiveFocus()
+        onTriggered: searchField.forceFocus()
     }
 
     ColumnLayout {
@@ -112,166 +115,78 @@ Item {
         // Search & Clear All row
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 42
+            Layout.preferredHeight: 40
             spacing: 8
 
-            Rectangle {
+            UI.InputField {
+                id: searchField
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Layout.preferredHeight: 42
+                iconName: "search"
+                placeholder: "Search clipboard history..."
+                surface: "card"
+                fieldHeight: 40
                 radius: 14
-                color: Theme.cardBg
-                border.color: searchBox.activeFocus ? Qt.rgba(1, 1, 1, 0.32) : Theme.borderSubtle
-                border.width: 1
-                clip: true
+                fontSize: 13
+                clearable: true
 
-                Behavior on border.color {
-                    ColorAnimation { duration: Theme.smoothMs }
+                onTextChanged: {
+                    root.query = text;
+                    root.sel = 0;
+                    root.refreshList();
+                }
+                onAccepted: root.activateSelected()
+                onEscapePressed: {
+                    if (root.hasMacroSelection) root.macroSelectedIds = [];
+                    else root.shellState.closePopovers();
                 }
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 8
-
-                    SvgIcon {
-                        sourceName: "search"
-                        iconSize: 16
-                        color: Theme.textSub
-                    }
-
-                    AnimatedTextInput {
-                        id: searchBox
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        textColor: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 13
-
-                        Text {
-                            anchors.fill: parent
-                            verticalAlignment: Text.AlignVCenter
-                            text: "Search clipboard history..."
-                            color: Theme.textMuted
-                            font: searchBox.font
-                            visible: searchBox.text.length === 0
+                Keys.onUpPressed: root.moveSel(-1)
+                Keys.onDownPressed: root.moveSel(1)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                        if (root.sel >= 0 && root.sel < root.filteredEntries.length) {
+                            ClipboardService.togglePin(root.filteredEntries[root.sel].id);
                         }
-                        onTextChanged: {
-                            root.query = text;
-                            root.sel = 0;
-                            root.refreshList();
-                        }
-                        Keys.onUpPressed: root.moveSel(-1)
-                        Keys.onDownPressed: root.moveSel(1)
-                        Keys.onReturnPressed: root.activateSelected()
-                        Keys.onEnterPressed: root.activateSelected()
-                        Keys.onEscapePressed: {
-                            if (root.hasMacroSelection) root.macroSelectedIds = [];
-                            else root.shellState.closePopovers();
-                        }
-                        Keys.onPressed: event => {
-                            if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
-                                if (root.sel >= 0 && root.sel < root.filteredEntries.length) {
-                                    ClipboardService.togglePin(root.filteredEntries[root.sel].id);
-                                }
-                                event.accepted = true;
-                            }
-                        }
-                    }
-
-                    Text {
-                        visible: root.filteredEntries.length > 0
-                        text: root.filteredEntries.length + " items"
-                        color: Theme.textMuted
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
+                        event.accepted = true;
                     }
                 }
             }
 
-            // Clear All button
-            Rectangle {
-                id: clearBtn
-                Layout.preferredWidth: 76
-                Layout.preferredHeight: 42
+            UI.Button {
+                text: "Clear"
+                iconName: "trash"
+                iconSize: 13
+                variant: "danger"
+                fixedHeight: 40
                 radius: 14
-                clip: true
-                color: clearMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                border.color: clearMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle
-                border.width: 1
-                scale: clearMouse.pressed ? 0.93 : 1.0
-
-                Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
-                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "Clear"
-                    color: clearMouse.containsMouse ? Theme.text : Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                }
-
-                MouseArea {
-                    id: clearMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: ClipboardService.clearAll()
-                }
+                horizontalPadding: 12
+                enabled: ClipboardService.entries.length > 0
+                onClicked: ClipboardService.clearAll()
             }
         }
 
-        // Filter tabs
+        // Filter tabs & keyboard hints
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 30
-            spacing: 6
+            spacing: 4
 
             Repeater {
                 model: root.filterTabs
-                delegate: Rectangle {
+                delegate: UI.Button {
                     required property string modelData
-                    readonly property bool active: root.selectedFilter === modelData
-
-                    Layout.preferredHeight: 28
-                    Layout.preferredWidth: tabLabel.implicitWidth + 24
-                    radius: 14
-                    clip: true
-                    color: active ? Theme.accent : (tabMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                    border.color: active ? Theme.accent : Theme.borderSubtle
-                    border.width: 1
-                    scale: tabMouse.pressed ? 0.93 : 1.0
-
-                    Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                    Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-
-                    Text {
-                        id: tabLabel
-                        anchors.centerIn: parent
-                        text: modelData
-                        color: active ? Theme.accentFg : Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 12
-                        font.weight: active ? Font.DemiBold : Font.Medium
-                        Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                    }
-
-                    MouseArea {
-                        id: tabMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.selectedFilter = modelData;
-                            root.sel = 0;
-                            root.refreshList();
-                        }
+                    text: modelData
+                    variant: "subtle"
+                    active: root.selectedFilter === modelData
+                    fixedHeight: 28
+                    radius: 10
+                    horizontalPadding: 10
+                    fontSize: 12
+                    onClicked: {
+                        root.selectedFilter = modelData;
+                        root.sel = 0;
+                        root.refreshList();
                     }
                 }
             }
@@ -279,14 +194,18 @@ Item {
             Item { Layout.fillWidth: true }
 
             Text {
-                text: ClipboardService.macroEnabled ? "Enter copy • Ctrl+Click multi • Ctrl+P pin" : "Enter copy • Ctrl+P pin"
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: 260
+                text: (root.filteredEntries.length > 0 ? (root.filteredEntries.length + " • ") : "")
+                    + (ClipboardService.macroEnabled ? "Enter copy • Ctrl+Click multi • Ctrl+P pin" : "Enter copy • Ctrl+P pin")
                 color: Theme.textMuted
                 font.family: Theme.fontMono
                 font.pixelSize: 10
+                elide: Text.ElideRight
             }
         }
 
-        // Clipboard entries list
+        // Clipboard entries list & empty state
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -297,6 +216,7 @@ Item {
                 anchors.fill: parent
                 spacing: 6
                 clip: true
+                reuseItems: true
                 model: root.filteredEntries
                 boundsBehavior: Flickable.StopAtBounds
 
@@ -325,21 +245,37 @@ Item {
                     }
 
                     Component.onCompleted: loadThumb()
-                    onModelDataChanged: loadThumb()
+                    onModelDataChanged: {
+                        removing = false;
+                        loadThumb();
+                    }
 
                     width: listView.width
                     height: removing ? 0 : 56
                     opacity: removing ? 0 : 1
-                    scale: removing ? 0.92 : (rowMouse.pressed ? 0.97 : 1.0)
+                    scale: removing ? 0.94 : (rowMouse.pressed ? Theme.pressScaleCard : 1.0)
                     clip: true
 
-                    Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+                    Behavior on height {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on opacity {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on scale {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation {
+                            duration: 180
+                            easing.type: Easing.OutBack
+                            easing.overshoot: Theme.springOvershoot
+                        }
+                    }
 
                     Timer {
                         id: removeTimer
-                        interval: 185
+                        interval: Theme.reduceMotion ? 10 : 185
                         onTriggered: ClipboardService.deleteEntry(rowWrapper.modelData.rawLine, rowWrapper.modelData.id)
                     }
 
@@ -349,18 +285,22 @@ Item {
                         clip: true
                         color: rowWrapper.macroPicked
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                            : (rowWrapper.selected
-                                ? Theme.cardHover
-                                : (rowMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
+                            : ((rowWrapper.selected || rowMouse.containsMouse) ? Theme.cardHover : Theme.cardBg)
                         border.color: rowWrapper.macroPicked
                             ? Theme.accent
-                            : (rowWrapper.selected
-                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.30)
+                            : ((rowWrapper.selected || rowMouse.containsMouse)
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
                                 : (rowWrapper.pinned ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle))
                         border.width: rowWrapper.macroPicked ? 1.5 : 1
 
-                        Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.smoothMs } }
+                        Behavior on color {
+                            enabled: !Theme.reduceMotion
+                            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on border.color {
+                            enabled: !Theme.reduceMotion
+                            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                        }
 
                         MouseArea {
                             id: rowMouse
@@ -380,7 +320,7 @@ Item {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: 11
                             anchors.rightMargin: 10
                             spacing: 10
 
@@ -395,9 +335,22 @@ Item {
                                 opacity: rowWrapper.macroPicked ? 1.0 : 0.0
                                 scale: rowWrapper.macroPicked ? 1.0 : 0.7
 
-                                Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+                                Behavior on Layout.preferredWidth {
+                                    enabled: !Theme.reduceMotion
+                                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on opacity {
+                                    enabled: !Theme.reduceMotion
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on scale {
+                                    enabled: !Theme.reduceMotion
+                                    NumberAnimation {
+                                        duration: 180
+                                        easing.type: Easing.OutBack
+                                        easing.overshoot: Theme.springOvershoot
+                                    }
+                                }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -409,33 +362,24 @@ Item {
                                 }
                             }
 
-                            // Media thumbnail (image / video first frame) or kind badge / color swatch
+                            // Media thumbnail, color swatch, or monochrome kind icon well
                             Rectangle {
-                                Layout.preferredWidth: rowWrapper.isMedia ? 64 : 36
-                                Layout.preferredHeight: rowWrapper.isMedia ? 40 : 24
-                                radius: rowWrapper.isMedia ? 9 : 8
+                                Layout.preferredWidth: rowWrapper.isMedia ? 60 : 34
+                                Layout.preferredHeight: rowWrapper.isMedia ? 38 : 34
+                                radius: 10
                                 clip: true
                                 color: rowWrapper.modelData.kind === "color"
                                     ? rowWrapper.modelData.preview.trim()
-                                    : (rowWrapper.isMedia ? Theme.surfaceRaised : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08))
+                                    : Theme.surfaceRaised
                                 border.color: Theme.borderSubtle
                                 border.width: 1
 
-                                Text {
+                                SvgIcon {
                                     visible: rowWrapper.modelData.kind !== "color" && (!rowWrapper.isMedia || thumbImg.status !== Image.Ready)
                                     anchors.centerIn: parent
-                                    text: {
-                                        const k = rowWrapper.modelData.kind;
-                                        if (k === "image") return "IMG";
-                                        if (k === "video") return "VID";
-                                        if (k === "url") return "URL";
-                                        if (k === "code") return "CODE";
-                                        return "TXT";
-                                    }
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                    font.weight: Font.DemiBold
+                                    sourceName: root.kindIcon(rowWrapper.modelData.kind)
+                                    iconSize: 15
+                                    color: rowWrapper.pinned ? Theme.accent : Theme.textSub
                                 }
 
                                 Image {
@@ -446,16 +390,16 @@ Item {
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     smooth: true
-                                    sourceSize.width: 128
-                                    sourceSize.height: 80
+                                    sourceSize.width: 120
+                                    sourceSize.height: 76
                                     opacity: status === Image.Ready ? 1 : 0
 
                                     Behavior on opacity {
+                                        enabled: !Theme.reduceMotion
                                         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                                     }
                                 }
 
-                                // Subtle play indicator on video thumbnails
                                 Rectangle {
                                     visible: rowWrapper.modelData.kind === "video" && thumbImg.status === Image.Ready
                                     anchors.right: parent.right
@@ -478,7 +422,7 @@ Item {
                                 }
                             }
 
-                            // Preview text (strictly contained)
+                            // Preview text & metadata (strictly contained)
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
@@ -492,7 +436,8 @@ Item {
                                         : rowWrapper.modelData.preview.replace(/\s+/g, " ").trim()
                                     color: Theme.text
                                     font.family: rowWrapper.modelData.kind === "code" ? Theme.fontMono : Theme.fontSans
-                                    font.pixelSize: 12
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
                                 }
@@ -510,66 +455,28 @@ Item {
                                 }
                             }
 
-                            // Pin button
-                            Rectangle {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
+                            // Pin & Delete actions
+                            UI.Button {
+                                iconName: "star"
+                                iconSize: 13
+                                variant: "subtle"
+                                active: rowWrapper.pinned
+                                fixedWidth: 28
+                                fixedHeight: 28
                                 radius: 9
-                                clip: true
-                                color: rowWrapper.pinned
-                                    ? Theme.accent
-                                    : (pinMouse.containsMouse ? Theme.cardHover : Qt.rgba(1, 1, 1, 0.05))
-                                scale: pinMouse.pressed ? 0.90 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "bolt"
-                                    iconSize: 13
-                                    color: rowWrapper.pinned ? Theme.accentFg : Theme.textSub
-                                }
-
-                                MouseArea {
-                                    id: pinMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: ClipboardService.togglePin(rowWrapper.modelData.id)
-                                }
+                                onClicked: ClipboardService.togglePin(rowWrapper.modelData.id)
                             }
 
-                            // Delete button
-                            Rectangle {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
+                            UI.Button {
+                                iconName: "close"
+                                iconSize: 12
+                                variant: "subtle"
+                                fixedWidth: 28
+                                fixedHeight: 28
                                 radius: 9
-                                clip: true
-                                color: delMouse.containsMouse
-                                    ? Theme.cardHover
-                                    : Qt.rgba(1, 1, 1, 0.05)
-                                scale: delMouse.pressed ? 0.90 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: Theme.smoothMs } }
-                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "close"
-                                    iconSize: 13
-                                    color: delMouse.containsMouse ? Theme.text : Theme.textSub
-                                }
-
-                                MouseArea {
-                                    id: delMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        rowWrapper.removing = true;
-                                        removeTimer.start();
-                                    }
+                                onClicked: {
+                                    rowWrapper.removing = true;
+                                    removeTimer.start();
                                 }
                             }
                         }
@@ -578,13 +485,52 @@ Item {
             }
 
             // Empty state
-            Text {
-                visible: root.filteredEntries.length === 0
+            ColumnLayout {
                 anchors.centerIn: parent
-                text: root.query !== "" ? "No matching clipboard items" : "Clipboard history is empty"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 13
+                spacing: 6
+                opacity: root.filteredEntries.length === 0 ? 1.0 : 0.0
+                visible: opacity > 0.01
+
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 36
+                    height: 36
+                    radius: 10
+                    color: Theme.surfaceRaised
+                    border.color: Theme.borderSubtle
+                    border.width: 1
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        sourceName: root.query !== "" ? "search" : "clipboard"
+                        iconSize: 16
+                        color: Theme.textSub
+                    }
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: root.query !== "" ? "No matching clipboard items" : "Clipboard history is empty"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: root.query !== ""
+                        ? "Try a different search term or filter"
+                        : "Copy text, links, or images to see them here"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                }
             }
         }
 
@@ -596,8 +542,14 @@ Item {
             opacity: root.hasMacroSelection ? 1.0 : 0.0
             clip: true
 
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on Layout.preferredHeight {
+                enabled: !Theme.reduceMotion
+                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                enabled: !Theme.reduceMotion
+                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            }
 
             Rectangle {
                 anchors.fill: parent

@@ -41,6 +41,18 @@ var SUITE = {
             ]
         },
         {
+            id: "popover.clipboard-empty",
+            title: "ClipboardView (Empty State)",
+            source: "shell/components/ClipboardView.qml",
+            description: "Verifies ClipboardView empty-state icon well, UI.InputField, and disabled danger Clear button.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Clipboard (empty)", cmds: [{ target: "visualtest", fn: "openPopover", args: ["clipboard"] }], afterMs: 480 },
+                { type: "assert", label: "Verify openPopover === clipboard", prop: "openPopover", expect: "clipboard", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Close Clipboard", cmds: [{ target: "visualtest", fn: "openPopover", args: [""] }] }
+            ]
+        },
+        {
             id: "popover.clipboard-history",
             title: "ClipboardView (Seeded History)",
             source: "shell/components/ClipboardView.qml",
