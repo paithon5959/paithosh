@@ -4,6 +4,7 @@ mod cursor_daemon;
 mod dbus_min;
 mod dir_watch;
 mod discord_rpc;
+mod drag_window;
 mod drives;
 mod hypr_diff;
 mod input_indicator;
@@ -45,6 +46,7 @@ fn print_help() {
            remote-desktop    Sunshine remote desktop & virtual display manager\n\
            theme-sync        Automatic GTK3/GTK4/Qt5/Qt6/KDE theme color sync\n\
            discord-rpc       Lightweight Discord Rich Presence daemon\n\
+           drag-window       Floating window top-zone drag & corner-resize daemon\n\
            dir-watch         Single-directory inotify watcher for live File Manager updates\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
            module-config     Atomic per-module JSON config store (~/.config/paithosh/modules/)\n\
@@ -94,6 +96,7 @@ fn main() {
         "remote-desktop" => remote_desktop::run(rest),
         "theme-sync" => theme_sync::run(rest),
         "discord-rpc" => discord_rpc::run(rest),
+        "drag-window" => drag_window::run(rest),
         "dir-watch" => dir_watch::run(rest),
         "input-indicator" => input_indicator::run(rest),
         "module-config" => module_config::run(rest),

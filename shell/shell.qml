@@ -182,6 +182,9 @@ ShellRoot {
                     if (obj.mouseEmu && typeof obj.mouseEmu === "object") {
                         MouseEmuService.importConfig(obj.mouseEmu);
                     }
+                    if (obj.dragWindow && typeof obj.dragWindow === "object") {
+                        DragWindowService.importConfig(obj.dragWindow);
+                    }
                     if (obj.remoteDesktop && typeof obj.remoteDesktop === "object") {
                         RemoteDesktopService.importConfig(obj.remoteDesktop);
                     }
@@ -1573,6 +1576,7 @@ ShellRoot {
                 fcitxIndicatorEnabled: fcitxIndicatorEnabled,
                 macroClipboardEnabled: macroClipboardEnabled,
                 mouseEmu: MouseEmuService.exportConfig(),
+                dragWindow: DragWindowService.exportConfig(),
                 remoteDesktop: RemoteDesktopService.exportConfig(),
                 primaryScreen: CompositorService.primaryScreenName,
                 islandCornerRadius: islandCornerRadius,
@@ -2707,6 +2711,13 @@ ShellRoot {
 
     Connections {
         target: MouseEmuService
+        function onConfigChanged() {
+            if (!stateObj._applyingExternalState) stateObj.saveSettings();
+        }
+    }
+
+    Connections {
+        target: DragWindowService
         function onConfigChanged() {
             if (!stateObj._applyingExternalState) stateObj.saveSettings();
         }
