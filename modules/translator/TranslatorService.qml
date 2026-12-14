@@ -48,6 +48,9 @@ Scope {
 
     Component.onCompleted: {
         _loadConfig();
+        if (root.api && typeof root.api.on === "function") {
+            root.api.on("translator:action", root.moduleId, root._handleActionEvent);
+        }
     }
 
     Component.onDestruction: {
@@ -56,8 +59,28 @@ Scope {
         root.selectingRegion = false;
         if (captureProc.running) captureProc.running = false;
         if (root.api) {
+            if (typeof root.api.off === "function") root.api.off("translator:action", root.moduleId);
             if (typeof root.api.clearStatus === "function") root.api.clearStatus(root.moduleId);
             if (typeof root.api.clearSplitPill === "function") root.api.clearSplitPill(root.moduleId);
+        }
+    }
+
+    function _handleActionEvent(payload) {
+        const act = String(payload || "").trim().toLowerCase();
+        if (act === "region") captureRegion();
+        else if (act === "screen") captureScreen();
+        else if (act === "extract") extractTextOnly();
+        else if (act === "dismiss") {
+            if (root.selectingRegion || root.busy) cancelCapture();
+            else if (root.overlayVisible) dismissOverlay();
+        } else if (act === "toggle") {
+            if (root.overlayVisible) dismissOverlay();
+            else captureRegion();
+        } else if (act === "pin") togglePin();
+        else if (act === "recapture") recapture();
+        else if (act === "copy") copyAll();
+        else if (act === "open" && root.api && typeof root.api.openModule === "function") {
+            root.api.openModule(root.moduleId, null);
         }
     }
 

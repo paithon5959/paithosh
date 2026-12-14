@@ -48,8 +48,28 @@ FocusScope {
     ]
 
     Keys.onEscapePressed: function(event) {
-        if (root.hasOverlay && root.moduleService) {
+        if (!root.moduleService) return;
+        if (root.isBusy) {
+            root.moduleService.cancelCapture();
+            event.accepted = true;
+        } else if (root.hasOverlay) {
             root.moduleService.dismissOverlay();
+            event.accepted = true;
+        }
+    }
+
+    Keys.onPressed: function(event) {
+        if (!root.moduleService || root.isBusy) return;
+        const mods = event.modifiers & ~Qt.KeypadModifier;
+        if (mods !== Qt.NoModifier && mods !== Qt.ControlModifier) return;
+        if (event.key === Qt.Key_R) {
+            root.moduleService.captureRegion();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_S) {
+            root.moduleService.captureScreen();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_E) {
+            root.moduleService.extractTextOnly();
             event.accepted = true;
         }
     }
@@ -59,6 +79,7 @@ FocusScope {
         property string title: ""
         property string subtitle: ""
         property string iconName: "globe"
+        property string shortcutHint: ""
         property bool primary: false
         signal triggered()
 
@@ -104,15 +125,40 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: 2
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: tile.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: tile.title
+                        color: Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        visible: tile.shortcutHint !== ""
+                        implicitWidth: hintText.implicitWidth + 10
+                        implicitHeight: 18
+                        radius: 5
+                        color: tile.primary ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) : Theme.surfaceRaised
+                        border.width: 1
+                        border.color: tile.primary ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
+
+                        Text {
+                            id: hintText
+                            anchors.centerIn: parent
+                            text: tile.shortcutHint
+                            color: tile.primary ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.weight: Font.Medium
+                        }
+                    }
                 }
 
                 Text {
@@ -247,6 +293,7 @@ FocusScope {
                     title: "Translate Region"
                     subtitle: "Select area & overlay"
                     iconName: "globe"
+                    shortcutHint: "R"
                     primary: true
                     onTriggered: if (root.moduleService) root.moduleService.captureRegion()
                 }
@@ -255,6 +302,7 @@ FocusScope {
                     title: "Translate Screen"
                     subtitle: "Full display overlay"
                     iconName: "monitor"
+                    shortcutHint: "S"
                     onTriggered: if (root.moduleService) root.moduleService.captureScreen()
                 }
 
@@ -262,6 +310,7 @@ FocusScope {
                     title: "Extract Text"
                     subtitle: "Copy OCR to clipboard"
                     iconName: "copy"
+                    shortcutHint: "E"
                     onTriggered: if (root.moduleService) root.moduleService.extractTextOnly()
                 }
             }

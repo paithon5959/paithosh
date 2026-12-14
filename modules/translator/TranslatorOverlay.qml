@@ -57,6 +57,22 @@ PanelWindow {
             }
         }
 
+        Keys.onPressed: function(event) {
+            if (!overlay.service) return;
+            const mods = event.modifiers & ~Qt.KeypadModifier;
+            if (mods !== Qt.NoModifier && mods !== Qt.ControlModifier) return;
+            if (event.key === Qt.Key_C) {
+                overlay.service.copyAll();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_P) {
+                overlay.service.togglePin();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_R) {
+                overlay.service.recapture();
+                event.accepted = true;
+            }
+        }
+
         // One-shot backdrop: subtle dim + click outside to dismiss
         Rectangle {
             anchors.fill: parent
