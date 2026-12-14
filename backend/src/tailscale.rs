@@ -30,6 +30,9 @@ pub struct TailscaleStatus {
     pub account_name: String,
     pub tailnet_name: String,
     pub shields_up: bool,
+    pub accept_routes: bool,
+    pub allow_lan_access: bool,
+    pub peer_relay: bool,
     pub auth_url: String,
     pub peers: Vec<TailscalePeer>,
     pub error: String,
@@ -50,6 +53,9 @@ impl Default for TailscaleStatus {
             account_name: String::new(),
             tailnet_name: String::new(),
             shields_up: false,
+            accept_routes: false,
+            allow_lan_access: false,
+            peer_relay: false,
             auth_url: String::new(),
             peers: Vec::new(),
             error: String::new(),
@@ -206,27 +212,46 @@ pub fn parse_status_json(raw: &str, daemon_running: bool) -> TailscaleStatus {
     st
 }
 
-fn query_prefs(bin: &std::path::Path, user: &str) -> (bool, bool) {
+struct PrefsSnapshot {
+    operator_ready: bool,
+    shields_up: bool,
+    accept_routes: bool,
+    allow_lan_access: bool,
+    peer_relay: bool,
+}
+
+fn query_prefs(bin: &std::path::Path, user: &str) -> PrefsSnapshot {
     let euid = unsafe { libc::geteuid() };
+    let fallback = PrefsSnapshot {
+        operator_ready: euid == 0,
+        shields_up: false,
+        accept_routes: false,
+        allow_lan_access: false,
+        peer_relay: false,
+    };
     let Ok(out) = Command::new(bin).args(["debug", "prefs"]).output() else {
-        return (euid == 0, false);
+        return fallback;
     };
     if !out.status.success() {
-        return (euid == 0, false);
+        return fallback;
     }
     let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) else {
-        return (euid == 0, false);
+        return fallback;
     };
     let op = v
         .get("OperatorUser")
         .and_then(|x| x.as_str())
         .unwrap_or("");
-    let shields = v
-        .get("ShieldsUp")
-        .and_then(|x| x.as_bool())
-        .unwrap_or(false);
-    let operator_ready = euid == 0 || (!user.is_empty() && op == user);
-    (operator_ready, shields)
+    PrefsSnapshot {
+        operator_ready: euid == 0 || (!user.is_empty() && op == user),
+        shields_up: v.get("ShieldsUp").and_then(|x| x.as_bool()).unwrap_or(false),
+        accept_routes: v.get("RouteAll").and_then(|x| x.as_bool()).unwrap_or(false),
+        allow_lan_access: v
+            .get("ExitNodeAllowLANAccess")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        peer_relay: v.get("RelayServerPort").is_some_and(|x| !x.is_null()),
+    }
 }
 
 fn collect_status() -> TailscaleStatus {
@@ -281,9 +306,12 @@ fn collect_status() -> TailscaleStatus {
     };
 
     let user = current_username();
-    let (op_ready, shields) = query_prefs(&bin, &user);
-    st.operator_ready = op_ready;
-    st.shields_up = shields;
+    let prefs = query_prefs(&bin, &user);
+    st.operator_ready = prefs.operator_ready;
+    st.shields_up = prefs.shields_up;
+    st.accept_routes = prefs.accept_routes;
+    st.allow_lan_access = prefs.allow_lan_access;
+    st.peer_relay = prefs.peer_relay;
     st
 }
 
@@ -426,6 +454,48 @@ fn run_simple(subargs: &[&str]) -> i32 {
     }
 }
 
+fn build_methods_args(args: &[String]) -> Result<Vec<String>, String> {
+    let mut set_args = vec!["set".to_string()];
+    for arg in args {
+        if let Some(val) = arg.strip_prefix("--accept-routes=") {
+            match val {
+                "true" | "false" => set_args.push(format!("--accept-routes={val}")),
+                _ => return Err(format!("invalid --accept-routes value '{val}'")),
+            }
+        } else if let Some(val) = arg.strip_prefix("--lan-access=") {
+            match val {
+                "true" | "false" => set_args.push(format!("--exit-node-allow-lan-access={val}")),
+                _ => return Err(format!("invalid --lan-access value '{val}'")),
+            }
+        } else if let Some(val) = arg.strip_prefix("--peer-relay=") {
+            match val {
+                "true" => set_args.push("--relay-server-port=0".to_string()),
+                "false" => set_args.push("--relay-server-port=".to_string()),
+                _ => return Err(format!("invalid --peer-relay value '{val}'")),
+            }
+        } else {
+            return Err(format!("unknown methods flag '{arg}'"));
+        }
+    }
+    if set_args.len() == 1 {
+        return Err("Usage: paithosh tailscale methods [--accept-routes=<true|false>] [--lan-access=<true|false>] [--peer-relay=<true|false>]".to_string());
+    }
+    Ok(set_args)
+}
+
+fn cmd_methods(args: &[String]) -> i32 {
+    match build_methods_args(args) {
+        Ok(set_args) => {
+            let refs: Vec<&str> = set_args.iter().map(|s| s.as_str()).collect();
+            run_simple(&refs)
+        }
+        Err(msg) => {
+            println!("{}", serde_json::json!({ "ok": false, "error": msg }));
+            2
+        }
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("status");
     match sub {
@@ -451,8 +521,9 @@ pub fn run(args: &[String]) -> i32 {
                 }
             }
         }
+        "methods" => cmd_methods(&args[1..]),
         "-h" | "--help" => {
-            println!("Usage: paithosh tailscale <status|up|down|logout|shields <on|off>>");
+            println!("Usage: paithosh tailscale <status|up|down|logout|shields <on|off>|methods ...>");
             0
         }
         other => {
@@ -550,5 +621,26 @@ mod tests {
         let headless = build_up_args("tskey-auth-abc");
         assert!(!headless.iter().any(|a| a == "--reset"));
         assert!(headless.iter().any(|a| a == "--auth-key"));
+    }
+
+    #[test]
+    fn methods_args_build_expected_set_flags() {
+        let ok = build_methods_args(&[
+            "--accept-routes=true".to_string(),
+            "--lan-access=false".to_string(),
+            "--peer-relay=true".to_string(),
+        ])
+        .expect("valid methods args");
+        assert_eq!(
+            ok,
+            vec![
+                "set",
+                "--accept-routes=true",
+                "--exit-node-allow-lan-access=false",
+                "--relay-server-port=0"
+            ]
+        );
+        assert!(build_methods_args(&[]).is_err());
+        assert!(build_methods_args(&["--bogus=1".to_string()]).is_err());
     }
 }

@@ -6039,6 +6039,41 @@ Item {
                                         }
                                     }
                                 }
+
+                                // P2P & Connection Method single-select dropdown (Direct P2P recommended for lowest latency)
+                                Item {
+                                    Layout.fillWidth: true
+                                    readonly property bool showMethodsRow: VpnProxyService.tsInstalled && VpnProxyService.tsDaemonRunning && VpnProxyService.tsOperatorReady
+                                    Layout.preferredHeight: showMethodsRow ? methodsRowInner.implicitHeight : 0
+                                    opacity: showMethodsRow ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+
+                                    UI.SettingRow {
+                                        id: methodsRowInner
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        showDivider: true
+                                        iconName: "activity"
+                                        title: "Connection Method"
+                                        subtitle: "Direct P2P (UDP) gives the lowest latency"
+                                        searchKeywords: "tailscale p2p direct udp peer relay subnet routes lan connection latency"
+                                        UI.Dropdown {
+                                            minMenuWidth: 230
+                                            enabled: !VpnProxyService.tsBusy && !VpnProxyService.tsMethodsBusy
+                                            options: [
+                                                { value: "p2p", label: "Direct P2P (Recommended)" },
+                                                { value: "peer_relay", label: "Peer Relay (UDP)" },
+                                                { value: "subnet_routes", label: "Subnet Routes" },
+                                                { value: "lan_access", label: "Local LAN Access" }
+                                            ]
+                                            currentValue: VpnProxyService.tsConnectionMode
+                                            onSelected: (v) => VpnProxyService.tailscaleSetConnectionMode(String(v))
+                                        }
+                                    }
+                                }
                             }
 
                             // Tailscale error banner

@@ -1058,6 +1058,9 @@ class Test09Tailscale(unittest.TestCase):
             "selfIp",
             "selfDns",
             "shieldsUp",
+            "acceptRoutes",
+            "allowLanAccess",
+            "peerRelay",
             "peers",
             "error",
         ):

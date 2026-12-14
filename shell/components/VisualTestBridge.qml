@@ -746,6 +746,10 @@ Scope {
             VpnProxyService.setTailscalePreview(mode);
         }
 
+        function setTailscaleConnectionMode(mode: string): void {
+            VpnProxyService.tailscaleSetConnectionMode(mode);
+        }
+
         function getState(): string {
             const st = bridge.shellState;
             const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
@@ -772,6 +776,7 @@ Scope {
                 tsConnected: VpnProxyService.tsConnected,
                 tsShieldsUp: VpnProxyService.tsShieldsUp,
                 tsSelfIp: VpnProxyService.tsSelfIp,
+                tsConnectionMode: VpnProxyService.tsConnectionMode,
                 hasModuleProgress: ModuleApi.hasProgress,
                 moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
                 moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",

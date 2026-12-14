@@ -28,9 +28,11 @@ Singleton {
     property string tsAccountName: ""
     property string tsTailnetName: ""
     property bool tsShieldsUp: false
+    property string tsConnectionMode: "p2p"
     property string tsAuthUrl: ""
     property var tsPeers: []
     property bool tsBusy: false
+    property bool tsMethodsBusy: false
     property bool tsWaitingLogin: false
     property string tsError: ""
     property bool tsPageOpen: false
@@ -453,6 +455,7 @@ Singleton {
             ],
             (ok, parsed, out, err, code) => {
                 root.tsBusy = false;
+                root.tsMethodsBusy = false;
                 if (!ok) {
                     const msg = (err || "").trim();
                     root.tsError = msg ? msg.split("\n").slice(-2).join(" ") : ("Setup failed (exit " + code + ")");
@@ -479,6 +482,7 @@ Singleton {
             ],
             (ok, parsed, out, err, code) => {
                 root.tsBusy = false;
+                root.tsMethodsBusy = false;
                 if (!ok) {
                     const msg = (err || "").trim();
                     root.tsError = msg ? msg.split("\n").slice(-2).join(" ") : ("Disable failed (exit " + code + ")");
@@ -509,6 +513,7 @@ Singleton {
             ],
             (ok, parsed, out, err, code) => {
                 root.tsBusy = false;
+                root.tsMethodsBusy = false;
                 root.refresh();
                 if (!ok) {
                     const msg = (err || "").trim();
@@ -569,6 +574,23 @@ Singleton {
         tsActionProc.running = true;
     }
 
+    function tailscaleSetConnectionMode(mode) {
+        const m = String(mode || "p2p");
+        if (m === tsConnectionMode && tsPreviewMode) return;
+        tsConnectionMode = m;
+        if (tsPreviewMode || !BackendService.ready || tsBusy || tsMethodsBusy) return;
+        tsError = "";
+        tsMethodsBusy = true;
+        tsActionProc.actionKind = "methods";
+        tsActionProc.command = BackendService.cmd("tailscale", [
+            "methods",
+            "--peer-relay=" + (m === "peer_relay" ? "true" : "false"),
+            "--accept-routes=" + (m === "subnet_routes" ? "true" : "false"),
+            "--lan-access=" + (m === "lan_access" ? "true" : "false")
+        ]);
+        tsActionProc.running = true;
+    }
+
     function tailscaleSignOut() {
         if (tsPreviewMode || !BackendService.ready || tsBusy) return;
         tsError = "";
@@ -596,6 +618,7 @@ Singleton {
         }
         tsPreviewMode = true;
         tsBusy = false;
+        tsMethodsBusy = false;
         tsError = "";
         tsInstalled = true;
         if (m === "needs_setup") {
@@ -610,6 +633,7 @@ Singleton {
             tsAccountName = "";
             tsTailnetName = "";
             tsShieldsUp = false;
+            tsConnectionMode = "p2p";
             tsAuthUrl = "";
             tsPeers = [];
         } else if (m === "needs_login") {
@@ -639,6 +663,7 @@ Singleton {
             tsAccountName = "user@example.com";
             tsTailnetName = "tailnet.ts.net";
             tsShieldsUp = (m === "shields_up");
+            tsConnectionMode = "p2p";
             tsAuthUrl = "";
             tsPeers = [
                 { id: "peer-1", name: "pixel-phone", dnsName: "pixel-phone.tailnet.ts.net", ip: "100.64.0.18", os: "android", online: true },
@@ -674,6 +699,11 @@ Singleton {
                     root.tsAccountName = String(d.accountName || "");
                     root.tsTailnetName = String(d.tailnetName || "");
                     root.tsShieldsUp = Boolean(d.shieldsUp);
+                    root.tsConnectionMode = d.peerRelay
+                        ? "peer_relay"
+                        : (d.acceptRoutes
+                            ? "subnet_routes"
+                            : (d.allowLanAccess ? "lan_access" : "p2p"));
                     if (d.authUrl) root.tsAuthUrl = String(d.authUrl);
                     root.tsPeers = Array.isArray(d.peers) ? d.peers : [];
                     if (d.error) root.tsError = String(d.error);
@@ -691,6 +721,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 root.tsBusy = false;
+                root.tsMethodsBusy = false;
                 try {
                     const d = JSON.parse(this.text);
                     if (d.ok) {
