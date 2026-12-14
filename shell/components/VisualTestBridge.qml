@@ -262,6 +262,11 @@ Scope {
             if (visSvc && typeof visSvc.previewActive !== "undefined") {
                 visSvc.previewActive = false;
             }
+
+            const trSvc = ModuleService.getService("translator");
+            if (trSvc && typeof trSvc.setPreviewState === "function") {
+                trSvc.setPreviewState(false, "oneshot");
+            }
         }
 
         // --- Dynamic Island Geometry, Visibility & Slots ---
@@ -755,6 +760,13 @@ Scope {
                 const sv = bridge.shellState._vtestSoftwareView;
                 if (sv) sv.vtestPreviewRemoveModal(moduleId, open, showDetails);
             });
+        }
+
+        function translatorPreview(enabled: bool, mode: string): void {
+            const trSvc = ModuleService.getService("translator");
+            if (trSvc && typeof trSvc.setPreviewState === "function") {
+                trSvc.setPreviewState(enabled, mode || "oneshot");
+            }
         }
 
         function getState(): string {

@@ -1,0 +1,45 @@
+{
+  "id": "translator",
+  "name": "Translator",
+  "version": "1.0.0",
+  "description": "Screen text extractor and live overlay translator with region pinning.",
+  "category": "Productivity",
+  "icon": "globe",
+  "keywords": "translate translator ocr text extract screen capture overlay tesseract",
+  "entryView": "TranslatorView.qml",
+  "entryService": "TranslatorService.qml",
+  "allowBackground": true,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 780,
+    "preferredHeight": 560
+  },
+  "dependencies": [
+    {
+      "id": "grim",
+      "probe": "bin:grim",
+      "required": true,
+      "label": "Wayland Screenshot Capture",
+      "packages": {
+        "arch": "grim",
+        "fedora": "grim",
+        "debian": "grim"
+      }
+    },
+    {
+      "id": "tesseract",
+      "probe": "bin:tesseract",
+      "required": true,
+      "label": "Tesseract OCR Engine",
+      "packages": {
+        "arch": "tesseract tesseract-data-eng tesseract-data-vie",
+        "fedora": "tesseract tesseract-langpack-eng tesseract-langpack-vie",
+        "debian": "tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie"
+      }
+    }
+  ],
+  "configFiles": [
+    "appconfig/translator/translator.json"
+  ]
+}

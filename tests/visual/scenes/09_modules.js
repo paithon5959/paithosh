@@ -135,6 +135,31 @@ var SUITE = {
                 { type: "action", label: "Detach Agent Helper → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["agent-helper"] }], afterMs: 520 },
                 { type: "reset", label: "Close Agent Helper", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "mod.translator-view",
+            title: "Translator Module (View & Detach)",
+            source: "modules/translator/TranslatorView.qml",
+            description: "Opens Screen Translator module inside Dynamic Island and detaches to FloatingWindow.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Translator Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["translator", ""] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === translator", prop: "islandApp", expect: "translator", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Detach Translator → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["translator"] }], afterMs: 520 },
+                { type: "reset", label: "Close Translator", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
+            id: "mod.translator-overlay",
+            title: "Translator Overlay (One-Shot & Pinned Live)",
+            source: "modules/translator/TranslatorOverlay.qml",
+            description: "Previews translated text blocks overlaid on screen in both One-Shot and Pinned Live modes.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Preview One-Shot Overlay", cmds: [{ target: "visualtest", fn: "translatorPreview", args: ["true", "oneshot"] }], afterMs: 700 },
+                { type: "action", label: "Switch → Pinned Live Overlay", cmds: [{ target: "visualtest", fn: "translatorPreview", args: ["true", "pinned"] }], afterMs: 700 },
+                { type: "reset", label: "Dismiss Translator Overlay", cmds: [{ target: "visualtest", fn: "translatorPreview", args: ["false", "oneshot"] }] }
+            ]
         }
     ]
 };
