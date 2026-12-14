@@ -159,6 +159,20 @@ var SUITE = {
             ]
         },
         {
+            id: "software.remove-module-modal",
+            title: "SoftwareView (Remove Module + Packages Modal)",
+            source: "shell/components/SoftwareView.qml",
+            description: "Opens the 2-choice Remove Module modal (Remove Module Only vs Remove & Uninstall Packages) and toggles package details.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Software Manager", cmds: [{ target: "visualtest", fn: "openIslandApp", args: ["software"] }], afterMs: 560 },
+                { type: "action", label: "Open Remove Modal (chess)", cmds: [{ target: "visualtest", fn: "softwarePreviewRemoveModal", args: ["chess", "true", "false"] }], afterMs: 320 },
+                { type: "action", label: "Expand Package Details", cmds: [{ target: "visualtest", fn: "softwarePreviewRemoveModal", args: ["chess", "true", "true"] }], afterMs: 260 },
+                { type: "action", label: "Close Modal", cmds: [{ target: "visualtest", fn: "softwarePreviewRemoveModal", args: ["chess", "false", "false"] }], afterMs: 260 },
+                { type: "reset", label: "Collapse Software", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "app.picker-modes",
             title: "PickerView (Upload / Download / Folder)",
             source: "shell/components/PickerView.qml",

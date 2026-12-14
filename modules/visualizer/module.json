@@ -8,6 +8,7 @@
   "keywords": "visualizer audio music osu afk screensaver spectrum cava",
   "entryView": "VisualizerView.qml",
   "entryService": "VisualizerService.qml",
+  "allowBackground": true,
   "island": {
     "attachable": true,
     "detachable": true,

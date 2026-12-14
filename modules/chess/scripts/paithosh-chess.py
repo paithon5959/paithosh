@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Paithosh Chess Engine & Simulator backend (pure stdlib + optional Stockfish UCI)."""
 
+import ctypes
 import datetime
 import gzip
 import http.server
@@ -9,6 +10,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -752,6 +754,15 @@ def load_opening_dict():
 OPENING_DICT = load_opening_dict()
 
 
+def _set_parent_death_sig():
+    """Ensure child engine dies immediately if Python parent exits or is killed."""
+    try:
+        libc = ctypes.CDLL("libc.so.6", use_errno=False)
+        libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG = 1
+    except Exception:
+        pass
+
+
 class StockfishEngine:
     def __init__(self):
         self.bin = shutil.which("stockfish")
@@ -771,6 +782,7 @@ class StockfishEngine:
                 stderr=subprocess.DEVNULL,
                 text=True,
                 bufsize=1,
+                preexec_fn=_set_parent_death_sig,
             )
             self._send("uci")
             while True:
@@ -2799,6 +2811,14 @@ def main():
     session = ChessSession()
     session._stream_progress = True
     bridge = start_extension_bridge(session)
+
+    def _shutdown_signal(_signum, _frame):
+        session.engine.close()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _shutdown_signal)
+    signal.signal(signal.SIGINT, _shutdown_signal)
+
     try:
         for raw in sys.stdin:
             raw = raw.strip()

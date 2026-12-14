@@ -167,6 +167,27 @@ FocusScope {
         modalOpen = true;
     }
 
+    readonly property var modalModuleEntry: (modalItem && modalItem.source === "modules")
+        ? (ModuleService.getModule(modalItem.id) || ModuleService.getCatalogModule(modalItem.id) || modalItem)
+        : null
+    readonly property var modalRemovablePackages: (modalModuleEntry && Array.isArray(modalModuleEntry.removablePackages))
+        ? modalModuleEntry.removablePackages
+        : []
+    readonly property var modalRemovableDeps: {
+        if (!modalModuleEntry || !Array.isArray(modalModuleEntry.deps) || modalRemovablePackages.length === 0) return [];
+        const pkgSet = {};
+        for (let i = 0; i < modalRemovablePackages.length; ++i) pkgSet[modalRemovablePackages[i]] = true;
+        const out = [];
+        for (let i = 0; i < modalModuleEntry.deps.length; ++i) {
+            const d = modalModuleEntry.deps[i];
+            if (!d || !d.required || !d.satisfied) continue;
+            const toks = String(d.resolvedPkg || "").trim().split(/\s+/);
+            if (toks.some(function(t) { return Boolean(pkgSet[t]); })) out.push(d);
+        }
+        return out;
+    }
+    readonly property bool modalHasRemovableDeps: modalKind === "remove" && modalItem !== null && modalItem.source === "modules" && modalRemovablePackages.length > 0
+
     function requestRemoveItem(source, item) {
         if (!item || SoftwareService.isBusy) return;
         modalItem = Object.assign({ source: source }, item);
@@ -174,6 +195,14 @@ FocusScope {
         modalDetailsOpen = false;
         modalPurgeData = false;
         modalOpen = true;
+    }
+
+    function confirmRemoveModule(removeDeps) {
+        if (!modalItem || SoftwareService.isBusy) return;
+        const item = modalItem;
+        const purge = modalPurgeData;
+        modalOpen = false;
+        SoftwareService.removeItem("modules", item.id, { purgeData: purge, removeDeps: Boolean(removeDeps) }, null);
     }
 
     function confirmModal() {
@@ -211,7 +240,33 @@ FocusScope {
         }
     }
 
+    function vtestPreviewRemoveModal(moduleId, open, showDetails) {
+        if (!open) {
+            closeModal();
+            return;
+        }
+        const targetId = String(moduleId || "chess");
+        const mod = ModuleService.getModule(targetId) || ModuleService.getCatalogModule(targetId) || {
+            id: targetId,
+            name: "Chess",
+            version: "1.2.1",
+            deps: [{ id: "stockfish", label: "Stockfish Chess Engine", required: true, satisfied: true, resolvedPkg: "stockfish" }],
+            removablePackages: ["stockfish"]
+        };
+        const previewMod = Object.assign({ source: "modules" }, mod);
+        if (!Array.isArray(previewMod.removablePackages) || previewMod.removablePackages.length === 0) {
+            previewMod.deps = [{ id: "stockfish", label: "Stockfish Chess Engine", required: true, satisfied: true, resolvedPkg: "stockfish" }];
+            previewMod.removablePackages = ["stockfish"];
+        }
+        modalItem = previewMod;
+        modalKind = "remove";
+        modalDetailsOpen = Boolean(showDetails);
+        modalPurgeData = false;
+        modalOpen = true;
+    }
+
     Component.onCompleted: {
+        if (root.shellState && root.shellState._vtestActive) root.shellState._vtestSoftwareView = root;
         SoftwareService.refreshInfo();
         SoftwareService.refreshLocalApps();
         ModuleService.refresh(null);
@@ -225,6 +280,7 @@ FocusScope {
     }
 
     Component.onDestruction: {
+        if (root.shellState && root.shellState._vtestSoftwareView === root) root.shellState._vtestSoftwareView = null;
         searchDebounce.stop();
         modalOpen = false;
         modalItem = null;
@@ -1901,7 +1957,7 @@ FocusScope {
         id: confirmModal
         z: 82
         open: root.modalOpen
-        cardWidth: 440
+        cardWidth: root.modalHasRemovableDeps ? 500 : 440
         title: (root.modalKind === "deps" || root.modalKind === "install")
             ? ("Install " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Application"))
             : ("Remove " + (root.modalItem ? (root.modalItem.name || root.modalItem.id) : "Item"))
@@ -1911,16 +1967,11 @@ FocusScope {
             const ver = (root.modalItem && root.modalItem.version) ? (" • v" + root.modalItem.version) : "";
             return src + ver;
         }
-        cancelText: "Cancel"
-        confirmText: root.modalKind === "deps"
-            ? "Install & Continue"
-            : (root.modalKind === "install" ? "Install" : "Remove")
-        confirmDanger: root.modalKind === "remove"
         onClosed: root.closeModal()
-        onConfirmed: root.confirmModal()
 
         Text {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: {
                 if (root.modalKind === "deps") {
                     return "Paithosh will install the required components below before activating this module.";
@@ -1929,6 +1980,9 @@ FocusScope {
                     return (root.modalItem && root.modalItem.summary)
                         ? root.modalItem.summary
                         : "Install this application from the selected software source.";
+                }
+                if (root.modalHasRemovableDeps) {
+                    return "Choose whether to remove only this module or also uninstall its unused system components.";
                 }
                 if (root.modalItem && root.modalItem.source === "modules") {
                     return "This removes the module from Paithosh while keeping your saved preferences and system packages intact.";
@@ -1942,7 +1996,7 @@ FocusScope {
         }
 
         Rectangle {
-            visible: root.modalKind === "deps" && root.modalItem !== null
+            visible: (root.modalKind === "deps" && root.modalItem !== null) || root.modalHasRemovableDeps
             Layout.fillWidth: true
             implicitHeight: depsListCol.implicitHeight + 16
             radius: Theme.radiusControl + 2
@@ -1957,13 +2011,19 @@ FocusScope {
                 spacing: 6
 
                 Repeater {
-                    model: (root.modalItem && Array.isArray(root.modalItem.deps)) ? root.modalItem.deps : []
+                    model: root.modalHasRemovableDeps
+                        ? root.modalRemovableDeps
+                        : ((root.modalItem && Array.isArray(root.modalItem.deps)) ? root.modalItem.deps : [])
                     delegate: RowLayout {
                         required property var modelData
-                        visible: !modelData.satisfied && modelData.required
+                        visible: root.modalHasRemovableDeps ? true : (!modelData.satisfied && modelData.required)
                         Layout.fillWidth: true
                         spacing: 8
-                        SvgIcon { sourceName: "download"; iconSize: 13; color: Theme.accent }
+                        SvgIcon {
+                            sourceName: root.modalHasRemovableDeps ? "trash" : "download"
+                            iconSize: 13
+                            color: root.modalHasRemovableDeps ? Theme.dangerText : Theme.accent
+                        }
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -1973,10 +2033,20 @@ FocusScope {
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
+                        Text {
+                            visible: root.modalHasRemovableDeps && String(modelData.resolvedPkg || "") !== ""
+                            Layout.maximumWidth: 160
+                            text: String(modelData.resolvedPkg || "")
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
                     }
                 }
 
                 RowLayout {
+                    visible: root.modalKind === "deps"
                     Layout.fillWidth: true
                     UI.Button {
                         text: root.modalDetailsOpen ? "Hide package details" : "Package details"
@@ -1990,14 +2060,44 @@ FocusScope {
                 }
 
                 Text {
-                    visible: root.modalDetailsOpen && root.modalItem && Array.isArray(root.modalItem.missingPackages)
+                    visible: root.modalKind === "deps" && root.modalDetailsOpen && root.modalItem && Array.isArray(root.modalItem.missingPackages)
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: (root.modalItem && Array.isArray(root.modalItem.missingPackages)) ? root.modalItem.missingPackages.join("  ") : ""
                     color: Theme.textMuted
                     font.family: Theme.fontMono
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
+            }
+        }
+
+        footer: RowLayout {
+            width: parent.width
+            spacing: Theme.controlSpacing
+
+            Item { Layout.fillWidth: true }
+
+            UI.Button {
+                text: "Cancel"
+                variant: "secondary"
+                onClicked: root.closeModal()
+            }
+
+            UI.Button {
+                visible: root.modalHasRemovableDeps
+                text: "Remove Module Only"
+                variant: "secondary"
+                onClicked: root.confirmRemoveModule(false)
+            }
+
+            UI.Button {
+                text: root.modalHasRemovableDeps
+                    ? "Remove & Uninstall Packages"
+                    : (root.modalKind === "deps" ? "Install & Continue" : (root.modalKind === "install" ? "Install" : "Remove"))
+                variant: root.modalKind === "remove" ? "danger" : "primary"
+                active: true
+                onClicked: root.modalHasRemovableDeps ? root.confirmRemoveModule(true) : root.confirmModal()
             }
         }
     }

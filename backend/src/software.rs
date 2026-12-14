@@ -115,6 +115,8 @@ pub struct ModuleManifest {
     #[serde(default)]
     pub island: IslandConfig,
     #[serde(default)]
+    pub allow_background: bool,
+    #[serde(default)]
     pub dependencies: Vec<ModuleDepManifest>,
     #[serde(default)]
     pub config_files: Vec<String>,
@@ -153,7 +155,9 @@ pub struct ModuleEntry {
     pub deps: Vec<ModuleDepStatus>,
     pub missing_deps: Vec<String>,
     pub missing_packages: Vec<String>,
+    pub removable_packages: Vec<String>,
     pub all_deps_ready: bool,
+    pub allow_background: bool,
     pub config_files: Vec<String>,
 }
 
@@ -815,10 +819,40 @@ pub fn collect_modules(repo_root: &Path, runtime_dir: &Path, distro: &DistroInfo
             deps,
             missing_deps,
             missing_packages,
+            removable_packages: Vec::new(),
             all_deps_ready,
+            allow_background: active_manifest.allow_background,
             config_files: active_manifest.config_files.clone(),
         });
     }
+
+    // Compute exclusive removable packages per module (required + satisfied, not used by other installed modules)
+    for i in 0..entries.len() {
+        let mut other_pkgs: HashSet<String> = HashSet::new();
+        for (j, other) in entries.iter().enumerate() {
+            if j == i || !other.installed {
+                continue;
+            }
+            for d in &other.deps {
+                for tok in d.resolved_pkg.split_whitespace() {
+                    other_pkgs.insert(tok.to_string());
+                }
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut removable = Vec::new();
+        for d in &entries[i].deps {
+            if d.required && d.satisfied {
+                for tok in d.resolved_pkg.split_whitespace() {
+                    if !other_pkgs.contains(tok) && seen.insert(tok.to_string()) {
+                        removable.push(tok.to_string());
+                    }
+                }
+            }
+        }
+        entries[i].removable_packages = removable;
+    }
+
     entries
 }
 
@@ -3227,6 +3261,7 @@ fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let mut source = String::new();
     let mut id = String::new();
     let mut purge_data = false;
+    let mut remove_deps = false;
     let mut sudo_stdin = false;
     let mut i = 0;
     while i < args.len() {
@@ -3237,6 +3272,10 @@ fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
             }
             "--purge-data" => {
                 purge_data = true;
+                i += 1;
+            }
+            "--remove-deps" => {
+                remove_deps = true;
                 i += 1;
             }
             "--sudo-stdin" => {
@@ -3259,13 +3298,34 @@ fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let distro = detect_distro();
     let res = match source.as_str() {
         "modules" => {
-            emit_stage(30, &format!("Removing module {id}..."));
+            emit_stage(20, &format!("Removing module {id}..."));
             let cat_dir = catalog_modules_dir(repo_root);
             if paths_overlap(&cat_dir, runtime_dir) {
                 Err("refusing to remove module from repository catalog directory".to_string())
             } else {
-                safe_remove_module_dir(runtime_dir, &id, purge_data).map(|_| {
-                    emit_stage(100, &format!("Module {id} removed"));
+                let deps_to_remove = if remove_deps {
+                    collect_modules(repo_root, runtime_dir, &distro)
+                        .into_iter()
+                        .find(|m| m.id == id)
+                        .map(|m| m.removable_packages)
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let pkg_res = if !deps_to_remove.is_empty() {
+                    run_privileged_pkg_cmd(&distro, false, &deps_to_remove, 35, 50, sudo_stdin)
+                } else {
+                    Ok(())
+                };
+                pkg_res.and_then(|_| {
+                    safe_remove_module_dir(runtime_dir, &id, purge_data).map(|_| {
+                        let done_msg = if deps_to_remove.is_empty() {
+                            format!("Module {id} removed")
+                        } else {
+                            format!("Module {id} and packages removed")
+                        };
+                        emit_stage(100, &done_msg);
+                    })
                 })
             }
         }
@@ -3545,6 +3605,70 @@ mod tests {
 
         safe_remove_module_dir(&runtime, "sample", false).unwrap();
         assert!(!dest.exists());
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn computes_allow_background_and_exclusive_removable_packages() {
+        let tmp = temp_dir("removable_deps");
+        let repo = tmp.join("repo");
+        let cat = repo.join("modules");
+        let runtime = tmp.join("runtime");
+        fs::create_dir_all(cat.join("alpha")).unwrap();
+        fs::create_dir_all(cat.join("beta")).unwrap();
+
+        // Both modules use `sh` (always present on Linux -> satisfied: true) as required dep,
+        // plus alpha has an exclusive `sh`? No: give alpha `true` (exclusive) and `sh` (shared) and `ls` (optional).
+        fs::write(
+            cat.join("alpha").join("module.json"),
+            r#"{
+                "id": "alpha",
+                "name": "Alpha",
+                "entryView": "AlphaView.qml",
+                "dependencies": [
+                    { "id": "exclusive-req", "label": "Excl", "probe": "bin:sh", "required": true, "packages": { "fedora": "alpha-only", "arch": "alpha-only", "debian": "alpha-only" } },
+                    { "id": "shared-req", "label": "Shared", "probe": "bin:sh", "required": true, "packages": { "fedora": "shared-pkg", "arch": "shared-pkg", "debian": "shared-pkg" } },
+                    { "id": "opt-dep", "label": "Opt", "probe": "bin:sh", "required": false, "packages": { "fedora": "opt-pkg", "arch": "opt-pkg", "debian": "opt-pkg" } }
+                ]
+            }"#,
+        )
+        .unwrap();
+        fs::write(cat.join("alpha").join("AlphaView.qml"), "// qml\n").unwrap();
+
+        fs::write(
+            cat.join("beta").join("module.json"),
+            r#"{
+                "id": "beta",
+                "name": "Beta",
+                "entryView": "BetaView.qml",
+                "allowBackground": true,
+                "dependencies": [
+                    { "id": "shared-req", "label": "Shared", "probe": "bin:sh", "required": true, "packages": { "fedora": "shared-pkg", "arch": "shared-pkg", "debian": "shared-pkg" } }
+                ]
+            }"#,
+        )
+        .unwrap();
+        fs::write(cat.join("beta").join("BetaView.qml"), "// qml\n").unwrap();
+
+        atomic_install_dir(&cat.join("alpha"), &runtime, "alpha").unwrap();
+        atomic_install_dir(&cat.join("beta"), &runtime, "beta").unwrap();
+
+        let distro = DistroInfo {
+            id: "fedora".into(),
+            family: "fedora".into(),
+            pretty: "Fedora".into(),
+            pkg_mgr: "dnf5".into(),
+            aur_helper: String::new(),
+        };
+        let entries = collect_modules(&repo, &runtime, &distro);
+        let alpha = entries.iter().find(|m| m.id == "alpha").unwrap();
+        let beta = entries.iter().find(|m| m.id == "beta").unwrap();
+
+        assert!(!alpha.allow_background);
+        assert!(beta.allow_background);
+        assert_eq!(alpha.removable_packages, vec!["alpha-only".to_string()]);
+        assert!(beta.removable_packages.is_empty());
+
         let _ = fs::remove_dir_all(tmp);
     }
 

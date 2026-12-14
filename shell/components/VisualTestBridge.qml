@@ -750,6 +750,13 @@ Scope {
             VpnProxyService.tailscaleSetConnectionMode(mode);
         }
 
+        function softwarePreviewRemoveModal(moduleId: string, open: bool, showDetails: bool): void {
+            Qt.callLater(function() {
+                const sv = bridge.shellState._vtestSoftwareView;
+                if (sv) sv.vtestPreviewRemoveModal(moduleId, open, showDetails);
+            });
+        }
+
         function getState(): string {
             const st = bridge.shellState;
             const fv = st._vtestFilesView ? st._vtestFilesView.vtestState() : null;
@@ -781,6 +788,7 @@ Scope {
                 moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
                 moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",
                 moduleConfirmOpen: ModuleApi.confirmOpen,
+                chessServiceMounted: ModuleService.getService("chess") !== null,
                 dsAppOpen: bridge._dsAppOpen,
                 dsAppConfigOk: dsApp ? dsApp.lastConfigRoundtripOk : bridge._lastApiConfigOk,
                 dsAppConfirmResult: dsApp ? dsApp.confirmResult : "",

@@ -282,6 +282,9 @@ Singleton {
         opProc.command = BackendService.cmd("software", args);
         opProc.stdinEnabled = sudoPassword !== "";
         opProc.pendingStdin = sudoPassword !== "" ? (sudoPassword + "\n") : "";
+        if (action === "remove" && source === "modules") {
+            ModuleService.onModuleUninstalled(id, ModuleApi.shellStateRef);
+        }
         opProc.running = false;
         opProc.running = true;
 
@@ -336,11 +339,11 @@ Singleton {
 
     function removeItem(source, id, opts, onDone) {
         const extra = [];
+        const removeDeps = Boolean(opts && opts.removeDeps);
         if (opts && opts.purgeData) extra.push("--purge-data");
-        if (source === "modules") {
-            ModuleService.onModuleUninstalled(id, ModuleApi.shellStateRef);
-        }
-        _runOp("remove", source, id, extra, onDone, opts);
+        if (removeDeps) extra.push("--remove-deps");
+        const nextOpts = removeDeps ? Object.assign({}, opts || {}, { needsPriv: true }) : opts;
+        _runOp("remove", source, id, extra, onDone, nextOpts);
     }
 
     Process {

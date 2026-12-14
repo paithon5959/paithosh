@@ -759,6 +759,7 @@ ShellRoot {
         property int _wpColorSeq: 0
         property bool _vtestActive: false
         property var _vtestFilesView: null
+        property var _vtestSoftwareView: null
 
         function cacheWallpaperColors(path, mode, parsed) {
             const key = String(path || "") + "|" + String(mode || "Solid");
@@ -1081,6 +1082,8 @@ ShellRoot {
         property string openPopover: "" // "" | "launcher" | "dashboard" | "search" | "overview"
         property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
         property string detachedApp: "" // "" | "settings" | "files" | "software" | "picker" | <moduleId>
+        onIslandAppChanged: ModuleService.setOpenApps(islandApp, detachedApp)
+        onDetachedAppChanged: ModuleService.setOpenApps(islandApp, detachedApp)
         property bool detachedDragNearIsland: false
         property bool detachedWindowDragging: false
         property string dashboardTab: "mission" // "mission" | "tasks" | "kde" | "power"

@@ -130,7 +130,7 @@ Scope {
         id: daemonProc
         command: ["python3", "-u", root._scriptPath]
         stdinEnabled: true
-        running: true
+        running: false
 
         stdout: SplitParser {
             onRead: line => {
@@ -594,11 +594,23 @@ Scope {
         root.chessComStatus = "Opened extension folder — drag or Load unpacked in brave://extensions";
     }
 
-    Component.onDestruction: {
+    Component.onCompleted: {
+        daemonProc.running = true;
+    }
+
+    function stopTasks() {
         chessComPollTimer.stop();
+        openingAutoReplyTimer.stop();
+        root.busy = false;
+        root.deepBusy = false;
+        root.chessComPolling = false;
         if (daemonProc.running) {
             daemonProc.running = false;
         }
+    }
+
+    Component.onDestruction: {
+        stopTasks();
         if (root.api) {
             root.api.offAll(root.moduleId);
             root.api.clearStatus(root.moduleId);

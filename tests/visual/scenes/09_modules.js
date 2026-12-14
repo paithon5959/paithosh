@@ -45,6 +45,23 @@ var SUITE = {
             ]
         },
         {
+            id: "mod.chess-lifecycle-containment",
+            title: "Chess Module (Zero-Background Lifecycle)",
+            source: "shell/services/ModuleService.qml",
+            description: "Verifies ChessService is unmounted at rest, mounts on open, stays alive on detach, and unloads cleanly after close.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "wait", label: "Wait for unload grace", afterMs: 450 },
+                { type: "assert", label: "Verify ChessService unmounted at rest", prop: "chessServiceMounted", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Open Chess Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["chess", ""] }], afterMs: 650 },
+                { type: "assert", label: "Verify ChessService mounted", prop: "chessServiceMounted", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Detach Chess → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["chess"] }], afterMs: 520 },
+                { type: "assert", label: "Verify ChessService stays mounted", prop: "chessServiceMounted", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Close Detached Chess", cmds: [{ target: "visualtest", fn: "resetAll" }], afterMs: 520 },
+                { type: "assert", label: "Verify ChessService unloaded on close", prop: "chessServiceMounted", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] }
+            ]
+        },
+        {
             id: "mod.tasks-sections",
             title: "Tasks Module (Schedule & Sections)",
             source: "modules/tasks/TasksView.qml",

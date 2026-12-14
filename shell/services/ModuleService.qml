@@ -3,6 +3,7 @@ import QtQuick
 import QtQml.Models
 import Quickshell
 import Quickshell.Io
+import ".."
 
 Singleton {
     id: root
@@ -15,8 +16,19 @@ Singleton {
     property var hotRevisions: ({})
     property var _services: ({})
     property var _pendingCallbacks: []
+    property string openIslandApp: ""
+    property string openDetachedApp: ""
+    property var _pendingUnloads: ({})
 
     property ListModel serviceModel: ListModel {}
+
+    Timer {
+        id: unloadSweepTimer
+        interval: 80
+        repeat: true
+        running: Object.keys(root._pendingUnloads).length > 0
+        onTriggered: root._sweepPendingUnloads()
+    }
 
     Component.onCompleted: {
         if (BackendService.ready) refresh(null);
@@ -43,12 +55,84 @@ Singleton {
         return r > 0 ? (url + "?rev=" + r) : url;
     }
 
+    function _isForegroundOnly(m) {
+        return Boolean(m && Array.isArray(m.deps) && m.deps.length > 0 && !m.allowBackground);
+    }
+
+    function _isAppOpen(id) {
+        const target = String(id || "").trim();
+        return target !== "" && (openIslandApp === target || openDetachedApp === target);
+    }
+
+    function _sweepPendingUnloads() {
+        const now = Date.now();
+        const keys = Object.keys(_pendingUnloads);
+        if (keys.length === 0) return;
+        const next = {};
+        let expired = false;
+        for (let i = 0; i < keys.length; ++i) {
+            const k = keys[i];
+            if (now >= _pendingUnloads[k]) {
+                expired = true;
+            } else {
+                next[k] = _pendingUnloads[k];
+            }
+        }
+        _pendingUnloads = next;
+        if (expired) {
+            _syncServiceModel(installedModules);
+        }
+    }
+
+    function setOpenApps(islandApp, detachedApp) {
+        const nextIsland = String(islandApp || "").trim();
+        const nextDetached = String(detachedApp || "").trim();
+        if (nextIsland === openIslandApp && nextDetached === openDetachedApp) return;
+        openIslandApp = nextIsland;
+        openDetachedApp = nextDetached;
+
+        const mounted = {};
+        for (let i = 0; i < serviceModel.count; ++i) {
+            mounted[serviceModel.get(i).moduleId] = true;
+        }
+
+        const nextPending = Object.assign({}, _pendingUnloads);
+        let pendingChanged = false;
+        const graceMs = Math.max(80, Theme.smoothMs + 60);
+
+        for (let i = 0; i < installedModules.length; ++i) {
+            const m = installedModules[i];
+            if (!_isForegroundOnly(m)) continue;
+            if (_isAppOpen(m.id)) {
+                if (nextPending[m.id] !== undefined) {
+                    delete nextPending[m.id];
+                    pendingChanged = true;
+                }
+            } else if (mounted[m.id] && nextPending[m.id] === undefined) {
+                const svc = _services[m.id];
+                if (svc && typeof svc.stopTasks === "function") {
+                    try { svc.stopTasks(); } catch (e) {}
+                }
+                nextPending[m.id] = Date.now() + graceMs;
+                pendingChanged = true;
+            }
+        }
+
+        if (pendingChanged) {
+            _pendingUnloads = nextPending;
+        }
+        _syncServiceModel(installedModules);
+    }
+
     function _syncServiceModel(installedList) {
         const wantById = {};
         const wantOrder = [];
         for (let i = 0; i < installedList.length; ++i) {
             const m = installedList[i];
             if (!m || !m.entryService || m.entryService === "") continue;
+            if (_isForegroundOnly(m) && !_isAppOpen(m.id) && _pendingUnloads[m.id] === undefined) {
+                continue;
+            }
             const url = _withRev("file://" + m.installDir + "/" + m.entryService, m.id);
             wantById[m.id] = {
                 moduleId: m.id,
