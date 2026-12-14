@@ -781,22 +781,25 @@ fn pick_base_and_accent_clusters(clusters: &[Cluster]) -> (Cluster, Cluster, Clu
         .map(|&c| (oklab_to_oklch(c.l, c.a, c.b), c))
         .collect();
 
-    // Anchor base hue on dominant atmospheric tones while gently rewarding real hue over pure white/grey wash
+    // Anchor base hue on the truly dominant atmospheric area (gentle chroma tie-breaker, never letting a small blue corner hijack)
     let (base_lch, base_c) = first_max_by(&lch_list, |(lch, c)| {
-        let mid_pref = 1.0 - 0.30 * (lch.0 - 0.38).abs();
-        let chroma_pref = 1.0 + 2.4 * lch.1.min(0.14);
+        let mid_pref = 1.0 - 0.22 * (lch.0 - 0.50).abs();
+        let chroma_pref = 1.0 + 1.2 * lch.1.min(0.10);
         c.w * mid_pref * chroma_pref
     });
 
+    // Gamut-balanced salience: normalizes OKLab chroma by lightness so mid-dark blue shadows
+    // don't outscore larger warm/pastel peach, gold, or rose regions.
     let salience = |lch: Lch, w: f64, ref_h: Option<f64>| -> f64 {
         let (l, c, h) = lch;
-        let sweet = (-((l - 0.58) / 0.32).powi(2)).exp();
-        let mud_penalty = if l < 0.24 { 0.65 } else { 1.0 };
-        let hue_bonus = match ref_h {
-            Some(rh) if hue_diff_deg(h, rh) >= 18.0 => 1.12,
+        let rel_c = c / (l * (1.0 - l) + 0.06).sqrt();
+        let sweet = (-((l - 0.64) / 0.45).powi(2)).exp();
+        let dark_shadow_penalty = if l < 0.34 { 0.55 } else { 1.0 };
+        let harmony_bonus = match ref_h {
+            Some(rh) if hue_diff_deg(h, rh) <= 55.0 => 1.15,
             _ => 1.0,
         };
-        c.max(0.002).powf(1.35) * w.max(0.005).powf(0.35) * sweet * mud_penalty * hue_bonus
+        rel_c.max(0.004) * w.max(0.005).powf(0.65) * sweet * dark_shadow_penalty * harmony_bonus
     };
 
     let (acc1_lch, acc1_c) = first_max_by(&lch_list, |(lch, c)| salience(lch, c.w, Some(base_lch.2)));
@@ -1288,5 +1291,31 @@ mod tests {
         let mono_pixels = vec![[128u8, 128, 128]; 32 * 32];
         let mono = analyze_pixels(32, 32, &mono_pixels, "Solid");
         assert!(mono.monochrome);
+    }
+
+    #[test]
+    fn warm_sunset_with_blue_corner_keeps_warm_accent() {
+        // 72% warm sunset peach/rose + 28% darker blue twilight sky corner
+        let mut pixels = Vec::with_capacity(32 * 32);
+        for y in 0..32 {
+            for x in 0..32 {
+                if x >= 22 && y < 28 {
+                    pixels.push([0x4cu8, 0x58, 0x80]); // twilight blue corner
+                } else {
+                    pixels.push([0xd8u8, 0xb0, 0xa2]); // warm sunset peach-rose
+                }
+            }
+        }
+        let grad = analyze_pixels(32, 32, &pixels, "Gradient");
+        let (l, a, b) = {
+            let rgb = hex_to_rgb(&grad.palette.accent);
+            rgb_to_oklab(rgb.0, rgb.1, rgb.2)
+        };
+        let (_, _, acc_h) = oklab_to_oklch(l, a, b);
+        assert!(
+            !(195.0..=290.0).contains(&acc_h),
+            "Warm sunset wallpaper should not collapse to blue accent, got {} (h={acc_h:.1})",
+            grad.palette.accent
+        );
     }
 }
