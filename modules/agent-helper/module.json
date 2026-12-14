@@ -1,7 +1,7 @@
 {
   "id": "agent-helper",
   "name": "Agent Helper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Two-way bridge between Antigravity Agent 2.0 and Dynamic Island for answering questions and reviewing plans.",
   "category": "Developer",
   "icon": "sparkles",

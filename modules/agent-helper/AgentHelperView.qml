@@ -526,7 +526,8 @@ FocusScope {
                                                                 Boolean(qItemWrap.modelData.isMultiSelect)
                                                             )
                                                             implicitWidth: Math.min(qCardInner.width, optRow.implicitWidth + 24)
-                                                            height: 34
+                                                            implicitHeight: Math.max(34, optRow.implicitHeight + 16)
+                                                            height: implicitHeight
                                                             radius: 9
                                                             clip: true
                                                             color: selected
@@ -563,7 +564,7 @@ FocusScope {
                                                                     font.family: Theme.fontSans
                                                                     font.pixelSize: 12
                                                                     font.weight: optPill.selected ? Font.DemiBold : Font.Normal
-                                                                    elide: Text.ElideRight
+                                                                    wrapMode: Text.Wrap
                                                                 }
                                                             }
 
