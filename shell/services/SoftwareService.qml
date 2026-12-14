@@ -231,7 +231,14 @@ Singleton {
             if (typeof onDone === "function") onDone(false, "Another operation is already running");
             return;
         }
-        const needsPriv = (source === "system") || Boolean(opts && opts.needsPriv);
+        const modEntry = (source === "modules")
+            ? (ModuleService.getCatalogModule(id) || ModuleService.getModule(id))
+            : null;
+        const modNeedsDeps = action === "install"
+            && source === "modules"
+            && !(opts && opts.noDeps)
+            && (!modEntry || !Array.isArray(modEntry.missingPackages) || modEntry.missingPackages.length > 0);
+        const needsPriv = (source === "system") || modNeedsDeps || Boolean(opts && opts.needsPriv);
         const sudoPassword = (opts && typeof opts.sudoPassword === "string") ? opts.sudoPassword : "";
         if (needsPriv && sudoPassword === "") {
             const mgr = (info && info.pkgMgr) ? info.pkgMgr : "package manager";
@@ -249,6 +256,7 @@ Singleton {
             authPromptActionLabel = action === "install" ? "Authenticate & Install" : "Authenticate & Remove";
             authPromptError = "";
             authPromptOpen = true;
+            ModuleApi.openSoftware(source === "modules" ? id : "");
             return;
         }
         if (typeof onDone === "function") {
