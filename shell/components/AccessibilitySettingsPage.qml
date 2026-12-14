@@ -658,7 +658,7 @@ ColumnLayout {
                             // Top Drag Zone highlight
                             Rectangle {
                                 x: 0; y: 0
-                                width: Math.max(0, mockWin.width - mockWin.scaledExcl)
+                                width: mockWin.width
                                 height: mockWin.scaledTop
                                 color: (mockWinMouse.hoverZone === "move" || mockWinMouse.activeZone === "move")
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
@@ -674,21 +674,6 @@ ColumnLayout {
                                         color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Medium
                                         elide: Text.ElideRight
                                     }
-                                }
-                            }
-
-                            // Top-right Excluded Zone (window buttons)
-                            Rectangle {
-                                anchors.top: parent.top; anchors.right: parent.right
-                                width: mockWin.scaledExcl
-                                height: mockWin.scaledTop
-                                visible: mockWin.scaledExcl > 12
-                                color: Theme.surfaceRaised
-                                Row {
-                                    anchors.centerIn: parent; spacing: 6
-                                    Rectangle { width: 8; height: 8; radius: 4; color: Theme.textMuted }
-                                    Rectangle { width: 8; height: 8; radius: 4; color: Theme.textMuted }
-                                    Rectangle { width: 8; height: 8; radius: 4; color: Theme.dangerText }
                                 }
                             }
 
