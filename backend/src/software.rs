@@ -826,7 +826,8 @@ pub fn collect_modules(repo_root: &Path, runtime_dir: &Path, distro: &DistroInfo
         });
     }
 
-    // Compute exclusive removable packages per module (required + satisfied, not used by other installed modules)
+    // Compute exclusive removable packages per module (required + satisfied, not used by other installed modules or shell core)
+    let core_pkgs = collect_core_packages(repo_root);
     for i in 0..entries.len() {
         let mut other_pkgs: HashSet<String> = HashSet::new();
         for (j, other) in entries.iter().enumerate() {
@@ -844,7 +845,10 @@ pub fn collect_modules(repo_root: &Path, runtime_dir: &Path, distro: &DistroInfo
         for d in &entries[i].deps {
             if d.required && d.satisfied {
                 for tok in d.resolved_pkg.split_whitespace() {
-                    if !other_pkgs.contains(tok) && seen.insert(tok.to_string()) {
+                    if !other_pkgs.contains(tok)
+                        && !core_pkgs.contains(tok)
+                        && seen.insert(tok.to_string())
+                    {
                         removable.push(tok.to_string());
                     }
                 }
@@ -854,6 +858,38 @@ pub fn collect_modules(repo_root: &Path, runtime_dir: &Path, distro: &DistroInfo
     }
 
     entries
+}
+
+fn collect_core_packages(repo_root: &Path) -> HashSet<String> {
+    let audit_sh = repo_root.join("installer").join("lib").join("audit.sh");
+    if !audit_sh.is_file() {
+        return HashSet::new();
+    }
+    let Ok(out) = Command::new("bash").arg(&audit_sh).arg("--json").output() else {
+        return HashSet::new();
+    };
+    if !out.status.success() {
+        return HashSet::new();
+    }
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return HashSet::new();
+    };
+    let mut core = HashSet::new();
+    if let Some(pkgs) = val.get("packages").and_then(|v| v.as_array()) {
+        for item in pkgs {
+            let is_core = item.get("group").and_then(|v| v.as_str()) == Some("core")
+                || item.get("required").and_then(|v| v.as_bool()) == Some(true);
+            if !is_core {
+                continue;
+            }
+            if let Some(pkg_str) = item.get("pkg").and_then(|v| v.as_str()) {
+                for tok in pkg_str.split_whitespace() {
+                    core.insert(tok.to_string());
+                }
+            }
+        }
+    }
+    core
 }
 
 fn list_flatpak_remotes() -> Vec<FlatpakRemote> {
@@ -3668,6 +3704,37 @@ mod tests {
         assert!(beta.allow_background);
         assert_eq!(alpha.removable_packages, vec!["alpha-only".to_string()]);
         assert!(beta.removable_packages.is_empty());
+
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn excludes_core_packages_from_removable_packages() {
+        let tmp = std::env::temp_dir().join(format!(
+            "paithosh-core-pkg-filter-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let repo = tmp.join("repo");
+        let audit_dir = repo.join("installer").join("lib");
+        fs::create_dir_all(&audit_dir).unwrap();
+
+        fs::write(
+            audit_dir.join("audit.sh"),
+            r#"#!/usr/bin/env bash
+cat <<'EOF'
+{"packages":[
+  {"pkg":"core-shell-pkg","group":"core","required":true},
+  {"pkg":"optional-noncore-pkg","group":"extra","required":false}
+]}
+EOF
+"#,
+        )
+        .unwrap();
+
+        let core = collect_core_packages(&repo);
+        assert!(core.contains("core-shell-pkg"));
+        assert!(!core.contains("optional-noncore-pkg"));
 
         let _ = fs::remove_dir_all(tmp);
     }
