@@ -1031,21 +1031,11 @@ FocusScope {
                         delegate: Item {
                             required property var modelData
                             required property int index
-                            readonly property bool isFocusedModule: root.shellState && root.shellState.softwareFocusModule === modelData.id
                             readonly property bool isModBusy: SoftwareService.isBusy && SoftwareService.busySource === "modules" && SoftwareService.busyId === modelData.id
                             readonly property string depsNotice: root.formatMissingDepsText(modelData)
 
                             Layout.fillWidth: true
                             implicitHeight: Math.max(58, modRowInner.implicitHeight + 20)
-
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: isFocusedModule
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
-                                border.width: 1.5
-                                border.color: Theme.accent
-                                radius: 12
-                            }
 
                             Rectangle {
                                 visible: index > 0
