@@ -16,6 +16,6 @@
   },
   "dependencies": [],
   "configFiles": [
-    "modules/agent-helper.json"
+    "appconfig/agent-helper/agent-helper.json"
   ]
 }

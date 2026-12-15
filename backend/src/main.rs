@@ -49,7 +49,7 @@ fn print_help() {
            drag-window       Floating window top-zone drag & corner-resize daemon\n\
            dir-watch         Single-directory inotify watcher for live File Manager updates\n\
            input-indicator   Caps Lock & Fcitx5 input indicator daemon + popup helper\n\
-           module-config     Atomic per-module JSON config store (~/.config/paithosh/modules/)\n\
+           module-config     Atomic per-module JSON config store (~/.config/paithosh/appconfig/<id>/)\n\
            module-watch      Watch repo modules/ and hot-sync installed modules\n\
            blatant-opt       Suspend/restore Quickshell automatically for games & fullscreen apps
            cursor-daemon     Live cursor auto-contrast & motion-blur daemon\n\

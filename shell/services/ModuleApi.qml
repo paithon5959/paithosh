@@ -515,7 +515,7 @@ Singleton {
     }
 
     // ------------------------------------------------------------------
-    // Channel 4b: Atomic Module Config Storage (~/.config/paithosh/modules/<id>.json)
+    // Channel 4b: Atomic Module Config Storage (~/.config/paithosh/appconfig/<id>/<id>.json)
     // ------------------------------------------------------------------
     readonly property var _validIdRe: /^[a-z0-9][a-z0-9_-]{0,47}$/
     readonly property var _backendAllowlist: [

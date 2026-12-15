@@ -21,8 +21,46 @@ pub fn is_valid_id(id: &str) -> bool {
 fn config_path(id: &str) -> PathBuf {
     util::config_home()
         .join("paithosh")
+        .join("appconfig")
+        .join(id)
+        .join(format!("{id}.json"))
+}
+
+fn legacy_config_path(id: &str) -> PathBuf {
+    util::config_home()
+        .join("paithosh")
         .join("modules")
         .join(format!("{id}.json"))
+}
+
+fn cleanup_legacy_file(legacy: &PathBuf) {
+    if legacy.is_file() {
+        let _ = fs::remove_file(legacy);
+        if let Some(parent) = legacy.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+    }
+}
+
+fn migrate_legacy_if_needed(id: &str, new_path: &PathBuf) {
+    if new_path.exists() {
+        return;
+    }
+    let legacy = legacy_config_path(id);
+    if !legacy.is_file() {
+        return;
+    }
+    if let Ok(txt) = fs::read_to_string(&legacy) {
+        let trimmed = txt.trim();
+        let content = if trimmed.is_empty() {
+            "{}\n".to_string()
+        } else {
+            format!("{trimmed}\n")
+        };
+        if util::force_atomic_write_text(new_path, &content).is_ok() {
+            cleanup_legacy_file(&legacy);
+        }
+    }
 }
 
 pub fn get_config(id: &str) -> Result<String, String> {
@@ -30,6 +68,7 @@ pub fn get_config(id: &str) -> Result<String, String> {
         return Err(format!("invalid module config id '{id}'"));
     }
     let path = config_path(id);
+    migrate_legacy_if_needed(id, &path);
     match fs::read_to_string(&path) {
         Ok(txt) => {
             let trimmed = txt.trim();
@@ -57,7 +96,9 @@ pub fn set_config(id: &str, raw_json: &str) -> Result<(), String> {
         serde_json::to_string_pretty(&val).map_err(|e| format!("failed formatting JSON: {e}"))?;
     let path = config_path(id);
     util::force_atomic_write_text(&path, &(formatted + "\n"))
-        .map_err(|e| format!("failed writing {}: {e}", path.display()))
+        .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
+    cleanup_legacy_file(&legacy_config_path(id));
+    Ok(())
 }
 
 pub fn run(args: &[String]) -> i32 {

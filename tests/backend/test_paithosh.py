@@ -178,7 +178,7 @@ class Test02CoreSubcommands(unittest.TestCase):
             )
             self.assertEqual(set_res.returncode, 0, set_res.stderr)
 
-            cfg_file = td_p / "config" / "paithosh" / "modules" / "vtest-demo.json"
+            cfg_file = td_p / "config" / "paithosh" / "appconfig" / "vtest-demo" / "vtest-demo.json"
             self.assertTrue(cfg_file.is_file())
 
             get1 = run_rust("module-config", ["get", "vtest-demo"], env=env)
@@ -191,6 +191,17 @@ class Test02CoreSubcommands(unittest.TestCase):
 
             bad_json = run_rust("module-config", ["set", "vtest-demo"], env=env, stdin_data="[1,2,3]")
             self.assertNotEqual(bad_json.returncode, 0)
+
+            # Legacy ~/.config/paithosh/modules/<id>.json migrates to appconfig/<id>/<id>.json
+            legacy_dir = td_p / "config" / "paithosh" / "modules"
+            legacy_dir.mkdir(parents=True, exist_ok=True)
+            legacy_file = legacy_dir / "vtest-legacy.json"
+            legacy_file.write_text(json.dumps({"migrated": True}), encoding="utf-8")
+            mig_get = run_rust("module-config", ["get", "vtest-legacy"], env=env)
+            self.assertEqual(mig_get.returncode, 0, mig_get.stderr)
+            self.assertEqual(json.loads(mig_get.stdout), {"migrated": True})
+            self.assertFalse(legacy_file.exists())
+            self.assertTrue((td_p / "config" / "paithosh" / "appconfig" / "vtest-legacy" / "vtest-legacy.json").is_file())
 
 
 class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
