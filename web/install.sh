@@ -332,9 +332,47 @@ ensure_rust_toolchain() {
     return 0
 }
 
-ensure_installer_gui() {
-    ensure_rust_toolchain || return 1
+download_prebuilt_installer_gui() {
+    [[ "${PAITHOSH_BUILD_INSTALLER_FROM_SOURCE:-0}" == "1" ]] && return 1
+    [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || return 1
+    command -v curl >/dev/null 2>&1 || return 1
+
     local gui_bin="$SCRIPT_DIR/installer/gui/target/release/paithosh-installer"
+    local base_url="${PAITHOSH_INSTALLER_RELEASE_URL:-https://github.com/paithon5959/paithosh/releases/latest/download}"
+    local bin_url="${base_url%/}/paithosh-installer-linux-x86_64"
+    local sha_url="${base_url%/}/paithosh-installer-linux-x86_64.sha256"
+
+    mkdir -p "$(dirname "$gui_bin")"
+    local tmp_dir=""
+    tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/paithosh-gui-dl.XXXXXX")" || return 1
+
+    echo "[paithosh] Downloading prebuilt native Rust GUI installer from latest GitHub Release..."
+    if ! curl -fsSL --connect-timeout 10 --max-time 60 -o "$tmp_dir/paithosh-installer-linux-x86_64" "$bin_url"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    if command -v sha256sum >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 --max-time 20 -o "$tmp_dir/paithosh-installer-linux-x86_64.sha256" "$sha_url" 2>/dev/null; then
+        if ! (cd "$tmp_dir" && sha256sum -c paithosh-installer-linux-x86_64.sha256 >/dev/null 2>&1); then
+            echo "[paithosh] Warning: SHA256 checksum mismatch for prebuilt GUI installer; falling back to source build." >&2
+            rm -rf "$tmp_dir"
+            return 1
+        fi
+    fi
+
+    chmod +x "$tmp_dir/paithosh-installer-linux-x86_64"
+    mv -f "$tmp_dir/paithosh-installer-linux-x86_64" "$gui_bin"
+    rm -rf "$tmp_dir"
+    [[ -x "$gui_bin" ]]
+}
+
+ensure_installer_gui() {
+    local gui_bin="$SCRIPT_DIR/installer/gui/target/release/paithosh-installer"
+    if download_prebuilt_installer_gui; then
+        return 0
+    fi
+    echo "[paithosh] Prebuilt GUI installer unavailable; building from source..."
+    ensure_rust_toolchain || return 1
     echo "[paithosh] Preparing native Rust GUI installer..."
     local -a b_args=(--repo-root "$SCRIPT_DIR" --target installer --quiet-ok)
     [[ -t 1 ]] && b_args+=(--progress-text)
