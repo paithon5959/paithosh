@@ -190,7 +190,29 @@ PanelWindow {
         }
     }
 
-    // Master fade/scale container
+    // Fullscreen dimmed backdrop scrim (stays 100% edge-to-edge, never scales inward)
+    Rectangle {
+        id: backdropScrim
+        anchors.fill: parent
+        opacity: overlay.shown ? 1.0 : 0.0
+        color: Qt.rgba(
+            Theme.pillBg.r,
+            Theme.pillBg.g,
+            Theme.pillBg.b,
+            overlay.service ? overlay.service.backdropOpacity : 0.55
+        )
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Theme.reduceMotion ? 110 : Math.max(80, Math.round((overlay.shown ? 620 : 220) / Math.max(0.1, Theme.speedMultiplier)))
+                easing.type: Easing.OutCubic
+            }
+        }
+        Behavior on color {
+            ColorAnimation { duration: 240; easing.type: Easing.OutCubic }
+        }
+    }
+
+    // Master fade/scale container for ring, shockwave, and centered logo
     Item {
         id: stage
         anchors.fill: parent
@@ -207,20 +229,6 @@ PanelWindow {
             NumberAnimation {
                 duration: Theme.reduceMotion ? 110 : Math.max(80, Math.round((overlay.shown ? 660 : 240) / Math.max(0.1, Theme.speedMultiplier)))
                 easing.type: Easing.OutCubic
-            }
-        }
-
-        // Dimmed backdrop scrim synced with Theme.pillBg
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.rgba(
-                Theme.pillBg.r,
-                Theme.pillBg.g,
-                Theme.pillBg.b,
-                overlay.service ? overlay.service.backdropOpacity : 0.55
-            )
-            Behavior on color {
-                ColorAnimation { duration: 240; easing.type: Easing.OutCubic }
             }
         }
 

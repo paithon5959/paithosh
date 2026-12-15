@@ -1,7 +1,7 @@
 {
   "id": "visualizer",
   "name": "Visualizer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Radial AFK fullscreen audio visualizer with Paithosh logo and live theme sync.",
   "category": "Media",
   "icon": "activity",
