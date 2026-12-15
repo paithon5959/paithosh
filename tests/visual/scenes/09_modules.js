@@ -86,15 +86,15 @@ var SUITE = {
         },
         {
             id: "mod.visualizer-presets",
-            title: "Visualizer Overlay (osu! / Minimal / Ambient)",
+            title: "Visualizer Overlay (Radial Classic / Minimal / Ambient)",
             source: "modules/visualizer/VisualizerOverlay.qml",
-            description: "Triggers fullscreen osu!-style AFK audio visualizer overlay across all 3 presets.",
+            description: "Triggers fullscreen radial AFK audio visualizer overlay across all 3 presets.",
             steps: [
                 { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
-                { type: "action", label: "Preview Preset: osu!", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "osu", "64", "1.0", "0.55", "always"] }], afterMs: 900 },
-                { type: "action", label: "Preview Preset: minimal", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "minimal", "48", "0.85", "0.45", "always"] }], afterMs: 900 },
-                { type: "action", label: "Preview Preset: ambient", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "ambient", "32", "1.1", "0.60", "always"] }], afterMs: 900 },
-                { type: "reset", label: "Stop Visualizer Preview", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["false", "osu", "64", "1.0", "0.55", "always"] }] }
+                { type: "action", label: "Preview Preset: Radial Classic", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "classic", "64", "1.0", "0.55", "always"] }], afterMs: 900 },
+                { type: "action", label: "Preview Preset: Minimal", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "minimal", "48", "0.85", "0.45", "always"] }], afterMs: 900 },
+                { type: "action", label: "Preview Preset: Ambient", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["true", "ambient", "32", "1.1", "0.60", "always"] }], afterMs: 900 },
+                { type: "reset", label: "Stop Visualizer Preview", cmds: [{ target: "visualtest", fn: "visualizerPreview", args: ["false", "classic", "64", "1.0", "0.55", "always"] }] }
             ]
         },
         {

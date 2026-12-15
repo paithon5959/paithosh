@@ -21,7 +21,7 @@ FocusScope {
 
     readonly property bool isEnabled: moduleService ? moduleService.enabled : true
     readonly property int idleSeconds: moduleService ? moduleService.idleSeconds : 15
-    readonly property string activePreset: moduleService ? moduleService.preset : "osu"
+    readonly property string activePreset: moduleService ? moduleService.preset : "classic"
     readonly property int barCount: moduleService ? moduleService.barCount : 64
     readonly property real sensitivity: moduleService ? moduleService.sensitivity : 1.0
     readonly property real backdropOpacity: moduleService ? moduleService.backdropOpacity : 0.55
@@ -227,8 +227,8 @@ FocusScope {
                         rowSpacing: 10
 
                         PresetCard {
-                            presetId: "osu"
-                            title: "osu! Classic"
+                            presetId: "classic"
+                            title: "Radial Classic"
                             meta: "64 bars • 55% dim"
                         }
                         PresetCard {

@@ -16,7 +16,7 @@ Scope {
     // Persistent settings
     property bool enabled: true
     property int idleSeconds: 15
-    property string preset: "osu" // "osu" | "minimal" | "ambient"
+    property string preset: "classic" // "classic" | "minimal" | "ambient"
     property int barCount: 64
     property real sensitivity: 1.0
     property real backdropOpacity: 0.55
@@ -32,6 +32,8 @@ Scope {
     property bool activeWorkspaceEmpty: true
     property bool audioActive: false
     property real bassLevel: 0.0
+    property real beatPunch: 0.0
+    property real _bassAvg: 0.0
     property var bars: []
     property int frameTick: 0
 
@@ -76,6 +78,8 @@ Scope {
 
     function _resetSpectrum() {
         root.bassLevel = 0.0;
+        root.beatPunch = 0.0;
+        root._bassAvg = 0.0;
         const empty = [];
         for (let i = 0; i < root.barCount; ++i) empty.push(0.0);
         root.bars = empty;
@@ -83,18 +87,19 @@ Scope {
     }
 
     function applyPreset(name) {
-        root.preset = name;
-        if (name === "osu") {
+        const normalized = (name === "osu") ? "classic" : name;
+        root.preset = normalized;
+        if (normalized === "classic") {
             root.barCount = 64;
             root.sensitivity = 1.0;
             root.backdropOpacity = 0.55;
             root.logoScale = 1.0;
-        } else if (name === "minimal") {
+        } else if (normalized === "minimal") {
             root.barCount = 48;
             root.sensitivity = 0.85;
             root.backdropOpacity = 0.30;
             root.logoScale = 0.90;
-        } else if (name === "ambient") {
+        } else if (normalized === "ambient") {
             root.barCount = 80;
             root.sensitivity = 1.2;
             root.backdropOpacity = 0.72;
@@ -111,7 +116,7 @@ Scope {
         root.idleSeconds = 15;
         root.pauseOnFullscreen = true;
         root.visibleMode = "always";
-        applyPreset("osu");
+        applyPreset("classic");
     }
 
     function setSetting(key, value) {
@@ -175,21 +180,21 @@ Scope {
     }
 
     function _buildCavaConfig() {
-        const sens = Math.max(30, Math.min(250, Math.round(root.sensitivity * 100)));
+        const sens = Math.max(25, Math.min(220, Math.round(root.sensitivity * 78)));
         return [
             "[general]",
             "framerate = 60",
             "bars = " + root.barCount,
             "sensitivity = " + sens,
             "autosens = 1",
+            "lower_cutoff_freq = 40",
+            "higher_cutoff_freq = 14000",
             "sleep_timer = 0",
             "",
             "[smoothing]",
-            "integral = 52",
-            "monstercat = 1",
+            "monstercat = 0",
             "waves = 0",
-            "gravity = 145",
-            "noise_reduction = 55",
+            "noise_reduction = 22",
             "",
             "[output]",
             "method = raw",
@@ -227,19 +232,32 @@ Scope {
         const count = root.barCount;
         const next = new Array(count);
         let peak = 0.0;
-        let bassSum = 0.0;
-        const bassBins = Math.max(4, Math.min(8, Math.floor(count / 8)));
+        let bassWeighted = 0.0;
+        let bassWeightTotal = 0.0;
+        const bassBins = Math.max(3, Math.min(6, Math.floor(count * 0.08)));
 
         for (let i = 0; i < count; ++i) {
             const raw = i < parts.length ? parseInt(parts[i], 10) : 0;
             const norm = isNaN(raw) ? 0.0 : Math.max(0.0, Math.min(1.0, raw / 1000.0));
             next[i] = norm;
             if (norm > peak) peak = norm;
-            if (i < bassBins) bassSum += norm;
+            if (i < bassBins) {
+                const w = (bassBins - i);
+                bassWeighted += norm * w;
+                bassWeightTotal += w;
+            }
         }
 
-        const rawBass = bassBins > 0 ? (bassSum / bassBins) : 0.0;
-        root.bassLevel = root.bassLevel * 0.65 + rawBass * 0.35;
+        const rawBass = bassWeightTotal > 0 ? (bassWeighted / bassWeightTotal) : 0.0;
+        // Asymmetric envelope: snappy kick attack, smooth natural release
+        if (rawBass > root.bassLevel) {
+            root.bassLevel = root.bassLevel * 0.25 + rawBass * 0.75;
+        } else {
+            root.bassLevel = root.bassLevel * 0.84 + rawBass * 0.16;
+        }
+        const punch = Math.max(0.0, rawBass - root._bassAvg);
+        root._bassAvg = root._bassAvg * 0.86 + rawBass * 0.14;
+        root.beatPunch = Math.max(root.beatPunch * 0.72, Math.min(1.0, punch * 2.2));
         root.bars = next;
         root.frameTick += 1;
 
@@ -351,7 +369,10 @@ Scope {
                 const parsed = JSON.parse(storeFile.text() || "{}");
                 if (parsed.enabled !== undefined) root.enabled = Boolean(parsed.enabled);
                 if (parsed.idleSeconds !== undefined) root.idleSeconds = Math.max(3, Math.min(600, Math.round(Number(parsed.idleSeconds) || 15)));
-                if (parsed.preset !== undefined) root.preset = String(parsed.preset || "osu");
+                if (parsed.preset !== undefined) {
+                    const p = String(parsed.preset || "classic");
+                    root.preset = (p === "osu") ? "classic" : p;
+                }
                 if (parsed.barCount !== undefined) root.barCount = Math.max(24, Math.min(96, Math.round(Number(parsed.barCount) || 64)));
                 if (parsed.sensitivity !== undefined) root.sensitivity = Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity) || 1.0));
                 if (parsed.backdropOpacity !== undefined) root.backdropOpacity = Math.max(0.0, Math.min(0.85, Number(parsed.backdropOpacity)));
