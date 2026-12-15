@@ -2382,13 +2382,28 @@ Item {
                                     iconName: "sliders"
                                     title: "Loudness normalization"
                                     subtitle: AudioService.normalizeAvailable
-                                        ? "Prevents sudden loud spikes at low volume"
+                                        ? "Experimental • Prevents sudden loud spikes at low volume"
                                         : "Audio limiter plugin unavailable"
                                     searchKeywords: "normalization loud volume limiter compressor spike anti-startle night"
                                     CtrlSwitch {
                                         checked: AudioService.normalizeEnabled
                                         enabled: AudioService.normalizeAvailable && AudioService.hasLiveSink
                                         onToggled: (v) => AudioService.setNormalizeEnabled(v)
+                                    }
+                                }
+                                SettingRow {
+                                    iconName: "volume"
+                                    title: "Normalization ceiling"
+                                    subtitle: "Maximum peak level (" + AudioService.normalizeLimitDb + " dB)"
+                                    searchKeywords: "normalization ceiling limit db threshold loud"
+                                    CtrlSlider {
+                                        from: -20; to: -3
+                                        value: AudioService.normalizeLimitDb
+                                        unit: " dB"
+                                        enabled: AudioService.normalizeEnabled && AudioService.normalizeAvailable
+                                        opacity: (AudioService.normalizeEnabled && AudioService.normalizeAvailable) ? 1.0 : 0.45
+                                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                        onMoved: (v) => AudioService.setNormalizeLimitDb(v)
                                     }
                                 }
                             }

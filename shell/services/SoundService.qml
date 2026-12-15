@@ -742,9 +742,18 @@ Singleton {
         duckAnim.start();
     }
 
+    function _pwPlayCmd(vol, path) {
+        const cmd = ["pw-play", "--volume=" + vol.toFixed(2)];
+        if (AudioService.normalizeEnabled && AudioService.hardwareSinkName !== "") {
+            cmd.push("--target=" + AudioService.hardwareSinkName);
+        }
+        cmd.push(path);
+        return cmd;
+    }
+
     function _spawnSfx(path, vol) {
         const proc = sfxProcComponent.createObject(root, {
-            command: ["pw-play", "--volume=" + vol.toFixed(2), path]
+            command: _pwPlayCmd(vol, path)
         });
         if (!proc) {
             _onSfxDone();
@@ -773,12 +782,12 @@ Singleton {
         const path = _soundPath(file);
 
         if (!duckingEnabled || duck === false || _sessionFadeActive) {
-            Quickshell.execDetached(["pw-play", "--volume=" + v.toFixed(2), path]);
+            Quickshell.execDetached(_pwPlayCmd(v, path));
             return;
         }
 
         if (_snapshotStreams() === 0 && _activeSfx === 0) {
-            Quickshell.execDetached(["pw-play", "--volume=" + v.toFixed(2), path]);
+            Quickshell.execDetached(_pwPlayCmd(v, path));
             return;
         }
 
