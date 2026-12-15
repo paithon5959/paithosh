@@ -182,6 +182,7 @@ audit_json() {
         "core|all|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
         "core|all|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
         "core|all|tailscale|bin:tailscale|Tailscale (Remote Access VPN)"
+        "core|all|ladspa-swh|glob:/usr/lib*/ladspa/sc4_1882.so;/usr/lib/*/ladspa/sc4_1882.so|Audio Limiter (swh-plugins)"
         "wayland|all|grim|bin:grim|Grim (Screenshots)"
         "wayland|all|slurp|bin:slurp|Slurp (Region Select)"
         "wayland|all|wl-copy|bin:wl-copy|wl-clipboard"
@@ -294,6 +295,7 @@ def pkg_name(fam, mgr, item_id):
         "wpctl": {"arch": "wireplumber", "fedora": "wireplumber", "debian": "wireplumber"},
         "pw-play": {"arch": "pipewire-audio", "fedora": "pipewire-utils", "debian": "pipewire-bin"},
         "pactl": {"arch": "libpulse", "fedora": "pulseaudio-utils", "debian": "pulseaudio-utils"},
+        "ladspa-swh": {"arch": "swh-plugins", "fedora": "ladspa-swh-plugins", "debian": "swh-plugins"},
         "brightnessctl": {"arch": "brightnessctl", "fedora": "brightnessctl", "debian": "brightnessctl"},
         "nmcli": {"arch": "networkmanager", "fedora": "NetworkManager", "debian": "network-manager"},
         "upower": {"arch": "upower", "fedora": "upower", "debian": "upower"},

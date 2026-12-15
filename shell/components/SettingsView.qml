@@ -2378,6 +2378,19 @@ Item {
                                         onMoved: (v) => AudioService.setVolume(v, false)
                                     }
                                 }
+                                SettingRow {
+                                    iconName: "sliders"
+                                    title: "Loudness normalization"
+                                    subtitle: AudioService.normalizeAvailable
+                                        ? "Prevents sudden loud spikes at low volume"
+                                        : "Audio limiter plugin unavailable"
+                                    searchKeywords: "normalization loud volume limiter compressor spike anti-startle night"
+                                    CtrlSwitch {
+                                        checked: AudioService.normalizeEnabled
+                                        enabled: AudioService.normalizeAvailable && AudioService.hasLiveSink
+                                        onToggled: (v) => AudioService.setNormalizeEnabled(v)
+                                    }
+                                }
                             }
 
                             // System Sound (Independent SFX Volume)

@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 
 Singleton {
@@ -8,6 +9,14 @@ Singleton {
 
     property int fallbackPct: 72
     property int fallbackInputPct: 50
+
+    property bool normalizeEnabled: false
+    property bool normalizeAvailable: true
+    readonly property string _normalizeNodeName: "paithosh_normalized_sink"
+    readonly property string _normalizePlaybackName: "paithosh_normalized_playback"
+    readonly property string _normalizeConfPath: Qt.resolvedUrl("../scripts/paithosh-normalize.conf").toString().replace(/^file:\/\//, "")
+    readonly property string _configPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/paithosh/audio.json"
+    property bool _configLoaded: false
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool hasLiveSink: Boolean(sink && sink.audio)
@@ -32,13 +41,13 @@ Singleton {
 
     readonly property var allNodes: Pipewire.nodes && Pipewire.nodes.values ? Pipewire.nodes.values : []
 
-    readonly property var outputDevices: allNodes.filter(n => n && n.audio && n.isSink && !n.isStream)
+    readonly property var outputDevices: allNodes.filter(n => n && n.audio && n.isSink && !n.isStream && n.name !== root._normalizeNodeName)
     readonly property var inputDevices: allNodes.filter(n => n && n.audio && !n.isSink && !n.isStream)
     readonly property var playbackStreams: allNodes.filter(n => n && n.audio && n.isStream && n.isSink)
 
     readonly property var appPlaybackStreams: playbackStreams.filter(n => {
         const appName = n.properties ? (n.properties["application.name"] || "") : "";
-        return n.name !== "pw-play" && appName !== "pw-play" && appName !== "paithosh-lock-ambient";
+        return n.name !== "pw-play" && appName !== "pw-play" && appName !== "paithosh-lock-ambient" && n.name !== root._normalizePlaybackName;
     })
 
     signal osdTriggered(string kind, int value)
@@ -188,6 +197,15 @@ Singleton {
 
     function setDefaultOutput(node) {
         if (!node) return;
+        if (root.normalizeEnabled) {
+            // Keep normalized sink as default; route its playback stream to the chosen hardware sink.
+            Quickshell.execDetached(["sh", "-c",
+                "for id in $(pactl list short sink-inputs 2>/dev/null | awk '{print $1}'); do " +
+                "  pactl list sink-inputs 2>/dev/null | awk -v id=\"$id\" '$0 ~ \"Sink Input #\"id {f=1} f && /node.name = \"paithosh_normalized_playback\"/ {print id; exit} f && /^Sink Input #/ && $0 !~ \"#\"id {f=0}' | grep -q . && pactl move-sink-input \"$id\" " + JSON.stringify(node.name) + " && break; " +
+                "done"
+            ]);
+            return;
+        }
         Pipewire.preferredDefaultAudioSink = node;
         Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
     }
@@ -196,5 +214,108 @@ Singleton {
         if (!node) return;
         Pipewire.preferredDefaultAudioSource = node;
         Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
+    }
+
+    function _findNormalizedSink() {
+        for (let i = 0; i < allNodes.length; i++) {
+            const n = allNodes[i];
+            if (n && n.name === root._normalizeNodeName) return n;
+        }
+        return null;
+    }
+
+    function _activateNormalizedSink() {
+        const normNode = _findNormalizedSink();
+        if (!normNode) return false;
+        if (!sink || sink.id !== normNode.id) {
+            Pipewire.preferredDefaultAudioSink = normNode;
+            Quickshell.execDetached(["wpctl", "set-default", String(normNode.id)]);
+        }
+        return true;
+    }
+
+    function setNormalizeEnabled(enabled) {
+        const next = Boolean(enabled) && root.normalizeAvailable;
+        if (root.normalizeEnabled === next) return;
+        root.normalizeEnabled = next;
+        _saveConfig();
+        if (next) {
+            if (!normalizeProc.running) normalizeProc.running = true;
+            normActivateTimer.restart();
+        } else {
+            normActivateTimer.stop();
+            normalizeProc.running = false;
+        }
+    }
+
+    function _loadConfig() {
+        try {
+            audioConfigFile.reload();
+            const raw = audioConfigFile.text();
+            if (raw && raw.trim() !== "") {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed.normalizeEnabled === "boolean") {
+                    root.normalizeEnabled = parsed.normalizeEnabled;
+                }
+            }
+        } catch (e) {}
+        root._configLoaded = true;
+        if (root.normalizeEnabled && root.normalizeAvailable) {
+            normalizeProc.running = true;
+            normActivateTimer.restart();
+        }
+    }
+
+    function _saveConfig() {
+        const payload = JSON.stringify({ normalizeEnabled: root.normalizeEnabled }, null, 2) + "\n";
+        Quickshell.execDetached(["sh", "-c", "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"", "_", root._configPath, payload]);
+    }
+
+    FileView {
+        id: audioConfigFile
+        path: root._configPath
+        printErrors: false
+    }
+
+    Process {
+        id: ladspaProbeProc
+        command: ["sh", "-c", "test -f /usr/lib64/ladspa/sc4_1882.so -o -f /usr/lib/ladspa/sc4_1882.so"]
+        running: true
+        onExited: (exitCode) => {
+            root.normalizeAvailable = (exitCode === 0);
+            if (!root.normalizeAvailable && root.normalizeEnabled) {
+                root.normalizeEnabled = false;
+                normalizeProc.running = false;
+            }
+            if (!root._configLoaded) root._loadConfig();
+        }
+    }
+
+    Process {
+        id: normalizeProc
+        command: ["pipewire", "-c", root._normalizeConfPath]
+        running: false
+    }
+
+    Timer {
+        id: normActivateTimer
+        interval: 250
+        repeat: true
+        property int attempts: 0
+        onTriggered: {
+            attempts += 1;
+            if (!root.normalizeEnabled || root._activateNormalizedSink() || attempts >= 16) {
+                attempts = 0;
+                stop();
+            }
+        }
+        onRunningChanged: {
+            if (running) attempts = 0;
+        }
+    }
+
+    Component.onDestruction: {
+        normActivateTimer.stop();
+        normalizeProc.running = false;
     }
 }

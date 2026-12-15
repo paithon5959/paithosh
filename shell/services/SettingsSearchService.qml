@@ -26,6 +26,7 @@ QtObject {
         ]],
         ["sound", "Sound & Audio", [
             ["sound-output", "Output volume", "Master playback volume and output devices", "speaker headphone pipewire sink audio", "volume"],
+            ["sound-normalize", "Loudness normalization", "Prevents sudden loud spikes at low volume", "normalization loud limiter compressor spike anti-startle night audio", "sliders"],
             ["sound-system", "System Sound", "Independent SFX volume for UI, alerts and feedback", "system sound sfx effects ui notification alert volume mute independent", "bell"],
             ["sound-input", "Input volume", "Master microphone gain and input devices", "mic microphone recording pipewire source", "mic"],
             ["sound-apps", "Application volume", "Per-application playback volume and mute", "app application mixer stream volume mute pipewire", "music"]

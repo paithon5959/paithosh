@@ -146,6 +146,18 @@ var SUITE = {
                 { type: "action", label: "Updates", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["updates", ""] }], afterMs: 450 },
                 { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "settings.sound-normalization",
+            title: "Sound & Audio: Loudness Normalization",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies Sound & Audio page and Loudness Normalization toggle spotlight & containment.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Sound & Audio", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", ""] }], afterMs: 480 },
+                { type: "action", label: "Spotlight 'normalization'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", "normalization"] }], afterMs: 480 },
+                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };
