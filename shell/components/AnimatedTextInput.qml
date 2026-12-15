@@ -130,7 +130,7 @@ TextInput {
             verticalAlignment: Text.AlignVCenter
             font: root.font
             color: root.textColor
-            text: root.echoMode === TextInput.Password ? "•" : model.ch
+            text: root.echoMode === TextInput.Password ? "●" : model.ch
             opacity: 1.0
 
             Component.onCompleted: {
