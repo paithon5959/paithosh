@@ -324,6 +324,7 @@ def build_mix_eq_filter(
     depth_db: float = 18.0,
     swap_center: float = 0.50,
     sample_rate: int = 44100,
+    mid_depth_db: float | None = None,
 ) -> str:
     """Build native C-level mpv `@mixtr:lavfi=[asendcmd=...]` spectral EQ filter."""
     mode = (eq_mode or "clean").strip().lower()
@@ -359,7 +360,7 @@ def build_mix_eq_filter(
         cmds.append(_cmd("bass@mb", su0, su1, dep))
 
         if mode == "stem_eq":
-            mid_dep = min(6.0, dep * 0.28)
+            mid_dep = _clamp(float(mid_depth_db), 4.0, 14.0) if mid_depth_db is not None else min(6.0, dep * 0.28)
             hi_dep = min(6.0, dep * 0.28)
             m_init = 0.0 if is_out else -mid_dep
             h_init = 0.0 if is_out else -hi_dep
@@ -514,6 +515,10 @@ def analyze_pcm_s16le(
         "key_name": "",
         "camelot": "",
         "key_confidence": 0.0,
+        "intro_bands": {"low": 0.33, "mid": 0.34, "high": 0.33},
+        "outro_bands": {"low": 0.33, "mid": 0.34, "high": 0.33},
+        "cooldown_cue_s": 0.0,
+        "cooldown_found": False,
     }
     if n_samples < sample_rate or sample_rate < 2000:
         return empty_res
@@ -702,6 +707,57 @@ def analyze_pcm_s16le(
     seg_len = len(seg)
     energy = sum(v * v for v in seg)
 
+    def _band_profile(i0: int, i1: int) -> dict[str, float]:
+        a = max(0, min(nf - 1, i0))
+        b = max(a + 1, min(nf, i1))
+        cnt = float(b - a)
+        ml = sum(low_e[a:b]) / cnt
+        mm = sum(mid_e[a:b]) / cnt
+        mh = sum(high_e[a:b]) / cnt
+        tot = ml + mm + mh
+        if tot <= 1e-9:
+            return {"low": 0.33, "mid": 0.34, "high": 0.33}
+        return {
+            "low": round(ml / tot, 3),
+            "mid": round(mm / tot, 3),
+            "high": round(mh / tot, 3),
+        }
+
+    band_win = max(1, int(round(8.0 / hop_s)))
+    outro_end_i = min(nf, max(active_start_idx + 1, int(round(outro_cue_s / hop_s))))
+    intro_bands = _band_profile(active_start_idx, min(active_end_idx + 1, active_start_idx + band_win))
+    outro_bands = _band_profile(max(active_start_idx, outro_end_i - band_win), outro_end_i)
+
+    # Cooldown / energy-dip detector for Mix Now lookahead (1.5s sliding window, 0.25s step)
+    # ponytail: pure-stdlib prefix sums over existing db/mid_e arrays; 0 extra DSP pass.
+    cooldown_cue_s = 0.0
+    cooldown_found = False
+    cd_win = max(10, int(round(1.5 / hop_s)))
+    cd_step = max(1, int(round(0.25 / hop_s)))
+    cd_start = max(active_start_idx, int(round(1.0 / hop_s)))
+    cd_end = min(nf - cd_win, active_end_idx)
+    if cd_end > cd_start + cd_step:
+        db_pref = [0.0] * (nf + 1)
+        mid_pref = [0.0] * (nf + 1)
+        for i in range(nf):
+            db_pref[i + 1] = db_pref[i] + db[i]
+            mid_pref[i + 1] = mid_pref[i] + mid_e[i]
+        seg_mid_mean = max(1e-6, (mid_pref[min(nf, active_end_idx + 1)] - mid_pref[active_start_idx]) / float(max(1, active_end_idx - active_start_idx + 1)))
+        best_score = -1e9
+        best_idx = cd_start
+        for i in range(cd_start, cd_end + 1, cd_step):
+            loc_db = (db_pref[i + cd_win] - db_pref[i]) / float(cd_win)
+            loc_mid = (mid_pref[i + cd_win] - mid_pref[i]) / float(cd_win)
+            db_drop = rms_dbfs - loc_db
+            mid_drop = max(0.0, (seg_mid_mean - loc_mid) / seg_mid_mean)
+            score = db_drop + 4.5 * mid_drop
+            if score > best_score:
+                best_score = score
+                best_idx = i
+        if best_score >= 2.2:
+            cooldown_found = True
+            cooldown_cue_s = round(_clamp(best_idx * hop_s, 0.0, dur_s), 3)
+
     base_out = {
         "valid": True,
         "duration_s": round(dur_s, 3),
@@ -718,6 +774,10 @@ def analyze_pcm_s16le(
         "key_name": key_name,
         "camelot": camelot,
         "key_confidence": key_conf,
+        "intro_bands": intro_bands,
+        "outro_bands": outro_bands,
+        "cooldown_cue_s": cooldown_cue_s,
+        "cooldown_found": cooldown_found,
     }
     if seg_len < 120 or energy <= 1e-10:
         return base_out
@@ -898,17 +958,70 @@ def compute_mix_plan(
     kconf_b = float(analysis_b.get("key_confidence", 0.0)) if valid_b else 0.0
     key_compat, key_compat_label = camelot_compatibility(cam_a, cam_b, kconf_a, kconf_b)
 
-    eff_dur = base_dur
+    # Spectral outro(A) vs intro(B) profile for adaptive beat-grid & swap decisions
+    # ponytail: 3-band ratios from existing PCM analyzer; no extra DSP pass or deps.
+    outro_b = analysis_a.get("outro_bands") if valid_a else None
+    intro_b = analysis_b.get("intro_bands") if valid_b else None
+    outro_low = float(outro_b.get("low", 0.33)) if isinstance(outro_b, dict) else 0.33
+    outro_mid = float(outro_b.get("mid", 0.34)) if isinstance(outro_b, dict) else 0.34
+    intro_low = float(intro_b.get("low", 0.33)) if isinstance(intro_b, dict) else 0.33
+    intro_mid = float(intro_b.get("mid", 0.34)) if isinstance(intro_b, dict) else 0.34
+
+    outro_high = float(outro_b.get("high", 0.33)) if isinstance(outro_b, dict) else 0.33
+    intro_high = float(intro_b.get("high", 0.33)) if isinstance(intro_b, dict) else 0.33
+
+    # Vocal/lead presence spans both mid (180-1600Hz) and high (>1600Hz) harmonics
+    vocal_clash = bool(
+        valid_a and valid_b
+        and outro_mid >= 0.48 and intro_mid >= 0.48
+        and outro_high >= 0.10 and intro_high >= 0.10
+    )
+    ambient_both = bool(valid_a and valid_b and outro_low < 0.22 and intro_low < 0.22)
+    bass_delta = intro_low - outro_low
+    if bass_delta >= 0.15:
+        swap_center = 0.35
+    elif bass_delta <= -0.15:
+        swap_center = 0.65
+    else:
+        swap_center = 0.50
+
     eff_eq = req_eq_mode
-    if harmonic_adapt and valid_a and valid_b and key_compat_label == "Clash":
+    mid_depth_db: float | None = None
+    key_clash = bool(harmonic_adapt and valid_a and valid_b and key_compat_label == "Clash")
+    if eff_eq != "clean":
+        if vocal_clash or key_clash:
+            if eff_eq in ("bass_swap", "stem_eq"):
+                eff_eq = "stem_eq"
+            mid_depth_db = 10.0 if vocal_clash else 7.5
+        elif ambient_both and eff_eq == "bass_swap":
+            eff_eq = "filter_sweep"
+
+    # Adaptive Beat-Grid (4 / 8 / 16 / 32 beats) when BPM is reliable; fallback to base_dur
+    eff_dur = base_dur
+    mix_beats = 0
+    if period_a > 0.0 and conf_a >= 0.22:
+        if key_clash and vocal_clash:
+            mix_beats = 4 if (4.0 * period_a) >= 2.8 else 8
+        elif key_clash or vocal_clash:
+            mix_beats = 8
+        elif phrase_sync and bpm_a >= 118.0 and base_dur >= 14.0 and (32.0 * period_a) <= 28.0:
+            mix_beats = 32
+        else:
+            valid_grid = [b for b in (4, 8, 16, 32) if 3.5 <= (b * period_a) <= 28.0]
+            if valid_grid:
+                mix_beats = min(valid_grid, key=lambda b: abs((b * period_a) - base_dur))
+            else:
+                mix_beats = 8
+        eff_dur = round(_clamp(mix_beats * period_a, 2.5, 30.0), 2)
+    elif key_clash:
         eff_dur = max(5.0, round(base_dur * 0.65, 1))
-        if eff_eq == "bass_swap":
-            eff_eq = "stem_eq"
 
     notes: list[str] = []
     if not (valid_a and valid_b):
         notes.append("Fallback crossfade")
     else:
+        if mix_beats > 0:
+            notes.append(f"{mix_beats} beats")
         if match_vol:
             notes.append(f"Vol {gain_trim_db:+.1f}dB")
         if tempo_matched:
@@ -917,6 +1030,10 @@ def compute_mix_plan(
             notes.append("BPM outside cap")
         if cam_a and cam_b and kconf_a >= 0.35 and kconf_b >= 0.35:
             notes.append(f"{cam_a}->{cam_b} {key_compat_label}")
+        if vocal_clash:
+            notes.append("Vocal Pocket")
+        elif eff_eq == "filter_sweep" and req_eq_mode != "filter_sweep":
+            notes.append("Filter Sweep")
         if phrase_sync:
             notes.append("Phrase locked")
         elif phase_sync:
@@ -951,6 +1068,9 @@ def compute_mix_plan(
         "key_compat_label": key_compat_label,
         "effective_duration_s": eff_dur,
         "effective_eq_mode": eff_eq,
+        "mix_beats": mix_beats,
+        "swap_center": swap_center,
+        "mid_depth_db": mid_depth_db,
         "note": " • ".join(notes) if notes else "Smooth blend",
     }
 
@@ -2301,8 +2421,8 @@ class MixcloudDaemon:
             if not self._ffmpeg_path:
                 return
             if immediate:
-                probe_dur_a = win_s
-                start_a = max(0.0, min(pos_a_now + 1.5, max(0.0, dur_a - probe_dur_a))) if dur_a > 0.0 else max(0.0, pos_a_now)
+                probe_dur_a = _clamp(max(win_s, 22.0), 16.0, 26.0)
+                start_a = max(0.0, min(pos_a_now + 1.0, max(0.0, dur_a - probe_dur_a))) if dur_a > 0.0 else max(0.0, pos_a_now)
             else:
                 probe_dur_a = _clamp(max(win_s, blend_dur + 4.0), 6.0, 24.0)
                 start_a = max(0.0, dur_a - probe_dur_a - 2.0) if dur_a > (probe_dur_a + 2.0) else max(0.0, pos_a_now)
@@ -2313,6 +2433,8 @@ class MixcloudDaemon:
                     an["active_start_s"] = start_a + float(an["active_start_s"])
                     an["active_end_s"] = start_a + float(an["active_end_s"])
                     an["outro_cue_s"] = start_a + float(an.get("outro_cue_s", an["active_end_s"]))
+                    if an.get("cooldown_found"):
+                        an["cooldown_cue_s"] = start_a + float(an.get("cooldown_cue_s", 0.0))
                     if float(an.get("bpm", 0.0)) > 0.0:
                         period = 60.0 / float(an["bpm"])
                         an["beat_phase_s"] = (start_a + float(an["beat_phase_s"])) % period
@@ -2433,6 +2555,34 @@ class MixcloudDaemon:
                 if not a_paused and cur_a >= (blend_start_pos - 0.10):
                     break
                 time.sleep(0.04)
+        elif immediate and res_a.get("cooldown_found"):
+            cd_target = float(res_a.get("cooldown_cue_s", 0.0))
+            cur_a_now = primary.interp_pos()
+            cd_wait = cd_target - cur_a_now
+            if 0.35 <= cd_wait <= 18.0:
+                self._emit_mix(
+                    "syncing",
+                    bpm_a=bpm_a,
+                    bpm_b=bpm_b,
+                    gain_trim_db=gain_trim_db,
+                    speed_ratio=speed_b,
+                    note=f"Cooldown +{cd_wait:.1f}s • {plan['note']}",
+                    key_a=key_a,
+                    key_b=key_b,
+                    key_compat=key_compat_label,
+                    eq_mode=eff_eq_mode,
+                )
+                while not _cancelled():
+                    with self._state_lock:
+                        cur_a = primary.interp_pos()
+                        a_paused = primary.paused
+                        st = self._state
+                    if st in ("idle", "error"):
+                        self._cancel_mix_internal(emit_idle=True)
+                        return
+                    if not a_paused and cur_a >= (cd_target - 0.10):
+                        break
+                    time.sleep(0.04)
 
         if _cancelled():
             return
@@ -2487,8 +2637,16 @@ class MixcloudDaemon:
         avg_spd_a, avg_spd_b = compute_coupled_speeds(0.5, bpm_a, bpm_b, speed_b, coupled_tempo)
         span_a = eff_blend_dur * avg_spd_a
         span_b = eff_blend_dur * avg_spd_b
-        eq_a = build_mix_eq_filter("out", eff_eq_mode, actual_a, span_a, xover_hz, swap_depth_db, sample_rate=primary.sample_rate)
-        eq_b = build_mix_eq_filter("in", eff_eq_mode, actual_b, span_b, xover_hz, swap_depth_db, sample_rate=staging.sample_rate)
+        swap_center = float(plan.get("swap_center", 0.50))
+        mid_depth_db = plan.get("mid_depth_db")
+        eq_a = build_mix_eq_filter(
+            "out", eff_eq_mode, actual_a, span_a, xover_hz, swap_depth_db,
+            swap_center=swap_center, sample_rate=primary.sample_rate, mid_depth_db=mid_depth_db,
+        )
+        eq_b = build_mix_eq_filter(
+            "in", eff_eq_mode, actual_b, span_b, xover_hz, swap_depth_db,
+            swap_center=swap_center, sample_rate=staging.sample_rate, mid_depth_db=mid_depth_db,
+        )
         if eq_a:
             primary.send(["af", "pre", eq_a])
         if eq_b:

@@ -369,7 +369,7 @@ def test_key_and_harmonic_adaptation() -> None:
     }
     plan_rel = mod.compute_mix_plan(an_am, an_c, cfg)
     assert plan_rel["key_compat"] >= 0.90 and plan_rel["key_compat_label"] == "Relative", plan_rel
-    assert plan_rel["effective_duration_s"] == 16.0 and plan_rel["effective_eq_mode"] == "bass_swap", plan_rel
+    assert 15.0 <= plan_rel["effective_duration_s"] <= 16.5 and plan_rel["effective_eq_mode"] == "bass_swap", plan_rel
 
     plan_clash = mod.compute_mix_plan(an_am, an_bbm, cfg)
     assert plan_clash["key_compat"] <= 0.30 and plan_clash["key_compat_label"] == "Clash", plan_clash
@@ -598,6 +598,79 @@ def test_ytmusic_parsing_and_format_selection() -> None:
     assert mod.select_ytdlp_format("https://www.mixcloud.com/dj/show/").startswith("hls-192")
 
 
+def test_adaptive_beat_grid_and_spectral_swap() -> None:
+    """Verify adaptive 4/8/16/32 beat-grid duration & 3-band spectral swap decisions."""
+    base_a = {
+        "valid": True, "bpm": 128.0, "confidence": 0.85,
+        "beat_phase_s": 0.0, "bar_phase_s": 0.0, "bar_confidence": 0.65,
+        "rms_dbfs": -14.0, "lufs_est": -14.0, "active_start_s": 0.0,
+        "active_end_s": 180.0, "outro_cue_s": 175.0,
+        "camelot": "8A", "key_confidence": 0.70,
+        "outro_bands": {"low": 0.50, "mid": 0.30, "high": 0.20},
+        "intro_bands": {"low": 0.50, "mid": 0.30, "high": 0.20},
+    }
+    base_b = dict(base_a)
+    cfg = {"duration_s": 14.0, "eq_mode": "bass_swap", "phrase_sync": True, "harmonic_adapt": True}
+
+    # 1. Harmonic + phrase-locked 128 BPM with clean bass -> 32 beats (15.0s), bass_swap @ 0.50
+    p1 = mod.compute_mix_plan(base_a, base_b, cfg)
+    assert p1["mix_beats"] == 32, f"Expected 32 beats, got {p1}"
+    assert abs(p1["effective_duration_s"] - 15.0) < 0.05
+    assert p1["effective_eq_mode"] == "bass_swap"
+    assert p1["swap_center"] == 0.50
+    assert "32 beats" in p1["note"]
+
+    # 2. Vocal/Mid clash -> auto stem_eq (Vocal Pocket), deeper mid cut (10dB), shorter 8 beats
+    voc_a = {**base_a, "outro_bands": {"low": 0.20, "mid": 0.62, "high": 0.18}}
+    voc_b = {**base_b, "intro_bands": {"low": 0.20, "mid": 0.60, "high": 0.20}}
+    p2 = mod.compute_mix_plan(voc_a, voc_b, cfg)
+    assert p2["mix_beats"] == 8, f"Expected 8 beats on vocal clash, got {p2}"
+    assert p2["effective_eq_mode"] == "stem_eq"
+    assert p2["mid_depth_db"] == 10.0
+    assert "Vocal Pocket" in p2["note"]
+    filt = mod.build_mix_eq_filter("out", p2["effective_eq_mode"], 10.0, p2["effective_duration_s"], mid_depth_db=p2["mid_depth_db"])
+    assert "-10.0" in filt, f"Expected -10.0 dB mid cut in filter: {filt}"
+
+    # 3. Vocal clash + Key clash -> tight 4/8 beat cut
+    clash_b = {**voc_b, "camelot": "3A"}
+    p3 = mod.compute_mix_plan(voc_a, clash_b, {**cfg, "bpm": 90.0})
+    assert p3["mix_beats"] in (4, 8), f"Expected 4 or 8 beats on double clash, got {p3}"
+
+    # 4. Bass asymmetry -> swap_center shifts early (0.35) or late (0.65)
+    heavy_in_b = {**base_b, "intro_bands": {"low": 0.60, "mid": 0.25, "high": 0.15}}
+    thin_out_a = {**base_a, "outro_bands": {"low": 0.25, "mid": 0.35, "high": 0.40}}
+    heavy_out_a = {**base_a, "outro_bands": {"low": 0.60, "mid": 0.25, "high": 0.15}}
+    thin_in_b = {**base_b, "intro_bands": {"low": 0.25, "mid": 0.35, "high": 0.40}}
+    assert mod.compute_mix_plan(thin_out_a, heavy_in_b, cfg)["swap_center"] == 0.35
+    assert mod.compute_mix_plan(heavy_out_a, thin_in_b, cfg)["swap_center"] == 0.65
+
+    # 5. Ambient / low-bass both -> auto filter_sweep
+    amb_a = {**base_a, "outro_bands": {"low": 0.12, "mid": 0.38, "high": 0.50}}
+    amb_b = {**base_b, "intro_bands": {"low": 0.15, "mid": 0.35, "high": 0.50}}
+    p5 = mod.compute_mix_plan(amb_a, amb_b, cfg)
+    assert p5["effective_eq_mode"] == "filter_sweep", f"Expected filter_sweep for ambient, got {p5}"
+
+    # 6. Unreliable BPM -> safe fallback to duration_s (mix_beats == 0)
+    nobpm_a = {**base_a, "bpm": 0.0, "confidence": 0.0}
+    p6 = mod.compute_mix_plan(nobpm_a, base_b, cfg)
+    assert p6["mix_beats"] == 0 and p6["effective_duration_s"] == 14.0
+
+    # 7. Cooldown / energy-dip detection for Mix Now lookahead
+    sr = 11025
+    dur = 14.0
+    n = int(sr * dur)
+    buf = array.array("h", [0] * n)
+    for i in range(n):
+        t = i / float(sr)
+        # 0-6s loud chorus, 6-10s cooldown dip, 10-14s loud chorus again
+        gain = 0.20 if (6.0 <= t < 10.0) else 0.72
+        val = gain * (0.6 * math.sin(2.0 * math.pi * 110.0 * t) + 0.4 * math.sin(2.0 * math.pi * 660.0 * t))
+        buf[i] = max(-32767, min(32767, int(round(val * 32767.0))))
+    an_cd = mod.analyze_pcm_s16le(buf.tobytes(), sample_rate=sr, silence_thresh_db=-38.0)
+    assert an_cd["cooldown_found"] is True, f"Expected cooldown_found: {an_cd}"
+    assert 5.5 <= an_cd["cooldown_cue_s"] <= 8.8, f"Cooldown cue outside dip window: {an_cd['cooldown_cue_s']}"
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -609,7 +682,8 @@ def main() -> None:
     test_mixtr_eq_modes_in_mpv()
     test_worker_thread_spawn_survives_thread_exit()
     test_ytmusic_parsing_and_format_selection()
-    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, YT Music & mpv checks passed.")
+    test_adaptive_beat_grid_and_spectral_swap()
+    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music & mpv checks passed.")
 
 
 if __name__ == "__main__":
