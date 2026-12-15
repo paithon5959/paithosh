@@ -671,6 +671,114 @@ def test_adaptive_beat_grid_and_spectral_swap() -> None:
     assert 5.5 <= an_cd["cooldown_cue_s"] <= 8.8, f"Cooldown cue outside dip window: {an_cd['cooldown_cue_s']}"
 
 
+def test_ytdlp_browser_cookies_and_fallback() -> None:
+    from pathlib import Path
+    from unittest import mock
+
+    # 1. Native & Flatpak auto-detection + keyring fallback order
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td)
+        assert mod.detect_installed_browser(home=home) == ""
+        assert mod.build_cookie_candidates("auto", home=home) == []
+
+        # Flatpak Brave detected when native missing
+        fp_brave = home / ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser"
+        fp_brave.mkdir(parents=True)
+        detected = mod.detect_installed_browser(home=home)
+        assert detected == f"brave:{fp_brave}", f"Expected Flatpak brave, got {detected}"
+        cands = mod.build_cookie_candidates("auto", home=home)
+        assert cands == [
+            f"brave:{fp_brave}",
+            f"brave+gnomekeyring:{fp_brave}",
+            f"brave+basictext:{fp_brave}",
+        ], f"Unexpected Flatpak candidates: {cands}"
+
+        # Native Brave takes precedence over Flatpak
+        native_brave = home / ".config/BraveSoftware/Brave-Browser"
+        native_brave.mkdir(parents=True)
+        assert mod.detect_installed_browser(home=home) == "brave"
+        assert mod.build_cookie_candidates("brave", home=home) == [
+            "brave",
+            "brave+gnomekeyring",
+            "brave+basictext",
+        ]
+        # Cached spec is promoted to first
+        assert mod.build_cookie_candidates("brave", cached_spec="brave+basictext", home=home) == [
+            "brave+basictext",
+            "brave",
+            "brave+gnomekeyring",
+        ]
+        # Firefox needs no Chromium keyring fallbacks
+        assert mod.build_cookie_candidates("firefox", home=home) == ["firefox"]
+        # Off disables cookies
+        assert mod.build_cookie_candidates("", home=home) == []
+
+    # 2. Error classification
+    assert mod.is_cookie_read_error("ERROR: Failed to decrypt with kwallet") is True
+    assert mod.is_cookie_read_error("ERROR: Could not find brave cookies database") is True
+    assert mod.is_cookie_read_error("ERROR: [youtube] abc: Sign in to confirm you're not a bot.") is False
+
+    # 3. Daemon _run_ytdlp_with_cookies: Mixcloud skips cookies, YouTube falls back on keyring error & caches spec
+    daemon = mod.MixcloudDaemon()
+    daemon._set_yt_cookies_browser("brave")
+    daemon._url_cache["https://music.youtube.com/watch?v=test1234567"] = (1.0, "cached")
+    daemon._set_yt_cookies_browser("firefox")
+    assert daemon._url_cache == {}, "Changing cookie browser must clear URL cache"
+    daemon._set_yt_cookies_browser("brave")
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, capture_output=True, text=True, timeout=25.0):
+        calls.append(list(cmd))
+        if "--cookies-from-browser" in cmd:
+            spec = cmd[cmd.index("--cookies-from-browser") + 1]
+            if spec == "brave":
+                return subprocess.CompletedProcess(cmd, 1, "", "ERROR: Failed to decrypt using kwallet")
+            if spec == "brave+gnomekeyring":
+                return subprocess.CompletedProcess(cmd, 0, "https://stream.example/audio.m4a\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "https://mixcloud.example/hls.m3u8\n", "")
+
+    with mock.patch.object(mod, "_resolve_browser_spec", return_value="brave"), mock.patch.object(mod.subprocess, "run", side_effect=fake_run):
+        # Mixcloud must NOT pass --cookies-from-browser
+        p_mc = daemon._run_ytdlp_with_cookies("yt-dlp", ["-g"], "https://www.mixcloud.com/user/show/", 10.0)
+        assert p_mc.returncode == 0
+        assert "--cookies-from-browser" not in calls[-1]
+
+        # YouTube tries brave -> kwallet error -> brave+gnomekeyring -> success & cached
+        p_yt = daemon._run_ytdlp_with_cookies("yt-dlp", ["-g"], "https://music.youtube.com/watch?v=UFawyajVaiw", 10.0)
+        assert p_yt.returncode == 0
+        assert daemon._yt_cookies_resolved_spec == "brave+gnomekeyring"
+        assert calls[-2][calls[-2].index("--cookies-from-browser") + 1] == "brave"
+        assert calls[-1][calls[-1].index("--cookies-from-browser") + 1] == "brave+gnomekeyring"
+
+    # 4. Requested format not available (EJS n-challenge failure on main player JS) -> fallback to player_js_variant=tv & cache
+    tv_calls: list[list[str]] = []
+
+    def fake_run_format_err(cmd, capture_output=True, text=True, timeout=25.0):
+        tv_calls.append(list(cmd))
+        if "--extractor-args" in cmd and "youtube:player_js_variant=tv" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "https://stream.example/tv_variant_audio.m4a\n", "")
+        return subprocess.CompletedProcess(
+            cmd,
+            1,
+            "",
+            "ERROR: [youtube] UFawyajVaiw: Requested format is not available. Use --list-formats for a list of available formats",
+        )
+
+    with mock.patch.object(mod, "_resolve_browser_spec", return_value="brave"), mock.patch.object(mod.subprocess, "run", side_effect=fake_run_format_err):
+        p_tv = daemon._run_ytdlp_with_cookies("yt-dlp", ["-g"], "https://music.youtube.com/watch?v=UFawyajVaiw", 10.0)
+        assert p_tv.returncode == 0, f"Expected player_js_variant=tv fallback to succeed, got rc={p_tv.returncode}"
+        assert "tv_variant_audio.m4a" in p_tv.stdout
+        assert daemon._yt_prefer_tv_js_variant is True
+        assert any("youtube:player_js_variant=tv" in c for c in tv_calls)
+        # Second call goes straight to player_js_variant=tv (1 subprocess call)
+        before = len(tv_calls)
+        p_tv2 = daemon._run_ytdlp_with_cookies("yt-dlp", ["-g"], "https://music.youtube.com/watch?v=UFawyajVaiw", 10.0)
+        assert p_tv2.returncode == 0
+        assert len(tv_calls) - before == 1
+        assert "youtube:player_js_variant=tv" in tv_calls[-1]
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -683,7 +791,8 @@ def main() -> None:
     test_worker_thread_spawn_survives_thread_exit()
     test_ytmusic_parsing_and_format_selection()
     test_adaptive_beat_grid_and_spectral_swap()
-    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music & mpv checks passed.")
+    test_ytdlp_browser_cookies_and_fallback()
+    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies & mpv checks passed.")
 
 
 if __name__ == "__main__":

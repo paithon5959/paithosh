@@ -152,6 +152,7 @@ Scope {
     // Feed, Browsing & Settings Navigation State
     property string sourceMode: "both" // "mixcloud" | "youtube" | "both"
     property string ytMode: "all" // "all" | "music" | "video"
+    property string ytCookiesBrowser: "auto" // "" | "auto" | "brave" | "firefox" | "chrome" | "chromium" | "vivaldi" | "edge" | "opera"
     property string activeSection: "discover" // "discover" | "search" | "creator" | "queue" | "favorites" | "recent" | "settings"
     property string settingsTab: "audio" // "audio" | "mix" | "ducking" | "playback" | "data"
     property string activeGenre: "lo-fi"
@@ -247,6 +248,12 @@ Scope {
         if (d.sortMode === "popular" || d.sortMode === "latest") root.sortMode = d.sortMode;
         if (d.sourceMode === "mixcloud" || d.sourceMode === "youtube" || d.sourceMode === "both") root.sourceMode = d.sourceMode;
         if (d.ytMode === "all" || d.ytMode === "music" || d.ytMode === "video") root.ytMode = d.ytMode;
+        if (typeof d.ytCookiesBrowser === "string") {
+            const cb = d.ytCookiesBrowser.trim().toLowerCase();
+            if (["", "auto", "brave", "firefox", "chrome", "chromium", "vivaldi", "edge", "opera"].indexOf(cb) >= 0) {
+                root.ytCookiesBrowser = cb;
+            }
+        }
         if (typeof d.prefListView === "boolean") root.prefListView = d.prefListView;
         if (Array.isArray(d.lastQueue)) root.queue = d.lastQueue.slice(0, 50);
         if (typeof d.lastQueueIndex === "number") {
@@ -539,6 +546,7 @@ Scope {
             sortMode: root.sortMode,
             sourceMode: root.sourceMode,
             ytMode: root.ytMode,
+            ytCookiesBrowser: root.ytCookiesBrowser,
             prefListView: root.prefListView,
             lastTrack: root.currentTrack,
             lastPosition: (root.rememberPosition && root.currentTrack) ? Math.max(0, Math.floor(root.position)) : 0,
@@ -811,7 +819,8 @@ Scope {
         _sendDaemon({
             cmd: "set_playback_config",
             buffer_preset: root.bufferPreset,
-            pitch_correction: root.pitchCorrection
+            pitch_correction: root.pitchCorrection,
+            yt_cookies_browser: root.ytCookiesBrowser
         });
     }
 
@@ -1285,6 +1294,18 @@ Scope {
             loadDiscover(root.activeGenre, root.sortMode, false);
         } else if (root.activeSection === "search" && root.searchQuery !== "") {
             searchShows(root.searchQuery, false);
+        }
+    }
+
+    function setYtCookiesBrowser(browser) {
+        const raw = String(browser || "").trim().toLowerCase();
+        const allowed = ["", "auto", "brave", "firefox", "chrome", "chromium", "vivaldi", "edge", "opera"];
+        const next = allowed.indexOf(raw) >= 0 ? raw : "auto";
+        if (root.ytCookiesBrowser === next) return;
+        root.ytCookiesBrowser = next;
+        root.scheduleSave();
+        if (daemonProc.running) {
+            _sendDaemon({ cmd: "set_yt_cookies", browser: next });
         }
     }
 
@@ -2303,6 +2324,7 @@ Scope {
         root.sortMode = "popular";
         root.sourceMode = "both";
         root.ytMode = "all";
+        root.ytCookiesBrowser = "auto";
         root.prefListView = false;
         root.rememberPosition = true;
         root.bufferPreset = "balanced";

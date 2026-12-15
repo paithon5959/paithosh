@@ -1652,6 +1652,23 @@ FocusScope {
                         }
 
                         UI.Button {
+                            visible: {
+                                const msg = String(root.activeBannerText || "").toLowerCase();
+                                return msg.indexOf("cookies-from-browser") >= 0
+                                    || msg.indexOf("sign in to confirm") >= 0;
+                            }
+                            text: "Set Cookies"
+                            iconName: "settings"
+                            iconSize: 12
+                            fontSize: 11
+                            fixedHeight: 26
+                            radius: 7
+                            onClicked: {
+                                root.mixcloud.activeSection = "settings";
+                            }
+                        }
+
+                        UI.Button {
                             text: "Retry"
                             iconName: "refresh"
                             iconSize: 12

@@ -2218,6 +2218,25 @@ Item {
                         }
 
                         MSettingRow {
+                            iconName: "shield"
+                            title: "YouTube Browser Cookies"
+                            subtitle: "Use signed-in browser cookies for yt-dlp to avoid YouTube bot-check errors"
+                            MCtrlSelect {
+                                options: ["Auto", "Off", "Brave", "Firefox", "Chrome", "Chromium", "Vivaldi", "Edge", "Opera"]
+                                currentText: {
+                                    const b = root.mixcloud.ytCookiesBrowser;
+                                    if (b === "") return "Off";
+                                    if (b === "auto") return "Auto";
+                                    return b.charAt(0).toUpperCase() + b.slice(1);
+                                }
+                                onSelected: (label) => {
+                                    if (label === "Off") root.mixcloud.setYtCookiesBrowser("");
+                                    else root.mixcloud.setYtCookiesBrowser(label.toLowerCase());
+                                }
+                            }
+                        }
+
+                        MSettingRow {
                             iconName: "globe"
                             title: "Default Discover Genre"
                             subtitle: "Initial genre loaded when launching Music"

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +41,121 @@ def select_ytdlp_format(url: str) -> str:
     # Prefer single-stream HLS (192k AAC) over multi-representation DASH MPD
     # on Mixcloud to avoid FFmpeg sequentially probing 4 DASH streams (~3-4s faster startup).
     return "hls-192/hls-64/bestaudio/best"
+
+
+CHROMIUM_COOKIE_BROWSERS = frozenset({"brave", "chrome", "chromium", "vivaldi", "edge", "opera"})
+ALLOWED_COOKIE_BROWSERS = frozenset({"", "auto", "brave", "firefox", "chrome", "chromium", "vivaldi", "edge", "opera"})
+
+_BROWSER_PROFILE_CANDIDATES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("brave", (".config/BraveSoftware/Brave-Browser",), (".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser",)),
+    ("firefox", (".mozilla/firefox",), (".var/app/org.mozilla.firefox/.mozilla/firefox",)),
+    ("chromium", (".config/chromium",), (".var/app/org.chromium.Chromium/config/chromium",)),
+    ("chrome", (".config/google-chrome",), (".var/app/com.google.Chrome/config/google-chrome",)),
+    ("vivaldi", (".config/vivaldi",), (".var/app/com.vivaldi.Vivaldi/config/vivaldi",)),
+    ("edge", (".config/microsoft-edge",), (".var/app/com.microsoft.Edge/config/microsoft-edge",)),
+    ("opera", (".config/opera",), ()),
+)
+
+_COOKIE_READ_ERROR_MARKERS = (
+    "keyring",
+    "secretstorage",
+    "kwallet",
+    "gnomekeyring",
+    "basictext",
+    "failed to decrypt",
+    "could not find",
+    "cannot decrypt",
+    "dbus",
+    "permission denied",
+)
+
+
+def _resolve_browser_spec(browser: str, home: Path | None = None) -> str:
+    """Resolve a browser name to a yt-dlp --cookies-from-browser spec (native or Flatpak)."""
+    root_home = home if home is not None else Path.home()
+    for name, native_dirs, flatpak_dirs in _BROWSER_PROFILE_CANDIDATES:
+        if name != browser:
+            continue
+        for rel in native_dirs:
+            if (root_home / rel).is_dir():
+                return name
+        for rel in flatpak_dirs:
+            fp = root_home / rel
+            if fp.is_dir():
+                return f"{name}:{fp}"
+        return name
+    return browser
+
+
+def detect_installed_browser(home: Path | None = None) -> str:
+    """Detect the first installed Linux browser (native or Flatpak) with a profile directory."""
+    root_home = home if home is not None else Path.home()
+    for name, native_dirs, flatpak_dirs in _BROWSER_PROFILE_CANDIDATES:
+        for rel in native_dirs:
+            if (root_home / rel).is_dir():
+                return name
+        for rel in flatpak_dirs:
+            fp = root_home / rel
+            if fp.is_dir():
+                return f"{name}:{fp}"
+    return ""
+
+
+def build_cookie_candidates(
+    browser: str,
+    cached_spec: str | None = None,
+    home: Path | None = None,
+) -> list[str]:
+    """Build ordered yt-dlp --cookies-from-browser specs with Linux keyring fallbacks."""
+    norm = str(browser or "").strip().lower()
+    if norm not in ALLOWED_COOKIE_BROWSERS or norm == "":
+        return []
+    if norm == "auto":
+        spec = detect_installed_browser(home=home)
+        if not spec:
+            return []
+    else:
+        spec = _resolve_browser_spec(norm, home=home)
+
+    colon_idx = spec.find(":")
+    base = spec[:colon_idx] if colon_idx != -1 else spec
+    suffix = spec[colon_idx:] if colon_idx != -1 else ""
+
+    if base in CHROMIUM_COOKIE_BROWSERS and "+" not in base:
+        candidates = [spec, f"{base}+gnomekeyring{suffix}", f"{base}+basictext{suffix}"]
+    else:
+        candidates = [spec]
+
+    if cached_spec and cached_spec in candidates:
+        candidates.remove(cached_spec)
+        candidates.insert(0, cached_spec)
+    return candidates
+
+
+def is_cookie_read_error(stderr: str) -> bool:
+    """Return True if yt-dlp stderr indicates a local browser cookie/keyring read failure."""
+    low = (stderr or "").lower()
+    if not low:
+        return False
+    if "sign in to confirm" in low:
+        return False
+    return any(marker in low for marker in _COOKIE_READ_ERROR_MARKERS)
+
+
+def is_format_unavailable_error(stderr: str) -> bool:
+    """Return True if yt-dlp failed to find audio formats (e.g. web JS n-challenge failure)."""
+    low = (stderr or "").lower()
+    return "requested format is not available" in low or "only images are available" in low
+
+
+def detect_ytdlp_js_runtime_args() -> list[str]:
+    """Return yt-dlp EJS runtime args when deno is absent but node/bun is installed."""
+    if _find_bin("deno"):
+        return []
+    for rt in ("node", "bun"):
+        if _find_bin(rt):
+            return ["--js-runtimes", rt, "--remote-components", "ejs:github"]
+    return []
 
 
 _PR_SET_PDEATHSIG = 1
@@ -1393,6 +1509,9 @@ class MixcloudDaemon:
         # Playback & Audio DSP config
         self._buffer_preset = "balanced"
         self._pitch_correction = True
+        self._yt_cookies_browser = "auto"
+        self._yt_cookies_resolved_spec: str | None = None
+        self._yt_prefer_tv_js_variant = False
         self._dsp_cfg: dict[str, Any] = {
             "enabled": True,
             "bass_db": 0.0,
@@ -2173,6 +2292,78 @@ class MixcloudDaemon:
     # URL Resolution & Primary Play
     # ------------------------------------------------------------------
 
+    def _set_yt_cookies_browser(self, browser: str) -> None:
+        norm = str(browser or "").strip().lower()
+        if norm not in ALLOWED_COOKIE_BROWSERS:
+            norm = "auto"
+        if norm != self._yt_cookies_browser:
+            self._yt_cookies_browser = norm
+            self._yt_cookies_resolved_spec = None
+            self._yt_prefer_tv_js_variant = False
+            self._url_cache.clear()
+
+    def _run_ytdlp_with_cookies(
+        self,
+        ytdlp_path: str,
+        base_args: list[str],
+        url: str,
+        timeout_s: float,
+    ) -> subprocess.CompletedProcess[str]:
+        if not ytmusic_api.is_youtube_url(url):
+            return subprocess.run(
+                [ytdlp_path, *base_args, url],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+            )
+
+        js_args = detect_ytdlp_js_runtime_args()
+        candidates = build_cookie_candidates(
+            self._yt_cookies_browser,
+            cached_spec=self._yt_cookies_resolved_spec,
+        )
+
+        def _run_with_js_variant_fallback(cookie_args: list[str]) -> subprocess.CompletedProcess[str]:
+            tv_args = ["--extractor-args", "youtube:player_js_variant=tv"]
+            first_extra = tv_args if self._yt_prefer_tv_js_variant else []
+            proc = subprocess.run(
+                [ytdlp_path, *cookie_args, *js_args, *first_extra, *base_args, url],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+            )
+            if proc.returncode == 0:
+                return proc
+            if not self._yt_prefer_tv_js_variant and is_format_unavailable_error(proc.stderr or ""):
+                tv_proc = subprocess.run(
+                    [ytdlp_path, *cookie_args, *js_args, *tv_args, *base_args, url],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_s,
+                )
+                if tv_proc.returncode == 0:
+                    self._yt_prefer_tv_js_variant = True
+                    return tv_proc
+            return proc
+
+        if not candidates:
+            return _run_with_js_variant_fallback([])
+
+        last_proc: subprocess.CompletedProcess[str] | None = None
+        for spec in candidates:
+            proc = _run_with_js_variant_fallback(["--cookies-from-browser", spec])
+            last_proc = proc
+            if proc.returncode == 0:
+                self._yt_cookies_resolved_spec = spec
+                return proc
+            if not is_cookie_read_error(proc.stderr or ""):
+                return proc
+
+        if self._yt_cookies_browser == "auto":
+            return _run_with_js_variant_fallback([])
+        assert last_proc is not None
+        return last_proc
+
     def _resolve_url_ytdlp(self, url: str, timeout_s: float = 25.0) -> tuple[bool, str, str]:
         now = time.monotonic()
         cached = self._url_cache.get(url)
@@ -2184,11 +2375,11 @@ class MixcloudDaemon:
             return False, "", "Missing yt-dlp"
         try:
             fmt = select_ytdlp_format(url)
-            proc = subprocess.run(
-                [self._yt_dlp_path, "--no-playlist", "--no-warnings", "-f", fmt, "-g", url],
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
+            proc = self._run_ytdlp_with_cookies(
+                self._yt_dlp_path,
+                ["--no-playlist", "--no-warnings", "-f", fmt, "-g"],
+                url,
+                timeout_s,
             )
         except subprocess.TimeoutExpired:
             return False, "", "Timed out resolving audio stream"
@@ -2868,11 +3059,11 @@ class MixcloudDaemon:
         ytdlp = _find_bin("yt-dlp")
         if ytdlp:
             try:
-                proc = subprocess.run(
-                    [ytdlp, "--no-playlist", "--no-warnings", "--dump-single-json", f"https://music.youtube.com/watch?v={vid}"],
-                    capture_output=True,
-                    text=True,
-                    timeout=18.0,
+                proc = self._run_ytdlp_with_cookies(
+                    ytdlp,
+                    ["--no-playlist", "--no-warnings", "--dump-single-json"],
+                    f"https://music.youtube.com/watch?v={vid}",
+                    18.0,
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     meta = json.loads(proc.stdout)
@@ -2963,6 +3154,10 @@ class MixcloudDaemon:
                 for d in decks:
                     if d is not None and d.is_alive():
                         d.send(["set_property", "audio-pitch-correction", self._pitch_correction])
+            if "yt_cookies_browser" in obj:
+                self._set_yt_cookies_browser(str(obj.get("yt_cookies_browser", "")))
+        elif cmd == "set_yt_cookies":
+            self._set_yt_cookies_browser(str(obj.get("browser", "")))
         elif cmd == "set_ducking":
             with self._duck_lock:
                 if isinstance(obj.get("enabled"), bool):
