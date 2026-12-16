@@ -832,6 +832,14 @@ Singleton {
     function playSessionLogout() { play("session-logout.wav", 0.82, false); }
     function playSessionRestart() { play("session-restart.wav", 0.85, false); }
     function playSessionShutdown() { play("session-shutdown.wav", 0.85, false); }
+    function playVpnOn() { play("vpn-on.wav", 0.78, false); }
+    function playVpnOff() { play("vpn-off.wav", 0.74, false); }
+    function playNetworkConnect() { play("network-connect.wav", 0.76, false); }
+    function playNetworkDisconnect() { play("network-disconnect.wav", 0.74, false); }
+    function playDevicePair() { play("device-pair.wav", 0.78, true); }
+    function playActionSuccess() { play("action-success.wav", 0.76, true); }
+    function playActionError() { play("action-error.wav", 0.78, true); }
+    function playTrashEmpty() { play("trash-empty.wav", 0.72, false); }
 
     function startLockAmbient(preset) {
         previewRestartTimer.stop();

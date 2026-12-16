@@ -456,12 +456,26 @@ Singleton {
         const k = String(kind || "notify").toLowerCase();
         if (k === "key") {
             SoundService.playKey();
-        } else if (k === "done" || k === "success") {
+        } else if (k === "done") {
             SoundService.playTransferDone();
+        } else if (k === "success" || k === "action-success") {
+            SoundService.playActionSuccess();
         } else if (k === "bell" || k === "alarm" || k === "reminder") {
             SoundService.playTaskBell();
-        } else if (k === "error") {
-            SoundService.playLockError();
+        } else if (k === "error" || k === "action-error") {
+            SoundService.playActionError();
+        } else if (k === "vpn-on") {
+            SoundService.playVpnOn();
+        } else if (k === "vpn-off") {
+            SoundService.playVpnOff();
+        } else if (k === "network-connect") {
+            SoundService.playNetworkConnect();
+        } else if (k === "network-disconnect") {
+            SoundService.playNetworkDisconnect();
+        } else if (k === "device-pair") {
+            SoundService.playDevicePair();
+        } else if (k === "trash-empty") {
+            SoundService.playTrashEmpty();
         } else if (k === "pop") {
             SoundService.playIconPop();
         } else {
