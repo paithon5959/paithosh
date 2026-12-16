@@ -22,7 +22,8 @@ Singleton {
         { name: "vpn",    argHint: "",         desc: "Toggle primary VPN tunnel",          icon: "shield",     category: "System" },
         { name: "rec",    argHint: "",         desc: "Toggle screen recording",            icon: "video",      category: "System" },
         { name: "lock",   argHint: "",         desc: "Lock screen now",                    icon: "lock",       category: "System" },
-        { name: "reload", argHint: "",         desc: "Reload compositor config",           icon: "refresh",    category: "System" },
+        { name: "reload", argHint: "",         desc: "Reload Paithosh shell",              icon: "refresh",    category: "System" },
+        { name: "hypr",   argHint: "",         desc: "Reload compositor config",           icon: "layers",     category: "System" },
         { name: "mute",   argHint: "",         desc: "Toggle audio mute",                  icon: "volume-x",   category: "Audio"  },
         { name: "vol",    argHint: "<0-100>",  desc: "Set output volume percentage",       icon: "volume",     category: "Audio"  },
         { name: "bri",    argHint: "<0-100>",  desc: "Set screen brightness percentage",   icon: "sun",        category: "Display"},
@@ -187,6 +188,18 @@ Singleton {
         } else if (name === "lock") {
             LockService.lock("");
         } else if (name === "reload") {
+            if (shellState && typeof shellState.requestShellReload === "function") {
+                shellState.closePopovers();
+                shellState.requestShellReload({
+                    reloadHyprland: true,
+                    hard: false,
+                    restartProcess: false,
+                    reason: "Shell Reloaded"
+                });
+                return true;
+            }
+            if (typeof Quickshell.reload === "function") Quickshell.reload(true);
+        } else if (name === "hypr") {
             CompositorService.reloadCompositor();
         } else if (name === "mute") {
             AudioService.toggleMute();
