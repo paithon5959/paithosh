@@ -226,6 +226,7 @@ Singleton {
         root._cliDone = false;
         root._cliDoneAt = 0;
         root._lastBytes = 0;
+        root._lastSum = 0;
         root._lastTs = 0;
         root._speedEma = 0;
         root.transferSpeedText = "";
@@ -287,7 +288,10 @@ Singleton {
     }
 
     function _finishWatch() {
-        const interrupted = root._sockSeen && root._watchTotal > 0 && root._lastSum < root._watchTotal * 0.9;
+        const missing = root._watchTotal - root._lastSum;
+        const interrupted = root._sockSeen && root._watchTotal > 0
+            && root._lastSum < root._watchTotal * 0.9
+            && missing > Math.max(4 * 1024 * 1024, root._speedEma * 1.5);
         root._stopWatch();
         if (interrupted) {
             root.sending = false;

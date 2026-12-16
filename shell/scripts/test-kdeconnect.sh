@@ -99,6 +99,26 @@ assert.strictEqual(items[3].kind, "file");
 assert.strictEqual(items[3].value, "/tmp/malformed%ZZfile.txt");
 assert.strictEqual(items[4].kind, "text");
 assert.strictEqual(items[4].value, "quick note");
+
+// 5. Small-file / fast-finish poll-gap guard in _finishWatch
+const runFinishWatch = new Function("root", "dropHideTimer", `
+    ${extractFn("_finishWatch")}
+    _finishWatch();
+`);
+function checkInterrupted(sockSeen, watchTotal, lastSum, speedEma) {
+    let fellBack = false;
+    const root = {
+        _sockSeen: sockSeen, _watchTotal: watchTotal, _lastSum: lastSum, _speedEma: speedEma,
+        _stopWatch() {}, _finishShareFallback() { fellBack = true; },
+        dropStatusChanged() {}, sending: true, transferActive: true, transferProgress: 1, transferSpeedText: "", lastError: ""
+    };
+    runFinishWatch(root, { restart() {} });
+    return !fellBack && root.lastError === "Transfer interrupted";
+}
+assert.strictEqual(checkInterrupted(true, 39100, 0, 0), false, "39 KB file seen at handshake must not be marked interrupted");
+assert.strictEqual(checkInterrupted(true, 187400, 50000, 0), false, "187 KB file finishing between 400ms polls must not be marked interrupted");
+assert.strictEqual(checkInterrupted(true, 10 * 1024 * 1024, 3.8 * 1024 * 1024, 3 * 1024 * 1024), true, "10 MB file stalled at 38% must be marked interrupted");
+assert.strictEqual(checkInterrupted(true, 10 * 1024 * 1024, 9.5 * 1024 * 1024, 3 * 1024 * 1024), false, "10 MB file at 95% must not be marked interrupted");
 console.log("Unit assertions passed.");
 NODE
 
