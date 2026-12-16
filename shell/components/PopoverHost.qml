@@ -65,6 +65,8 @@ PanelWindow {
                 Qt.callLater(function() { if (launcherLoader.item) launcherLoader.item.resetAndFocus(); });
             } else if (p === "clipboard") {
                 Qt.callLater(function() { if (clipboardLoader.item) clipboardLoader.item.resetAndFocus(); });
+            } else if (p === "cheatsheet") {
+                Qt.callLater(function() { if (cheatsheetLoader.item) cheatsheetLoader.item.resetAndFocus(); });
             } else if (p === "overview") {
                 Qt.callLater(function() { if (overviewLoader.item) overviewLoader.item.resetAndFocus(); });
             }
@@ -124,6 +126,7 @@ PanelWindow {
             if (root.displayMode === "clipboard") return (clipboardLoader.item ? clipboardLoader.item.implicitWidth : 440) + 32;
             if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitWidth : 420) + 32;
             if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitWidth : 520) + 32;
+            if (root.displayMode === "cheatsheet") return (cheatsheetLoader.item ? cheatsheetLoader.item.implicitWidth : 560) + 32;
             if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitWidth : 760) + 32;
             if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitWidth : 300) + 40;
             return 420;
@@ -133,6 +136,7 @@ PanelWindow {
             if (root.displayMode === "clipboard") return (clipboardLoader.item ? clipboardLoader.item.implicitHeight : 420) + 32;
             if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitHeight : 460) + 32;
             if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitHeight : 360) + 32;
+            if (root.displayMode === "cheatsheet") return (cheatsheetLoader.item ? cheatsheetLoader.item.implicitHeight : 380) + 32;
             if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitHeight : 420) + 32;
             if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitHeight : 52) + 32;
             return 200;
@@ -226,6 +230,7 @@ PanelWindow {
         PopoverSlot { id: clipboardLoader; mode: "clipboard"; qmlSource: "ClipboardView.qml"; focusOnLoad: true }
         PopoverSlot { id: dashboardLoader; mode: "dashboard"; qmlSource: "DashboardView.qml" }
         PopoverSlot { id: searchResultsLoader; mode: "search"; qmlSource: "SearchResultsView.qml" }
+        PopoverSlot { id: cheatsheetLoader; mode: "cheatsheet"; qmlSource: "CommandCheatsheetView.qml"; focusOnLoad: true }
         PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true; keepWarm: true }
 
         Loader {

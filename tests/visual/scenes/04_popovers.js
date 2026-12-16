@@ -65,6 +65,18 @@ var SUITE = {
             ]
         },
         {
+            id: "popover.command-cheatsheet",
+            title: "CommandCheatsheetView (.cmd / .?)",
+            source: "shell/components/CommandCheatsheetView.qml",
+            description: "Opens the Vim-style Command Palette cheatsheet popover below/above Dynamic Island and verifies clean dismissal.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Command Cheatsheet", cmds: [{ target: "visualtest", fn: "openPopover", args: ["cheatsheet"] }], afterMs: 480 },
+                { type: "assert", label: "Verify openPopover === cheatsheet", prop: "openPopover", expect: "cheatsheet", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Close Cheatsheet", cmds: [{ target: "visualtest", fn: "openPopover", args: [""] }] }
+            ]
+        },
+        {
             id: "popover.dashboard-mission",
             title: "DashboardView (Mission Control)",
             source: "shell/components/tabs/MissionControlTab.qml",
