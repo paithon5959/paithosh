@@ -26,14 +26,25 @@ TextInput {
         forceActiveFocus();
         if (selectedText.length > 0)
             remove(selectionStart, selectionEnd);
+        _playKeySound();
         insert(cursorPosition, ch);
-        if (soundEnabled) SoundService.playKey();
         event.accepted = true;
         return true;
     }
 
     property string _lastText: ""
+    property string _lastSoundText: ""
+    property string _lastPreeditText: ""
     property bool _emptyBackspacePopped: false
+    property double _lastKeySoundMs: 0
+
+    function _playKeySound() {
+        if (!root.soundEnabled) return;
+        const now = Date.now();
+        if (now - root._lastKeySoundMs < 24) return;
+        root._lastKeySoundMs = now;
+        SoundService.playKey();
+    }
 
     Keys.onPressed: function(event) {
         if (event.key === Qt.Key_Backspace && root.text.length === 0 && root.preeditText.length === 0) {
@@ -46,7 +57,7 @@ TextInput {
         root._emptyBackspacePopped = false;
         if (event.key !== Qt.Key_Shift && event.key !== Qt.Key_Control &&
             event.key !== Qt.Key_Alt && event.key !== Qt.Key_Meta) {
-            if (root.soundEnabled) SoundService.playKey();
+            root._playKeySound();
         }
     }
 
@@ -114,12 +125,33 @@ TextInput {
     }
 
     Component.onCompleted: {
+        _lastSoundText = text;
+        _lastPreeditText = preeditText;
         if (text.length > 0)
             syncCharModel(text, false);
     }
 
+    onPreeditTextChanged: {
+        const next = preeditText;
+        if (next !== _lastPreeditText) {
+            _lastPreeditText = next;
+            if (activeFocus && !readOnly) {
+                _playKeySound();
+            }
+            smoothCursor.restartBlink();
+        }
+    }
+
     onTextChanged: {
+        const prevText = _lastSoundText;
+        _lastSoundText = text;
         syncCharModel(text, activeFocus);
+        if (activeFocus && !readOnly && text !== prevText) {
+            const isProgrammaticClear = (text.length === 0 && prevText.length > 1);
+            if (!isProgrammaticClear) {
+                _playKeySound();
+            }
+        }
         smoothCursor.restartBlink();
     }
     onCursorPositionChanged: smoothCursor.restartBlink()
