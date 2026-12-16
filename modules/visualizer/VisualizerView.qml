@@ -26,6 +26,7 @@ FocusScope {
     readonly property real sensitivity: moduleService ? moduleService.sensitivity : 1.0
     readonly property real backdropOpacity: moduleService ? moduleService.backdropOpacity : 0.55
     readonly property real logoScale: moduleService ? moduleService.logoScale : 1.0
+    readonly property int rounds: moduleService ? moduleService.rounds : 4
     readonly property bool pauseOnFullscreen: moduleService ? moduleService.pauseOnFullscreen : true
     readonly property string visibleMode: moduleService ? moduleService.visibleMode : "always"
     readonly property bool previewActive: moduleService ? moduleService.previewActive : false
@@ -689,6 +690,44 @@ FocusScope {
                                     Layout.preferredWidth: 44
                                     horizontalAlignment: Text.AlignRight
                                     text: Math.round(root.logoScale * 100) + "%"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            // Peak Rounds
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.bottomMargin: 14
+                                spacing: 12
+
+                                Text {
+                                    Layout.preferredWidth: 130
+                                    text: "Peak Rounds"
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                TuneSlider {
+                                    Layout.fillWidth: true
+                                    from: 1
+                                    to: 8
+                                    stepSize: 1
+                                    value: root.rounds
+                                    onMoved: function(v) {
+                                        if (root.moduleService) root.moduleService.setSetting("rounds", v);
+                                    }
+                                }
+
+                                Text {
+                                    Layout.preferredWidth: 44
+                                    horizontalAlignment: Text.AlignRight
+                                    text: String(root.rounds)
                                     color: Theme.textSub
                                     font.family: Theme.fontMono
                                     font.pixelSize: 11

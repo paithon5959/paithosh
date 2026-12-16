@@ -21,6 +21,7 @@ Scope {
     property real sensitivity: 1.0
     property real backdropOpacity: 0.55
     property real logoScale: 1.0
+    property int rounds: 4
     property bool pauseOnFullscreen: true
     property string visibleMode: "always" // "always" | "background"
 
@@ -94,16 +95,19 @@ Scope {
             root.sensitivity = 1.0;
             root.backdropOpacity = 0.55;
             root.logoScale = 1.0;
+            root.rounds = 4;
         } else if (normalized === "minimal") {
             root.barCount = 48;
             root.sensitivity = 0.85;
             root.backdropOpacity = 0.30;
             root.logoScale = 0.90;
+            root.rounds = 3;
         } else if (normalized === "ambient") {
             root.barCount = 80;
             root.sensitivity = 1.2;
             root.backdropOpacity = 0.72;
             root.logoScale = 1.1;
+            root.rounds = 5;
         }
         saveDebounced();
         if (root.captureWanted) {
@@ -141,6 +145,9 @@ Scope {
         } else if (key === "logoScale") {
             root.logoScale = Math.max(0.7, Math.min(1.3, Math.round(Number(value) * 20) / 20));
             root.preset = "custom";
+        } else if (key === "rounds") {
+            root.rounds = Math.max(1, Math.min(8, Math.round(Number(value) || 4)));
+            root.preset = "custom";
         }
         saveDebounced();
     }
@@ -166,6 +173,7 @@ Scope {
             sensitivity: root.sensitivity,
             backdropOpacity: root.backdropOpacity,
             logoScale: root.logoScale,
+            rounds: root.rounds,
             pauseOnFullscreen: root.pauseOnFullscreen,
             visibleMode: root.visibleMode
         }, null, 2);
@@ -377,6 +385,7 @@ Scope {
                 if (parsed.sensitivity !== undefined) root.sensitivity = Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity) || 1.0));
                 if (parsed.backdropOpacity !== undefined) root.backdropOpacity = Math.max(0.0, Math.min(0.85, Number(parsed.backdropOpacity)));
                 if (parsed.logoScale !== undefined) root.logoScale = Math.max(0.7, Math.min(1.3, Number(parsed.logoScale) || 1.0));
+                if (parsed.rounds !== undefined) root.rounds = Math.max(1, Math.min(8, Math.round(Number(parsed.rounds) || 4)));
                 if (parsed.pauseOnFullscreen !== undefined) root.pauseOnFullscreen = Boolean(parsed.pauseOnFullscreen);
                 if (parsed.visibleMode !== undefined) root.visibleMode = (parsed.visibleMode === "background") ? "background" : "always";
             } catch (e) {

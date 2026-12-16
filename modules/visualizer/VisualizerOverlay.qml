@@ -19,8 +19,8 @@ PanelWindow {
     readonly property real maxBarLen: baseRadius * 1.35
     readonly property int barCount: service ? service.barCount : 64
     readonly property string activePreset: service ? service.preset : "classic"
-    // Overlapping full-circle peak passes: Classic = 4 (90 deg), Minimal = 3 (120 deg), Ambient = 5 (72 deg)
-    readonly property int rounds: activePreset === "minimal" ? 3 : (activePreset === "ambient" ? 5 : 4)
+    // Overlapping full-circle peak passes (configurable 1..8; presets: Classic = 4, Minimal = 3, Ambient = 5)
+    readonly property int rounds: Math.max(1, Math.min(8, service ? service.rounds : 4))
     // Fixed high-resolution 200-bar ring for silky peak silhouettes and smooth valleys
     readonly property int renderCount: 200
     readonly property real bass: service ? service.bassLevel : 0.0
