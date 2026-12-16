@@ -216,8 +216,10 @@ Singleton {
             root.connectingSsid = "";
             if (exitCode !== 0) {
                 root.lastError = connectProc.errOut || ("Failed to connect to " + connectProc.targetSsid);
+                SoundService.playActionError();
             } else {
                 root.lastError = "";
+                SoundService.playNetworkConnect();
             }
             root.refreshNetworks(false);
         }
@@ -228,6 +230,7 @@ Singleton {
         command: ["nmcli", "device", "disconnect", root.wifiDevice]
         onExited: {
             root.lastError = "";
+            SoundService.playNetworkDisconnect();
             root.refreshNetworks(false);
             root.checkDisconnectedWifi();
         }

@@ -815,7 +815,8 @@ Singleton {
     function pairDevice(targetId) {
         const id = _resolveTargetId(targetId);
         if (!id) return;
-        _enqueueAction(["-d", id, "--pair"], "Pairing request sent", function() {
+        _enqueueAction(["-d", id, "--pair"], "Pairing request sent", function(ok) {
+            if (ok) SoundService.playDevicePair();
             root.refresh(false);
         });
     }

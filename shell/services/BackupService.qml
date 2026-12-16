@@ -120,6 +120,10 @@ Singleton {
     readonly property int totalBackupsCount: dataBackups.length + systemBackups.length
 
     signal statusEventRequested(string msg, string kind, bool autoHide)
+    onStatusEventRequested: (msg, kind, autoHide) => {
+        if (kind === "ok") SoundService.playActionSuccess();
+        else if (kind === "danger") SoundService.playActionError();
+    }
 
     Component {
         id: procComp

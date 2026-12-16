@@ -150,6 +150,10 @@ Singleton {
                     } else if (!root.lastError) {
                         root.lastError = "wg-quick failed (exit " + code + ")";
                     }
+                    SoundService.playActionError();
+                } else {
+                    if (action === "up") SoundService.playVpnOn();
+                    else SoundService.playVpnOff();
                 }
                 root.refresh();
                 if (disconnectingTs) root.refreshTailscale();

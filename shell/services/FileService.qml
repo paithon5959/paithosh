@@ -966,6 +966,8 @@ Singleton {
 
     function emptyTrash(cb) {
         runCmd(["python3", _opsScript, "empty-trash"], (ok, out, err) => {
+            if (ok) SoundService.playTrashEmpty();
+            else SoundService.playActionError();
             if (cb) cb(ok, (err || "").trim());
         });
     }
