@@ -175,11 +175,6 @@ Singleton {
         openUrl("https://www.google.com/search?q=" + encodeURIComponent(query));
     }
 
-    function runShellCommand(cmd) {
-        if (!cmd || !cmd.trim()) return;
-        Quickshell.execDetached(["sh", "-c", cmd]);
-    }
-
     property var _pendingPathShellState: null
 
     Process {

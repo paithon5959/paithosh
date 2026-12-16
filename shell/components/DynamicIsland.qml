@@ -1047,16 +1047,73 @@ PanelWindow {
                                 font.pixelSize: 13
                                 clip: true
                                 selectByMouse: true
+
+                                readonly property string ghostSuffix: {
+                                    const raw = searchInput.text;
+                                    if (raw === "" || searchInput.cursorPosition !== raw.length) return "";
+                                    if (raw.startsWith(".")) return CommandPaletteService.ghostCompletion(raw);
+                                    if (raw.startsWith("/")) return "";
+                                    const hits = AppService.islandAppHits;
+                                    if (hits && hits.length > 0 && hits[0].name) {
+                                        const name = hits[0].name;
+                                        if (name.toLowerCase().startsWith(raw.toLowerCase()) && name.length > raw.length) {
+                                            return name.slice(raw.length);
+                                        }
+                                    }
+                                    return "";
+                                }
+
+                                TextMetrics {
+                                    id: typedMetrics
+                                    font: searchInput.font
+                                    text: searchInput.text
+                                }
+
+                                Text {
+                                    id: ghostText
+                                    x: typedMetrics.advanceWidth
+                                    width: Math.max(0, searchInput.width - x)
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: searchInput.ghostSuffix
+                                    color: Theme.textMuted
+                                    font: searchInput.font
+                                    elide: Text.ElideRight
+                                    opacity: searchInput.ghostSuffix !== "" ? 0.55 : 0.0
+                                    visible: opacity > 0.01
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: searchPill.fastMs; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
                                 onTextChanged: {
                                     shellState.searchQuery = text;
                                     shellState.searchSel = 0;
                                     AppService.updateIslandSearch(text);
                                     SettingsSearchService.updateIslandSearch(text);
                                 }
+                                Keys.onTabPressed: event => {
+                                    if (searchInput.ghostSuffix !== "") {
+                                        searchInput.text = searchInput.text + searchInput.ghostSuffix;
+                                        searchInput.cursorPosition = searchInput.text.length;
+                                        SoundService.play("volume-down.wav", 0.28, false);
+                                    }
+                                    event.accepted = true;
+                                }
                                 Keys.onEscapePressed: shellState.closePopovers()
                                 Keys.onDownPressed: {
                                     const q = text.trim();
-                                    if (q.startsWith(".") || q.startsWith("/")) return;
+                                    if (q.startsWith("/")) return;
+                                    if (q.startsWith(".")) {
+                                        const hits = CommandPaletteService.match(q.slice(1).trim());
+                                        if (hits.length > 0) {
+                                            shellState.searchSel = (shellState.searchSel + 1) % hits.length;
+                                            SoundService.play("volume-down.wav", 0.34, false);
+                                        }
+                                        return;
+                                    }
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
@@ -1067,7 +1124,15 @@ PanelWindow {
                                 }
                                 Keys.onUpPressed: {
                                     const q = text.trim();
-                                    if (q.startsWith(".") || q.startsWith("/")) return;
+                                    if (q.startsWith("/")) return;
+                                    if (q.startsWith(".")) {
+                                        const hits = CommandPaletteService.match(q.slice(1).trim());
+                                        if (hits.length > 0) {
+                                            shellState.searchSel = (shellState.searchSel - 1 + hits.length) % hits.length;
+                                            SoundService.play("volume-down.wav", 0.34, false);
+                                        }
+                                        return;
+                                    }
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
@@ -1084,16 +1149,10 @@ PanelWindow {
                                         return;
                                     }
                                     if (q.startsWith(".")) {
-                                        const cmd = q.slice(1).trim();
-                                        if (cmd === "") return;
-                                        if (/^\d{2,5}$/.test(cmd)) {
-                                            SoundService.playBubblePop();
-                                            AppService.openUrl("http://localhost:" + cmd);
-                                        } else {
-                                            SoundService.play("volume-up.wav", 0.56, false);
-                                            AppService.runShellCommand(cmd);
-                                        }
-                                        shellState.closePopovers();
+                                        const hits = CommandPaletteService.match(q.slice(1).trim());
+                                        if (hits.length === 0) return;
+                                        const idx = Math.max(0, Math.min(shellState.searchSel, hits.length - 1));
+                                        CommandPaletteService.execute(hits[idx], shellState);
                                         return;
                                     }
                                     const apps = q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits;

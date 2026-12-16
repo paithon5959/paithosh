@@ -2780,7 +2780,32 @@ ShellRoot {
             active = true;
             if (source.toString() === "") setSource("components/ModalOverlay.qml", { shellState: stateObj });
         }
-        Component.onCompleted: if (stateObj.modalKind !== "") open()
+        Component.onCompleted: {
+            if (stateObj.modalKind !== "" || ModuleApi.confirmOpen || BackupService.authPromptOpen || StorageService.authPromptOpen || SoftwareService.authPromptOpen) {
+                open();
+            }
+        }
+    }
+
+    Connections {
+        target: BackupService
+        function onAuthPromptOpenChanged() {
+            if (BackupService.authPromptOpen && stateObj.islandApp !== "settings") modalOverlayLoader.open();
+        }
+    }
+
+    Connections {
+        target: StorageService
+        function onAuthPromptOpenChanged() {
+            if (StorageService.authPromptOpen && stateObj.islandApp !== "settings") modalOverlayLoader.open();
+        }
+    }
+
+    Connections {
+        target: SoftwareService
+        function onAuthPromptOpenChanged() {
+            if (SoftwareService.authPromptOpen && stateObj.islandApp !== "software") modalOverlayLoader.open();
+        }
     }
 
     // Independent Floating Window for Detached Settings / Files / Picker (lazy-loaded on first detach)

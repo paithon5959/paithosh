@@ -13,7 +13,15 @@ PanelWindow {
     required property var shellState
 
     readonly property bool isApiConfirm: shellState.modalKind === "" && ModuleApi.confirmOpen
-    readonly property bool isOpen: shellState.modalKind !== "" || ModuleApi.confirmOpen
+    readonly property var activeAuthService: {
+        if (shellState.modalKind !== "" || ModuleApi.confirmOpen) return null;
+        if (BackupService.authPromptOpen && shellState.islandApp !== "settings") return BackupService;
+        if (StorageService.authPromptOpen && shellState.islandApp !== "settings") return StorageService;
+        if (SoftwareService.authPromptOpen && shellState.islandApp !== "software") return SoftwareService;
+        return null;
+    }
+    readonly property bool isSudoAuth: activeAuthService !== null
+    readonly property bool isOpen: shellState.modalKind !== "" || ModuleApi.confirmOpen || isSudoAuth
     readonly property string kind: shellState.modalKind
 
     property string monitorMode: CompositorService.previewMonitorMode
@@ -32,7 +40,7 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "paithosh-modal"
-    WlrLayershell.keyboardFocus: isOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: isSudoAuth ? WlrKeyboardFocus.Exclusive : (isOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
     Item {
         id: emptyMask
@@ -71,6 +79,34 @@ PanelWindow {
         }
     }
 
+    onIsOpenChanged: {
+        if (isOpen) SoundService.playBubblePop();
+    }
+
+    onIsSudoAuthChanged: {
+        if (isSudoAuth) {
+            sudoPwdField.text = "";
+            sudoFocusTimer.restart();
+        }
+    }
+
+    Component.onCompleted: {
+        if (isOpen) SoundService.playBubblePop();
+        if (isSudoAuth) {
+            sudoPwdField.text = "";
+            sudoFocusTimer.restart();
+        }
+    }
+
+    Timer {
+        id: sudoFocusTimer
+        interval: 40
+        repeat: false
+        onTriggered: {
+            if (root.isSudoAuth) sudoPwdField.forceFocus();
+        }
+    }
+
     Timer {
         id: progTimer
         interval: 240
@@ -86,7 +122,8 @@ PanelWindow {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: {
-            if (root.isApiConfirm) ModuleApi.cancelConfirm();
+            if (root.isSudoAuth && root.activeAuthService) root.activeAuthService.cancelAuthPrompt();
+            else if (root.isApiConfirm) ModuleApi.cancelConfirm();
             else root.shellState.closeModal();
         }
     }
@@ -110,7 +147,8 @@ PanelWindow {
             enabled: root.isOpen
             hoverEnabled: true
             onClicked: {
-                if (root.isApiConfirm) ModuleApi.cancelConfirm();
+                if (root.isSudoAuth && root.activeAuthService) root.activeAuthService.cancelAuthPrompt();
+                else if (root.isApiConfirm) ModuleApi.cancelConfirm();
                 else root.shellState.closeModal();
             }
         }
@@ -165,6 +203,7 @@ PanelWindow {
                 Text {
                     Layout.fillWidth: true
                     text: {
+                        if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptTitle || "Administrator Authentication";
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.title;
                         if (root.kind === "confirm") return "Reload " + CompositorService.compositorLabel + " Config?";
                         if (root.kind === "relogin") return "Re-login Required";
@@ -184,6 +223,7 @@ PanelWindow {
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: {
+                        if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptDesc || "Enter your sudo password to continue.";
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.body;
                         if (root.kind === "confirm") return "Unsaved decoration tweaks will be applied immediately across all windows.";
                         if (root.kind === "relogin") return "The Paisho session supervisor was updated. Log out and sign back in to apply the new session binary.";
@@ -196,6 +236,33 @@ PanelWindow {
                     font.family: Theme.fontSans
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
+                }
+
+                // Sudo Password Auth Body
+                ColumnLayout {
+                    visible: root.isSudoAuth
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    UI.InputField {
+                        id: sudoPwdField
+                        Layout.fillWidth: true
+                        iconName: "lock"
+                        placeholder: "Enter password"
+                        password: true
+                        clearable: false
+                        errorText: root.activeAuthService ? root.activeAuthService.authPromptError : ""
+                        surface: "pill"
+                        onAccepted: {
+                            if (!root.activeAuthService) return;
+                            const pwd = sudoPwdField.text;
+                            sudoPwdField.text = "";
+                            root.activeAuthService.submitAuthPassword(pwd);
+                        }
+                        onEscapePressed: {
+                            if (root.activeAuthService) root.activeAuthService.cancelAuthPrompt();
+                        }
+                    }
                 }
 
                 // Multi-Option Body
@@ -423,20 +490,22 @@ PanelWindow {
                     Item { Layout.fillWidth: true }
 
                     UI.Button {
-                        visible: root.isApiConfirm || root.kind !== "progress" || root.progressVal < 100
+                        visible: root.isSudoAuth || root.isApiConfirm || root.kind !== "progress" || root.progressVal < 100
                         text: root.isApiConfirm && ModuleApi.confirmState
                             ? ModuleApi.confirmState.cancelText
                             : (root.kind === "relogin" ? "Later" : "Cancel")
                         variant: "secondary"
                         onClicked: {
-                            if (root.isApiConfirm) ModuleApi.cancelConfirm();
+                            if (root.isSudoAuth && root.activeAuthService) root.activeAuthService.cancelAuthPrompt();
+                            else if (root.isApiConfirm) ModuleApi.cancelConfirm();
                             else root.shellState.closeModal();
                         }
                     }
 
                     UI.Button {
-                        visible: root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
+                        visible: root.isSudoAuth || root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
                         text: {
+                            if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptActionLabel || "Authorize";
                             if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.confirmText;
                             if (root.kind === "relogin") return "Log Out Now";
                             if (root.kind === "monitor") return "Apply";
@@ -446,6 +515,12 @@ PanelWindow {
                         variant: (root.isApiConfirm && ModuleApi.confirmState && ModuleApi.confirmState.danger) ? "danger" : "primary"
                         active: true
                         onClicked: {
+                            if (root.isSudoAuth && root.activeAuthService) {
+                                const pwd = sudoPwdField.text;
+                                sudoPwdField.text = "";
+                                root.activeAuthService.submitAuthPassword(pwd);
+                                return;
+                            }
                             if (root.isApiConfirm) {
                                 ModuleApi.acceptConfirm();
                                 return;

@@ -17,6 +17,16 @@ Item {
     readonly property bool isNormalMode: !isCommandMode && !isPathMode
     readonly property string cmdText: isCommandMode ? q.slice(1).trim() : ""
     readonly property bool isPortCmd: isCommandMode && /^\d{2,5}$/.test(cmdText)
+    readonly property var cmdHits: isCommandMode ? CommandPaletteService.match(cmdText) : []
+    readonly property bool hasGhostHint: {
+        const raw = shellState.searchQuery;
+        if (!raw) return false;
+        if (raw.startsWith(".")) return CommandPaletteService.ghostCompletion(raw) !== "";
+        if (raw.startsWith("/")) return false;
+        return appHits.length > 0 && appHits[0].name
+            && appHits[0].name.toLowerCase().startsWith(raw.toLowerCase())
+            && appHits[0].name.length > raw.length;
+    }
     readonly property var appHits: !isNormalMode ? [] : (q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits)
     readonly property var settingsHits: (isNormalMode && q !== "") ? SettingsSearchService.islandSettingsHits : []
     readonly property var quickActions: [
@@ -147,6 +157,8 @@ Item {
         id: rowRoot
         property bool selected: false
         property string title: ""
+        property string ghostHint: ""
+        property bool monoTitle: false
         property var highlightRanges: []
         property string subtitle: ""
         property string tag: ""
@@ -254,18 +266,36 @@ Item {
                 Layout.minimumWidth: 0
                 spacing: 1
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    textFormat: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0) ? Text.RichText : Text.PlainText
-                    text: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0)
-                        ? SearchService.highlightHtml(rowRoot.title, rowRoot.highlightRanges, Theme.accent)
-                        : rowRoot.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: rowRoot.ghostHint === ""
+                        Layout.minimumWidth: 0
+                        textFormat: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0) ? Text.RichText : Text.PlainText
+                        text: (rowRoot.highlightRanges && rowRoot.highlightRanges.length > 0)
+                            ? SearchService.highlightHtml(rowRoot.title, rowRoot.highlightRanges, Theme.accent)
+                            : rowRoot.title
+                        color: Theme.text
+                        font.family: rowRoot.monoTitle ? Theme.fontMono : Theme.fontSans
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        visible: rowRoot.ghostHint !== ""
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: rowRoot.ghostHint
+                        color: Theme.textMuted
+                        opacity: 0.65
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
                 }
 
                 Text {
@@ -352,35 +382,35 @@ Item {
 
             SectionHeader {
                 visible: root.isCommandMode
-                label: root.isPortCmd ? "LOCALHOST" : "COMMAND"
+                label: root.isPortCmd ? "LOCALHOST" : "COMMANDS"
+                count: root.cmdHits.length
+            }
+
+            Repeater {
+                model: root.cmdHits
+                delegate: ResultRow {
+                    required property var modelData
+                    required property int index
+                    selected: root.isCommandMode && index === root.shellState.searchSel
+                    title: modelData.isPort ? ("localhost:" + modelData.name) : ("." + modelData.name)
+                    ghostHint: modelData.argHint || ""
+                    monoTitle: true
+                    subtitle: modelData.desc || ""
+                    tag: modelData.tag || ""
+                    fallbackSvg: modelData.icon || "terminal"
+                    external: !!modelData.isPort
+                    accentIcon: index === root.shellState.searchSel
+                    onActivated: CommandPaletteService.execute(modelData, root.shellState)
+                }
             }
 
             ResultRow {
-                visible: root.isCommandMode
-                selected: root.isCommandMode && root.shellState.searchSel === 0
-                title: root.cmdText === ""
-                    ? "Type a command or port..."
-                    : (root.isPortCmd ? ("Open http://localhost:" + root.cmdText) : ("Run “" + root.cmdText + "”"))
-                subtitle: root.cmdText === ""
-                    ? "Examples: .hyprctl reload · .pkill node · .3000"
-                    : (root.isPortCmd ? "Open in default browser" : "Run in shell")
-                tag: root.cmdText === "" ? "Prefix ." : (root.isPortCmd ? "Localhost" : "Shell")
-                fallbackSvg: root.isPortCmd ? "globe" : "terminal"
-                external: root.isPortCmd
-                accentIcon: true
-                onActivated: {
-                    if (root.cmdText === "") return;
-                    const cmd = root.cmdText;
-                    if (root.isPortCmd) {
-                        SoundService.playBubblePop();
-                        root.shellState.closePopovers();
-                        AppService.openUrl("http://localhost:" + cmd);
-                    } else {
-                        SoundService.play("volume-up.wav", 0.56, false);
-                        root.shellState.closePopovers();
-                        AppService.runShellCommand(cmd);
-                    }
-                }
+                visible: root.isCommandMode && root.cmdHits.length === 0
+                selected: false
+                title: "No matching command"
+                subtitle: "Try .dnd, .vpn, .rec, .vol 50, .ws 2, .theme, or .3000"
+                tag: "Prefix ."
+                fallbackSvg: "terminal"
             }
 
             SectionHeader {
@@ -544,7 +574,12 @@ Item {
         spacing: 12
 
         KeyHint { keys: "↑↓"; label: "Navigate" }
-        KeyHint { keys: "↵"; label: "Open" }
+        KeyHint { keys: "↵"; label: root.isCommandMode ? "Run" : "Open" }
+        KeyHint {
+            visible: root.hasGhostHint
+            keys: "Tab"
+            label: "Complete"
+        }
 
         Item { Layout.fillWidth: true }
 
