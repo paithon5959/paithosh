@@ -1904,6 +1904,17 @@ FocusScope {
         }
     }
 
+    Connections {
+        target: FileService
+        function onPendingOpenPathChanged() {
+            if (!root.isPicker && FileService.pendingOpenPath !== "") {
+                const p = FileService.pendingOpenPath;
+                FileService.pendingOpenPath = "";
+                root.navigateTo(p);
+            }
+        }
+    }
+
     Component.onCompleted: {
         libraryOpen = !isPicker;
         applyServicePrefs(false);
@@ -1911,6 +1922,11 @@ FocusScope {
         FileService.refreshDrives();
         if (!isPicker) {
             initTabs();
+            if (FileService.pendingOpenPath !== "") {
+                const p = FileService.pendingOpenPath;
+                FileService.pendingOpenPath = "";
+                navigateTo(p);
+            }
             if (shellState && shellState._vtestActive) shellState._vtestFilesView = root;
         }
     }

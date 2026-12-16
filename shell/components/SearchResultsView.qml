@@ -12,8 +12,13 @@ Item {
     required property var shellState
 
     readonly property string q: shellState.searchQuery.trim()
-    readonly property var appHits: q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits
-    readonly property var settingsHits: q !== "" ? SettingsSearchService.islandSettingsHits : []
+    readonly property bool isCommandMode: q.startsWith(".")
+    readonly property bool isPathMode: q.startsWith("/")
+    readonly property bool isNormalMode: !isCommandMode && !isPathMode
+    readonly property string cmdText: isCommandMode ? q.slice(1).trim() : ""
+    readonly property bool isPortCmd: isCommandMode && /^\d{2,5}$/.test(cmdText)
+    readonly property var appHits: !isNormalMode ? [] : (q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits)
+    readonly property var settingsHits: (isNormalMode && q !== "") ? SettingsSearchService.islandSettingsHits : []
     readonly property var quickActions: [
         { title: "Files", subtitle: "Open external file manager", icon: "folder", tag: "External", external: true, act: function() { AppService.openExternalFiles(); } },
         { title: "Settings", subtitle: "Open external system control", icon: "settings", tag: "External", external: true, act: function() { AppService.openExternalSettings(); } }
@@ -346,7 +351,60 @@ Item {
             spacing: 4
 
             SectionHeader {
-                visible: root.appHits.length > 0
+                visible: root.isCommandMode
+                label: root.isPortCmd ? "LOCALHOST" : "COMMAND"
+            }
+
+            ResultRow {
+                visible: root.isCommandMode
+                selected: root.isCommandMode && root.shellState.searchSel === 0
+                title: root.cmdText === ""
+                    ? "Type a command or port..."
+                    : (root.isPortCmd ? ("Open http://localhost:" + root.cmdText) : ("Run “" + root.cmdText + "”"))
+                subtitle: root.cmdText === ""
+                    ? "Examples: .hyprctl reload · .pkill node · .3000"
+                    : (root.isPortCmd ? "Open in default browser" : "Run in shell")
+                tag: root.cmdText === "" ? "Prefix ." : (root.isPortCmd ? "Localhost" : "Shell")
+                fallbackSvg: root.isPortCmd ? "globe" : "terminal"
+                external: root.isPortCmd
+                accentIcon: true
+                onActivated: {
+                    if (root.cmdText === "") return;
+                    const cmd = root.cmdText;
+                    if (root.isPortCmd) {
+                        SoundService.playBubblePop();
+                        root.shellState.closePopovers();
+                        AppService.openUrl("http://localhost:" + cmd);
+                    } else {
+                        SoundService.play("volume-up.wav", 0.56, false);
+                        root.shellState.closePopovers();
+                        AppService.runShellCommand(cmd);
+                    }
+                }
+            }
+
+            SectionHeader {
+                visible: root.isPathMode
+                label: "FOLDER"
+            }
+
+            ResultRow {
+                visible: root.isPathMode
+                selected: root.isPathMode && root.shellState.searchSel === 0
+                title: root.q === "/" ? "Open ~" : ("Open " + root.q)
+                subtitle: "Open in Paithosh Files"
+                tag: "Files"
+                fallbackSvg: "folder"
+                accentIcon: true
+                onActivated: {
+                    SoundService.play("volume-up.wav", 0.56, false);
+                    const target = root.q;
+                    AppService.openPath(target, root.shellState);
+                }
+            }
+
+            SectionHeader {
+                visible: root.isNormalMode && root.appHits.length > 0
                 label: "APPLICATIONS"
                 count: root.appHits.length
             }
@@ -402,13 +460,14 @@ Item {
             }
 
             SectionHeader {
+                visible: root.isNormalMode
                 Layout.topMargin: (root.appHits.length > 0 || root.settingsHits.length > 0) ? 8 : 0
                 label: "QUICK ACTIONS"
                 count: root.quickActions.length
             }
 
             Repeater {
-                model: root.quickActions
+                model: root.isNormalMode ? root.quickActions : []
                 delegate: ResultRow {
                     required property var modelData
                     required property int index
@@ -427,13 +486,13 @@ Item {
             }
 
             SectionHeader {
-                visible: root.q !== ""
+                visible: root.isNormalMode && root.q !== ""
                 Layout.topMargin: 8
                 label: "WEB SEARCH"
             }
 
             ResultRow {
-                visible: root.q !== ""
+                visible: root.isNormalMode && root.q !== ""
                 selected: (root.appHits.length + root.settingsHits.length + 2) === root.shellState.searchSel
                 title: "Search Google for “" + root.q + "”"
                 subtitle: "Open in default browser"

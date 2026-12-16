@@ -27,7 +27,7 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (!shellState.hideBarFullscreen && CompositorService.isFullscreenFor(modelData)) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.namespace: "paithosh-island"
-    WlrLayershell.keyboardFocus: isSearchOnThisScreen ? WlrKeyboardFocus.Exclusive : (isAppExpandedOnScreen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
+    WlrLayershell.keyboardFocus: (isSearchOnThisScreen || emptyWsPrefixReady) ? WlrKeyboardFocus.Exclusive : (isAppExpandedOnScreen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
     // Reserves Wayland layer-shell exclusive zone on the island edge so tiled windows never overlap
     PanelWindow {
@@ -55,6 +55,40 @@ PanelWindow {
     readonly property bool isPopoverOpenOnThisScreen: isActiveScreen && shellState.openPopover !== ""
     readonly property bool isSearchOnThisScreen: isActiveScreen && shellState.openPopover === "search"
     readonly property bool isAppExpandedOnScreen: isActiveScreen && shellState.islandApp !== ""
+    property bool emptyWorkspace: false
+    readonly property bool emptyWsPrefixReady: isPopoverTargetScreen
+        && emptyWorkspace
+        && shellState.openPopover === ""
+        && !isAppExpandedOnScreen
+        && !LockService.locked
+        && !shellState.blackspacePreviewOpen
+
+    function refreshEmptyWorkspace() {
+        emptyWorkspace = CompositorService.activeWorkspaceWindowCount() === 0;
+    }
+
+    Connections {
+        target: CompositorService
+        function onWindowEvent() { root.refreshEmptyWorkspace(); }
+        function onWorkspaceEvent() { root.refreshEmptyWorkspace(); }
+        function onOverviewChanged() { root.refreshEmptyWorkspace(); }
+    }
+
+    Item {
+        id: emptyWsKeyCatcher
+        focus: root.emptyWsPrefixReady
+        Keys.onPressed: (event) => {
+            if (!root.emptyWsPrefixReady) return;
+            if (event.modifiers !== Qt.NoModifier) return;
+            if (event.key !== Qt.Key_Period && event.key !== Qt.Key_Slash) return;
+            const prefix = event.key === Qt.Key_Period ? "." : "/";
+            event.accepted = true;
+            root.shellState.togglePopover("search", root.modelData);
+            root.shellState.searchQuery = prefix;
+            searchInput.text = prefix;
+            searchFocusTimer.restart();
+        }
+    }
     readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording || ClipboardService.macroActive
     property bool isDodged: false
     property bool dodgeUnlocked: false
@@ -75,6 +109,7 @@ PanelWindow {
     onIsHiddenChanged: syncIslandLayoutToState()
     Component.onCompleted: {
         syncIslandLayoutToState();
+        refreshEmptyWorkspace();
         if (isSearchOnThisScreen) {
             searchInput.text = shellState.searchQuery;
             searchFocusTimer.restart();
@@ -282,7 +317,10 @@ PanelWindow {
         id: searchFocusTimer
         interval: 60
         repeat: false
-        onTriggered: searchInput.forceActiveFocus()
+        onTriggered: {
+            searchInput.forceActiveFocus();
+            searchInput.cursorPosition = searchInput.text.length;
+        }
     }
 
     property bool _cachedSettings: false
@@ -983,7 +1021,12 @@ PanelWindow {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                sourceName: "search"
+                                sourceName: {
+                                    const t = searchInput.text.trim();
+                                    if (t.startsWith(".")) return "terminal";
+                                    if (t.startsWith("/")) return "folder";
+                                    return "search";
+                                }
                                 iconSize: 14
                                 color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
 
@@ -1013,6 +1056,7 @@ PanelWindow {
                                 Keys.onEscapePressed: shellState.closePopovers()
                                 Keys.onDownPressed: {
                                     const q = text.trim();
+                                    if (q.startsWith(".") || q.startsWith("/")) return;
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
@@ -1023,6 +1067,7 @@ PanelWindow {
                                 }
                                 Keys.onUpPressed: {
                                     const q = text.trim();
+                                    if (q.startsWith(".") || q.startsWith("/")) return;
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
@@ -1033,6 +1078,24 @@ PanelWindow {
                                 }
                                 Keys.onReturnPressed: {
                                     const q = text.trim();
+                                    if (q.startsWith("/")) {
+                                        SoundService.play("volume-up.wav", 0.56, false);
+                                        AppService.openPath(q, shellState);
+                                        return;
+                                    }
+                                    if (q.startsWith(".")) {
+                                        const cmd = q.slice(1).trim();
+                                        if (cmd === "") return;
+                                        if (/^\d{2,5}$/.test(cmd)) {
+                                            SoundService.playBubblePop();
+                                            AppService.openUrl("http://localhost:" + cmd);
+                                        } else {
+                                            SoundService.play("volume-up.wav", 0.56, false);
+                                            AppService.runShellCommand(cmd);
+                                        }
+                                        shellState.closePopovers();
+                                        return;
+                                    }
                                     const apps = q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits;
                                     const settings = q !== "" ? SettingsSearchService.islandSettingsHits : [];
                                     const idx = shellState.searchSel;

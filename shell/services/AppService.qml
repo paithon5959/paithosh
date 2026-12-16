@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 Singleton {
     id: root
@@ -162,11 +163,60 @@ Singleton {
         Quickshell.execDetached(["sh", "-c", "command -v systemsettings >/dev/null && systemsettings || notify-send 'Paithosh' 'Settings app external launcher'"]);
     }
 
-    function searchWeb(query) {
-        Quickshell.execDetached(["xdg-open", "https://www.google.com/search?q=" + encodeURIComponent(query)]);
+    function openUrl(url) {
+        Quickshell.execDetached(["xdg-open", url]);
         const browsers = ["firefox", "google-chrome", "chromium", "brave", "zen", "vivaldi", "librewolf", "floorp", "microsoft-edge", "opera", "epiphany"];
         for (let i = 0; i < browsers.length; ++i) {
             if (CompositorService.focusWindowByApp(browsers[i], browsers[i], "")) break;
         }
+    }
+
+    function searchWeb(query) {
+        openUrl("https://www.google.com/search?q=" + encodeURIComponent(query));
+    }
+
+    function runShellCommand(cmd) {
+        if (!cmd || !cmd.trim()) return;
+        Quickshell.execDetached(["sh", "-c", cmd]);
+    }
+
+    property var _pendingPathShellState: null
+
+    Process {
+        id: resolvePathProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const resolved = text.trim() || FileService.homeDir;
+                FileService.pendingOpenPath = resolved;
+                if (root._pendingPathShellState) {
+                    root._pendingPathShellState.openIslandApp("files", null);
+                    root._pendingPathShellState = null;
+                }
+            }
+        }
+    }
+
+    function openPath(rawPath, shellState) {
+        const p = (rawPath || "").trim();
+        const rel = p.startsWith("/") ? p.slice(1) : p;
+        if (!shellState) {
+            openExternalFiles();
+            return;
+        }
+        if (rel === "") {
+            FileService.pendingOpenPath = FileService.homeDir;
+            shellState.openIslandApp("files", null);
+            return;
+        }
+        root._pendingPathShellState = shellState;
+        const script =
+            "if [ -e \"$1\" ]; then printf '%s' \"$1\"; " +
+            "elif [ -e \"$HOME/$2\" ]; then printf '%s' \"$HOME/$2\"; " +
+            "else cap=\"$(printf '%s' \"$2\" | sed 's/^./\\U&/')\"; " +
+            "  if [ -e \"$HOME/$cap\" ]; then printf '%s' \"$HOME/$cap\"; else printf '%s' \"$HOME\"; fi; " +
+            "fi";
+        if (resolvePathProc.running) resolvePathProc.running = false;
+        resolvePathProc.command = ["sh", "-c", script, "_", p, rel];
+        resolvePathProc.running = true;
     }
 }
