@@ -18,9 +18,11 @@ Item {
         { title: "Files", subtitle: "Open external file manager", icon: "folder", tag: "External", external: true, act: function() { AppService.openExternalFiles(); } },
         { title: "Settings", subtitle: "Open external system control", icon: "settings", tag: "External", external: true, act: function() { AppService.openExternalSettings(); } }
     ]
+    readonly property int animFastMs: Math.max(40, Math.round((Theme.reduceMotion ? 70 : 150) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int animPressMs: Math.max(50, Math.round((Theme.reduceMotion ? 80 : 180) / Math.max(0.1, Theme.speedMultiplier)))
 
     implicitWidth: 460
-    implicitHeight: Math.min(404, listCol.implicitHeight + footerBar.height + 10)
+    implicitHeight: Math.min(416, listCol.implicitHeight + footerDivider.height + footerBar.height + 18)
     clip: true
 
     Behavior on implicitHeight {
@@ -28,8 +30,6 @@ Item {
     }
 
     onQChanged: {
-        AppService.updateIslandSearch(q);
-        SettingsSearchService.updateIslandSearch(q);
         scrollAnim.stop();
         scrollAnim.to = 0;
         scrollAnim.start();
@@ -64,7 +64,7 @@ Item {
         id: scrollAnim
         target: listFlick
         property: "contentY"
-        duration: Theme.reduceMotion ? 60 : 160
+        duration: root.animFastMs
         easing.type: Easing.OutCubic
     }
 
@@ -72,8 +72,8 @@ Item {
         property string label: ""
         property int count: 0
         Layout.fillWidth: true
-        Layout.leftMargin: 4
-        Layout.rightMargin: 4
+        Layout.leftMargin: 6
+        Layout.rightMargin: 6
         spacing: 6
 
         Text {
@@ -87,11 +87,53 @@ Item {
 
         Item { Layout.fillWidth: true }
 
-        Text {
+        Rectangle {
             visible: parent.count > 0
-            text: String(parent.count)
+            implicitWidth: countText.implicitWidth + 10
+            height: 16
+            radius: 5
+            color: Theme.surfaceRaised
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            Text {
+                id: countText
+                anchors.centerIn: parent
+                text: String(parent.parent.count)
+                color: Theme.textSub
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+            }
+        }
+    }
+
+    component KeyHint: RowLayout {
+        property string keys: ""
+        property string label: ""
+        spacing: 5
+
+        Rectangle {
+            implicitWidth: keyText.implicitWidth + 10
+            height: 18
+            radius: 5
+            color: Theme.surfaceRaised
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            Text {
+                id: keyText
+                anchors.centerIn: parent
+                text: parent.parent.keys
+                color: Theme.textSub
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+            }
+        }
+
+        Text {
+            text: parent.label
             color: Theme.textMuted
-            font.family: Theme.fontMono
+            font.family: Theme.fontSans
             font.pixelSize: 10
         }
     }
@@ -116,32 +158,54 @@ Item {
         radius: 14
         clip: true
         color: selected
-            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
-            : (hovered ? Theme.cardHover : Theme.cardBg)
-        border.width: selected ? 1.5 : 1
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+            : (hovered ? Theme.cardHover : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035))
+        border.width: 1
         border.color: selected
-            ? Theme.accent
-            : (hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.48)
+            : (hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16) : "transparent")
         scale: rowMouse.pressed ? 0.98 : 1.0
 
         onSelectedChanged: {
             if (selected) Qt.callLater(function() { if (root && rowRoot) root.ensureSelectedVisible(rowRoot); });
         }
 
-        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on border.width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
         Behavior on scale {
             NumberAnimation {
-                duration: 180
-                easing.type: Theme.motionEasing
-                easing.overshoot: Theme.springOvershoot
+                duration: root.animPressMs
+                easing.type: Theme.reduceMotion ? Easing.OutCubic : Theme.motionEasing
+                easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+            }
+        }
+
+        // Canonical left accent indicator pill (matches UI.Sidebar active row)
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 18
+            radius: 2
+            color: Theme.accent
+            opacity: rowRoot.selected ? 1.0 : 0.0
+            scale: rowRoot.selected ? 1.0 : 0.5
+            visible: opacity > 0.01
+
+            Behavior on opacity { NumberAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: root.animPressMs
+                    easing.type: Theme.reduceMotion ? Easing.OutCubic : Theme.motionEasing
+                    easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+                }
             }
         }
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 10
+            anchors.leftMargin: 12
             anchors.rightMargin: 12
             spacing: 10
 
@@ -155,11 +219,11 @@ Item {
                     : Theme.surfaceRaised
                 border.width: 1
                 border.color: rowRoot.selected
-                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.38)
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.36)
                     : Theme.borderSubtle
 
-                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
 
                 IconImage {
                     anchors.centerIn: parent
@@ -211,26 +275,46 @@ Item {
                 }
             }
 
-            RowLayout {
+            Rectangle {
+                visible: rowRoot.tag !== "" || rowRoot.external
                 Layout.alignment: Qt.AlignVCenter
-                spacing: 6
+                implicitWidth: badgeRow.implicitWidth + 12
+                height: 22
+                radius: 6
+                color: rowRoot.selected
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                    : Theme.surfaceRaised
+                border.width: 1
+                border.color: rowRoot.selected
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.34)
+                    : Theme.borderSubtle
 
-                Text {
-                    visible: rowRoot.tag !== ""
-                    Layout.maximumWidth: 116
-                    text: rowRoot.tag
-                    color: rowRoot.selected ? Theme.text : Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                }
+                Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
 
-                SvgIcon {
-                    visible: rowRoot.external
-                    sourceName: "external-link"
-                    iconSize: 12
-                    color: rowRoot.selected ? Theme.accent : Theme.textMuted
+                RowLayout {
+                    id: badgeRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    Text {
+                        visible: rowRoot.tag !== ""
+                        Layout.maximumWidth: 108
+                        text: rowRoot.tag
+                        color: rowRoot.selected ? Theme.text : Theme.textSub
+                        font.family: Theme.fontSans
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+                    }
+
+                    SvgIcon {
+                        visible: rowRoot.external
+                        sourceName: "external-link"
+                        iconSize: 11
+                        color: rowRoot.selected ? Theme.accent : Theme.textMuted
+                    }
                 }
             }
         }
@@ -249,7 +333,7 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: footerBar.top
+        anchors.bottom: footerDivider.top
         anchors.bottomMargin: 8
         contentWidth: width
         contentHeight: listCol.implicitHeight
@@ -259,7 +343,7 @@ Item {
         ColumnLayout {
             id: listCol
             width: listFlick.width - (listFlick.contentHeight > listFlick.height + 2 ? 8 : 0)
-            spacing: 6
+            spacing: 4
 
             SectionHeader {
                 visible: root.appHits.length > 0
@@ -280,13 +364,16 @@ Item {
                     iconPath: modelData.iconName ? Quickshell.iconPath(modelData.iconName, true) : ""
                     fallbackSvg: modelData.fallbackSvg || "settings"
                     accentIcon: !!modelData.islandApp
-                    onActivated: AppService.openApp(modelData, root.shellState)
+                    onActivated: {
+                        SoundService.play("volume-up.wav", 0.56, false);
+                        AppService.openApp(modelData, root.shellState);
+                    }
                 }
             }
 
             SectionHeader {
                 visible: root.settingsHits.length > 0
-                Layout.topMargin: root.appHits.length > 0 ? 6 : 0
+                Layout.topMargin: root.appHits.length > 0 ? 8 : 0
                 label: "SETTINGS"
                 count: root.settingsHits.length
             }
@@ -304,6 +391,7 @@ Item {
                     fallbackSvg: modelData.icon || "settings"
                     accentIcon: true
                     onActivated: {
+                        SoundService.play("volume-up.wav", 0.56, false);
                         const targetPage = modelData.page;
                         const targetQuery = root.q;
                         root.shellState.settingsSpotlight = targetQuery;
@@ -314,7 +402,7 @@ Item {
             }
 
             SectionHeader {
-                Layout.topMargin: (root.appHits.length > 0 || root.settingsHits.length > 0) ? 6 : 0
+                Layout.topMargin: (root.appHits.length > 0 || root.settingsHits.length > 0) ? 8 : 0
                 label: "QUICK ACTIONS"
                 count: root.quickActions.length
             }
@@ -331,6 +419,7 @@ Item {
                     fallbackSvg: modelData.icon
                     external: modelData.external
                     onActivated: {
+                        SoundService.play("volume-up.wav", 0.56, false);
                         root.shellState.closePopovers();
                         modelData.act();
                     }
@@ -339,7 +428,7 @@ Item {
 
             SectionHeader {
                 visible: root.q !== ""
-                Layout.topMargin: 6
+                Layout.topMargin: 8
                 label: "WEB SEARCH"
             }
 
@@ -352,6 +441,7 @@ Item {
                 fallbackSvg: "globe"
                 external: true
                 onActivated: {
+                    SoundService.playBubblePop();
                     const query = root.q;
                     root.shellState.closePopovers();
                     AppService.searchWeb(query);
@@ -369,8 +459,18 @@ Item {
             y: listFlick.visibleArea.yPosition * listFlick.height
             height: Math.max(24, listFlick.visibleArea.heightRatio * listFlick.height)
             color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, listFlick.moving ? 0.34 : 0.18)
-            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
         }
+    }
+
+    Rectangle {
+        id: footerDivider
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: footerBar.top
+        anchors.bottomMargin: 8
+        height: 1
+        color: Theme.borderSubtle
     }
 
     // Compact keyboard hint strip (mono keycaps + sans labels)
@@ -384,54 +484,11 @@ Item {
         height: 20
         spacing: 12
 
-        RowLayout {
-            spacing: 4
-            Text {
-                text: "↑↓"
-                color: Theme.textSub
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-            }
-            Text {
-                text: "Navigate"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 10
-            }
-        }
-
-        RowLayout {
-            spacing: 4
-            Text {
-                text: "↵"
-                color: Theme.textSub
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-            }
-            Text {
-                text: "Open"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 10
-            }
-        }
+        KeyHint { keys: "↑↓"; label: "Navigate" }
+        KeyHint { keys: "↵"; label: "Open" }
 
         Item { Layout.fillWidth: true }
 
-        RowLayout {
-            spacing: 4
-            Text {
-                text: "ESC"
-                color: Theme.textSub
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-            }
-            Text {
-                text: "Close"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 10
-            }
-        }
+        KeyHint { keys: "ESC"; label: "Close" }
     }
 }

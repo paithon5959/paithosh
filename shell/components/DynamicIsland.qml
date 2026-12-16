@@ -949,40 +949,59 @@ PanelWindow {
                         open: root.isSearchOnThisScreen
                         maxSlotWidth: 380
 
-                        Item { width: 12; height: 1 }
-
-                        SvgIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            sourceName: "search"
-                            iconSize: 15
-                            color: Theme.text
-                        }
-
-                        Item { width: 8; height: 1 }
+                        Item { width: 10; height: 1 }
 
                         Rectangle {
+                            id: searchPill
                             anchors.verticalCenter: parent.verticalCenter
-                            height: 34
-                            width: Math.min(320, Math.max(240, 240 + searchInput.text.length * 5))
+                            height: 36
+                            width: Math.min(340, Math.max(256, 256 + searchInput.text.length * 5))
                             radius: 17
-                            color: Qt.rgba(1, 1, 1, searchInput.activeFocus ? 0.16 : 0.10)
+                            color: searchInput.activeFocus
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
+                                : Theme.surfaceRaised
                             border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, searchInput.activeFocus ? 0.40 : 0.16)
+                            border.color: searchInput.activeFocus
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50)
+                                : Theme.borderSubtle
                             clip: true
 
+                            readonly property int fastMs: Math.max(40, Math.round((Theme.reduceMotion ? 70 : 150) / Math.max(0.1, Theme.speedMultiplier)))
+
+                            Behavior on color { ColorAnimation { duration: searchPill.fastMs; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { ColorAnimation { duration: searchPill.fastMs; easing.type: Easing.OutCubic } }
                             Behavior on width {
-                                NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.1 }
+                                NumberAnimation {
+                                    duration: Theme.reduceMotion ? 90 : Theme.smoothMs
+                                    easing.type: Theme.reduceMotion ? Easing.OutCubic : Theme.motionEasing
+                                    easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+                                }
+                            }
+
+                            SvgIcon {
+                                id: searchLeadIcon
+                                anchors.left: parent.left
+                                anchors.leftMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                sourceName: "search"
+                                iconSize: 14
+                                color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+
+                                Behavior on color { ColorAnimation { duration: searchPill.fastMs; easing.type: Easing.OutCubic } }
                             }
 
                             AnimatedTextInput {
                                 id: searchInput
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.left: searchLeadIcon.right
+                                anchors.leftMargin: 8
+                                anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 verticalAlignment: TextInput.AlignVCenter
                                 textColor: Theme.text
                                 font.family: Theme.fontSans
-                                font.pixelSize: 15
+                                font.pixelSize: 13
                                 clip: true
                                 selectByMouse: true
                                 onTextChanged: {
@@ -997,14 +1016,20 @@ PanelWindow {
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
-                                    if (n > 0) shellState.searchSel = (shellState.searchSel + 1) % n;
+                                    if (n > 0) {
+                                        shellState.searchSel = (shellState.searchSel + 1) % n;
+                                        SoundService.play("volume-down.wav", 0.34, false);
+                                    }
                                 }
                                 Keys.onUpPressed: {
                                     const q = text.trim();
                                     const appsLen = q === "" ? AppService.allApps("All", false).slice(0, 4).length : AppService.islandAppHits.length;
                                     const setLen = q !== "" ? SettingsSearchService.islandSettingsHits.length : 0;
                                     const n = appsLen + setLen + 2 + (q !== "" ? 1 : 0);
-                                    if (n > 0) shellState.searchSel = (shellState.searchSel - 1 + n) % n;
+                                    if (n > 0) {
+                                        shellState.searchSel = (shellState.searchSel - 1 + n) % n;
+                                        SoundService.play("volume-down.wav", 0.34, false);
+                                    }
                                 }
                                 Keys.onReturnPressed: {
                                     const q = text.trim();
@@ -1012,18 +1037,22 @@ PanelWindow {
                                     const settings = q !== "" ? SettingsSearchService.islandSettingsHits : [];
                                     const idx = shellState.searchSel;
                                     if (idx < apps.length) {
+                                        SoundService.play("volume-up.wav", 0.56, false);
                                         AppService.openApp(apps[idx], shellState);
                                     } else if (idx < apps.length + settings.length) {
+                                        SoundService.play("volume-up.wav", 0.56, false);
                                         const hit = settings[idx - apps.length];
                                         shellState.settingsSpotlight = q;
                                         shellState.settingsPage = hit.page;
                                         shellState.openIslandApp("settings", null);
                                     } else if (idx < apps.length + settings.length + 2) {
+                                        SoundService.play("volume-up.wav", 0.56, false);
                                         const qIdx = idx - apps.length - settings.length;
                                         shellState.closePopovers();
                                         if (qIdx === 0) AppService.openExternalFiles();
                                         else AppService.openExternalSettings();
                                     } else if (q !== "") {
+                                        SoundService.playBubblePop();
                                         AppService.searchWeb(q);
                                         shellState.closePopovers();
                                     }
@@ -1035,14 +1064,19 @@ PanelWindow {
                                     text: "Search files, apps, web..."
                                     color: Theme.textMuted
                                     font.family: Theme.fontSans
-                                    font.pixelSize: 14
-                                    visible: searchInput.text === ""
+                                    font.pixelSize: 13
+                                    opacity: searchInput.text === "" ? 1.0 : 0.0
+                                    visible: opacity > 0.01
                                     elide: Text.ElideRight
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: searchPill.fastMs; easing.type: Easing.OutCubic }
+                                    }
                                 }
                             }
                         }
 
-                        Item { width: 12; height: 1 }
+                        Item { width: 10; height: 1 }
                     }
 
                     // 3. Inline Volume / Brightness OSD Slot
