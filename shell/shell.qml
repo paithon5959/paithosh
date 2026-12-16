@@ -3003,6 +3003,17 @@ ShellRoot {
             stateObj.togglePopover("search", CompositorService.focusedScreen());
         }
 
+        function toggleCommandPalette(): void {
+            if (stateObj.openPopover === "search" && stateObj.searchQuery.startsWith(".")) {
+                stateObj.closePopovers();
+                return;
+            }
+            if (stateObj.openPopover !== "search") {
+                stateObj.togglePopover("search", CompositorService.focusedScreen());
+            }
+            stateObj.searchQuery = ".";
+        }
+
         function toggleOverview(): void {
             stateObj.togglePopover("overview", CompositorService.focusedScreen());
         }

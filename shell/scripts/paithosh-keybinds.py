@@ -317,6 +317,7 @@ def cmd_read(args):
                 ("superReleased", "Launcher (Super Release)"),
                 ("toggleLauncher", "Toggle Launcher"),
                 ("toggleSearch", "Toggle Search"),
+                ("toggleCommandPalette", "Command Palette (.)"),
                 ("toggleOverview", "Workspace Overview"),
                 ("toggleClipboard", "Clipboard History"),
                 ("toggleDashboard mission", "Dashboard: Mission Control"),

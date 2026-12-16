@@ -305,6 +305,16 @@ PanelWindow {
         }
     }
 
+    Connections {
+        target: root.shellState
+        function onSearchQueryChanged() {
+            if (root.isSearchOnThisScreen && searchInput.text !== root.shellState.searchQuery) {
+                searchInput.text = root.shellState.searchQuery;
+                searchInput.cursorPosition = searchInput.text.length;
+            }
+        }
+    }
+
     Timer {
         id: bootEntranceTimer
         interval: 35
