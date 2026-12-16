@@ -32,6 +32,47 @@ TextInput {
         return true;
     }
 
+    readonly property string composedText: preeditText.length > 0
+        ? (text.slice(0, cursorPosition) + preeditText + text.slice(cursorPosition))
+        : text
+
+    property string _liveText: ""
+    readonly property string liveText: _liveText
+    property bool _liveTextSyncQueued: false
+    property bool _hadPreedit: false
+
+    function _syncLiveText() {
+        _liveTextSyncQueued = false;
+        const next = composedText;
+        _hadPreedit = preeditText.length > 0;
+        if (_liveText !== next) {
+            _liveText = next;
+        }
+    }
+
+    function _scheduleLiveTextSync() {
+        if (preeditText.length > 0 || _hadPreedit) {
+            if (!_liveTextSyncQueued) {
+                _liveTextSyncQueued = true;
+                Qt.callLater(_syncLiveText);
+            }
+        } else {
+            _syncLiveText();
+        }
+    }
+
+    function clearWithIme() {
+        if (preeditText.length > 0 && typeof Qt !== "undefined" && Qt.inputMethod) {
+            Qt.inputMethod.reset();
+        }
+        text = "";
+        _hadPreedit = false;
+        _liveTextSyncQueued = false;
+        if (_liveText !== "") {
+            _liveText = "";
+        }
+    }
+
     property string _lastText: ""
     property string _lastSoundText: ""
     property string _lastPreeditText: ""
@@ -127,6 +168,8 @@ TextInput {
     Component.onCompleted: {
         _lastSoundText = text;
         _lastPreeditText = preeditText;
+        _hadPreedit = preeditText.length > 0;
+        _liveText = composedText;
         if (text.length > 0)
             syncCharModel(text, false);
     }
@@ -140,6 +183,7 @@ TextInput {
             }
             smoothCursor.restartBlink();
         }
+        _scheduleLiveTextSync();
     }
 
     onTextChanged: {
@@ -153,8 +197,12 @@ TextInput {
             }
         }
         smoothCursor.restartBlink();
+        _scheduleLiveTextSync();
     }
-    onCursorPositionChanged: smoothCursor.restartBlink()
+    onCursorPositionChanged: {
+        smoothCursor.restartBlink();
+        if (preeditText.length > 0) _scheduleLiveTextSync();
+    }
 
     Repeater {
         id: charRepeater

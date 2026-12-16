@@ -121,7 +121,7 @@ Item {
 
     function resetAndFocus() {
         query = "";
-        searchBox.text = "";
+        searchBox.clearWithIme();
         selectedCategory = "All";
         refreshApps();
         focusTimer.restart();
@@ -200,10 +200,10 @@ Item {
                     font.pixelSize: 14
                     clip: true
                     selectByMouse: true
-                    onTextChanged: root.query = text
+                    onLiveTextChanged: root.query = liveText
                     Keys.onEscapePressed: root.shellState.closePopovers()
-                    Keys.onLeftPressed: (e) => { if (cursorPosition === 0 || root.sel > 0) root.moveSel(-1); else e.accepted = false; }
-                    Keys.onRightPressed: (e) => { if (cursorPosition === text.length || root.sel > 0) root.moveSel(1); else e.accepted = false; }
+                    Keys.onLeftPressed: (e) => { if ((cursorPosition === 0 && preeditText.length === 0) || root.sel > 0) root.moveSel(-1); else e.accepted = false; }
+                    Keys.onRightPressed: (e) => { if ((cursorPosition === text.length && preeditText.length === 0) || root.sel > 0) root.moveSel(1); else e.accepted = false; }
                     Keys.onUpPressed: root.moveSel(-4)
                     Keys.onDownPressed: root.moveSel(4)
                     Keys.onReturnPressed: {
@@ -230,9 +230,9 @@ Item {
                 }
 
                 Rectangle {
-                    opacity: searchBox.text !== "" ? 1.0 : 0.0
+                    opacity: searchBox.composedText !== "" ? 1.0 : 0.0
                     visible: opacity > 0.01
-                    width: searchBox.text !== "" ? 22 : 0
+                    width: searchBox.composedText !== "" ? 22 : 0
                     height: 22
                     radius: 8
                     clip: true
@@ -246,11 +246,11 @@ Item {
                     MouseArea {
                         id: clearLauncherMouse
                         anchors.fill: parent
-                        enabled: searchBox.text !== ""
+                        enabled: searchBox.composedText !== ""
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            searchBox.text = "";
+                            searchBox.clearWithIme();
                             root.query = "";
                             searchBox.forceActiveFocus();
                         }

@@ -245,7 +245,7 @@ FocusScope {
                     surface: "pill"
                     iconName: "search"
                     placeholder: "Filter..."
-                    onTextChanged: root.searchQuery = text
+                    onLiveTextChanged: root.searchQuery = liveText
                 }
 
                 // Primary navigation

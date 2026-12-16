@@ -497,7 +497,12 @@ FocusScope {
         historyIdx = Math.max(0, Math.min(t.historyIdx || 0, history.length - 1));
         searchQuery = t.searchQuery || "";
         isDeepSearch = Boolean(t.isDeepSearch);
-        if (searchField && searchField.text !== searchQuery) searchField.text = searchQuery;
+        if (searchField && searchField.liveText !== searchQuery) {
+            if (searchField.preeditText.length > 0 && typeof Qt !== "undefined" && Qt.inputMethod) {
+                Qt.inputMethod.reset();
+            }
+            searchField.text = searchQuery;
+        }
         _switchingTab = false;
         if (virtualMode === "") FileService.lastPath = currentPath;
         if (isDeepSearch && searchQuery.trim() !== "" && virtualMode === "") {
@@ -2343,11 +2348,11 @@ FocusScope {
                             font.family: Theme.fontSans
                             font.pixelSize: 12
                             clip: true
-                            onTextChanged: {
+                            onLiveTextChanged: {
                                 if (root._switchingTab) return;
-                                root.searchQuery = text;
+                                root.searchQuery = liveText;
                                 root.syncActiveTab();
-                                if (text.trim() === "" && root.isDeepSearch) {
+                                if (liveText.trim() === "" && root.isDeepSearch) {
                                     root.refreshCurrent();
                                 }
                             }
@@ -2377,8 +2382,8 @@ FocusScope {
                                 event.accepted = true;
                             }
                             Keys.onEscapePressed: (event) => {
-                                if (text !== "" || root.isDeepSearch) {
-                                    text = "";
+                                if (composedText !== "" || root.isDeepSearch) {
+                                    clearWithIme();
                                     root.searchQuery = "";
                                     if (root.isDeepSearch) root.refreshCurrent();
                                 }
@@ -2420,9 +2425,9 @@ FocusScope {
                         }
 
                         Rectangle {
-                            opacity: searchField.text !== "" ? 1.0 : 0.0
+                            opacity: searchField.composedText !== "" ? 1.0 : 0.0
                             visible: opacity > 0.01
-                            width: searchField.text !== "" ? 18 : 0
+                            width: searchField.composedText !== "" ? 18 : 0
                             height: 18; radius: 6
                             color: clrSearchMouse.containsMouse ? Theme.cardHover : "transparent"
                             scale: clrSearchMouse.pressed ? 0.9 : 1.0
@@ -2433,11 +2438,11 @@ FocusScope {
                             MouseArea {
                                 id: clrSearchMouse
                                 anchors.fill: parent
-                                enabled: searchField.text !== ""
+                                enabled: searchField.composedText !== ""
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    searchField.text = "";
+                                    searchField.clearWithIme();
                                     root.searchQuery = "";
                                     if (root.isDeepSearch) root.refreshCurrent();
                                     root.forceActiveFocus();

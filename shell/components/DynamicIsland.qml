@@ -308,7 +308,10 @@ PanelWindow {
     Connections {
         target: root.shellState
         function onSearchQueryChanged() {
-            if (root.isSearchOnThisScreen && searchInput.text !== root.shellState.searchQuery) {
+            if (root.isSearchOnThisScreen && searchInput.liveText !== root.shellState.searchQuery) {
+                if (searchInput.preeditText.length > 0 && typeof Qt !== "undefined" && Qt.inputMethod) {
+                    Qt.inputMethod.reset();
+                }
                 searchInput.text = root.shellState.searchQuery;
                 searchInput.cursorPosition = searchInput.text.length;
             }
@@ -1003,7 +1006,7 @@ PanelWindow {
                             id: searchPill
                             anchors.verticalCenter: parent.verticalCenter
                             height: 36
-                            width: Math.min(340, Math.max(256, 256 + searchInput.text.length * 5))
+                            width: Math.min(340, Math.max(256, 256 + searchInput.composedText.length * 5))
                             radius: 17
                             color: searchInput.activeFocus
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
@@ -1032,7 +1035,7 @@ PanelWindow {
                                 anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 sourceName: {
-                                    const t = searchInput.text.trim();
+                                    const t = searchInput.composedText.trim();
                                     if (t.startsWith(".")) return "terminal";
                                     if (t.startsWith("/")) return "folder";
                                     return "search";
@@ -1059,8 +1062,8 @@ PanelWindow {
                                 selectByMouse: true
 
                                 readonly property string ghostSuffix: {
-                                    const raw = searchInput.text;
-                                    if (raw === "" || searchInput.cursorPosition !== raw.length) return "";
+                                    const raw = searchInput.composedText;
+                                    if (raw === "" || searchInput.cursorPosition !== searchInput.text.length) return "";
                                     if (raw.startsWith(".")) return CommandPaletteService.ghostCompletion(raw);
                                     if (raw.startsWith("/")) return "";
                                     const hits = AppService.islandAppHits;
@@ -1076,7 +1079,7 @@ PanelWindow {
                                 TextMetrics {
                                     id: typedMetrics
                                     font: searchInput.font
-                                    text: searchInput.text
+                                    text: searchInput.composedText
                                 }
 
                                 Text {
@@ -1098,15 +1101,19 @@ PanelWindow {
                                     }
                                 }
 
-                                onTextChanged: {
-                                    shellState.searchQuery = text;
+                                onLiveTextChanged: {
+                                    shellState.searchQuery = liveText;
                                     shellState.searchSel = 0;
-                                    AppService.updateIslandSearch(text);
-                                    SettingsSearchService.updateIslandSearch(text);
+                                    AppService.updateIslandSearch(liveText);
+                                    SettingsSearchService.updateIslandSearch(liveText);
                                 }
                                 Keys.onTabPressed: event => {
                                     if (searchInput.ghostSuffix !== "") {
-                                        searchInput.text = searchInput.text + searchInput.ghostSuffix;
+                                        const completed = searchInput.composedText + searchInput.ghostSuffix;
+                                        if (searchInput.preeditText.length > 0 && typeof Qt !== "undefined" && Qt.inputMethod) {
+                                            Qt.inputMethod.reset();
+                                        }
+                                        searchInput.text = completed;
                                         searchInput.cursorPosition = searchInput.text.length;
                                         SoundService.play("volume-down.wav", 0.28, false);
                                     }
@@ -1114,7 +1121,7 @@ PanelWindow {
                                 }
                                 Keys.onEscapePressed: shellState.closePopovers()
                                 Keys.onDownPressed: {
-                                    const q = text.trim();
+                                    const q = composedText.trim();
                                     if (q.startsWith("/")) return;
                                     if (q.startsWith(".")) {
                                         const hits = CommandPaletteService.match(q.slice(1).trim());
@@ -1133,7 +1140,7 @@ PanelWindow {
                                     }
                                 }
                                 Keys.onUpPressed: {
-                                    const q = text.trim();
+                                    const q = composedText.trim();
                                     if (q.startsWith("/")) return;
                                     if (q.startsWith(".")) {
                                         const hits = CommandPaletteService.match(q.slice(1).trim());
@@ -1152,7 +1159,7 @@ PanelWindow {
                                     }
                                 }
                                 Keys.onReturnPressed: {
-                                    const q = text.trim();
+                                    const q = composedText.trim();
                                     if (q.startsWith("/")) {
                                         SoundService.play("volume-up.wav", 0.56, false);
                                         AppService.openPath(q, shellState);
@@ -1197,7 +1204,7 @@ PanelWindow {
                                     color: Theme.textMuted
                                     font.family: Theme.fontSans
                                     font.pixelSize: 13
-                                    opacity: searchInput.text === "" ? 1.0 : 0.0
+                                    opacity: searchInput.composedText === "" ? 1.0 : 0.0
                                     visible: opacity > 0.01
                                     elide: Text.ElideRight
 

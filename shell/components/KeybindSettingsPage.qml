@@ -332,9 +332,9 @@ ColumnLayout {
             radius: 9
             iconName: "search"
             placeholder: "Filter shortcuts, apps, or keys..."
-            onTextChanged: root.searchQuery = text
+            onLiveTextChanged: root.searchQuery = liveText
             onEscapePressed: {
-                if (text !== "") text = "";
+                if (composedText !== "") clear();
                 else root.forceActiveFocus();
             }
         }

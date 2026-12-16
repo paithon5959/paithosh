@@ -864,10 +864,10 @@ FocusScope {
                                         onActiveFocusChanged: {
                                             if (activeFocus) root.listeningKey = false;
                                         }
-                                        onTextChanged: root.appSearchQuery = text
+                                        onLiveTextChanged: root.appSearchQuery = liveText
                                         Keys.onEscapePressed: (event) => {
-                                            if (text !== "") {
-                                                text = "";
+                                            if (composedText !== "") {
+                                                clearWithIme();
                                             } else {
                                                 root.forceActiveFocus();
                                             }

@@ -599,8 +599,8 @@ FocusScope {
                     surface: "pill"
                     fieldHeight: 34
                     radius: 9
-                    onTextChanged: {
-                        root.searchQuery = text;
+                    onLiveTextChanged: {
+                        root.searchQuery = liveText;
                         if (root.activeSection === "discover") {
                             searchDebounce.restart();
                         }

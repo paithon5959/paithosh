@@ -130,8 +130,8 @@ Item {
                 fontSize: 13
                 clearable: true
 
-                onTextChanged: {
-                    root.query = text;
+                onLiveTextChanged: {
+                    root.query = liveText;
                     root.sel = 0;
                     root.refreshList();
                 }

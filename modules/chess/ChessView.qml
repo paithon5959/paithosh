@@ -2875,7 +2875,7 @@ FocusScope {
                         fieldHeight: 32
                         iconName: "search"
                         placeholder: "Search opening, variation, or ECO (e.g. Sicilian, C50)..."
-                        onTextChanged: chess.searchOpenings(text, chess.openingLevel)
+                        onLiveTextChanged: chess.searchOpenings(liveText, chess.openingLevel)
                         onCleared: chess.searchOpenings("", chess.openingLevel)
                     }
 

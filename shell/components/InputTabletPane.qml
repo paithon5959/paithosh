@@ -1754,12 +1754,12 @@ ColumnLayout {
                                         verticalAlignment: TextInput.AlignVCenter
                                         textColor: Theme.text
                                         font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                                        onTextChanged: root.pluginSearchQuery = text
+                                        onLiveTextChanged: root.pluginSearchQuery = liveText
                                         Keys.onEscapePressed: (ev) => { focus = false; ev.accepted = true; }
                                         Text {
                                             anchors.fill: parent; verticalAlignment: Text.AlignVCenter
                                             text: "Search OpenTabletDriver plugins..."; color: Theme.textMuted; font: pluginSearchIn.font
-                                            visible: pluginSearchIn.text.length === 0; elide: Text.ElideRight
+                                            visible: pluginSearchIn.composedText.length === 0; elide: Text.ElideRight
                                         }
                                     }
                                 }

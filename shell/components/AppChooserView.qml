@@ -393,14 +393,14 @@ FocusScope {
                     font.pixelSize: 12
                     clip: true
                     selectByMouse: true
-                    onTextChanged: root.query = text
+                    onLiveTextChanged: root.query = liveText
 
                     Keys.onLeftPressed: (e) => {
-                        if (text.length === 0) { root.moveSel(-1); e.accepted = true; }
+                        if (composedText.length === 0) { root.moveSel(-1); e.accepted = true; }
                         else e.accepted = false;
                     }
                     Keys.onRightPressed: (e) => {
-                        if (text.length === 0) { root.moveSel(1); e.accepted = true; }
+                        if (composedText.length === 0) { root.moveSel(1); e.accepted = true; }
                         else e.accepted = false;
                     }
                     Keys.onUpPressed: (e) => { root.moveSel(-3); e.accepted = true; }
@@ -408,7 +408,7 @@ FocusScope {
                     Keys.onReturnPressed: (e) => { root.submitSelection(); e.accepted = true; }
                     Keys.onEscapePressed: (e) => {
                         e.accepted = true;
-                        if (text !== "") text = "";
+                        if (composedText !== "") clearWithIme();
                         else root.cancelSelection();
                     }
 

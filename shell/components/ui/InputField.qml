@@ -8,6 +8,8 @@ ColumnLayout {
     id: root
 
     property alias text: input.text
+    readonly property alias composedText: input.composedText
+    readonly property alias liveText: input.liveText
     property string placeholder: ""
     property string iconName: ""
     property bool clearable: true
@@ -33,7 +35,7 @@ ColumnLayout {
     }
 
     function clear() {
-        input.text = "";
+        input.clearWithIme();
         root.cleared();
     }
 
@@ -142,8 +144,8 @@ ColumnLayout {
 
                 Item {
                     visible: opacity > 0.01
-                    opacity: (root.clearable && !root.readOnly && input.text.length > 0) ? 1.0 : 0.0
-                    width: (root.clearable && !root.readOnly && input.text.length > 0) ? 18 : 0
+                    opacity: (root.clearable && !root.readOnly && input.composedText.length > 0) ? 1.0 : 0.0
+                    width: (root.clearable && !root.readOnly && input.composedText.length > 0) ? 18 : 0
                     height: 18
                     clip: true
                     scale: clearMouse.pressed ? 0.85 : 1.0
@@ -163,7 +165,7 @@ ColumnLayout {
                     MouseArea {
                         id: clearMouse
                         anchors.fill: parent
-                        enabled: root.clearable && !root.readOnly && input.text.length > 0 && root.enabled
+                        enabled: root.clearable && !root.readOnly && input.composedText.length > 0 && root.enabled
                         hoverEnabled: enabled
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: {

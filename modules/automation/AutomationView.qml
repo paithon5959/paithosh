@@ -564,8 +564,7 @@ FocusScope {
                     surface: "pill"
                     iconName: "search"
                     placeholder: "Find a preset"
-                    text: root.sidebarSearch
-                    onTextChanged: root.sidebarSearch = text
+                    onLiveTextChanged: root.sidebarSearch = liveText
                 }
 
                 // Navigation List
@@ -1715,8 +1714,16 @@ FocusScope {
                     surface: "pill"
                     iconName: "search"
                     placeholder: "Search installed apps..."
-                    text: root.appSearchQuery
-                    onTextChanged: root.appSearchQuery = text
+                    onLiveTextChanged: root.appSearchQuery = liveText
+                    Connections {
+                        target: root
+                        function onAppSearchQueryChanged() {
+                            if (appSearchBox.liveText !== root.appSearchQuery) {
+                                if (root.appSearchQuery === "") appSearchBox.clear();
+                                else appSearchBox.text = root.appSearchQuery;
+                            }
+                        }
+                    }
                 }
 
                 Flickable {

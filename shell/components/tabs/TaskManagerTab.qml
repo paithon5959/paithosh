@@ -589,9 +589,9 @@ Item {
                 placeholder: root.activeSection === "apps"
                     ? "Filter applications (firefox, kitty, code...)"
                     : "Filter processes (kitty, firefox, code, pipewire...)"
-                onTextChanged: root.procFilter = text
+                onLiveTextChanged: root.procFilter = liveText
                 onEscapePressed: {
-                    if (text.length > 0) {
+                    if (composedText.length > 0) {
                         clear();
                     } else {
                         inputItem.focus = false;

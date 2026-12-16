@@ -762,12 +762,12 @@ ColumnLayout {
                             verticalAlignment: TextInput.AlignVCenter
                             textColor: Theme.text
                             font.family: Theme.fontSans; font.pixelSize: 11; clip: true
-                            onTextChanged: root.layoutFilterQuery = text
+                            onLiveTextChanged: root.layoutFilterQuery = liveText
                             Keys.onEscapePressed: (ev) => { focus = false; ev.accepted = true; }
                             Text {
                                 anchors.fill: parent; verticalAlignment: Text.AlignVCenter
                                 text: "Filter..."; color: Theme.textMuted; font: layoutSearchBox.font
-                                visible: layoutSearchBox.text.length === 0; elide: Text.ElideRight
+                                visible: layoutSearchBox.composedText.length === 0; elide: Text.ElideRight
                             }
                         }
                     }

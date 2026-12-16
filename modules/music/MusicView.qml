@@ -34,7 +34,7 @@ FocusScope {
     property int suggestIndex: -1
 
     readonly property var smartSuggestEntries: {
-        const q = searchField ? searchField.text.trim() : "";
+        const q = searchField ? searchField.composedText.trim() : "";
         const entries = [];
         const seenQ = ({});
 
@@ -82,7 +82,7 @@ FocusScope {
         repeat: false
         onTriggered: {
             if (searchField && searchField.activeFocus) {
-                root.mixcloud.requestSuggestions(searchField.text);
+                root.mixcloud.requestSuggestions(searchField.composedText);
             }
         }
     }
@@ -287,7 +287,7 @@ FocusScope {
     function submitSidebarSearch() {
         root.suggestOpen = false;
         root.suggestIndex = -1;
-        const q = searchField.text.trim();
+        const q = searchField.composedText.trim();
         if (q === "") {
             root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
             return;
@@ -663,14 +663,14 @@ FocusScope {
                                 if (activeFocus) {
                                     root.suggestOpen = true;
                                     root.suggestIndex = -1;
-                                    if (text.trim().length >= 2) suggestDebounce.restart();
+                                    if (composedText.trim().length >= 2) suggestDebounce.restart();
                                 }
                             }
-                            onTextChanged: {
+                            onLiveTextChanged: {
                                 root.suggestIndex = -1;
                                 if (activeFocus) {
                                     root.suggestOpen = true;
-                                    if (text.trim().length < 2) {
+                                    if (liveText.trim().length < 2) {
                                         root.mixcloud.searchSuggestions = [];
                                         suggestDebounce.stop();
                                     } else {
@@ -706,8 +706,8 @@ FocusScope {
                                     event.accepted = true;
                                     return;
                                 }
-                                if (text !== "") {
-                                    text = "";
+                                if (composedText !== "") {
+                                    clearWithIme();
                                 }
                                 root.forceActiveFocus();
                                 event.accepted = true;
@@ -720,13 +720,13 @@ FocusScope {
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
                                 font.pixelSize: 11
-                                visible: searchField.text === ""
+                                visible: searchField.composedText === ""
                                 elide: Text.ElideRight
                             }
                         }
 
                         Rectangle {
-                            visible: searchField.text !== ""
+                            visible: searchField.composedText !== ""
                             width: 18
                             height: 18
                             radius: 6

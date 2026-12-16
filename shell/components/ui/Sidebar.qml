@@ -81,7 +81,7 @@ Rectangle {
             iconName: "search"
             placeholder: root.searchPlaceholder
             typeToSearch: true
-            onTextChanged: root.searchQuery = text
+            onLiveTextChanged: root.searchQuery = liveText
             onEscapePressed: root.searchEscapePressed()
         }
 
