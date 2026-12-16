@@ -378,6 +378,9 @@ Singleton {
                 if (line.indexOf("COUNT|") === 0) {
                     const n = parseInt(line.slice(6), 10);
                     if (!isNaN(n) && root.macroPhase === "recording") {
+                        if (n > root.macroCount) {
+                            SoundService.playBubblePop();
+                        }
                         root.macroCount = n;
                     }
                 }
@@ -428,6 +431,7 @@ Singleton {
             root.macroCount = 0;
             root._unarmBind();
             if (n > 0) {
+                SoundService.playBubblePop();
                 root.macroStatus("Pasted " + n + " " + (n === 1 ? "item" : "items"), "ok");
             }
             refreshTimer.restart();

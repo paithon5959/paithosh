@@ -476,6 +476,8 @@ Singleton {
             SoundService.playDevicePair();
         } else if (k === "trash-empty") {
             SoundService.playTrashEmpty();
+        } else if (k === "bubble-pop" || k === "bubble") {
+            SoundService.playBubblePop();
         } else if (k === "pop") {
             SoundService.playIconPop();
         } else {

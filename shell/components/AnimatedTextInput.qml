@@ -35,6 +35,10 @@ TextInput {
     property string _lastText: ""
 
     Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Backspace && root.text.length === 0 && root.preeditText.length === 0) {
+            if (root.soundEnabled && !event.isAutoRepeat) SoundService.playBubblePop();
+            return;
+        }
         if (event.key !== Qt.Key_Shift && event.key !== Qt.Key_Control &&
             event.key !== Qt.Key_Alt && event.key !== Qt.Key_Meta) {
             if (root.soundEnabled) SoundService.playKey();

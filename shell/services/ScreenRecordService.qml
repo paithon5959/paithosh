@@ -84,7 +84,9 @@ Singleton {
         phase = "stopping";
         elapsedTimer.stop();
         stopWatchdog.restart();
-        SoundService.playRecordStop();
+        if (ClipboardService.macroPhase !== "recording") {
+            SoundService.playRecordStop();
+        }
         if (currentTempPath !== "") {
             Quickshell.execDetached([_scriptPath, "stop", currentTempPath]);
         } else if (recordProc.running) {

@@ -840,6 +840,13 @@ Singleton {
     function playActionSuccess() { play("action-success.wav", 0.76, true); }
     function playActionError() { play("action-error.wav", 0.78, true); }
     function playTrashEmpty() { play("trash-empty.wav", 0.72, false); }
+    property double _lastBubblePopMs: 0
+    function playBubblePop() {
+        const now = Date.now();
+        if (now - _lastBubblePopMs < 260) return;
+        _lastBubblePopMs = now;
+        play("bubble-pop.wav", 0.72, false);
+    }
 
     function startLockAmbient(preset) {
         previewRestartTimer.stop();

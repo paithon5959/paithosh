@@ -1044,7 +1044,11 @@ ShellRoot {
             statusHideTimer.restart();
             const lower = (message || "").toLowerCase();
             if (lower.indexOf("screenshot") !== -1 || lower.indexOf("region") !== -1 || lower.indexOf("window") !== -1) {
-                SoundService.playShutter();
+                if (ClipboardService.macroPhase === "recording") {
+                    SoundService.playBubblePop();
+                } else {
+                    SoundService.playShutter();
+                }
             } else {
                 SoundService.playNotify();
             }
