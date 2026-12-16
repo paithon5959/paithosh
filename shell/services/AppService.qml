@@ -163,6 +163,10 @@ Singleton {
     }
 
     function searchWeb(query) {
-        Quickshell.execDetached(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(query)]);
+        Quickshell.execDetached(["xdg-open", "https://www.google.com/search?q=" + encodeURIComponent(query)]);
+        const browsers = ["firefox", "google-chrome", "chromium", "brave", "zen", "vivaldi", "librewolf", "floorp", "microsoft-edge", "opera", "epiphany"];
+        for (let i = 0; i < browsers.length; ++i) {
+            if (CompositorService.focusWindowByApp(browsers[i], browsers[i], "")) break;
+        }
     }
 }

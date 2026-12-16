@@ -435,7 +435,7 @@ Item {
             ResultRow {
                 visible: root.q !== ""
                 selected: (root.appHits.length + root.settingsHits.length + 2) === root.shellState.searchSel
-                title: "Search DuckDuckGo for “" + root.q + "”"
+                title: "Search Google for “" + root.q + "”"
                 subtitle: "Open in default browser"
                 tag: "Web"
                 fallbackSvg: "globe"
