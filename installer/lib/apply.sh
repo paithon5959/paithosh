@@ -655,6 +655,25 @@ EOF
     echo "[paithosh] XDG Desktop Portals configured."
 fi
 
+# 6c. Register paithosh:// URI scheme handler (paithosh-url.desktop)
+APPS_DIR="${HOME}/.local/share/applications"
+URL_DESKTOP="${APPS_DIR}/paithosh-url.desktop"
+if [[ "$DRY_RUN" == "true" ]]; then
+    echo "[dry-run] Write ${URL_DESKTOP} and register x-scheme-handler/paithosh"
+else
+    mkdir -p "$APPS_DIR"
+    cat > "$URL_DESKTOP" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Paithosh URL Handler
+Exec=paithosh open-url %u
+NoDisplay=true
+MimeType=x-scheme-handler/paithosh;
+EOF
+    command -v xdg-mime >/dev/null 2>&1 && xdg-mime default paithosh-url.desktop x-scheme-handler/paithosh || true
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+fi
+
 # 7. Build paisho supervisor + Blackspace compositor (system install batched in Step 8)
 emit_step "7/9" "Building Paisho supervisor & Blackspace compositor..."
 PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"

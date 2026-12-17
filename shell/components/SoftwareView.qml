@@ -205,6 +205,26 @@ FocusScope {
         SoftwareService.removeItem("modules", item.id, { purgeData: purge, removeDeps: Boolean(removeDeps) }, null);
     }
 
+    property string pendingFocusModalId: ""
+
+    function tryOpenFocusedModuleModal(moduleId) {
+        const id = String(moduleId || "").trim();
+        if (id === "" || id.indexOf("__section:") === 0 || SoftwareService.isBusy) return;
+        const mod = ModuleService.getCatalogModule(id);
+        if (!mod) {
+            pendingFocusModalId = id;
+            return;
+        }
+        pendingFocusModalId = "";
+        if (mod.installed) return;
+        const hasMissing = Array.isArray(mod.missingPackages) && mod.missingPackages.length > 0;
+        modalItem = Object.assign({ source: "modules" }, mod);
+        modalKind = hasMissing ? "deps" : "install";
+        modalDetailsOpen = false;
+        modalPurgeData = false;
+        modalOpen = true;
+    }
+
     function confirmModal() {
         if (!modalItem || SoftwareService.isBusy) return;
         const item = modalItem;
@@ -214,7 +234,11 @@ FocusScope {
         if (kind === "deps") {
             SoftwareService.installItem("modules", item.id, { needsPriv: true }, null);
         } else if (kind === "install") {
-            SoftwareService.installItem(item.source || "flatpak", item.id, { origin: item.origin || "" }, null);
+            if (item.source === "modules") {
+                SoftwareService.installItem("modules", item.id, {}, null);
+            } else {
+                SoftwareService.installItem(item.source || "flatpak", item.id, { origin: item.origin || "" }, null);
+            }
         } else if (kind === "remove") {
             SoftwareService.removeItem(item.source || "modules", item.id, { purgeData: purge }, null);
         }
@@ -275,6 +299,7 @@ FocusScope {
                 activeSection = "executable";
             } else {
                 activeSection = "modules";
+                tryOpenFocusedModuleModal(root.shellState.softwareFocusModule);
             }
         }
     }
@@ -282,6 +307,7 @@ FocusScope {
     Component.onDestruction: {
         if (root.shellState && root.shellState._vtestSoftwareView === root) root.shellState._vtestSoftwareView = null;
         searchDebounce.stop();
+        pendingFocusModalId = "";
         modalOpen = false;
         modalItem = null;
         SoftwareService.releaseViewCaches();
@@ -294,6 +320,16 @@ FocusScope {
                 root.activeSection = "executable";
             } else if (root.shellState.softwareFocusModule !== "") {
                 root.activeSection = "modules";
+                root.tryOpenFocusedModuleModal(root.shellState.softwareFocusModule);
+            }
+        }
+    }
+
+    Connections {
+        target: ModuleService
+        function onCatalogChanged() {
+            if (root.pendingFocusModalId !== "") {
+                root.tryOpenFocusedModuleModal(root.pendingFocusModalId);
             }
         }
     }

@@ -1070,7 +1070,7 @@ button {
 .module-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
   padding-top: 12px;
@@ -1078,14 +1078,41 @@ button {
   min-width: 0;
 }
 
-.module-meta {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.module-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.module-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 1px solid transparent;
+  flex: 0 0 auto;
+  transition:
+    opacity var(--hover-ms) var(--ease),
+    transform var(--hover-ms) var(--ease);
+}
+
+.module-install .icon {
+  stroke: currentColor;
+}
+
+.module-install:hover {
+  opacity: 0.88;
+}
+
+.module-install:active {
+  transform: scale(0.96);
 }
 
 .module-link {

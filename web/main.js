@@ -209,11 +209,8 @@ async function loadModules() {
 
     grid.innerHTML = modules.map((m) => {
       const iconPaths = MODULE_ICONS[m.icon] || MODULE_ICONS.default;
-      const dims = m.island?.preferredWidth && m.island?.preferredHeight
-        ? `${m.island.preferredWidth}×${m.island.preferredHeight}`
-        : 'Dynamic';
-      const attach = m.island?.attachable ? 'Island' : 'Standalone';
       const sourceUrl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/tree/${REPO_BRANCH}/modules/${encodeURIComponent(m.dir)}`;
+      const installUrl = `paithosh://software/${encodeURIComponent(m.id || m.dir)}`;
       return `
         <article class="module-card">
           <div class="module-head">
@@ -230,11 +227,16 @@ async function loadModules() {
           </div>
           <p class="module-desc">${esc(m.description || '')}</p>
           <div class="module-foot">
-            <span class="module-meta">${esc(dims)} • ${esc(attach)}</span>
-            <a class="module-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">
-              <span>Source</span>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M 18 13 L 18 19 C 18 20.1 17.1 21 16 21 L 5 21 C 3.9 21 3 20.1 3 19 L 3 8 C 3 6.9 3.9 6 5 6 L 11 6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-            </a>
+            <div class="module-actions">
+              <a class="module-install" href="${esc(installUrl)}">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M 21 15 L 21 19 C 21 20.1 20.1 21 19 21 L 5 21 C 3.9 21 3 20.1 3 19 L 3 15"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Install</span>
+              </a>
+              <a class="module-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">
+                <span>Source</span>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M 18 13 L 18 19 C 18 20.1 17.1 21 16 21 L 5 21 C 3.9 21 3 20.1 3 19 L 3 8 C 3 6.9 3.9 6 5 6 L 11 6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </a>
+            </div>
           </div>
         </article>`;
     }).join('');
