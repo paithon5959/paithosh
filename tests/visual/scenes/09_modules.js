@@ -160,6 +160,19 @@ var SUITE = {
                 { type: "action", label: "Switch → Pinned Live Overlay", cmds: [{ target: "visualtest", fn: "translatorPreview", args: ["true", "pinned"] }], afterMs: 700 },
                 { type: "reset", label: "Dismiss Translator Overlay", cmds: [{ target: "visualtest", fn: "translatorPreview", args: ["false", "oneshot"] }] }
             ]
+        },
+        {
+            id: "mod.keyshow-view",
+            title: "KeyShow Module (View & Detach)",
+            source: "modules/keyshow/KeyShowView.qml",
+            description: "Opens KeyShow inside Dynamic Island with presets and detaches to FloatingWindow.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open KeyShow Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["keyshow", ""] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === keyshow", prop: "islandApp", expect: "keyshow", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Detach KeyShow → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["keyshow"] }], afterMs: 520 },
+                { type: "reset", label: "Close KeyShow", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

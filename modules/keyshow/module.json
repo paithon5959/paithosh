@@ -1,0 +1,22 @@
+{
+  "id": "keyshow",
+  "name": "KeyShow",
+  "version": "1.0.0",
+  "description": "Lightweight on-screen keyboard visualizer inspired by wshowkeys.",
+  "category": "Utilities",
+  "icon": "keyboard",
+  "keywords": "keyshow wshowkeys keyboard keystroke overlay keys screencast demo",
+  "entryView": "KeyShowView.qml",
+  "entryService": "KeyShowService.qml",
+  "allowBackground": true,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 720,
+    "preferredHeight": 500
+  },
+  "dependencies": [],
+  "configFiles": [
+    "appconfig/keyshow/keyshow.json"
+  ]
+}

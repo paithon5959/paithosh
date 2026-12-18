@@ -1206,5 +1206,21 @@ class Test10AgentHelper(unittest.TestCase):
                 daemon.wait(timeout=5)
 
 
+class TestKeyMonitor(unittest.TestCase):
+    def test_keyshow_script_help_and_module_manifest(self) -> None:
+        script = REPO_ROOT / "modules" / "keyshow" / "scripts" / "paithosh-keyshow.py"
+        r = subprocess.run(["python3", str(script), "--help"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("paithosh-keyshow.py", r.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            env = dict(os.environ, PAITHOSH_MODULES_DIR=td, PAITHOSH_REPO_ROOT=str(REPO_ROOT))
+            mods = json.loads(run_rust("software", ["modules"], env=env).stdout)
+            ks = next((m for m in mods if m["id"] == "keyshow"), None)
+            self.assertIsNotNone(ks, "keyshow module missing from catalog")
+            self.assertEqual(ks["name"], "KeyShow")
+            self.assertEqual(ks["icon"], "keyboard")
+
+
 if __name__ == "__main__":
     unittest.main()
