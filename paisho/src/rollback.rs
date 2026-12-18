@@ -72,16 +72,18 @@ pub fn pick_rollback_target(paths: &Paths) -> Option<RollbackTarget> {
         }
     }
 
-    if let Some(tags_raw) = git_stdout(repo, &["tag", "-l", "v*", "--sort=-v:refname"]) {
-        for tag in tags_raw.lines().map(str::trim).filter(|t| !t.is_empty()) {
-            if let Some((full, short)) = verify_commit(repo, tag)
-                && full != head_full
-            {
-                return Some(RollbackTarget {
-                    ref_name: tag.to_string(),
-                    short_hash: short,
-                    label: format!("release {tag}"),
-                });
+    for pattern in ["[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*", "v*"] {
+        if let Some(tags_raw) = git_stdout(repo, &["tag", "-l", pattern, "--sort=-v:refname"]) {
+            for tag in tags_raw.lines().map(str::trim).filter(|t| !t.is_empty()) {
+                if let Some((full, short)) = verify_commit(repo, tag)
+                    && full != head_full
+                {
+                    return Some(RollbackTarget {
+                        ref_name: tag.to_string(),
+                        short_hash: short,
+                        label: format!("release {tag}"),
+                    });
+                }
             }
         }
     }
@@ -233,6 +235,28 @@ mod tests {
         let picked = pick_rollback_target(&paths).unwrap();
         assert_eq!(picked.ref_name, "v1.5");
         assert_eq!(picked.label, "release v1.5");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_calver_tags_take_precedence_and_fallback_to_legacy_v_tag() {
+        let (base, paths) = temp_repo("calver");
+        let _c1 = commit_shell(&paths.repo_root, "// legacy", "c1");
+        run_git(&paths.repo_root, &["tag", "v1.12.2"]);
+        let _c2 = commit_shell(&paths.repo_root, "// calver 1", "c2");
+        run_git(&paths.repo_root, &["tag", "2026.12.18"]);
+
+        // On first CalVer release, rollback falls back to legacy v1.12.2
+        let picked_legacy = pick_rollback_target(&paths).unwrap();
+        assert_eq!(picked_legacy.ref_name, "v1.12.2");
+        assert_eq!(picked_legacy.label, "release v1.12.2");
+
+        // On same-day hotfix, rollback picks 2026.12.18 over v1.12.2
+        let _c3 = commit_shell(&paths.repo_root, "// calver hotfix", "c3");
+        run_git(&paths.repo_root, &["tag", "2026.12.18.1"]);
+        let picked_calver = pick_rollback_target(&paths).unwrap();
+        assert_eq!(picked_calver.ref_name, "2026.12.18");
+        assert_eq!(picked_calver.label, "release 2026.12.18");
         let _ = fs::remove_dir_all(&base);
     }
 

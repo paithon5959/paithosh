@@ -194,7 +194,8 @@ main() {
     if [[ "$stream" == "release" ]]; then
         run_git_fetch --tags --force --prune --quiet || return 1
         local latest_tag
-        latest_tag="$(git -C "$dir" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+        latest_tag="$(git -C "$dir" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+        [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
         [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
         if [[ -z "$latest_tag" ]] || ! git -C "$dir" rev-parse --verify "${latest_tag}^{commit}" >/dev/null 2>&1; then
             echo "error: No release tags found in repository" >&2

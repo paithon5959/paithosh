@@ -1425,7 +1425,8 @@ Singleton {
                 "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
                 "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching releases from $remote\"; exit 1; }; " +
                 "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
-                "latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
+                "latest_tag=$(git -C \"$dir\" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1); " +
+                "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
                 "[ -n \"$latest_tag\" ] || { echo 'ERR=No release tags found in repository'; exit 1; }; " +
                 "head_full=$(git -C \"$dir\" rev-parse HEAD 2>/dev/null || echo ''); " +

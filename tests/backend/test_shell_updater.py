@@ -266,6 +266,38 @@ class Test01NormalPullAndRelease(unittest.TestCase, UpdaterTestMixin):
             self.assertIn("CUR_TAG=v1.2", upd2.stdout)
             self._assert_clean_at(local, v12_sha)
 
+    def test_03b_calver_tags_override_legacy_v_tags_and_sort_hotfixes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local = self._create_repo_pair(base)
+            git(work, "tag", "v1.12.2")
+            git(work, "push", "-q", "origin", "v1.12.2")
+            cal_sha = self._commit_upstream(work, {"README.md": "2026.12.18\n"}, "release 2026.12.18", tag="2026.12.18")
+
+            chk, kv = self._run_check(base, local, "release")
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+            self.assertEqual(kv["TARGET"], "2026.12.18")
+            self.assertEqual(kv["BEHIND"], "1")
+
+            upd = self._run_update(base, local, "release")
+            self.assertEqual(upd.returncode, 0, upd.stderr + upd.stdout)
+            self.assertIn("CUR_TAG=2026.12.18", upd.stdout)
+            self._assert_clean_at(local, cal_sha)
+
+            # Same-day hotfix ordering: .1 < .2 < .10
+            self._commit_upstream(work, {"README.md": "h1\n"}, "hotfix 1", tag="2026.12.18.1")
+            self._commit_upstream(work, {"README.md": "h2\n"}, "hotfix 2", tag="2026.12.18.2")
+            h10_sha = self._commit_upstream(work, {"README.md": "h10\n"}, "hotfix 10", tag="2026.12.18.10")
+
+            chk2, kv2 = self._run_check(base, local, "release")
+            self.assertEqual(chk2.returncode, 0, chk2.stderr)
+            self.assertEqual(kv2["TARGET"], "2026.12.18.10")
+
+            upd2 = self._run_update(base, local, "release")
+            self.assertEqual(upd2.returncode, 0, upd2.stderr + upd2.stdout)
+            self.assertIn("CUR_TAG=2026.12.18.10", upd2.stdout)
+            self._assert_clean_at(local, h10_sha)
+
     def test_04_switch_from_release_detached_head_back_to_main(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

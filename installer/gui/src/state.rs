@@ -94,7 +94,7 @@ pub struct ReleaseInfo {
 impl Default for ReleaseInfo {
     fn default() -> Self {
         Self {
-            version: "v1.8".to_string(),
+            version: "latest".to_string(),
             date: String::new(),
             from_github: false,
             changelogs: vec![

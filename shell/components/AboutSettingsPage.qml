@@ -16,7 +16,7 @@ ColumnLayout {
     property var shellState: null
 
     // Shell & Runtime metadata
-    property string shellVersion: "1.2"
+    property string shellVersion: "dev"
     property bool _localVersionResolved: false
     property string gitBranch: "master"
     property string gitCommit: "local"
@@ -114,7 +114,7 @@ ColumnLayout {
 
     function copySystemSummary() {
         const lines = [
-            "Paithosh v" + root.shellVersion + " (" + root.gitBranch + "@" + root.gitCommit + ")",
+            "Paithosh " + root.shellVersion + " (" + root.gitBranch + "@" + root.gitCommit + ")",
             "Runtime: " + root.qsVersion + " • " + root.qtVersion,
             "OS: " + TelemetryService.osName + " (" + TelemetryService.arch + ")",
             "Kernel: " + TelemetryService.kernel,
@@ -142,7 +142,7 @@ ColumnLayout {
         command: [
             "sh", "-c",
             "printf 'QS=%s\\n' \"$(qs --version 2>/dev/null | head -n1 | sed 's/ (revision.*//')\"; " +
-            "printf 'VER=%s\\n' \"$(git -C \"$1\" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')\"; " +
+            "printf 'VER=%s\\n' \"$(git -C \"$1\" describe --tags --abbrev=0 2>/dev/null)\"; " +
             "printf 'BRANCH=%s\\n' \"$(git -C \"$1\" rev-parse --abbrev-ref HEAD 2>/dev/null || echo local)\"; " +
             "printf 'HASH=%s\\n' \"$(git -C \"$1\" rev-parse --short HEAD 2>/dev/null || echo dev)\"; " +
             "printf 'QT=%s\\n' \"$(qmake6 -query QT_VERSION 2>/dev/null || qtdiag6 2>/dev/null | head -n1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' || echo 6)\"; " +
@@ -181,7 +181,7 @@ ColumnLayout {
             "req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'paithosh-shell'})\n" +
             "with urllib.request.urlopen(req, timeout=5) as resp:\n" +
             "    d = json.loads(resp.read().decode('utf-8'))\n" +
-            "tag = (d.get('tag_name') or '').lstrip('v').strip()\n" +
+            "tag = (d.get('tag_name') or '').strip()\n" +
             "if tag: print(tag)\n"
         ]
         stdout: StdioCollector {
@@ -426,7 +426,7 @@ ColumnLayout {
                         Layout.alignment: Qt.AlignBaseline
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: "v" + root.shellVersion + " · " + root.gitBranch + "@" + root.gitCommit
+                        text: root.shellVersion + " · " + root.gitBranch + "@" + root.gitCommit
                         color: Theme.textSub
                         font.family: Theme.fontMono
                         font.pixelSize: 11
