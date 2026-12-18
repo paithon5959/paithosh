@@ -252,7 +252,12 @@ fn reset_creds_inner(sunshine_bin: Option<&Path>) -> Result<LocalCreds, String> 
     Ok(creds)
 }
 
-pub fn merge_sunshine_conf(existing: &str, cfg: &RemoteDesktopConfig, bin_path: &str) -> String {
+pub fn merge_sunshine_conf(
+    existing: &str,
+    cfg: &RemoteDesktopConfig,
+    bin_path: &str,
+    primary_name: &str,
+) -> String {
     let prep_json = json!([{
         "do": format!("{bin_path} remote-desktop prep-connect"),
         "undo": format!("{bin_path} remote-desktop prep-disconnect"),
@@ -266,12 +271,18 @@ pub fn merge_sunshine_conf(existing: &str, cfg: &RemoteDesktopConfig, bin_path: 
         _ => "24",
     };
 
+    let target_output = if cfg.vd_layout_mode == "mirror" && !primary_name.is_empty() {
+        primary_name.to_string()
+    } else {
+        VIRTUAL_OUTPUT_NAME.to_string()
+    };
+
     let mut managed: Vec<(&str, Option<String>)> = vec![
         (
             "capture",
             (cfg.capture != "auto").then(|| cfg.capture.clone()),
         ),
-        ("output_name", Some(VIRTUAL_OUTPUT_NAME.to_string())),
+        ("output_name", Some(target_output)),
         (
             "encoder",
             (cfg.encoder != "auto").then(|| cfg.encoder.clone()),
@@ -346,7 +357,8 @@ fn sync_sunshine_conf(cfg: &RemoteDesktopConfig) -> io::Result<()> {
     let path = sunshine_conf_path();
     let existing = fs::read_to_string(&path).unwrap_or_default();
     let bin = paithosh_bin_for_prep();
-    let merged = merge_sunshine_conf(&existing, cfg, &bin);
+    let (_, _, primary) = query_virtual_monitor();
+    let merged = merge_sunshine_conf(&existing, cfg, &bin, &primary);
     util::force_atomic_write_text(&path, &merged)
 }
 
@@ -422,7 +434,7 @@ fn pick_primary_monitor_name(mons: &[Value], preferred: Option<&str>) -> String 
 }
 
 fn query_virtual_monitor() -> (bool, String, String) {
-    let Ok(out) = Command::new("hyprctl").args(["monitors", "-j"]).output() else {
+    let Ok(out) = Command::new("hyprctl").args(["monitors", "all", "-j"]).output() else {
         return (false, String::new(), String::new());
     };
     if !out.status.success() {
@@ -585,7 +597,10 @@ pub fn format_virtual_monitor_rule(
     };
 
     if cfg.vd_layout_mode == "mirror" && !primary_name.is_empty() {
-        return format!("{VIRTUAL_OUTPUT_NAME},{mode},auto,{scale},mirror,{primary_name}");
+        let pri = serde_json::to_string(primary_name).unwrap_or_else(|_| "\"\"".to_string());
+        return format!(
+            "hl.monitor({{ output = \"{VIRTUAL_OUTPUT_NAME}\", mode = \"{mode}\", position = \"auto\", scale = {scale}, mirror = {pri} }})"
+        );
     }
 
     let pos = match cfg.vd_layout_mode.as_str() {
@@ -599,7 +614,9 @@ pub fn format_virtual_monitor_rule(
     } else {
         0
     };
-    format!("{VIRTUAL_OUTPUT_NAME},{mode},{pos},{scale},transform,{tr}")
+    format!(
+        "hl.monitor({{ output = \"{VIRTUAL_OUTPUT_NAME}\", disabled = false, mode = \"{mode}\", position = \"{pos}\", scale = {scale}, transform = {tr}, mirror = \"\" }})"
+    )
 }
 
 fn cmd_status(args: &[String]) -> i32 {
@@ -791,6 +808,12 @@ fn cmd_apply_config(args: &[String]) -> i32 {
     };
     sanitize_config(&mut cfg);
 
+    let prev_mirror = load_config().vd_layout_mode == "mirror";
+    let next_mirror = cfg.vd_layout_mode == "mirror";
+    if prev_mirror != next_mirror {
+        restart = true;
+    }
+
     if let Err(e) = save_config(&cfg) {
         println!("{}", json!({ "ok": false, "error": format!("failed to save config: {e}") }));
         return 1;
@@ -800,13 +823,19 @@ fn cmd_apply_config(args: &[String]) -> i32 {
         return 1;
     }
 
-    // Hot-apply virtual display geometry if currently active
+    // Hot-apply virtual display geometry if currently active (or remove virtual screen in mirror mode)
     let (virt_active, _, primary) = query_virtual_monitor();
     if virt_active {
-        let rule = format_virtual_monitor_rule(&cfg, 1920, 1080, 60, &primary);
-        let _ = Command::new("hyprctl")
-            .args(["keyword", "monitor", &rule])
-            .output();
+        if next_mirror {
+            let _ = Command::new("hyprctl")
+                .args(["output", "remove", VIRTUAL_OUTPUT_NAME])
+                .output();
+        } else {
+            let rule = format_virtual_monitor_rule(&cfg, 1920, 1080, 60, &primary);
+            let _ = Command::new("hyprctl")
+                .args(["eval", &rule])
+                .output();
+        }
     }
 
     if restart && read_sunshine_pid().is_some() {
@@ -1020,36 +1049,49 @@ fn cmd_prep_connect() -> i32 {
     let _ = Command::new("hyprctl")
         .args(["output", "remove", VIRTUAL_OUTPUT_NAME])
         .output();
-    thread::sleep(Duration::from_millis(150));
 
-    let create_out = Command::new("hyprctl")
-        .args(["output", "create", "headless", VIRTUAL_OUTPUT_NAME])
-        .output();
-    if let Ok(out) = create_out
-        && !out.status.success()
-    {
-        eprintln!(
-            "paithosh remote-desktop: hyprctl output create failed: {}",
-            String::from_utf8_lossy(&out.stderr)
+    if cfg.vd_layout_mode == "mirror" {
+        let target = if primary.is_empty() {
+            "primary display"
+        } else {
+            primary.as_str()
+        };
+        notify_island(
+            "Client Connected",
+            &format!("Mirroring {target}"),
         );
-        return 1;
-    }
-    thread::sleep(Duration::from_millis(200));
-
-    let rule = format_virtual_monitor_rule(&cfg, client_w, client_h, client_fps, &primary);
-    let _ = Command::new("hyprctl")
-        .args(["keyword", "monitor", &rule])
-        .output();
-
-    let mode_label = if cfg.vd_resolution_mode == "fixed" {
-        format!("{} @ {}Hz", cfg.vd_resolution.replace('x', " × "), cfg.vd_refresh_rate)
     } else {
-        format!("{client_w} × {client_h} @ {client_fps}Hz")
-    };
-    notify_island(
-        "Client Connected",
-        &format!("{mode_label} • Virtual display active"),
-    );
+        thread::sleep(Duration::from_millis(150));
+
+        let create_out = Command::new("hyprctl")
+            .args(["output", "create", "headless", VIRTUAL_OUTPUT_NAME])
+            .output();
+        if let Ok(out) = create_out
+            && !out.status.success()
+        {
+            eprintln!(
+                "paithosh remote-desktop: hyprctl output create failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return 1;
+        }
+        thread::sleep(Duration::from_millis(200));
+
+        let rule = format_virtual_monitor_rule(&cfg, client_w, client_h, client_fps, &primary);
+        let _ = Command::new("hyprctl")
+            .args(["eval", &rule])
+            .output();
+
+        let mode_label = if cfg.vd_resolution_mode == "fixed" {
+            format!("{} @ {}Hz", cfg.vd_resolution.replace('x', " × "), cfg.vd_refresh_rate)
+        } else {
+            format!("{client_w} × {client_h} @ {client_fps}Hz")
+        };
+        notify_island(
+            "Client Connected",
+            &format!("{mode_label} • Virtual display active"),
+        );
+    }
 
     // Kill stale inhibitor if any, then start fresh idle/sleep inhibitor
     kill_inhibit_pid();
@@ -1239,7 +1281,7 @@ origin_web_ui_allowed = wan
             max_bitrate_mbps: 40,
             ..Default::default()
         };
-        let merged = merge_sunshine_conf(existing, &cfg, "/home/u/.local/bin/paithosh");
+        let merged = merge_sunshine_conf(existing, &cfg, "/home/u/.local/bin/paithosh", "eDP-1");
         assert!(merged.contains("# user comment"));
         assert!(merged.contains("fps = 120"));
         assert!(!merged.contains("\noutput = eDP-1"));
@@ -1250,6 +1292,14 @@ origin_web_ui_allowed = wan
         assert!(merged.contains("max_bitrate = 40000"));
         assert!(merged.contains("qp = 20"));
         assert!(merged.contains("paithosh remote-desktop prep-connect"));
+
+        let mirror_cfg = RemoteDesktopConfig {
+            vd_layout_mode: "mirror".to_string(),
+            ..cfg
+        };
+        let merged_mirror = merge_sunshine_conf(existing, &mirror_cfg, "/home/u/.local/bin/paithosh", "eDP-1");
+        assert!(merged_mirror.contains("output_name = eDP-1"));
+        assert!(!merged_mirror.contains("output_name = PAITHOSH-VIRTUAL"));
     }
 
     #[test]
@@ -1257,7 +1307,7 @@ origin_web_ui_allowed = wan
         let mut cfg = RemoteDesktopConfig::default();
         assert_eq!(
             format_virtual_monitor_rule(&cfg, 2560, 1440, 120, "eDP-1"),
-            "PAITHOSH-VIRTUAL,2560x1440@120,auto-right,1,transform,0"
+            "hl.monitor({ output = \"PAITHOSH-VIRTUAL\", disabled = false, mode = \"2560x1440@120\", position = \"auto-right\", scale = 1, transform = 0, mirror = \"\" })"
         );
 
         cfg.vd_layout_mode = "extend-left".to_string();
@@ -1265,14 +1315,14 @@ origin_web_ui_allowed = wan
         cfg.vd_orientation = "portrait".to_string();
         assert_eq!(
             format_virtual_monitor_rule(&cfg, 1920, 1080, 60, "eDP-1"),
-            "PAITHOSH-VIRTUAL,1920x1080@60,auto-left,1.25,transform,1"
+            "hl.monitor({ output = \"PAITHOSH-VIRTUAL\", disabled = false, mode = \"1920x1080@60\", position = \"auto-left\", scale = 1.25, transform = 1, mirror = \"\" })"
         );
 
         cfg.vd_layout_mode = "extend-up".to_string();
-        assert!(format_virtual_monitor_rule(&cfg, 1920, 1080, 60, "eDP-1").contains(",auto-up,"));
+        assert!(format_virtual_monitor_rule(&cfg, 1920, 1080, 60, "eDP-1").contains("position = \"auto-up\""));
 
         cfg.vd_layout_mode = "extend-down".to_string();
-        assert!(format_virtual_monitor_rule(&cfg, 1920, 1080, 60, "eDP-1").contains(",auto-down,"));
+        assert!(format_virtual_monitor_rule(&cfg, 1920, 1080, 60, "eDP-1").contains("position = \"auto-down\""));
 
         cfg.vd_layout_mode = "mirror".to_string();
         cfg.vd_resolution_mode = "fixed".to_string();
@@ -1280,7 +1330,7 @@ origin_web_ui_allowed = wan
         cfg.vd_refresh_rate = 90;
         assert_eq!(
             format_virtual_monitor_rule(&cfg, 2560, 1440, 120, "eDP-1"),
-            "PAITHOSH-VIRTUAL,1280x720@90,auto,1.25,mirror,eDP-1"
+            "hl.monitor({ output = \"PAITHOSH-VIRTUAL\", mode = \"1280x720@90\", position = \"auto\", scale = 1.25, mirror = \"eDP-1\" })"
         );
     }
 

@@ -550,6 +550,21 @@ Scope {
         return slots;
     }
 
+    function _luaMonitor(spec) {
+        const fields = ["output = " + JSON.stringify(String(spec.output || ""))];
+        if (spec.disabled) {
+            fields.push("disabled = true");
+        } else {
+            fields.push("disabled = false");
+            if (spec.mode) fields.push("mode = " + JSON.stringify(String(spec.mode)));
+            if (spec.position) fields.push("position = " + JSON.stringify(String(spec.position)));
+            if (spec.scale !== undefined) fields.push("scale = " + Number(spec.scale));
+            if (spec.transform !== undefined) fields.push("transform = " + Math.round(Number(spec.transform)));
+            fields.push("mirror = " + JSON.stringify(spec.mirror ? String(spec.mirror) : ""));
+        }
+        return "hl.monitor({ " + fields.join(", ") + " })";
+    }
+
     function applyMonitorLayout(mode, primaryOverride, extOverride) {
         const mons = service.monitorsList();
         const physical = [];
@@ -569,16 +584,33 @@ Scope {
         }
         if (!primary || !ext || primary === ext) return;
         const rules = {
-            "extend-right": [primary + ",preferred,0x0,1", ext + ",preferred,auto-right,1"],
-            "extend-left": [primary + ",preferred,0x0,1", ext + ",preferred,auto-left,1"],
-            "extend-up": [primary + ",preferred,0x0,1", ext + ",preferred,auto-up,1"],
-            "extend-down": [primary + ",preferred,0x0,1", ext + ",preferred,auto-down,1"],
-            "mirror": [ext + ",preferred,auto,1,mirror," + primary],
-            "ext-only": [primary + ",disable", ext + ",preferred,0x0,1"]
+            "extend-right": [
+                _luaMonitor({ output: primary, mode: "preferred", position: "0x0", scale: 1 }),
+                _luaMonitor({ output: ext, mode: "preferred", position: "auto-right", scale: 1 })
+            ],
+            "extend-left": [
+                _luaMonitor({ output: primary, mode: "preferred", position: "0x0", scale: 1 }),
+                _luaMonitor({ output: ext, mode: "preferred", position: "auto-left", scale: 1 })
+            ],
+            "extend-up": [
+                _luaMonitor({ output: primary, mode: "preferred", position: "0x0", scale: 1 }),
+                _luaMonitor({ output: ext, mode: "preferred", position: "auto-up", scale: 1 })
+            ],
+            "extend-down": [
+                _luaMonitor({ output: primary, mode: "preferred", position: "0x0", scale: 1 }),
+                _luaMonitor({ output: ext, mode: "preferred", position: "auto-down", scale: 1 })
+            ],
+            "mirror": [
+                _luaMonitor({ output: ext, mode: "preferred", position: "auto", scale: 1, mirror: primary })
+            ],
+            "ext-only": [
+                _luaMonitor({ output: primary, disabled: true }),
+                _luaMonitor({ output: ext, mode: "preferred", position: "0x0", scale: 1 })
+            ]
         };
         const list = rules[mode];
         if (list) {
-            Quickshell.execDetached(["hyprctl", "--batch", list.map(r => "keyword monitor " + r).join(" ; ")]);
+            _hyprEval(list.join("; "));
             refreshDelayTimer.restart();
         }
     }
@@ -596,8 +628,7 @@ Scope {
                 }
             }
         }
-        const monitorRule = output + "," + mode + "," + pos + "," + scale + ",transform," + transform;
-        Quickshell.execDetached(["hyprctl", "keyword", "monitor", monitorRule]);
+        _hyprEval(_luaMonitor({ output: output, mode: mode, position: pos, scale: scale, transform: transform }));
         if (shouldPersist && output !== "PAITHOSH-VIRTUAL") {
             Quickshell.execDetached(["python3", _hyprCfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
         }
@@ -611,18 +642,21 @@ Scope {
         let rules = [];
         let posForPersist = "auto";
         if (layoutMode === "mirror" && primary !== "" && primary !== output) {
-            rules = [output + "," + modeStr + ",auto,1,mirror," + primary];
+            rules = [_luaMonitor({ output: output, mode: modeStr, position: "auto", scale: 1, mirror: primary })];
         } else if (layoutMode === "extend-left") {
             posForPersist = "auto-left";
-            rules = [output + "," + modeStr + ",auto-left,1"];
+            rules = [_luaMonitor({ output: output, mode: modeStr, position: "auto-left", scale: 1 })];
         } else if (layoutMode === "ext-only" && !isVirtual && primary !== "" && primary !== output) {
             posForPersist = "0x0";
-            rules = [primary + ",disable", output + "," + modeStr + ",0x0,1"];
+            rules = [
+                _luaMonitor({ output: primary, disabled: true }),
+                _luaMonitor({ output: output, mode: modeStr, position: "0x0", scale: 1 })
+            ];
         } else {
             posForPersist = "auto-right";
-            rules = [output + "," + modeStr + ",auto-right,1"];
+            rules = [_luaMonitor({ output: output, mode: modeStr, position: "auto-right", scale: 1 })];
         }
-        Quickshell.execDetached(["hyprctl", "--batch", rules.map(r => "keyword monitor " + r).join(" ; ")]);
+        _hyprEval(rules.join("; "));
         if (persist && !isVirtual && layoutMode !== "mirror") {
             Quickshell.execDetached(["python3", _hyprCfgScript, "apply-display", output, modeStr, posForPersist, "1", "0"]);
         }

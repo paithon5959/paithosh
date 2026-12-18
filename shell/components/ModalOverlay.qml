@@ -133,7 +133,15 @@ PanelWindow {
         const h = Math.max(480, parseInt(parts[1], 10) || 1080);
         const hz = Math.max(24, Math.round(ndRefreshRate || 60));
 
-        CompositorService.applyNewDisplayConfig(info.name, ndLayout, w, h, hz, ndKeepSettings);
+        const isSunshineVirtual = Boolean(info.isVirtual && info.name === RemoteDesktopService.virtualOutput);
+        if (isSunshineVirtual && ndLayout === "mirror") {
+            // Hyprland destroys wl_output on mirrored headless displays, breaking Sunshine wlr-screencopy;
+            // route Sunshine output_name directly to the primary display instead.
+            RemoteDesktopService.vdLayoutMode = "mirror";
+            RemoteDesktopService.applyConfig(true);
+        } else {
+            CompositorService.applyNewDisplayConfig(info.name, ndLayout, w, h, hz, ndKeepSettings);
+        }
 
         const profileKey = String(info.profileKey || info.name || "");
         if (ndKeepSettings) {
@@ -143,7 +151,7 @@ PanelWindow {
                 height: h,
                 refreshRate: hz
             });
-            if (info.isVirtual && info.name === RemoteDesktopService.virtualOutput) {
+            if (isSunshineVirtual && ndLayout !== "mirror") {
                 RemoteDesktopService.vdLayoutMode = ndLayout;
                 RemoteDesktopService.vdResolutionMode = "fixed";
                 RemoteDesktopService.vdResolution = w + "x" + h;
