@@ -41,6 +41,23 @@ var SUITE = {
             ]
         },
         {
+            id: "overlay.new-display-modal",
+            title: "ModalOverlay (New Display Plug-in & Virtual)",
+            source: "shell/components/ModalOverlay.qml",
+            description: "Tests centered fullscreen new-display modal for physical HDMI and Remote Desktop virtual display.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Plug in Physical Display (HDMI-A-1)", cmds: [{ target: "visualtest", fn: "openNewDisplayModal", args: ["HDMI-A-1", "false"] }], afterMs: 480 },
+                { type: "assert", label: "Verify modalKind === new-display", prop: "modalKind", expect: "new-display", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "wait", label: "Inspect physical display options", ms: 700 },
+                { type: "action", label: "Connect Virtual Display (PAITHOSH-VIRTUAL)", cmds: [{ target: "visualtest", fn: "openNewDisplayModal", args: ["PAITHOSH-VIRTUAL", "true"] }], afterMs: 480 },
+                { type: "assert", label: "Verify modalKind === new-display", prop: "modalKind", expect: "new-display", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "wait", label: "Inspect virtual display options", ms: 700 },
+                { type: "reset", label: "Close Modal", cmds: [{ target: "visualtest", fn: "openModal", args: [""] }] },
+                { type: "assert", label: "Verify modal closed", prop: "modalKind", expect: "", cmds: [{ target: "visualtest", fn: "getState" }] }
+            ]
+        },
+        {
             id: "overlay.lockscreen-lock-unlock",
             title: "LockScreen (Real WlSessionLock Lifecycle)",
             source: "shell/components/LockScreen.qml",

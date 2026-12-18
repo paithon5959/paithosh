@@ -48,6 +48,9 @@ Scope {
             if (n === "workspacev2") {
                 service.workspaceEvent(event.data || "");
             }
+            if (n === "monitoradded" || n === "monitoraddedv2" || n === "monitorremoved") {
+                refreshDelayTimer.restart();
+            }
         }
     }
 
@@ -597,6 +600,31 @@ Scope {
         Quickshell.execDetached(["hyprctl", "keyword", "monitor", monitorRule]);
         if (shouldPersist && output !== "PAITHOSH-VIRTUAL") {
             Quickshell.execDetached(["python3", _hyprCfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
+        }
+        refreshDelayTimer.restart();
+    }
+
+    function applyNewDisplayConfig(output, layoutMode, modeStr, persist) {
+        if (!output) return;
+        const primary = service.resolvedPrimaryName();
+        const isVirtual = service._isVirtualOutput(output);
+        let rules = [];
+        let posForPersist = "auto";
+        if (layoutMode === "mirror" && primary !== "" && primary !== output) {
+            rules = [output + "," + modeStr + ",auto,1,mirror," + primary];
+        } else if (layoutMode === "extend-left") {
+            posForPersist = "auto-left";
+            rules = [output + "," + modeStr + ",auto-left,1"];
+        } else if (layoutMode === "ext-only" && !isVirtual && primary !== "" && primary !== output) {
+            posForPersist = "0x0";
+            rules = [primary + ",disable", output + "," + modeStr + ",0x0,1"];
+        } else {
+            posForPersist = "auto-right";
+            rules = [output + "," + modeStr + ",auto-right,1"];
+        }
+        Quickshell.execDetached(["hyprctl", "--batch", rules.map(r => "keyword monitor " + r).join(" ; ")]);
+        if (persist && !isVirtual && layoutMode !== "mirror") {
+            Quickshell.execDetached(["python3", _hyprCfgScript, "apply-display", output, modeStr, posForPersist, "1", "0"]);
         }
         refreshDelayTimer.restart();
     }

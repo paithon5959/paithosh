@@ -66,6 +66,8 @@ Singleton {
     signal windowEvent(string kind)
     signal superHeldChanged(bool held)
     signal globalShortcutTriggered(string name)
+    signal displayConnected(var displayInfo)
+    signal displayDisconnected(string outputName)
 
     readonly property string sessionConfigPath: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.config")) + "/paithosh/session.json"
     property string configuredCompositor: isHyprland ? "hyprland" : (isLabwc ? "labwc" : (isMango ? "mangowm" : "hyprland"))
@@ -96,6 +98,120 @@ Singleton {
     property bool reduceMotionActive: false
 
     property var _backend: null
+    property var _knownScreenNames: ({})
+    property bool _screenWatchReady: false
+    property var _pendingAddedScreens: []
+
+    Timer {
+        id: screenWatchBootTimer
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            const screens = Quickshell.screens || [];
+            const map = {};
+            for (let i = 0; i < screens.length; ++i) {
+                if (screens[i] && screens[i].name) map[screens[i].name] = true;
+            }
+            root._knownScreenNames = map;
+            root._screenWatchReady = true;
+        }
+    }
+
+    Timer {
+        id: newDisplayEmitTimer
+        interval: 320
+        repeat: false
+        onTriggered: {
+            const pending = root._pendingAddedScreens || [];
+            root._pendingAddedScreens = [];
+            if (pending.length === 0) return;
+            const outName = pending[pending.length - 1];
+            const info = root._buildDisplayInfo(outName);
+            if (info) root.displayConnected(info);
+        }
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            root._syncKnownScreens();
+        }
+    }
+
+    function _syncKnownScreens() {
+        const screens = Quickshell.screens || [];
+        const current = {};
+        const added = [];
+        for (let i = 0; i < screens.length; ++i) {
+            const s = screens[i];
+            if (!s || !s.name) continue;
+            current[s.name] = true;
+            if (_screenWatchReady && !_knownScreenNames[s.name]) {
+                added.push(s.name);
+            }
+        }
+        if (_screenWatchReady) {
+            for (const oldName in _knownScreenNames) {
+                if (!current[oldName]) displayDisconnected(oldName);
+            }
+        }
+        _knownScreenNames = current;
+        if (added.length > 0) {
+            _pendingAddedScreens = added;
+            refreshMonitorDetails();
+            newDisplayEmitTimer.restart();
+        }
+    }
+
+    function _isVirtualOutput(name) {
+        const n = String(name || "").toUpperCase();
+        return n === "PAITHOSH-VIRTUAL" || n.indexOf("HEADLESS") === 0 || n.indexOf("VIRTUAL") !== -1;
+    }
+
+    function _buildDisplayInfo(outputName) {
+        const name = String(outputName || "").trim();
+        if (name === "") return null;
+        let detail = null;
+        const details = monitorDetails || [];
+        for (let i = 0; i < details.length; ++i) {
+            if (details[i] && details[i].name === name) {
+                detail = details[i];
+                break;
+            }
+        }
+        let scr = null;
+        const screens = Quickshell.screens || [];
+        for (let i = 0; i < screens.length; ++i) {
+            if (screens[i] && screens[i].name === name) {
+                scr = screens[i];
+                break;
+            }
+        }
+        const width = (detail && detail.width) || (scr && scr.width) || 1920;
+        const height = (detail && detail.height) || (scr && scr.height) || 1080;
+        const refreshRate = Math.round((detail && detail.refreshRate) || 60);
+        const make = (detail && detail.make) ? String(detail.make).trim() : "";
+        const model = (detail && detail.model) ? String(detail.model).trim() : "";
+        const serial = (detail && detail.serial) ? String(detail.serial).trim() : "";
+        const description = (detail && detail.description) ? String(detail.description).trim() : "";
+        const isVirtual = _isVirtualOutput(name);
+        const idParts = [make, model, serial].filter(function(p) { return p !== ""; });
+        const profileKey = isVirtual ? name : (idParts.length > 0 ? idParts.join(":") : name);
+        const modes = (detail && Array.isArray(detail.availableModes)) ? detail.availableModes : [];
+        return {
+            name: name,
+            description: description,
+            make: make,
+            model: model,
+            serial: serial,
+            profileKey: profileKey,
+            isVirtual: isVirtual,
+            width: width,
+            height: height,
+            refreshRate: refreshRate,
+            availableModes: modes
+        };
+    }
 
     FileView {
         id: sessionFile
@@ -160,6 +276,7 @@ Singleton {
 
     Component.onCompleted: {
         refreshInstalledCompositors();
+        screenWatchBootTimer.restart();
         if (compositorId === "unknown") return;
         const backendFile = isHyprland ? "wm/HyprlandBackend.qml" : "wm/WlrootsBackend.qml";
         const comp = Qt.createComponent(backendFile);
@@ -449,6 +566,23 @@ Singleton {
 
     function applyDisplaySettings(output, mode, scale, transform, posOverride, persist) {
         if (_backend && _backend.applyDisplaySettings) _backend.applyDisplaySettings(output, mode, scale, transform, posOverride, persist);
+    }
+
+    function applyNewDisplayConfig(output, layoutMode, width, height, refreshRate, persist) {
+        const out = String(output || "").trim();
+        if (out === "") return;
+        const layout = String(layoutMode || "extend-right");
+        previewMonitorMode = layout;
+        const w = Math.max(640, Math.round(Number(width) || 1920));
+        const h = Math.max(480, Math.round(Number(height) || 1080));
+        const hz = Math.max(24, Math.round(Number(refreshRate) || 60));
+        const modeStr = w + "x" + h + "@" + hz;
+        if (_backend && _backend.applyNewDisplayConfig) {
+            _backend.applyNewDisplayConfig(out, layout, modeStr, Boolean(persist));
+        } else {
+            applyDisplaySettings(out, modeStr, 1.0, 0, "", Boolean(persist));
+            applyMonitorLayout(layout, "", out);
+        }
     }
 
     function _stripHex(hex) {

@@ -560,6 +560,32 @@ Scope {
             });
         }
 
+        function openNewDisplayModal(outputName: string, isVirtual: bool): void {
+            Qt.callLater(function() {
+                const name = (outputName && outputName !== "") ? outputName : (isVirtual ? "PAITHOSH-VIRTUAL" : "HDMI-A-1");
+                bridge.shellState.openNewDisplayModal({
+                    name: name,
+                    description: isVirtual ? "Remote Desktop Virtual Output" : "Dell U2723QE",
+                    make: isVirtual ? "" : "Dell",
+                    model: isVirtual ? "" : "U2723QE",
+                    serial: isVirtual ? "" : "VT-001",
+                    profileKey: isVirtual ? name : "Dell:U2723QE:VT-001",
+                    isVirtual: Boolean(isVirtual),
+                    width: isVirtual ? 1920 : 2560,
+                    height: isVirtual ? 1080 : 1440,
+                    refreshRate: isVirtual ? 60 : 144,
+                    availableModes: isVirtual ? [] : [
+                        "3840x2160@60.00Hz",
+                        "2560x1440@144.00Hz",
+                        "2560x1440@120.00Hz",
+                        "2560x1440@60.00Hz",
+                        "1920x1080@144.00Hz",
+                        "1920x1080@60.00Hz"
+                    ]
+                });
+            });
+        }
+
         // --- LockScreen, SessionTransition, Cursor & Modules ---
         function lockPreview(preset: string, intensity: int, dim: int): void {
             LockService.silentMode = true;

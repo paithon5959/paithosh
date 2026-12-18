@@ -191,6 +191,9 @@ ShellRoot {
                     if (typeof obj.primaryScreen === "string") {
                         CompositorService.primaryScreenName = obj.primaryScreen;
                     }
+                    if (obj.savedDisplayProfiles && typeof obj.savedDisplayProfiles === "object") {
+                        stateObj.savedDisplayProfiles = obj.savedDisplayProfiles;
+                    }
                     if (typeof obj.recordSaveDir === "string") {
                         stateObj.recordSaveDir = obj.recordSaveDir;
                         ScreenRecordService.saveDir = obj.recordSaveDir;
@@ -1583,6 +1586,7 @@ ShellRoot {
                 dragWindow: DragWindowService.exportConfig(),
                 remoteDesktop: RemoteDesktopService.exportConfig(),
                 primaryScreen: CompositorService.primaryScreenName,
+                savedDisplayProfiles: savedDisplayProfiles,
                 islandCornerRadius: islandCornerRadius,
                 barPosition: barPosition,
                 topEdgeOffset: topEdgeOffset,
@@ -1736,7 +1740,10 @@ ShellRoot {
         onSearchQueryChanged: searchSel = 0
         property int previewAlertMode: 0 // 0=auto/off, 1=overheat, 2=low-battery
 
-        property string modalKind: "" // "" | "confirm" | "multi" | "monitor" | "progress"
+        property string modalKind: "" // "" | "confirm" | "multi" | "monitor" | "new-display" | "progress"
+        property var pendingNewDisplay: null
+        property var savedDisplayProfiles: ({})
+        readonly property string wallpaperPreviewUrl: bgLayer.currentWallpaperPreviewUrl || bgLayer.currentWallpaperPath
 
         function ensureScreen(scr) {
             if (scr) {
@@ -2127,6 +2134,39 @@ ShellRoot {
             modalKind = kind;
         }
 
+        function openNewDisplayModal(displayInfo) {
+            if (!displayInfo || LockService.locked) return;
+            const key = String(displayInfo.profileKey || displayInfo.name || "");
+            const saved = (key !== "" && savedDisplayProfiles && savedDisplayProfiles[key])
+                ? savedDisplayProfiles[key]
+                : null;
+            pendingNewDisplay = Object.assign({}, displayInfo, { savedProfile: saved });
+            openModal("new-display");
+        }
+
+        function saveDisplayProfile(profileKey, cfg) {
+            const key = String(profileKey || "").trim();
+            if (key === "" || !cfg) return;
+            const next = Object.assign({}, savedDisplayProfiles || {});
+            next[key] = {
+                layout: String(cfg.layout || "extend-right"),
+                width: Math.max(640, Math.round(Number(cfg.width) || 1920)),
+                height: Math.max(480, Math.round(Number(cfg.height) || 1080)),
+                refreshRate: Math.max(24, Math.round(Number(cfg.refreshRate) || 60))
+            };
+            savedDisplayProfiles = next;
+            saveSettings();
+        }
+
+        function removeDisplayProfile(profileKey) {
+            const key = String(profileKey || "").trim();
+            if (key === "" || !savedDisplayProfiles || !savedDisplayProfiles[key]) return;
+            const next = Object.assign({}, savedDisplayProfiles);
+            delete next[key];
+            savedDisplayProfiles = next;
+            saveSettings();
+        }
+
         function openPortalPicker(resultPath, windowsPath) {
             portalResultPath = resultPath || "";
             portalWindowsPath = windowsPath || "";
@@ -2290,6 +2330,13 @@ ShellRoot {
 
         function closeModal() {
             modalKind = "";
+        }
+    }
+
+    Connections {
+        target: CompositorService
+        function onDisplayConnected(info) {
+            stateObj.openNewDisplayModal(info);
         }
     }
 

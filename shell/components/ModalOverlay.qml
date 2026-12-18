@@ -27,6 +27,134 @@ PanelWindow {
     property string monitorMode: CompositorService.previewMonitorMode
     property int progressVal: 0
 
+    // New-display plug-in modal state
+    property string ndLayout: "extend-right"
+    property string ndResolution: "1920x1080"
+    property int ndRefreshRate: 60
+    property bool ndKeepSettings: false
+    property var ndResOptions: []
+    property var ndHzByRes: ({})
+    property var ndHzOptions: []
+
+    function _updateNdHzOptions(resKey, preferredHz) {
+        const list = (ndHzByRes && ndHzByRes[resKey]) ? ndHzByRes[resKey] : [60];
+        const opts = [];
+        for (let i = 0; i < list.length; ++i) {
+            opts.push({ value: list[i], label: list[i] + " Hz" });
+        }
+        ndHzOptions = opts;
+        if (list.indexOf(preferredHz) !== -1) {
+            ndRefreshRate = preferredHz;
+        } else if (list.length > 0) {
+            ndRefreshRate = list[0];
+        } else {
+            ndRefreshRate = 60;
+        }
+    }
+
+    function _syncNewDisplayState() {
+        const info = root.shellState ? root.shellState.pendingNewDisplay : null;
+        if (!info) return;
+        const isVirt = Boolean(info.isVirtual);
+        const hzMap = {};
+        const addMode = function(w, h, hz) {
+            const wi = Math.round(Number(w) || 0);
+            const hi = Math.round(Number(h) || 0);
+            const hzi = Math.round(Number(hz) || 60);
+            if (wi < 640 || hi < 480 || hzi < 24) return;
+            const key = wi + "x" + hi;
+            if (!hzMap[key]) hzMap[key] = [];
+            if (hzMap[key].indexOf(hzi) === -1) hzMap[key].push(hzi);
+        };
+
+        const rawModes = Array.isArray(info.availableModes) ? info.availableModes : [];
+        for (let i = 0; i < rawModes.length; ++i) {
+            const m = String(rawModes[i] || "").match(/^(\d+)x(\d+)@([\d.]+)/);
+            if (m) addMode(m[1], m[2], parseFloat(m[3]));
+        }
+
+        if (isVirt || Object.keys(hzMap).length === 0) {
+            const presets = [
+                [3840, 2160], [2560, 1600], [2560, 1440],
+                [1920, 1200], [1920, 1080], [1600, 900], [1280, 720]
+            ];
+            const rates = [60, 90, 120, 144, 165];
+            for (let i = 0; i < presets.length; ++i) {
+                for (let j = 0; j < rates.length; ++j) {
+                    addMode(presets[i][0], presets[i][1], rates[j]);
+                }
+            }
+        }
+
+        const curW = Math.round(Number(info.width) || 1920);
+        const curH = Math.round(Number(info.height) || 1080);
+        const curHz = Math.round(Number(info.refreshRate) || 60);
+        addMode(curW, curH, curHz);
+
+        const saved = info.savedProfile || null;
+        if (saved && saved.width && saved.height) {
+            addMode(saved.width, saved.height, saved.refreshRate || 60);
+        }
+
+        const resKeys = Object.keys(hzMap);
+        resKeys.sort(function(a, b) {
+            const pa = a.split("x"), pb = b.split("x");
+            const areaDiff = (Number(pb[0]) * Number(pb[1])) - (Number(pa[0]) * Number(pa[1]));
+            return areaDiff !== 0 ? areaDiff : (Number(pb[0]) - Number(pa[0]));
+        });
+        for (let i = 0; i < resKeys.length; ++i) {
+            hzMap[resKeys[i]].sort(function(a, b) { return b - a; });
+        }
+
+        const resOpts = [];
+        for (let i = 0; i < resKeys.length; ++i) {
+            resOpts.push({ value: resKeys[i], label: resKeys[i].replace("x", " × ") });
+        }
+        ndHzByRes = hzMap;
+        ndResOptions = resOpts;
+
+        let targetLayout = saved && saved.layout ? String(saved.layout) : "extend-right";
+        if (isVirt && targetLayout === "ext-only") targetLayout = "extend-right";
+        ndLayout = targetLayout;
+
+        const targetRes = (saved && saved.width && saved.height)
+            ? (Math.round(saved.width) + "x" + Math.round(saved.height))
+            : (curW + "x" + curH);
+        ndResolution = targetRes;
+        _updateNdHzOptions(targetRes, (saved && saved.refreshRate) ? Math.round(saved.refreshRate) : curHz);
+        ndKeepSettings = Boolean(saved);
+    }
+
+    function _applyNewDisplay() {
+        const info = root.shellState ? root.shellState.pendingNewDisplay : null;
+        if (!info) return;
+        const parts = String(ndResolution || "1920x1080").split("x");
+        const w = Math.max(640, parseInt(parts[0], 10) || 1920);
+        const h = Math.max(480, parseInt(parts[1], 10) || 1080);
+        const hz = Math.max(24, Math.round(ndRefreshRate || 60));
+
+        CompositorService.applyNewDisplayConfig(info.name, ndLayout, w, h, hz, ndKeepSettings);
+
+        const profileKey = String(info.profileKey || info.name || "");
+        if (ndKeepSettings) {
+            root.shellState.saveDisplayProfile(profileKey, {
+                layout: ndLayout,
+                width: w,
+                height: h,
+                refreshRate: hz
+            });
+            if (info.isVirtual && info.name === RemoteDesktopService.virtualOutput) {
+                RemoteDesktopService.vdLayoutMode = ndLayout;
+                RemoteDesktopService.vdResolutionMode = "fixed";
+                RemoteDesktopService.vdResolution = w + "x" + h;
+                RemoteDesktopService.vdRefreshRate = hz;
+                RemoteDesktopService.applyConfig(false);
+            }
+        } else if (info.savedProfile) {
+            root.shellState.removeDisplayProfile(profileKey);
+        }
+    }
+
     screen: shellState.activeScreen || shellState.primaryScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
     anchors {
         top: true
@@ -67,8 +195,18 @@ PanelWindow {
         if (kind === "monitor") {
             monitorMode = CompositorService.previewMonitorMode;
         }
+        if (kind === "new-display") {
+            _syncNewDisplayState();
+        }
         if (kind !== "" || ModuleApi.confirmOpen) {
             modalFocus.forceActiveFocus();
+        }
+    }
+
+    Connections {
+        target: root.shellState
+        function onPendingNewDisplayChanged() {
+            if (root.kind === "new-display") root._syncNewDisplayState();
         }
     }
 
@@ -162,7 +300,7 @@ PanelWindow {
                     : (root.isOpen ? 0 : -12))
                 : (parent.height - height) / 2
             transformOrigin: root.kind === "monitor" ? (backdrop.isBottom ? Item.Bottom : Item.Top) : Item.Center
-            width: Math.min(parent.width - 32, root.kind === "monitor" ? 640 : 380)
+            width: Math.min(parent.width - 32, root.kind === "monitor" ? 640 : (root.kind === "new-display" ? 480 : 380))
             height: cardCol.implicitHeight + 40
             radius: root.isApiConfirm ? Theme.radiusModal : 20
             color: root.isApiConfirm ? Theme.surfaceRaised : Theme.surfaceBg
@@ -202,6 +340,7 @@ PanelWindow {
 
                 Text {
                     Layout.fillWidth: true
+                    visible: root.kind !== "new-display"
                     text: {
                         if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptTitle || "Administrator Authentication";
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.title;
@@ -221,7 +360,7 @@ PanelWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: text !== ""
+                    visible: root.kind !== "new-display" && text !== ""
                     text: {
                         if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptDesc || "Enter your sudo password to continue.";
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.body;
@@ -436,6 +575,527 @@ PanelWindow {
                     }
                 }
 
+                // New Display Plug-in Body
+                ColumnLayout {
+                    id: newDisplayBody
+                    visible: root.kind === "new-display"
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    readonly property var info: root.shellState ? root.shellState.pendingNewDisplay : null
+                    readonly property bool isVirt: Boolean(info && info.isVirtual)
+
+                    // Header with icon well + output metadata
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Rectangle {
+                            width: 36
+                            height: 36
+                            radius: 10
+                            color: Theme.surfaceRaised
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: "monitor"
+                                iconSize: 18
+                                color: Theme.text
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: newDisplayBody.isVirt ? "Virtual Display Connected" : "New Display Detected"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: {
+                                    const d = newDisplayBody.info;
+                                    if (!d) return "";
+                                    const sub = d.isVirtual
+                                        ? "Remote Desktop"
+                                        : ([d.make, d.model].filter(function(x) { return x && x !== ""; }).join(" ") || d.description || "External Display");
+                                    return d.name + " • " + sub;
+                                }
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    // Live Display Arrangement Preview (with current wallpaper)
+                    Rectangle {
+                        id: ndPreviewStage
+                        Layout.fillWidth: true
+                        height: 132
+                        radius: 14
+                        color: Theme.pillBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+                        clip: true
+
+                        readonly property string wpUrl: {
+                            const raw = (root.shellState && root.shellState.wallpaperPreviewUrl) ? String(root.shellState.wallpaperPreviewUrl) : "";
+                            if (raw === "") return "";
+                            if (raw.indexOf("file://") === 0 || raw.indexOf("qrc:") === 0) return raw;
+                            return "file://" + raw;
+                        }
+                        readonly property var priInfo: {
+                            const mons = CompositorService.monitorsList();
+                            const priName = CompositorService.resolvedPrimaryName();
+                            for (let i = 0; i < mons.length; ++i) {
+                                if (mons[i].name === priName) return mons[i];
+                            }
+                            return mons.length > 0 ? mons[0] : { name: "eDP-1", width: 1920, height: 1080, refreshRate: 60 };
+                        }
+                        readonly property string priName: priInfo ? priInfo.name : "eDP-1"
+                        readonly property string priMeta: priInfo ? (priInfo.width + "×" + priInfo.height) : "1920×1080"
+                        readonly property string extName: newDisplayBody.info ? newDisplayBody.info.name : "HDMI-A-1"
+                        readonly property string extMeta: root.ndResolution.replace("x", "×") + " • " + root.ndRefreshRate + "Hz"
+                        readonly property real stageMidX: width / 2
+
+                        // Subtle ambient wallpaper wash behind monitor silhouettes
+                        AdaptiveClipRect {
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            radius: 13
+                            color: "transparent"
+                            visible: ndPreviewStage.wpUrl !== ""
+                            Image {
+                                anchors.fill: parent
+                                source: ndPreviewStage.wpUrl
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                opacity: 0.14
+                            }
+                        }
+
+                        // Primary Monitor Preview
+                        Rectangle {
+                            id: ndPriBox
+                            width: 126
+                            height: 76
+                            radius: 9
+                            color: Theme.surfaceRaised
+                            border.width: 1.5
+                            border.color: root.ndLayout === "ext-only" ? Theme.borderSubtle : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.36)
+                            clip: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: {
+                                const mid = ndPreviewStage.stageMidX;
+                                if (root.ndLayout === "extend-left") return mid + 8;
+                                if (root.ndLayout === "mirror") return mid - width / 2 - 8;
+                                if (root.ndLayout === "ext-only") return mid - width - 16;
+                                return mid - width - 8;
+                            }
+                            scale: root.ndLayout === "mirror" ? 0.94 : (root.ndLayout === "ext-only" ? 0.84 : 1.0)
+                            opacity: root.ndLayout === "mirror" ? 0.55 : (root.ndLayout === "ext-only" ? 0.22 : 1.0)
+
+                            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                            AdaptiveClipRect {
+                                anchors.fill: parent
+                                anchors.margins: 1.5
+                                radius: 7.5
+                                color: "transparent"
+                                Image {
+                                    anchors.fill: parent
+                                    source: ndPreviewStage.wpUrl
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    visible: ndPreviewStage.wpUrl !== ""
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: Qt.rgba(0, 0, 0, ndPreviewStage.wpUrl !== "" ? 0.44 : 0.10)
+                                }
+                            }
+
+                            // Mini Dynamic Island indicator
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.topMargin: 5
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 26
+                                height: 4
+                                radius: 2
+                                color: Theme.pillBg
+                                border.width: 0.5
+                                border.color: Theme.borderSubtle
+                            }
+
+                            Column {
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: 3
+                                width: parent.width - 12
+                                spacing: 2
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: ndPreviewStage.priName
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: ndPreviewStage.priMeta
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+
+                        // Newly Connected Display Preview
+                        Rectangle {
+                            id: ndExtBox
+                            width: 136
+                            height: 82
+                            radius: 9
+                            color: Theme.surfaceRaised
+                            border.width: 1.5
+                            border.color: Theme.accent
+                            clip: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: {
+                                const mid = ndPreviewStage.stageMidX;
+                                if (root.ndLayout === "extend-left") return mid - width - 8;
+                                if (root.ndLayout === "mirror") return mid - width / 2 + 8;
+                                if (root.ndLayout === "ext-only") return mid - width / 2;
+                                return mid + 8;
+                            }
+                            scale: root.ndLayout === "ext-only" ? 1.06 : 1.0
+
+                            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                            AdaptiveClipRect {
+                                anchors.fill: parent
+                                anchors.margins: 1.5
+                                radius: 7.5
+                                color: "transparent"
+                                Image {
+                                    anchors.fill: parent
+                                    source: ndPreviewStage.wpUrl
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    visible: ndPreviewStage.wpUrl !== ""
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: Qt.rgba(0, 0, 0, ndPreviewStage.wpUrl !== "" ? 0.38 : 0.08)
+                                }
+                            }
+
+                            // Mini Dynamic Island indicator
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.topMargin: 5
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 26
+                                height: 4
+                                radius: 2
+                                color: Theme.pillBg
+                                border.width: 0.5
+                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                            }
+
+                            Column {
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: 3
+                                width: parent.width - 12
+                                spacing: 2
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: ndPreviewStage.extName
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: ndPreviewStage.extMeta
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    // Layout Mode Cards
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        UI.SectionLabel {
+                            text: "Display Mode"
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 8
+                            rowSpacing: 8
+
+                            Repeater {
+                                model: {
+                                    const base = [
+                                        { key: "extend-right", label: "Extend Right", sub: "Primary → New" },
+                                        { key: "extend-left", label: "Extend Left", sub: "New → Primary" },
+                                        { key: "mirror", label: "Mirror", sub: "Duplicate" }
+                                    ];
+                                    if (!newDisplayBody.isVirt) {
+                                        base.push({ key: "ext-only", label: "External Only", sub: "New Only" });
+                                    }
+                                    return base;
+                                }
+                                delegate: Rectangle {
+                                    id: modeCard
+                                    required property var modelData
+                                    readonly property bool selected: root.ndLayout === modelData.key
+                                    readonly property bool hovered: modeMouse.containsMouse
+
+                                    Layout.fillWidth: true
+                                    height: 54
+                                    radius: 12
+                                    clip: true
+                                    color: selected
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, hovered ? 0.20 : 0.14)
+                                        : (hovered ? Theme.cardHover : Theme.cardBg)
+                                    border.width: selected ? 1.5 : 1
+                                    border.color: selected
+                                        ? Theme.accent
+                                        : (hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle)
+                                    scale: modeMouse.pressed ? 0.96 : 1.0
+
+                                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 10
+
+                                        // Mini geometric layout schematic
+                                        Rectangle {
+                                            width: 38
+                                            height: 28
+                                            radius: 7
+                                            color: modeCard.selected
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                                : Theme.surfaceRaised
+                                            border.width: 1
+                                            border.color: modeCard.selected
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                                                : Theme.borderSubtle
+
+                                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                            // Primary screen glyph
+                                            Rectangle {
+                                                width: 12
+                                                height: 10
+                                                radius: 2
+                                                visible: modeCard.modelData.key !== "ext-only"
+                                                color: "transparent"
+                                                border.width: 1.2
+                                                border.color: modeCard.selected ? Theme.textSub : Theme.textMuted
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: modeCard.modelData.key === "extend-left" ? 20 : (modeCard.modelData.key === "mirror" ? 10 : 5)
+                                                opacity: modeCard.modelData.key === "mirror" ? 0.6 : 1.0
+                                            }
+
+                                            // New display glyph
+                                            Rectangle {
+                                                width: 13
+                                                height: 11
+                                                radius: 2
+                                                color: modeCard.selected
+                                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                                                    : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                                                border.width: 1.4
+                                                border.color: modeCard.selected ? Theme.accent : Theme.text
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: modeCard.modelData.key === "extend-left"
+                                                    ? 5
+                                                    : (modeCard.modelData.key === "mirror"
+                                                        ? 15
+                                                        : (modeCard.modelData.key === "ext-only" ? 12.5 : 20))
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 1
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: modeCard.modelData.label
+                                                color: Theme.text
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: modeCard.modelData.sub
+                                                color: modeCard.selected ? Theme.textSub : Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: modeMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.ndLayout = modeCard.modelData.key
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Resolution & Refresh Rate
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 6
+
+                            UI.SectionLabel {
+                                text: "Resolution"
+                            }
+
+                            UI.Dropdown {
+                                Layout.fillWidth: true
+                                menuHost: backdrop
+                                options: root.ndResOptions
+                                currentValue: root.ndResolution
+                                minMenuWidth: 180
+                                onSelected: (val) => {
+                                    root.ndResolution = String(val);
+                                    root._updateNdHzOptions(root.ndResolution, root.ndRefreshRate);
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.preferredWidth: 140
+                            spacing: 6
+
+                            UI.SectionLabel {
+                                text: "Refresh Rate"
+                            }
+
+                            UI.Dropdown {
+                                Layout.fillWidth: true
+                                menuHost: backdrop
+                                options: root.ndHzOptions
+                                currentValue: root.ndRefreshRate
+                                minMenuWidth: 130
+                                onSelected: (val) => {
+                                    root.ndRefreshRate = Math.round(Number(val) || 60);
+                                }
+                            }
+                        }
+                    }
+
+                    // Keep settings checkbox
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 40
+                        radius: Theme.radiusControl
+                        color: keepRowMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                        border.width: 1
+                        border.color: root.ndKeepSettings
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                            : (keepRowMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle)
+                        clip: true
+                        scale: keepRowMouse.pressed ? 0.985 : 1.0
+
+                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 10
+
+                            UI.Checkbox {
+                                checked: root.ndKeepSettings
+                                onToggled: (nextVal) => { root.ndKeepSettings = nextVal; }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: "Keep settings when plugging in this display"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            id: keepRowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.ndKeepSettings = !root.ndKeepSettings
+                        }
+                    }
+                }
+
                 // Progress Body
                 ColumnLayout {
                     visible: root.kind === "progress"
@@ -503,12 +1163,12 @@ PanelWindow {
                     }
 
                     UI.Button {
-                        visible: root.isSudoAuth || root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || (root.kind === "progress" && root.progressVal >= 100)
+                        visible: root.isSudoAuth || root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || root.kind === "new-display" || (root.kind === "progress" && root.progressVal >= 100)
                         text: {
                             if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptActionLabel || "Authorize";
                             if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.confirmText;
                             if (root.kind === "relogin") return "Log Out Now";
-                            if (root.kind === "monitor") return "Apply";
+                            if (root.kind === "monitor" || root.kind === "new-display") return "Apply";
                             if (root.kind === "progress") return "Done";
                             return "Confirm";
                         }
@@ -534,6 +1194,8 @@ PanelWindow {
                                 CompositorService.reloadCompositor();
                             } else if (root.kind === "monitor") {
                                 CompositorService.applyMonitorLayout(root.monitorMode);
+                            } else if (root.kind === "new-display") {
+                                root._applyNewDisplay();
                             }
                             root.shellState.closeModal();
                         }
