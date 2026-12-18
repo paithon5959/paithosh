@@ -25,6 +25,7 @@ Singleton {
         { name: "dnd",    alias: "d",   argHint: "",         desc: "Toggle Do Not Disturb",              icon: "bell-off",   category: "System"  },
         { name: "lock",   alias: "l",   argHint: "",         desc: "Lock screen now",                    icon: "lock",       category: "System"  },
         { name: "rec",    alias: "rec", argHint: "",         desc: "Toggle screen recording",            icon: "video",      category: "System"  },
+        { name: "remote", alias: "rem", argHint: "",         desc: "Toggle Remote Desktop",              icon: "monitor",    category: "System"  },
         { name: "mute",   alias: "m",   argHint: "",         desc: "Toggle audio mute",                  icon: "volume-x",   category: "Audio"   },
         { name: "vol",    alias: "vol", argHint: "<0-100>",  desc: "Set output volume percentage",       icon: "volume",     category: "Audio"   },
         { name: "bri",    alias: "b",   argHint: "<0-100>",  desc: "Set screen brightness percentage",   icon: "sun",        category: "Display" },
@@ -74,6 +75,7 @@ Singleton {
         if (cmdName === "dnd") return NotificationService.dnd ? "ON" : "OFF";
         if (cmdName === "vpn") return VpnProxyService.vpnActive ? "ON" : "OFF";
         if (cmdName === "rec") return ScreenRecordService.recording ? "REC" : "OFF";
+        if (cmdName === "remote") return RemoteDesktopService.running ? "ON" : "OFF";
         if (cmdName === "mute") return AudioService.muted ? "MUTED" : String(Math.round(AudioService.volume)) + "%";
         if (cmdName === "night") return root._nightActive ? "ON" : "OFF";
         if (cmdName === "theme") return Theme.activePreset;
@@ -204,6 +206,8 @@ Singleton {
             }
         } else if (name === "rec") {
             ScreenRecordService.toggle();
+        } else if (name === "remote") {
+            RemoteDesktopService.setRunning(!RemoteDesktopService.running);
         } else if (name === "lock") {
             LockService.lock("");
         } else if (name === "reload") {
