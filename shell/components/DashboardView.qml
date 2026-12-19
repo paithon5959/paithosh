@@ -17,22 +17,19 @@ Item {
 
     readonly property real activeContentHeight: {
         if (activeTab === "tasks") return tasksTab.item ? tasksTab.item.implicitHeight : 360;
-        if (activeTab === "kde") return kdeTab.item ? kdeTab.item.implicitHeight : 300;
         if (activeTab === "power") return powerTab.item ? powerTab.item.implicitHeight : 280;
         return missionTab.item ? missionTab.item.implicitHeight : 360;
     }
 
     onVisibleChanged: {
         TelemetryService.setMonitorActive(visible && activeTab === "tasks");
-        if (visible && activeTab === "kde") KdeConnectService.refresh(false);
     }
     onActiveTabChanged: {
         TelemetryService.setMonitorActive(visible && activeTab === "tasks");
         if (activeTab === "tasks" && tasksTab.item) tasksTab.item.animateSparklines();
-        if (visible && activeTab === "kde") KdeConnectService.refresh(false);
     }
 
-    // 4-Column Equal Tab Bar
+    // 3-Column Equal Tab Bar
     Rectangle {
         id: tabBar
         anchors.top: parent.top
@@ -48,14 +45,13 @@ Item {
         GridLayout {
             anchors.fill: parent
             anchors.margins: 4
-            columns: 4
+            columns: 3
             columnSpacing: 4
 
             Repeater {
                 model: [
                     { key: "mission", label: "Mission Control" },
                     { key: "tasks", label: "Task Manager" },
-                    { key: "kde", label: "KDE Connect" },
                     { key: "power", label: "Power Station" }
                 ]
                 delegate: Rectangle {
@@ -136,7 +132,6 @@ Item {
             id: tasksTab; tabKey: "tasks"; qmlSource: "tabs/TaskManagerTab.qml"
             onLoaded: if (root.activeTab === "tasks" && item) item.animateSparklines()
         }
-        DashTabSlot { id: kdeTab; tabKey: "kde"; qmlSource: "tabs/KdeConnectTab.qml"; passShellState: true }
         DashTabSlot { id: powerTab; tabKey: "power"; qmlSource: "tabs/PowerStationTab.qml" }
     }
 }

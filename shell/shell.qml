@@ -1096,7 +1096,7 @@ ShellRoot {
         onDetachedAppChanged: ModuleService.setOpenApps(islandApp, detachedApp)
         property bool detachedDragNearIsland: false
         property bool detachedWindowDragging: false
-        property string dashboardTab: "mission" // "mission" | "tasks" | "kde" | "power"
+        property string dashboardTab: "mission" // "mission" | "tasks" | "power"
         property string settingsPage: "home"
         property string settingsSpotlight: ""
         property string softwareFocusModule: ""
@@ -2696,15 +2696,6 @@ ShellRoot {
             stateObj.kdeText = message;
             if (active && tone === "ok" && KdeConnectService.dropSoundEnabled) {
                 SoundService.playTransferDone();
-            }
-        }
-        function onOpenKdeTabRequested() {
-            if (LockService.locked) return;
-            stateObj.dashboardTab = "kde";
-            if (stateObj.openPopover !== "dashboard") {
-                stateObj.togglePopover("dashboard", CompositorService.focusedScreen());
-            } else {
-                stateObj.ensureScreen(CompositorService.focusedScreen());
             }
         }
         function onMountPathReady(mountPath, _deviceId) {
