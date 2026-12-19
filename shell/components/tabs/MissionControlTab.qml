@@ -14,173 +14,131 @@ Item {
     implicitWidth: 408
     implicitHeight: col.implicitHeight
 
+    readonly property int _pressMs: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
+
+    component QuickTile: Rectangle {
+        id: tile
+        required property string iconName
+        required property string title
+        required property string subtitle
+        required property bool active
+        property int iconSize: 15
+        signal clicked()
+        signal rightClicked()
+
+        Layout.fillWidth: true
+        height: 54
+        radius: 14
+        clip: true
+        color: {
+            if (tileMouse.containsMouse) return tile.active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : Theme.cardHover;
+            return tile.active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12) : Theme.cardBg;
+        }
+        border.width: 1
+        border.color: {
+            if (tile.active) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, tileMouse.containsMouse ? 0.60 : 0.45);
+            if (tileMouse.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42);
+            return Theme.borderSubtle;
+        }
+        scale: tileMouse.pressed ? Theme.pressScaleBtn : 1.0
+
+        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 11
+            anchors.rightMargin: 11
+            spacing: 10
+
+            Rectangle {
+                width: 32
+                height: 32
+                radius: 10
+                color: tile.active ? Theme.accent : Theme.surfaceRaised
+                border.width: tile.active ? 0 : 1
+                border.color: Theme.borderSubtle
+                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    sourceName: tile.iconName
+                    iconSize: tile.iconSize
+                    color: tile.active ? Theme.accentFg : Theme.text
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 1
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: tile.title
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: tile.subtitle
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        MouseArea {
+            id: tileMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+                if (mouse.button === Qt.RightButton) tile.rightClicked();
+                else tile.clicked();
+            }
+        }
+    }
+
     ColumnLayout {
         id: col
         width: parent.width
         spacing: 10
 
-        // 2-Column Compact Toggle Row (Wi-Fi & DND)
+        // 2-Column Quick Toggles (Wi-Fi & Do Not Disturb)
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            // Wi-Fi Card
-            Rectangle {
-                Layout.fillWidth: true
-                height: 50
-                radius: 14
-                clip: true
-                color: wifiMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                border.width: 1
-                border.color: wifiMouse.containsMouse
-                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
-                    : (NetworkService.wifiEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28) : Theme.borderSubtle)
-                scale: wifiMouse.pressed ? 0.96 : 1.0
-
-                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 10
-
-                    Rectangle {
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: NetworkService.wifiEnabled ? Theme.accent : Theme.surfaceRaised
-                        border.width: NetworkService.wifiEnabled ? 0 : 1
-                        border.color: Theme.borderSubtle
-                        Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: "wifi"
-                            iconSize: 14
-                            color: NetworkService.wifiEnabled ? Theme.accentFg : Theme.text
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 1
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Wi-Fi"
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: NetworkService.activeSsid
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: wifiMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.RightButton) {
-                            root.shellState.openSettingsPage("wifi");
-                        } else {
-                            NetworkService.toggleWifi();
-                        }
-                    }
-                }
+            QuickTile {
+                iconName: "wifi"
+                title: "Wi-Fi"
+                subtitle: NetworkService.activeSsid
+                active: NetworkService.wifiEnabled
+                onClicked: NetworkService.toggleWifi()
+                onRightClicked: root.shellState.openSettingsPage("wifi")
             }
 
-            // Do Not Disturb Card
-            Rectangle {
-                Layout.fillWidth: true
-                height: 50
-                radius: 14
-                clip: true
-                color: dndMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                border.width: 1
-                border.color: dndMouse.containsMouse
-                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
-                    : (NotificationService.dnd ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28) : Theme.borderSubtle)
-                scale: dndMouse.pressed ? 0.96 : 1.0
-
-                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 10
-
-                    Rectangle {
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: NotificationService.dnd ? Theme.accent : Theme.surfaceRaised
-                        border.width: NotificationService.dnd ? 0 : 1
-                        border.color: Theme.borderSubtle
-                        Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: "moon"
-                            iconSize: 13
-                            color: NotificationService.dnd ? Theme.accentFg : Theme.text
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 1
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Do Not Disturb"
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: NotificationService.dnd ? "On" : "Off"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: dndMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: NotificationService.dnd = !NotificationService.dnd
-                }
+            QuickTile {
+                iconName: "moon"
+                iconSize: 14
+                title: "Do Not Disturb"
+                subtitle: NotificationService.dnd ? "On" : "Off"
+                active: NotificationService.dnd
+                onClicked: NotificationService.dnd = !NotificationService.dnd
             }
         }
 
-        // Weather Location & Current Conditions Banner (click -> 7-day forecast in Dynamic Island)
+        // Weather Banner (click -> 7-day forecast in Dynamic Island)
         Rectangle {
             id: weatherCard
             Layout.fillWidth: true
@@ -192,11 +150,11 @@ Item {
             border.color: weatherMouse.containsMouse
                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
                 : Theme.borderSubtle
-            scale: weatherMouse.pressed ? 0.97 : 1.0
+            scale: weatherMouse.pressed ? Theme.pressScaleCard : 1.0
 
-            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
 
             RowLayout {
                 anchors.fill: parent
@@ -227,6 +185,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: WeatherService.locationName
                         color: Theme.text
                         font.family: Theme.fontSans
@@ -235,20 +194,14 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    RowLayout {
+                    Text {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: 6
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: WeatherService.conditionText + " • " + WeatherService.windKmh + " km/h"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
+                        text: WeatherService.conditionText + " • " + WeatherService.windKmh + " km/h"
+                        color: Theme.textSub
+                        font.family: Theme.fontSans
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
                     }
                 }
 
@@ -305,7 +258,7 @@ Item {
         // MPRIS Media Hero Card
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: MediaService.active ? 108 : 0
+            Layout.preferredHeight: MediaService.active ? 110 : 0
             radius: 14
             color: Theme.cardBg
             border.width: 1
@@ -318,17 +271,17 @@ Item {
                 NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
             }
             Behavior on opacity {
-                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
             }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 14
+                anchors.margins: 12
                 spacing: 10
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: 10
 
                     Rectangle {
                         width: 48
@@ -362,58 +315,55 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: MediaService.trackTitle
                             color: Theme.text
                             font.family: Theme.fontSans
-                            font.pixelSize: 15
+                            font.pixelSize: 14
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: MediaService.trackArtist + (MediaService.trackAlbum !== "" ? " • " + MediaService.trackAlbum : "")
                             color: Theme.textSub
                             font.family: Theme.fontSans
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             elide: Text.ElideRight
                         }
                     }
 
-                    Row {
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
                         spacing: 4
 
-                        Repeater {
-                            model: [
-                                { icon: "prev", act: function() { MediaService.previous(); } },
-                                { icon: MediaService.isPlaying ? "pause" : "play", act: function() { MediaService.togglePlay(); } },
-                                { icon: "next", act: function() { MediaService.next(); } }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: 28
-                                height: 28
-                                radius: 14
-                                color: mMouse.containsMouse ? Theme.cardHover : "transparent"
-                                scale: mMouse.pressed ? 0.92 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: modelData.icon
-                                    iconSize: 14
-                                    color: Theme.text
-                                }
-
-                                MouseArea {
-                                    id: mMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: modelData.act()
-                                }
-                            }
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "prev"
+                            iconSize: 13
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            radius: 9
+                            onClicked: MediaService.previous()
+                        }
+                        UI.Button {
+                            variant: MediaService.isPlaying ? "primary" : "secondary"
+                            iconName: MediaService.isPlaying ? "pause" : "play"
+                            iconSize: 14
+                            fixedWidth: 32
+                            fixedHeight: 32
+                            radius: 10
+                            onClicked: MediaService.togglePlay()
+                        }
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "next"
+                            iconSize: 13
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            radius: 9
+                            onClicked: MediaService.next()
                         }
                     }
                 }
@@ -422,21 +372,9 @@ Item {
                     Layout.fillWidth: true
                     spacing: 4
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 4
-                        radius: 2
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                        clip: true
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            radius: 2
-                            color: Theme.accent
-                            width: parent.width * MediaService.progress
-                        }
+                    UI.ProgressBar {
+                        value: MediaService.progress
+                        barHeight: 4
                     }
 
                     RowLayout {
@@ -462,7 +400,7 @@ Item {
         // Volume & Brightness Sliders
         Rectangle {
             Layout.fillWidth: true
-            height: 76
+            height: 82
             radius: 14
             color: Theme.cardBg
             border.width: 1
@@ -471,49 +409,62 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
+                anchors.leftMargin: 8
                 anchors.rightMargin: 14
                 anchors.topMargin: 10
                 anchors.bottomMargin: 10
-                spacing: 10
+                spacing: 8
 
-                Repeater {
-                    model: [
-                        { key: "volume", label: "Volume", minV: 0 },
-                        { key: "brightness", label: "Brightness", minV: 10 }
-                    ]
-                    delegate: RowLayout {
-                        required property var modelData
-                        readonly property int currentVal: modelData.key === "volume"
-                            ? AudioService.volumePct
-                            : BrightnessService.brightnessPct
+                // Volume Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    UI.Button {
+                        variant: "subtle"
+                        iconName: (AudioService.muted || AudioService.volumePct === 0) ? "volume-x" : "volume"
+                        iconSize: 15
+                        fixedWidth: 28
+                        fixedHeight: 28
+                        radius: 8
+                        onClicked: AudioService.toggleMute()
+                    }
+
+                    UI.Slider {
                         Layout.fillWidth: true
-                        spacing: 12
+                        fillSlider: true
+                        from: 0
+                        to: 100
+                        value: AudioService.volumePct
+                        unit: "%"
+                        onMoved: newVal => AudioService.setVolume(Math.round(newVal), false)
+                    }
+                }
 
-                        Text {
-                            width: 72
-                            Layout.preferredWidth: 72
-                            text: modelData.label
+                // Brightness Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Item {
+                        width: 28
+                        height: 28
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "sun"
+                            iconSize: 15
                             color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
                         }
+                    }
 
-                        UI.Slider {
-                            Layout.fillWidth: true
-                            fillSlider: true
-                            from: modelData.minV
-                            to: 100
-                            value: currentVal
-                            unit: "%"
-                            onMoved: (newVal) => {
-                                if (modelData.key === "volume") {
-                                    AudioService.setVolume(Math.round(newVal), false);
-                                } else {
-                                    BrightnessService.setBrightness(Math.round(newVal), false);
-                                }
-                            }
-                        }
+                    UI.Slider {
+                        Layout.fillWidth: true
+                        fillSlider: true
+                        from: 10
+                        to: 100
+                        value: BrightnessService.brightnessPct
+                        unit: "%"
+                        onMoved: newVal => BrightnessService.setBrightness(Math.round(newVal), false)
                     }
                 }
             }
@@ -526,7 +477,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: hasItems ? Math.min(220, notifHeader.implicitHeight + 32 + notifList.contentHeight) : 0
             radius: 14
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
+            color: Theme.cardBg
             border.width: 1
             border.color: Theme.borderSubtle
             clip: true
@@ -537,7 +488,7 @@ Item {
                 NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
             }
             Behavior on opacity {
-                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
             }
 
             ColumnLayout {
@@ -566,7 +517,9 @@ Item {
                             height: 16
                             width: Math.max(18, notifCountText.implicitWidth + 8)
                             radius: 5
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                            color: Theme.surfaceRaised
+                            border.width: 1
+                            border.color: Theme.borderSubtle
 
                             Text {
                                 id: notifCountText
@@ -583,10 +536,12 @@ Item {
                     }
 
                     UI.Button {
+                        variant: "subtle"
                         text: "Clear all"
                         fontSize: 11
                         horizontalPadding: 9
                         verticalPadding: 3
+                        fixedHeight: 24
                         radius: 8
                         onClicked: NotificationService.clearAll()
                     }
@@ -597,6 +552,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
+                    reuseItems: true
                     spacing: 6
                     boundsBehavior: Flickable.StopAtBounds
                     model: NotificationService.historyList
@@ -611,12 +567,12 @@ Item {
                         opacity: removing ? 0.0 : 1.0
                         clip: true
 
-                        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        Behavior on height { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
                         Timer {
                             id: removeDelay
-                            interval: 220
+                            interval: Theme.smoothMs
                             repeat: false
                             onTriggered: NotificationService.dismissById(rowWrap.modelData.id)
                         }
@@ -626,19 +582,17 @@ Item {
                             height: 54
                             x: rowWrap.removing ? 16 : 0
                             radius: 10
-                            color: rowMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                            color: rowHover.hovered ? Theme.cardHover : Theme.cardBg
                             border.width: 1
-                            border.color: rowMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle
+                            border.color: rowHover.hovered ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
                             clip: true
 
-                            Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
-                            MouseArea {
-                                id: rowMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
+                            HoverHandler {
+                                id: rowHover
                             }
 
                             RowLayout {
@@ -659,6 +613,7 @@ Item {
 
                                         Text {
                                             Layout.maximumWidth: 160
+                                            Layout.minimumWidth: 0
                                             text: rowWrap.modelData.appName
                                             color: Theme.textMuted
                                             font.family: Theme.fontSans
@@ -677,6 +632,7 @@ Item {
                                     }
                                     Text {
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         text: rowWrap.modelData.summary
                                         color: Theme.text
                                         font.family: Theme.fontSans
@@ -687,6 +643,7 @@ Item {
                                     Text {
                                         visible: text !== ""
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         text: rowWrap.modelData.body
                                         color: Theme.textSub
                                         font.family: Theme.fontSans
@@ -696,10 +653,11 @@ Item {
                                 }
 
                                 UI.Button {
+                                    variant: "subtle"
                                     iconName: "close"
                                     iconSize: 12
-                                    horizontalPadding: 6
-                                    verticalPadding: 4
+                                    fixedWidth: 26
+                                    fixedHeight: 26
                                     radius: 8
                                     onClicked: {
                                         if (!rowWrap.removing) {

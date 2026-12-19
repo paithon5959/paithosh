@@ -68,10 +68,10 @@ Item {
                     radius: 10
                     clip: true
                     color: isSelected ? Theme.accent : (tabMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
-                    scale: tabMouse.pressed ? 0.94 : 1.0
+                    scale: tabMouse.pressed ? Theme.pressScaleBtn : 1.0
 
-                    Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
 
                     Text {
                         anchors.fill: parent
@@ -86,7 +86,7 @@ Item {
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
 
-                        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {
@@ -127,8 +127,8 @@ Item {
             }
             Component.onCompleted: ensureSource()
             onActiveChanged: ensureSource()
-            Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 100 : 200; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+            Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
         }
 
         DashTabSlot { id: missionTab; tabKey: "mission"; qmlSource: "tabs/MissionControlTab.qml"; passShellState: true }
