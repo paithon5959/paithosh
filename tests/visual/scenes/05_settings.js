@@ -169,6 +169,21 @@ var SUITE = {
                 { type: "action", label: "Spotlight 'normalization'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", "normalization"] }], afterMs: 420 },
                 { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "settings.system-shell-gc",
+            title: "System: Shell GC (Oh my god, this shell too bloated)",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies the in-process Shell GC row, Subarashiki Hibi subtitle, Purge button feedback, RSS delta readout, and spotlight containment.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Settings -> System", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["system", ""] }], afterMs: 480 },
+                { type: "assert", label: "Verify GC idle initially", prop: "gcRunning", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Trigger Shell GC", cmds: [{ target: "visualtest", fn: "triggerShellGc" }], afterMs: 650 },
+                { type: "assert", label: "Verify GC finished", prop: "gcRunning", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Spotlight 'bloated'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["system", "bloated"] }], afterMs: 420 },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

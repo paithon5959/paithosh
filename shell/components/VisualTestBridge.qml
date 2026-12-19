@@ -220,6 +220,8 @@ Scope {
             st.settingsSpotlight = "";
             st.reloadPhase = "idle";
             st.sessionPhase = "idle";
+            st.gcLastSummary = "";
+            st.gcLastFreedMb = 0;
 
             PackageService.dismissStatusEvent();
             PackageService.triggerPreviewUpdates(0);
@@ -783,6 +785,12 @@ Scope {
             AudioService.setNormalizePreview(available, enabled, limitDb, errorMsg || "");
         }
 
+        function triggerShellGc(): void {
+            Qt.callLater(function() {
+                bridge.shellState.requestShellGc();
+            });
+        }
+
         function setTailscaleConnectionMode(mode: string): void {
             VpnProxyService.tailscaleSetConnectionMode(mode);
         }
@@ -833,6 +841,8 @@ Scope {
                 normalizeLimitDb: AudioService.normalizeLimitDb,
                 normalizeAvailable: AudioService.normalizeAvailable,
                 normalizeError: AudioService.normalizeError,
+                gcRunning: st.gcRunning,
+                gcLastSummary: st.gcLastSummary,
                 hasModuleProgress: ModuleApi.hasProgress,
                 moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
                 moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",

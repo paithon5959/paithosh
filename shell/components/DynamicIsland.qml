@@ -369,6 +369,17 @@ PanelWindow {
         }
     }
 
+    Connections {
+        target: root.shellState
+        function onGcRequested() {
+            if (root._renderedIslandApp !== "settings") root._cachedSettings = false;
+            if (root._renderedIslandApp !== "files") root._cachedFiles = false;
+            if (root._renderedIslandApp !== "software") root._cachedSoftware = false;
+            if (root._renderedIslandApp !== "picker") root._cachedPicker = false;
+            if (root._renderedIslandApp !== "weather") root._cachedWeather = false;
+        }
+    }
+
     function _syncExpandedIslandFocus() {
         const app = root.shellState.islandApp;
         if (app === "settings" && settingsLoader.item) {

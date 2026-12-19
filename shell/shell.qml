@@ -389,6 +389,61 @@ ShellRoot {
         onTriggered: root._prewarmNext()
     }
 
+    // In-process Shell GC RSS sampler & multi-pass timers
+    Process {
+        id: gcRssProc
+        property bool _handled: false
+        command: ["sh", "-c", "awk '/VmRSS:/ {print $2; exit}' /proc/$PPID/status 2>/dev/null || echo 0"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (gcRssProc._handled) return;
+                gcRssProc._handled = true;
+                const kb = parseInt((text || "").trim(), 10) || 0;
+                stateObj._onGcRssSampled(kb);
+            }
+        }
+        onExited: {
+            if (!gcRssProc._handled) {
+                gcRssProc._handled = true;
+                stateObj._onGcRssSampled(0);
+            }
+        }
+    }
+
+    Timer {
+        id: gcPass2Timer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            try { gc(); } catch (e) {}
+            gcFinishTimer.restart();
+        }
+    }
+
+    Timer {
+        id: gcFinishTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            stateObj._gcPhase = "after";
+            gcRssProc._handled = false;
+            gcRssProc.running = false;
+            gcRssProc.running = true;
+        }
+    }
+
+    Timer {
+        id: gcSafetyTimer
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (stateObj.gcRunning) {
+                stateObj._gcPhase = "idle";
+                stateObj.gcRunning = false;
+            }
+        }
+    }
+
     Process {
         id: settingsWriter
         property string payload: ""
@@ -1442,6 +1497,69 @@ ShellRoot {
 
         signal shareCodeCopied(string code)
         signal themeCodeImported(bool ok, string message)
+        signal gcRequested()
+
+        property bool gcRunning: false
+        property string gcLastSummary: ""
+        property real gcLastFreedMb: 0
+        property int _gcBeforeKb: 0
+        property string _gcPhase: "idle"
+
+        function requestShellGc() {
+            if (gcRunning) return;
+            gcRunning = true;
+            _gcBeforeKb = 0;
+            _gcPhase = "before";
+            gcSafetyTimer.restart();
+            gcRssProc._handled = false;
+            gcRssProc.running = false;
+            gcRssProc.running = true;
+        }
+
+        function _onGcRssSampled(kb) {
+            if (_gcPhase === "before") {
+                _gcBeforeKb = kb;
+                _gcPhase = "running";
+
+                // 1. Release prewarmed QML components & halt further prewarming
+                prewarmStartTimer.stop();
+                prewarmStepTimer.stop();
+                root._prewarmIdx = root._prewarmUrls.length;
+                for (let i = 0; i < root._prewarmCache.length; ++i) {
+                    const comp = root._prewarmCache[i];
+                    if (comp && typeof comp.destroy === "function") comp.destroy();
+                }
+                root._prewarmCache = [];
+
+                // 2. Release ephemeral in-memory caches
+                _wpColorCache = ({});
+                SettingsSearchService._reqCache = null;
+                SettingsSearchService._byIdCache = null;
+
+                // 3. Unload inactive warm/cached views in PopoverHost & DynamicIsland
+                gcRequested();
+
+                // 4. Multi-pass V4 GC (immediate + deferred after deleteLater teardown)
+                try { gc(); } catch (e) {}
+                gcPass2Timer.restart();
+            } else if (_gcPhase === "after") {
+                _gcPhase = "idle";
+                const beforeMb = _gcBeforeKb / 1024.0;
+                const afterMb = kb / 1024.0;
+                const freedMb = (_gcBeforeKb > 0 && kb > 0) ? Math.max(0, beforeMb - afterMb) : 0;
+                if (_gcBeforeKb > 0 && kb > 0) {
+                    gcLastSummary = freedMb >= 0.1
+                        ? (beforeMb.toFixed(1) + " \u2192 " + afterMb.toFixed(1) + " MB (\u2212" + freedMb.toFixed(1) + " MB)")
+                        : (afterMb.toFixed(1) + " MB (clean)");
+                } else {
+                    gcLastSummary = "Purged";
+                }
+                gcLastFreedMb = freedMb;
+                gcRunning = false;
+                gcSafetyTimer.stop();
+                SoundService.playActionSuccess();
+            }
+        }
 
         function sanitizeProfileName(name) {
             const clean = String(name || "default").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_").replace(/^_+|_+$/g, "");
@@ -3356,6 +3474,10 @@ ShellRoot {
                 restartProcess: m === "restart",
                 reason: m === "qml-only" ? "Config Reloaded" : "Shell Reloaded"
             });
+        }
+
+        function gcShell(): void {
+            stateObj.requestShellGc();
         }
 
         function sessionAction(action: string): void {

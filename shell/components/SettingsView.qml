@@ -1701,6 +1701,36 @@ Item {
                                     }
                                 }
                                 SettingRow {
+                                    iconName: "sparkles"
+                                    title: "Oh my god, this shell too bloated"
+                                    subtitle: "\u201CLet go of your illusions and return to the world that is the case.\u201D"
+                                    searchKeywords: "oh my god this shell too bloated gc garbage collect ram memory bloat subahibi purge clean"
+                                    Text {
+                                        visible: opacity > 0.01
+                                        opacity: root.shellState.gcLastSummary !== "" ? 1.0 : 0.0
+                                        text: root.shellState.gcLastSummary
+                                        color: root.shellState.gcLastFreedMb >= 0.1 ? Theme.ok : Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        Layout.maximumWidth: 210
+                                        elide: Text.ElideRight
+                                        Behavior on opacity {
+                                            enabled: !Theme.reduceMotion
+                                            NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                                        }
+                                        Behavior on color {
+                                            enabled: !Theme.reduceMotion
+                                            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+                                    CtrlBtn {
+                                        text: root.shellState.gcRunning ? "Purging…" : "Purge"
+                                        ghost: true
+                                        enabled: !root.shellState.gcRunning
+                                        onClicked: root.shellState.requestShellGc()
+                                    }
+                                }
+                                SettingRow {
                                     iconName: "eye"; title: "Can i see inside?"; subtitle: "Do you want to see?"
                                     searchKeywords: "can i see inside blackspace fallback recovery paisho preview omori"
                                     CtrlBtn {

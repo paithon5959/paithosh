@@ -233,6 +233,13 @@ PanelWindow {
         PopoverSlot { id: cheatsheetLoader; mode: "cheatsheet"; qmlSource: "CommandCheatsheetView.qml"; focusOnLoad: true }
         PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true; keepWarm: true }
 
+        Connections {
+            target: root.shellState
+            function onGcRequested() {
+                overviewLoader._everActive = false;
+            }
+        }
+
         Loader {
             id: toastLoader
             anchors.top: parent.top
