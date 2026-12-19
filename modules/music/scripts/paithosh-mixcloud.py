@@ -162,6 +162,7 @@ _PR_SET_PDEATHSIG = 1
 
 IGNORED_DUCK_APPS = {
     "paithosh-mixcloud",
+    "paithosh_normalized_playback",
     "pw-play",
     "pipewire-play",
     "paithosh-lock-ambient",
@@ -1832,6 +1833,11 @@ class MixcloudDaemon:
                 continue
             vol_match = re.search(r"^\s*Volume:.*?(\d+)%", blk, re.MULTILINE)
             if vol_match and int(vol_match.group(1)) <= 0:
+                continue
+
+            if re.search(r'node\.link-group\s*=\s*"[^"]+"', blk):
+                continue
+            if re.search(r'node\.passive\s*=\s*"true"', blk):
                 continue
 
             pid_match = re.search(r'application\.process\.id\s*=\s*"([^"]+)"', blk)

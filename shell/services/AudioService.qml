@@ -80,8 +80,11 @@ Singleton {
     readonly property var playbackStreams: allNodes.filter(n => n && n.audio && n.isStream && n.isSink)
 
     readonly property var appPlaybackStreams: playbackStreams.filter(n => {
-        const appName = n.properties ? (n.properties["application.name"] || "") : "";
-        return n.name !== "pw-play" && appName !== "pw-play" && appName !== "paithosh-lock-ambient" && n.name !== root._normalizePlaybackName;
+        const props = n.properties;
+        const appName = props ? (props["application.name"] || "") : "";
+        const hasLinkGroup = Boolean(props && props["node.link-group"]);
+        const isPassive = Boolean(props && String(props["node.passive"]) === "true");
+        return !hasLinkGroup && !isPassive && n.name !== "pw-play" && appName !== "pw-play" && appName !== "paithosh-lock-ambient" && n.name !== root._normalizePlaybackName;
     })
 
     signal osdTriggered(string kind, int value)

@@ -779,6 +779,74 @@ def test_ytdlp_browser_cookies_and_fallback() -> None:
         assert "youtube:player_js_variant=tv" in tv_calls[-1]
 
 
+def test_sidechain_ignores_filter_chains_and_normalizer() -> None:
+    """Sidechain ducking must ignore PipeWire filter-chain/passive playback streams (e.g. Loudness Normalization)."""
+    from unittest import mock
+
+    fake_pactl_out = """Sink Input #11116
+\tDriver: PipeWire
+\tClient: n/a
+\tSink: 72
+\tCorked: no
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tnode.name = "paithosh_normalized_playback"
+\t\tnode.passive = "true"
+\t\tnode.group = "filter-chain-698436-8"
+\t\tnode.link-group = "filter-chain-698436-8"
+\t\tnode.virtual = "true"
+\t\tmedia.name = "Normalized Output"
+\t\tmedia.class = "Stream/Output/Audio"
+
+Sink Input #16376
+\tDriver: PipeWire
+\tSink: 11115
+\tCorked: no
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tnode.name = "paithosh-mixcloud"
+\t\tapplication.name = "paithosh-mixcloud"
+\t\tmedia.name = "Paithosh Music"
+
+Sink Input #16400
+\tDriver: PipeWire
+\tSink: 72
+\tCorked: no
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tnode.name = "effect_output.eq6"
+\t\tnode.link-group = "filter-chain-1234-1"
+\t\tmedia.name = "Equalizer Sink"
+
+Sink Input #16501
+\tDriver: PipeWire
+\tSink: 11115
+\tCorked: no
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tnode.name = "Brave"
+\t\tapplication.name = "Brave"
+\t\tmedia.name = "YouTube"
+"""
+    daemon = mod.MixcloudDaemon.__new__(mod.MixcloudDaemon)
+    daemon._pactl_path = "pactl"
+    daemon._state_lock = mod.threading.Lock()
+    daemon._duck_lock = mod.threading.Lock()
+    daemon._primary = None
+    daemon._staging = None
+    daemon._duck_ignored_custom = set()
+
+    fake_proc = subprocess.CompletedProcess(["pactl", "list", "sink-inputs"], 0, fake_pactl_out, "")
+    with mock.patch.object(mod.subprocess, "run", return_value=fake_proc):
+        streams = daemon._list_external_sink_inputs()
+    ids = [sid for sid, _ in streams]
+    assert ids == ["16501"], f"Expected only external Brave stream ['16501'], got {streams}"
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -792,7 +860,8 @@ def main() -> None:
     test_ytmusic_parsing_and_format_selection()
     test_adaptive_beat_grid_and_spectral_swap()
     test_ytdlp_browser_cookies_and_fallback()
-    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies & mpv checks passed.")
+    test_sidechain_ignores_filter_chains_and_normalizer()
+    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies, sidechain filter-chain & mpv checks passed.")
 
 
 if __name__ == "__main__":
