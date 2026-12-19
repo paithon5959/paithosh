@@ -12,6 +12,14 @@ Item {
 
     required property var shellState
 
+    readonly property var categories: ["All", "System", "Games", "Dev", "Media"]
+    readonly property var categoryOptions: [
+        { value: "All", label: "All", iconName: "grid" },
+        { value: "System", label: "System", iconName: "settings" },
+        { value: "Games", label: "Games", iconName: "play" },
+        { value: "Dev", label: "Dev", iconName: "code" },
+        { value: "Media", label: "Media", iconName: "music" }
+    ]
     property string selectedCategory: "All"
     property string query: ""
     property var filteredApps: []
@@ -19,6 +27,21 @@ Item {
     property var _settingHits: []
     property int _searchSeq: 0
     property int sel: 0
+    property bool _ready: false
+
+    readonly property int _pressMs: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int _gridHeight: filteredApps.length === 0
+        ? 116
+        : Math.min(3, Math.max(1, Math.ceil(filteredApps.length / 4))) * 90
+
+    implicitWidth: 580
+    implicitHeight: 42 + 10 + _gridHeight + 8 + 22
+
+    Behavior on implicitHeight {
+        enabled: !Theme.reduceMotion && root._ready
+        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+    }
+
     function moveSel(d) {
         const n = filteredApps.length;
         if (n === 0) return;
@@ -26,10 +49,21 @@ Item {
         grid.positionViewAtIndex(sel, GridView.Contain);
     }
 
-    implicitWidth: 580
-    implicitHeight: {
-        const gridH = filteredApps.length === 0 ? 84 : Math.min(3, Math.max(1, Math.ceil(filteredApps.length / 4))) * 88;
-        return 42 + 12 + 28 + 12 + gridH;
+    function cycleCategory(delta) {
+        const idx = categories.indexOf(selectedCategory);
+        const next = (idx + delta + categories.length) % categories.length;
+        selectedCategory = categories[next];
+    }
+
+    function activateSelected() {
+        if (filteredApps.length === 0) return;
+        const target = filteredApps[Math.min(sel, filteredApps.length - 1)];
+        if (target.action) {
+            target.action();
+        } else {
+            shellState.closePopovers();
+            AppService.launchApp(target);
+        }
     }
 
     function _rebuildCombined() {
@@ -121,22 +155,26 @@ Item {
 
     function resetAndFocus() {
         query = "";
-        searchBox.clearWithIme();
+        searchField.clear();
         selectedCategory = "All";
+        sel = 0;
         refreshApps();
         focusTimer.restart();
     }
 
     Timer {
         id: focusTimer
-        interval: 60
+        interval: 40
         repeat: false
-        onTriggered: searchBox.forceActiveFocus()
+        onTriggered: searchField.forceFocus()
     }
 
     onSelectedCategoryChanged: { sel = 0; refreshApps(); }
     onQueryChanged: { sel = 0; refreshApps(); }
-    Component.onCompleted: refreshApps()
+    Component.onCompleted: {
+        refreshApps();
+        Qt.callLater(function() { root._ready = true; });
+    }
 
     Timer {
         id: appsChangedTimer
@@ -161,152 +199,159 @@ Item {
 
     ColumnLayout {
         id: mainCol
-        width: parent.width
-        spacing: 12
+        anchors.fill: parent
+        spacing: 10
 
-        Rectangle {
+        // Compact Search + Category Dropdown row
+        RowLayout {
             Layout.fillWidth: true
-            height: 42
-            radius: 14
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, searchBox.activeFocus ? 0.11 : 0.07)
-            border.width: 1
-            border.color: searchBox.activeFocus ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-            clip: true
-
-            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 10
-                spacing: 8
-
-                SvgIcon {
-                    sourceName: "search"
-                    iconSize: 15
-                    color: searchBox.activeFocus ? Theme.accent : Theme.textMuted
-                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                }
-
-                AnimatedTextInput {
-                    id: searchBox
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.fillHeight: true
-                    verticalAlignment: TextInput.AlignVCenter
-                    textColor: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 14
-                    clip: true
-                    selectByMouse: true
-                    onLiveTextChanged: root.query = liveText
-                    Keys.onEscapePressed: root.shellState.closePopovers()
-                    Keys.onLeftPressed: (e) => { if ((cursorPosition === 0 && preeditText.length === 0) || root.sel > 0) root.moveSel(-1); else e.accepted = false; }
-                    Keys.onRightPressed: (e) => { if ((cursorPosition === text.length && preeditText.length === 0) || root.sel > 0) root.moveSel(1); else e.accepted = false; }
-                    Keys.onUpPressed: root.moveSel(-4)
-                    Keys.onDownPressed: root.moveSel(4)
-                    Keys.onReturnPressed: {
-                        if (root.filteredApps.length > 0) {
-                            const first = root.filteredApps[Math.min(root.sel, root.filteredApps.length - 1)];
-                            root.shellState.closePopovers();
-                            if (first.action) first.action();
-                            else AppService.launchApp(first);
-                        }
-                    }
-
-                    Text {
-                        anchors.fill: parent
-                        verticalAlignment: Text.AlignVCenter
-                        text: "Search apps, games, settings (vsc, wifi, osu...)"
-                        color: Theme.textMuted
-                        font.family: Theme.fontSans
-                        font.pixelSize: 14
-                        opacity: (searchBox.text === "" && searchBox.preeditText === "") ? 1.0 : 0.0
-                        visible: opacity > 0.01
-                        elide: Text.ElideRight
-                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                    }
-                }
-
-                Rectangle {
-                    opacity: searchBox.composedText !== "" ? 1.0 : 0.0
-                    visible: opacity > 0.01
-                    width: searchBox.composedText !== "" ? 22 : 0
-                    height: 22
-                    radius: 8
-                    clip: true
-                    color: clearLauncherMouse.containsMouse ? Theme.cardHover : "transparent"
-                    scale: clearLauncherMouse.pressed ? 0.90 : 1.0
-                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                    SvgIcon { anchors.centerIn: parent; sourceName: "close"; iconSize: 11; color: Theme.textSub }
-                    MouseArea {
-                        id: clearLauncherMouse
-                        anchors.fill: parent
-                        enabled: searchBox.composedText !== ""
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            searchBox.clearWithIme();
-                            root.query = "";
-                            searchBox.forceActiveFocus();
-                        }
-                    }
-                }
-            }
-        }
-
-        Row {
-            Layout.fillWidth: true
+            Layout.preferredHeight: 42
             spacing: 8
 
-            Repeater {
-                model: ["All", "System", "Games", "Dev", "Media"]
-                delegate: UI.Button {
-                    required property string modelData
-                    text: modelData
-                    active: root.selectedCategory === modelData
-                    horizontalPadding: 13
-                    verticalPadding: 5
-                    radius: 999
-                    fontSize: 12
-                    onClicked: root.selectedCategory = modelData
+            UI.InputField {
+                id: searchField
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                iconName: "search"
+                placeholder: "Search apps, games, settings (vsc, wifi, osu...)"
+                surface: "card"
+                fieldHeight: 42
+                radius: 14
+                fontSize: 14
+                clearable: true
+
+                onLiveTextChanged: root.query = liveText
+                onAccepted: root.activateSelected()
+                onEscapePressed: root.shellState.closePopovers()
+                onCleared: root.query = ""
+
+                Keys.onUpPressed: root.moveSel(-4)
+                Keys.onDownPressed: root.moveSel(4)
+                Keys.onLeftPressed: event => {
+                    const inp = searchField.inputItem;
+                    if ((inp.cursorPosition === 0 && inp.preeditText.length === 0) || root.sel > 0) {
+                        root.moveSel(-1);
+                    } else {
+                        event.accepted = false;
+                    }
+                }
+                Keys.onRightPressed: event => {
+                    const inp = searchField.inputItem;
+                    if ((inp.cursorPosition === inp.text.length && inp.preeditText.length === 0) || root.sel > 0) {
+                        root.moveSel(1);
+                    } else {
+                        event.accepted = false;
+                    }
+                }
+                Keys.onTabPressed: event => {
+                    root.cycleCategory(1);
+                    event.accepted = true;
+                }
+                Keys.onBacktabPressed: event => {
+                    root.cycleCategory(-1);
+                    event.accepted = true;
+                }
+                Keys.onPressed: event => {
+                    if (event.modifiers & Qt.ControlModifier) {
+                        const idx = event.key - Qt.Key_1;
+                        if (idx >= 0 && idx < root.categories.length) {
+                            root.selectedCategory = root.categories[idx];
+                            event.accepted = true;
+                        }
+                    }
+                }
+            }
+
+            UI.Dropdown {
+                id: categoryDropdown
+                Layout.preferredWidth: 112
+                Layout.preferredHeight: 42
+                height: 42
+                radius: 14
+                minMenuWidth: 156
+                options: root.categoryOptions
+                currentValue: root.selectedCategory
+                onSelected: (value, label) => {
+                    root.selectedCategory = String(value);
+                    searchField.forceFocus();
                 }
             }
         }
 
+        // App Grid / Empty State container
         Item {
             Layout.fillWidth: true
-            implicitHeight: root.filteredApps.length === 0 ? 84 : Math.min(3, Math.max(1, Math.ceil(root.filteredApps.length / 4))) * 88
-            height: implicitHeight
+            Layout.preferredHeight: root._gridHeight
             clip: true
 
-            Behavior on implicitHeight {
-                enabled: !Theme.reduceMotion
+            Behavior on Layout.preferredHeight {
+                enabled: !Theme.reduceMotion && root._ready
                 NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
             }
 
-            Text {
+            // Empty state (smooth opacity fade, no instant mount/unmount)
+            ColumnLayout {
                 anchors.centerIn: parent
-                visible: root.filteredApps.length === 0
-                text: "No matching applications"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 14
+                spacing: 6
+                opacity: root.filteredApps.length === 0 ? 1.0 : 0.0
+                visible: opacity > 0.01
+
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 36
+                    height: 36
+                    radius: 10
+                    color: Theme.surfaceRaised
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        sourceName: "search"
+                        iconSize: 16
+                        color: Theme.textMuted
+                    }
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "No matching applications"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Try another keyword or switch category"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                }
             }
 
             GridView {
                 id: grid
                 anchors.fill: parent
-                visible: root.filteredApps.length > 0
+                opacity: root.filteredApps.length > 0 ? 1.0 : 0.0
+                visible: opacity > 0.01
                 clip: true
+                reuseItems: true
                 cellWidth: Math.floor(width / 4)
-                cellHeight: 88
+                cellHeight: 90
                 model: root.filteredApps
                 boundsBehavior: Flickable.StopAtBounds
+
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                }
 
                 delegate: Item {
                     id: tileWrap
@@ -315,53 +360,48 @@ Item {
                     width: grid.cellWidth
                     height: grid.cellHeight
 
-                    Component.onCompleted: if (!Theme.reduceMotion) hitInAnim.restart()
-
-                    ParallelAnimation {
-                        id: hitInAnim
-                        NumberAnimation { target: tile; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: tile; property: "scale"; from: 0.98; to: 1.0; duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.1 }
-                    }
+                    readonly property bool isSelected: index === root.sel
 
                     Rectangle {
                         id: tile
                         anchors.fill: parent
-                        anchors.margins: 5
+                        anchors.margins: 4
                         radius: 14
                         clip: true
-                        color: tileWrap.index === root.sel
-                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
+                        color: tileWrap.isSelected
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, tileMouse.containsMouse ? 0.18 : 0.14)
                             : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                        border.width: tileWrap.index === root.sel ? 1.5 : 1
-                        border.color: tileWrap.index === root.sel
+                        border.width: tileWrap.isSelected ? 1.5 : 1
+                        border.color: tileWrap.isSelected
                             ? Theme.accent
-                            : (tileMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-                        y: (!Theme.reduceMotion && tileMouse.containsMouse && !tileMouse.pressed) ? -2 : 0
-                        scale: tileMouse.pressed ? 0.94 : 1.0
+                            : (tileMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
+                        scale: tileMouse.pressed ? Theme.pressScaleBtn : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 90 : 160; easing.type: Easing.OutCubic } }
-                        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-                        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 100 : 220; easing.type: Theme.motionEasing; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
+                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.topMargin: 12
-                            anchors.bottomMargin: 10
+                            anchors.topMargin: 10
+                            anchors.bottomMargin: 9
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
-                            spacing: 8
+                            spacing: 7
 
+                            // Frameless larger icon
                             Item {
                                 Layout.alignment: Qt.AlignHCenter
-                                width: 26
-                                height: 26
+                                width: 34
+                                height: 34
 
                                 readonly property string resolvedIcon: modelData.iconName ? Quickshell.iconPath(modelData.iconName, true) : ""
 
                                 IconImage {
-                                    anchors.fill: parent
-                                    implicitSize: 26
+                                    anchors.centerIn: parent
+                                    width: 32
+                                    height: 32
+                                    implicitSize: 32
                                     mipmap: true
                                     source: parent.resolvedIcon
                                     visible: parent.resolvedIcon !== ""
@@ -370,9 +410,10 @@ Item {
                                 SvgIcon {
                                     anchors.centerIn: parent
                                     sourceName: modelData.fallbackSvg || "settings"
-                                    iconSize: 26
-                                    color: Theme.accent
+                                    iconSize: 28
+                                    color: tileWrap.isSelected ? Theme.accent : Theme.text
                                     visible: parent.resolvedIcon === ""
+                                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                                 }
                             }
 
@@ -384,11 +425,13 @@ Item {
                                 text: (modelData.highlightRanges && modelData.highlightRanges.length > 0)
                                     ? SearchService.highlightHtml(modelData.name || "", modelData.highlightRanges, Theme.accent)
                                     : (modelData.name || "")
-                                color: Theme.text
+                                color: tileWrap.isSelected ? Theme.text : Theme.textSub
                                 font.family: Theme.fontSans
                                 font.pixelSize: 12
-                                font.weight: Font.DemiBold
+                                font.weight: tileWrap.isSelected ? Font.DemiBold : Font.Medium
                                 elide: Text.ElideRight
+
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                             }
                         }
 
@@ -397,6 +440,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onEntered: root.sel = tileWrap.index
                             onClicked: {
                                 const act = modelData.action;
                                 const appData = modelData;
@@ -410,6 +454,30 @@ Item {
                         }
                     }
                 }
+            }
+        }
+
+        // Subtle keyboard hint footer + item count
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 22
+            spacing: 12
+
+            Text {
+                text: "↑↓←→ Move  •  Tab / Ctrl+1-5 Category  •  ↵ Launch"
+                color: Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+            }
+
+            Text {
+                text: root.filteredApps.length + (root.filteredApps.length === 1 ? " item" : " items") + "  •  Esc"
+                color: Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 10
             }
         }
     }

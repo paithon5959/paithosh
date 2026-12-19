@@ -6,9 +6,9 @@ var SUITE = {
     scenes: [
         {
             id: "popover.launcher-open-search",
-            title: "LauncherView (Open & Close)",
+            title: "LauncherView (Redesigned Grid, Icon Wells & Footer)",
             source: "shell/components/LauncherView.qml",
-            description: "Anchored 580px popover slide+scale entry and dismissal.",
+            description: "Anchored 580px popover with UI.InputField, category pills + mono count, 36x36 icon wells, and keyboard hint footer.",
             steps: [
                 { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
                 { type: "action", label: "Open Launcher", cmds: [{ target: "visualtest", fn: "openPopover", args: ["launcher"] }], afterMs: 480 },
