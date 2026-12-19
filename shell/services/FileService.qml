@@ -972,35 +972,63 @@ Singleton {
         });
     }
 
-    function inspectArchive(archivePath, cb) {
+    function inspectArchive(archivePath, password, cb) {
+        if (typeof password === "function") {
+            cb = password;
+            password = "";
+        }
         const lower = archivePath.toLowerCase();
+        const is7z = lower.endsWith(".7z") || lower.endsWith(".rar");
         let cmd;
         if (lower.endsWith(".zip") || lower.endsWith(".osz") || lower.endsWith(".pak")) {
             cmd = ["unzip", "-Z1", archivePath];
-        } else if (lower.endsWith(".7z")) {
-            cmd = ["sh", "-c", "7z l -ba \"$1\" | awk '{print $NF}'", "sh", archivePath];
+        } else if (is7z) {
+            cmd = ["7z", "l", "-ba", "-slt", password ? ("-p" + password) : "-p", archivePath];
         } else {
             cmd = ["tar", "-tf", archivePath];
         }
         runCmd(cmd, (ok, out, err) => {
             if (!ok) {
-                if (cb) cb(false, [], (err || "").trim() || "Cannot read archive");
+                const errText = (err || out || "").trim();
+                const needsPwd = /password|encrypted|skipping:.*incorrect/i.test(errText);
+                if (cb) cb(false, [], errText || "Cannot read archive", needsPwd);
                 return;
             }
-            const lines = (out || "").trim().split("\n");
             const entries = [];
-            for (let i = 0; i < lines.length; ++i) {
-                const entryName = lines[i].trim();
-                if (!entryName) continue;
-                const isDir = entryName.endsWith("/");
-                entries.push({
-                    name: entryName,
-                    path: "",
-                    type: isDir ? "folder" : classifyType(entryName, "f"),
-                    meta: "Compressed"
-                });
+            if (is7z) {
+                const blocks = (out || "").split(/\r?\n\r?\n/);
+                for (let i = 0; i < blocks.length; ++i) {
+                    const bLines = blocks[i].split(/\r?\n/);
+                    let entryName = "";
+                    let isDir = false;
+                    for (let j = 0; j < bLines.length; ++j) {
+                        const line = bLines[j];
+                        if (line.startsWith("Path = ")) entryName = line.slice(7).trim();
+                        else if (line === "Folder = +") isDir = true;
+                    }
+                    if (!entryName) continue;
+                    entries.push({
+                        name: isDir && !entryName.endsWith("/") ? (entryName + "/") : entryName,
+                        path: "",
+                        type: isDir ? "folder" : classifyType(entryName, "f"),
+                        meta: "Compressed"
+                    });
+                }
+            } else {
+                const lines = (out || "").trim().split("\n");
+                for (let i = 0; i < lines.length; ++i) {
+                    const entryName = lines[i].trim();
+                    if (!entryName) continue;
+                    const isDir = entryName.endsWith("/");
+                    entries.push({
+                        name: entryName,
+                        path: "",
+                        type: isDir ? "folder" : classifyType(entryName, "f"),
+                        meta: "Compressed"
+                    });
+                }
             }
-            if (cb) cb(true, entries, "");
+            if (cb) cb(true, entries, "", false);
         });
     }
 
@@ -1016,17 +1044,13 @@ Singleton {
 
     function extractArchive(archivePath, destDir, password, cb) {
         const lower = archivePath.toLowerCase();
-        const base = archivePath.split("/").pop().replace(/\.(pak|zip|osz|7z|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tar)$/i, "") || "extracted";
+        const base = archivePath.split("/").pop().replace(/\.(pak|zip|osz|7z|rar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tar)$/i, "") || "extracted";
         const outDir = (destDir === "/" ? "" : destDir) + "/" + base;
+        const pFlag = password ? ("-p" + password) : "-p";
         let cmd;
         if (lower.endsWith(".zip") || lower.endsWith(".osz") || lower.endsWith(".pak")) {
-            if (password && password.length > 0) {
-                cmd = ["sh", "-c", "mkdir -p \"$3\" && unzip -o -P \"$2\" \"$1\" -d \"$3\"", "sh", archivePath, password, outDir];
-            } else {
-                cmd = ["sh", "-c", "mkdir -p \"$2\" && unzip -o -P \"\" \"$1\" -d \"$2\"", "sh", archivePath, outDir];
-            }
-        } else if (lower.endsWith(".7z")) {
-            const pFlag = password ? ("-p" + password) : "-p";
+            cmd = ["sh", "-c", "mkdir -p \"$3\" && if command -v 7z >/dev/null 2>&1; then 7z x -y \"$2\" \"$1\" -o\"$3\"; else unzip -o -P \"$4\" \"$1\" -d \"$3\"; fi", "sh", archivePath, pFlag, outDir, password || ""];
+        } else if (lower.endsWith(".7z") || lower.endsWith(".rar")) {
             cmd = ["sh", "-c", "mkdir -p \"$3\" && 7z x -y \"$2\" \"$1\" -o\"$3\"", "sh", archivePath, pFlag, outDir];
         } else {
             cmd = ["sh", "-c", "mkdir -p \"$2\" && tar -xf \"$1\" -C \"$2\"", "sh", archivePath, outDir];

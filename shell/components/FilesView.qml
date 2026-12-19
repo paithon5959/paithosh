@@ -165,9 +165,11 @@ FocusScope {
     }
 
     property bool passwordOpen: false
+    property string passwordAction: "extract" // "extract" | "inspect"
     property string passwordTargetPath: ""
     property string passwordTargetName: ""
     property string passwordError: ""
+    property string _archivePassword: ""
 
     // Input modal state ("mkdir" | "mkfile" | "rename")
     property bool inputModalOpen: false
@@ -815,7 +817,7 @@ FocusScope {
 
     function refreshCurrent() {
         if (archiverActive && archiverArchivePath !== "") {
-            openArchiveInspector({ path: archiverArchivePath, name: archiverArchiveName });
+            openArchiveInspector({ path: archiverArchivePath, name: archiverArchiveName }, _archivePassword);
             return;
         }
         if (virtualMode === "home") {
@@ -1373,23 +1375,39 @@ FocusScope {
         if (cur && cur.path) selectedPaths = [cur.path];
     }
 
-    function openArchiveInspector(item) {
+    function openArchiveInspector(item, password) {
         const seq = ++_archiveSeq;
+        const pwd = password || "";
         archiverArchivePath = item.path;
         archiverArchiveName = item.name;
         archiverError = "";
         archiverEntries = [];
         archiverLoading = true;
         archiverActive = true;
+        if (pwd === "") _archivePassword = "";
         selectedPaths = [];
         lastSelectedIdx = -1;
-        FileService.inspectArchive(item.path, (ok, entries, err) => {
+        FileService.inspectArchive(item.path, pwd, (ok, entries, err, needsPwd) => {
             if (!root || seq !== root._archiveSeq) return;
             archiverLoading = false;
+            if (!ok && needsPwd) {
+                archiverError = "Password required to inspect this archive";
+                passwordAction = "inspect";
+                passwordTargetPath = item.path;
+                passwordTargetName = item.name;
+                passwordError = pwd.length > 0 ? "Incorrect password" : "";
+                passwordField.text = "";
+                passwordOpen = true;
+                passwordField.forceFocus();
+                if (pwd.length > 0) pwdModal.shake();
+                return;
+            }
             if (!ok) {
                 archiverError = err || "Unable to list archive (may be encrypted)";
                 return;
             }
+            _archivePassword = pwd;
+            passwordOpen = false;
             archiverEntries = entries;
         });
     }
@@ -1401,6 +1419,7 @@ FocusScope {
             if (!ok && needsPwd) {
                 transferPollTimer.stop();
                 transferActive = false;
+                passwordAction = "extract";
                 passwordTargetPath = archivePath;
                 passwordTargetName = archiveName;
                 passwordError = (password && password.length > 0) ? "Incorrect password" : "";
@@ -1417,6 +1436,7 @@ FocusScope {
             }
             passwordOpen = false;
             archiverActive = false;
+            _archivePassword = "";
             finishTransfer("Extracted to " + outDir.split("/").pop());
             refreshCurrent();
         });
@@ -1429,7 +1449,11 @@ FocusScope {
             pwdModal.shake();
             return;
         }
-        beginExtract(passwordTargetPath, passwordTargetName, pwd);
+        if (passwordAction === "inspect") {
+            openArchiveInspector({ path: passwordTargetPath, name: passwordTargetName }, pwd);
+        } else {
+            beginExtract(passwordTargetPath, passwordTargetName, pwd);
+        }
     }
 
     function performPaste(destOverride) {
@@ -3497,7 +3521,7 @@ FocusScope {
                             iconName: "extract"; iconSize: 12
                             fontSize: 11; horizontalPadding: 10; verticalPadding: 4; radius: 7
                             variant: "primary"
-                            onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, "")
+                            onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, root._archivePassword)
                         }
 
                         UI.Button {
@@ -3707,7 +3731,7 @@ FocusScope {
                                     text: "Extract Here"
                                     iconName: "extract"; iconSize: 12
                                     variant: "primary"
-                                    onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, "")
+                                    onClicked: root.beginExtract(root.archiverArchivePath, root.archiverArchiveName, root._archivePassword)
                                 }
                                 UI.Button {
                                     visible: !root.archiverLoading && root.archiverError === "" && root.searchQuery.trim() !== ""
@@ -5124,7 +5148,7 @@ FocusScope {
         title: "Encrypted Archive"
         subtitle: "Enter password for " + root.passwordTargetName
         cancelText: "Cancel"
-        confirmText: "Extract"
+        confirmText: root.passwordAction === "inspect" ? "Unlock" : "Extract"
         errorText: root.passwordError
         onClosed: { root.passwordOpen = false; root.forceActiveFocus(); }
         onConfirmed: root.submitPassword()
