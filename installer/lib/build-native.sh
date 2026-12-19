@@ -620,6 +620,8 @@ build_one_crate() {
         need_build="true"
     elif [[ "$saved_fp" != "$cur_fp" ]]; then
         need_build="true"
+    elif [[ "$bin_path" -nt "$stamp_path" ]]; then
+        need_build="true"
     fi
 
     if [[ "$need_build" != "true" ]]; then

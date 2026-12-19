@@ -378,6 +378,26 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             self.assertEqual(st_lock["paithoshStaleReason"], "outdated")
             subprocess.run(["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"], env=base_env, check=True, capture_output=True)
 
+            # 7. Manual cargo build (bin newer than stamp) + newer source mtime with same fingerprint must still rebuild and clear stale status
+            b_bin = fake_repo / "backend" / "target" / "release" / "paithosh"
+            b_stamp = fake_repo / "backend" / "target" / "release" / ".paithosh-build-stamp"
+            b_src = fake_repo / "backend" / "src" / "main.rs"
+            now = b_stamp.stat().st_mtime
+            os.utime(b_stamp, (now - 100, now - 100))
+            os.utime(b_bin, (now - 50, now - 50))
+            os.utime(b_src, (now, now))
+            st_manual = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env=base_env, text=True,
+            ))
+            self.assertTrue(st_manual["paithoshNeedsRebuild"])
+            subprocess.run(["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--target", "paithosh"], env=base_env, check=True, capture_output=True)
+            st_after = json.loads(subprocess.check_output(
+                ["bash", str(build_sh_path), "--repo-root", str(fake_repo), "--status-json"],
+                env=base_env, text=True,
+            ))
+            self.assertFalse(st_after["paithoshNeedsRebuild"], "Rebuild must clear stale status when binary was newer than stamp")
+
             # 7. Deleting a source file (even with older mtimes) must trigger stale detection!
             (fake_repo / "backend" / "src" / "extra.rs").unlink()
             st_del = json.loads(subprocess.check_output(
