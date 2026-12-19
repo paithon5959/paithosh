@@ -1161,10 +1161,17 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.commit-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .commit-sha {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
