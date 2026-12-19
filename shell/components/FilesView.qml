@@ -127,7 +127,7 @@ FocusScope {
     property bool _hasLoadedOnce: false
     property int _navSeq: 0
 
-    readonly property bool _isDetachedWindow: Boolean(root.shellState && (root.shellState.detachedApp === "files" || root.shellState.detachedApp === "picker"))
+    readonly property bool _isDetachedWindow: Boolean(root.shellState && (root.shellState.isDetached("files") || root.shellState.isDetached("picker")))
     readonly property int _appBottomRadius: _isDetachedWindow ? 13 : ((!root.shellState || root.shellState.barPosition !== "bottom") ? 17 : 0)
     readonly property int _appTopRadius: (!_isDetachedWindow && root.shellState && root.shellState.barPosition === "bottom") ? 17 : 0
 

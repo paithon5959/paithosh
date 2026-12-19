@@ -12,8 +12,8 @@ FloatingWindow {
     id: root
 
     required property var shellState
+    required property string appKind
 
-    readonly property string appKind: shellState.detachedApp
     readonly property bool isOpen: appKind !== ""
     readonly property var activeModule: {
         void ModuleService.revision;
@@ -48,16 +48,20 @@ FloatingWindow {
     property double _lastMoveMs: 0
 
     function _resetDragState() {
+        const wasDragging = _draggingWindow;
         _draggingWindow = false;
         _lastWinX = NaN;
         _lastWinY = NaN;
         _lastMoveMs = 0;
         wlrootsDragTimeout.stop();
-        if (shellState) {
+        if (shellState && (wasDragging || shellState.detachedDraggingApp === root.appKind)) {
             if (shellState.detachedDragNearIsland) shellState.detachedDragNearIsland = false;
             if (shellState.detachedWindowDragging) shellState.detachedWindowDragging = false;
+            if (shellState.detachedDraggingApp === root.appKind) shellState.detachedDraggingApp = "";
         }
     }
+
+    Component.onDestruction: _resetDragState()
 
     onVisibleChanged: {
         _resetDragState();
@@ -74,8 +78,8 @@ FloatingWindow {
             } else if (activeModule && moduleAppLoader.item) {
                 moduleAppLoader.item.forceActiveFocus();
             }
-        } else if (isOpen) {
-            shellState.closeDetachedApp();
+        } else if (isOpen && shellState && shellState.isDetached(root.appKind)) {
+            shellState.closeDetachedApp(root.appKind);
         }
     }
 
@@ -130,6 +134,7 @@ FloatingWindow {
                 if (!isNaN(root._lastWinX) && (Math.abs(wx - root._lastWinX) > 1 || Math.abs(wy - root._lastWinY) > 1)) {
                     root._draggingWindow = true;
                     root._lastMoveMs = now;
+                    root.shellState.detachedDraggingApp = root.appKind;
                 }
                 root._lastWinX = wx;
                 root._lastWinY = wy;
@@ -138,7 +143,10 @@ FloatingWindow {
                     root._draggingWindow = false;
                 }
                 if (!root._draggingWindow) {
-                    if (root.shellState.detachedDragNearIsland) root.shellState.detachedDragNearIsland = false;
+                    if (root.shellState.detachedDraggingApp === root.appKind) {
+                        if (root.shellState.detachedDragNearIsland) root.shellState.detachedDragNearIsland = false;
+                        root.shellState.detachedDraggingApp = "";
+                    }
                     return;
                 }
 
@@ -171,7 +179,7 @@ FloatingWindow {
         border.color: Theme.borderSubtle
 
         HoverHandler {
-            enabled: !CompositorService.isHyprland && CompositorService.caps.detachedDragReattach && root.shellState.detachedWindowDragging
+            enabled: !CompositorService.isHyprland && CompositorService.caps.detachedDragReattach && root.shellState.detachedWindowDragging && root.shellState.detachedDraggingApp === root.appKind
             onHoveredChanged: {
                 if (hovered && (Date.now() - root._lastMoveMs) > 120) root._resetDragState();
             }
@@ -213,6 +221,7 @@ FloatingWindow {
                     onPressed: {
                         root._draggingWindow = true;
                         root._lastMoveMs = Date.now();
+                        root.shellState.detachedDraggingApp = root.appKind;
                         if (!CompositorService.isHyprland && CompositorService.caps.detachedDragReattach) {
                             root.shellState.detachedWindowDragging = true;
                             root.shellState.detachedDragNearIsland = true;
@@ -278,7 +287,7 @@ FloatingWindow {
                             fixedWidth: 26
                             fixedHeight: 26
                             horizontalPadding: 0
-                            onClicked: root.shellState.closeDetachedApp()
+                            onClicked: root.shellState.closeDetachedApp(root.appKind)
                         }
                     }
                 }

@@ -472,7 +472,7 @@ FocusScope {
             Layout.fillHeight: true
             color: Theme.pillBg
             clip: true
-            bottomLeftRadius: (root.shellState && root.shellState.detachedApp === "music") ? 13 : ((root.shellState && root.shellState.islandApp === "music" && root.shellState.barPosition !== "bottom") ? 17 : 0)
+            bottomLeftRadius: (root.shellState && root.shellState.isDetached("music")) ? 13 : ((root.shellState && root.shellState.islandApp === "music" && root.shellState.barPosition !== "bottom") ? 17 : 0)
             topLeftRadius: (root.shellState && root.shellState.islandApp === "music" && root.shellState.barPosition === "bottom") ? 17 : 0
 
             ThemeGradientFill {
@@ -1508,8 +1508,8 @@ FocusScope {
                         onClicked: {
                             root.mixcloud.quitApp();
                             if (root.shellState) {
-                                if (root.shellState.detachedApp === "music") {
-                                    root.shellState.closeDetachedApp();
+                                if (root.shellState.isDetached("music")) {
+                                    root.shellState.closeDetachedApp("music");
                                 }
                                 if (root.shellState.islandApp === "music") {
                                     root.shellState.islandApp = "";

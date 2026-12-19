@@ -129,9 +129,10 @@ PanelWindow {
     }
 
     function _tryWlrootsDragAttach() {
+        const target = shellState.detachedDraggingApp || shellState.detachedApp;
         if (!CompositorService.isHyprland && CompositorService.caps.detachedDragReattach
-            && shellState.detachedWindowDragging && shellState.detachedApp !== "") {
-            shellState.reattachIslandApp(shellState.detachedApp);
+            && shellState.detachedWindowDragging && target !== "") {
+            shellState.reattachIslandApp(target);
             return true;
         }
         return false;

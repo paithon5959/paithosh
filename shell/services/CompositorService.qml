@@ -398,6 +398,10 @@ Singleton {
             const parts = name.split(".");
             name = parts[parts.length - 1] || name;
         }
+        if (name.toLowerCase() === "quickshell") {
+            const cleanTitle = String(fallbackTitle || "").replace(/\s*\(Detached\)\s*$/, "").trim();
+            if (cleanTitle !== "") return cleanTitle;
+        }
         if (name.length > 0 && name === name.toLowerCase()) {
             name = name.charAt(0).toUpperCase() + name.slice(1);
         }

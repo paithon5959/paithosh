@@ -1223,7 +1223,7 @@ ColumnLayout {
                     shellState: root.shellState,
                     selectMenu: root.selectMenu,
                     menuRoot: root.menuRoot,
-                    paneVisible: Qt.binding(() => root.visible && root.activeTab === "tablet" && (!root.shellState || root.shellState.islandApp === "settings" || root.shellState.detachedApp === "settings"))
+                    paneVisible: Qt.binding(() => root.visible && root.activeTab === "tablet" && (!root.shellState || root.shellState.islandApp === "settings" || root.shellState.isDetached("settings")))
                 });
             }
         }

@@ -68,8 +68,8 @@ FocusScope {
     function cancel() {
         writePortalResult({ status: "cancel" });
         if (!shellState) return;
-        if (isDetached || shellState.detachedApp === "picker") {
-            shellState.closeDetachedApp();
+        if (isDetached || shellState.isDetached("picker")) {
+            shellState.closeDetachedApp("picker");
         }
         if (shellState.islandApp === "picker") {
             shellState.collapseIslandApp();
@@ -113,8 +113,8 @@ FocusScope {
                 root.shellState.onPickerSelected = null;
                 cb(paths[0], paths);
             }
-            if (root.isDetached || root.shellState.detachedApp === "picker") {
-                root.shellState.closeDetachedApp();
+            if (root.isDetached || root.shellState.isDetached("picker")) {
+                root.shellState.closeDetachedApp("picker");
             }
             if (root.shellState.islandApp === "picker") {
                 root.shellState.collapseIslandApp();

@@ -18,7 +18,7 @@ FocusScope {
     readonly property var chess: root.moduleService
     readonly property string filesStr: "abcdefgh"
     readonly property string ranksStr: "87654321"
-    readonly property bool isDetached: !!(root.shellState && root.shellState.detachedApp === "chess")
+    readonly property bool isDetached: !!(root.shellState && root.shellState.isDetached("chess"))
     readonly property bool isIslandTop: !!(root.shellState && root.shellState.islandApp === "chess" && root.shellState.barPosition !== "bottom")
     readonly property bool isIslandBottom: !!(root.shellState && root.shellState.islandApp === "chess" && root.shellState.barPosition === "bottom")
 

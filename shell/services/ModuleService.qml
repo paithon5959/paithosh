@@ -17,7 +17,7 @@ Singleton {
     property var _services: ({})
     property var _pendingCallbacks: []
     property string openIslandApp: ""
-    property string openDetachedApp: ""
+    property var openDetachedApps: []
     property var _pendingUnloads: ({})
 
     property ListModel serviceModel: ListModel {}
@@ -61,7 +61,7 @@ Singleton {
 
     function _isAppOpen(id) {
         const target = String(id || "").trim();
-        return target !== "" && (openIslandApp === target || openDetachedApp === target);
+        return target !== "" && (openIslandApp === target || openDetachedApps.indexOf(target) !== -1);
     }
 
     function _sweepPendingUnloads() {
@@ -84,12 +84,16 @@ Singleton {
         }
     }
 
-    function setOpenApps(islandApp, detachedApp) {
+    function setOpenApps(islandApp, detachedApps) {
         const nextIsland = String(islandApp || "").trim();
-        const nextDetached = String(detachedApp || "").trim();
-        if (nextIsland === openIslandApp && nextDetached === openDetachedApp) return;
+        const nextDetached = Array.isArray(detachedApps)
+            ? detachedApps.map(function(a) { return String(a || "").trim(); }).filter(function(a) { return a !== ""; })
+            : (String(detachedApps || "").trim() !== "" ? [String(detachedApps).trim()] : []);
+        const sameDetached = nextDetached.length === openDetachedApps.length
+            && nextDetached.every(function(a, idx) { return openDetachedApps[idx] === a; });
+        if (nextIsland === openIslandApp && sameDetached) return;
         openIslandApp = nextIsland;
-        openDetachedApp = nextDetached;
+        openDetachedApps = nextDetached;
 
         const mounted = {};
         for (let i = 0; i < serviceModel.count; ++i) {
@@ -259,7 +263,7 @@ Singleton {
         if (target === "") return;
         if (shellState) {
             if (shellState.islandApp === target) shellState.collapseIslandApp();
-            if (shellState.detachedApp === target) shellState.closeDetachedApp();
+            if (shellState.isDetached(target)) shellState.closeDetachedApp(target);
         }
         ModuleApi.cleanupModule(target);
         unregisterServiceInstance(target);

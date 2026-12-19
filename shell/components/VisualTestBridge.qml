@@ -215,6 +215,7 @@ Scope {
             st.superHeld = false;
             st.detachedDragNearIsland = false;
             st.detachedWindowDragging = false;
+            st.detachedDraggingApp = "";
             st.searchQuery = "";
             st.settingsSpotlight = "";
             st.reloadPhase = "idle";
@@ -807,6 +808,7 @@ Scope {
             return JSON.stringify({
                 islandApp: st.islandApp,
                 detachedApp: st.detachedApp,
+                detachedApps: st.detachedApps,
                 openPopover: st.openPopover,
                 modalKind: st.modalKind,
                 barPosition: st.barPosition,

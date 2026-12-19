@@ -422,7 +422,7 @@ Singleton {
         const id = String(moduleId || "").trim();
         if (id === "" || !shellStateRef) return;
         if (shellStateRef.islandApp === id) shellStateRef.collapseIslandApp();
-        if (shellStateRef.detachedApp === id) shellStateRef.closeDetachedApp();
+        if (shellStateRef.isDetached(id)) shellStateRef.closeDetachedApp(id);
     }
 
     function openSoftware(focusModuleId) {

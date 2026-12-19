@@ -1165,7 +1165,7 @@ Item {
                 network: root.networkOpen,
                 personalization: root.personalizationOpen
             })
-            bottomLeftCorner: (root.shellState && root.shellState.detachedApp === "settings")
+            bottomLeftCorner: (root.shellState && root.shellState.isDetached("settings"))
                 ? 13
                 : ((root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition !== "bottom") ? 17 : 0)
             topLeftCorner: (root.shellState && root.shellState.islandApp === "settings" && root.shellState.barPosition === "bottom") ? 17 : 0

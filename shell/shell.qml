@@ -1091,11 +1091,41 @@ ShellRoot {
         property string clockText: Qt.formatTime(new Date(), "hh:mm")
         property string openPopover: "" // "" | "launcher" | "dashboard" | "search" | "overview"
         property string islandApp: "" // "" | "settings" | "files" | "software" | "picker" | "portal" | "appchooser" | <moduleId>
-        property string detachedApp: "" // "" | "settings" | "files" | "software" | "picker" | <moduleId>
-        onIslandAppChanged: ModuleService.setOpenApps(islandApp, detachedApp)
-        onDetachedAppChanged: ModuleService.setOpenApps(islandApp, detachedApp)
+        property var detachedApps: [] // ["settings", "files", "software", "picker", <moduleId>, ...]
+        readonly property string detachedApp: detachedApps.length > 0 ? detachedApps[detachedApps.length - 1] : ""
+        function isDetached(appKind) {
+            const k = String(appKind || "");
+            return k !== "" && detachedApps.indexOf(k) !== -1;
+        }
+        function _addDetachedApp(appKind) {
+            const k = String(appKind || "");
+            if (k === "" || detachedApps.indexOf(k) !== -1) return;
+            detachedAppsModel.append({ appKind: k });
+            detachedApps = detachedApps.concat([k]);
+        }
+        function _removeDetachedApp(appKind) {
+            const k = String(appKind || "");
+            if (detachedApps.indexOf(k) === -1) return;
+            for (let i = detachedAppsModel.count - 1; i >= 0; --i) {
+                if (detachedAppsModel.get(i).appKind === k) {
+                    detachedAppsModel.remove(i);
+                    break;
+                }
+            }
+            detachedApps = detachedApps.filter(function(a) { return a !== k; });
+        }
+        function closeAllDetachedApps() {
+            detachedDragNearIsland = false;
+            detachedWindowDragging = false;
+            detachedDraggingApp = "";
+            if (detachedAppsModel.count > 0) detachedAppsModel.clear();
+            if (detachedApps.length > 0) detachedApps = [];
+        }
+        onIslandAppChanged: ModuleService.setOpenApps(islandApp, detachedApps)
+        onDetachedAppsChanged: ModuleService.setOpenApps(islandApp, detachedApps)
         property bool detachedDragNearIsland: false
         property bool detachedWindowDragging: false
+        property string detachedDraggingApp: ""
         property string dashboardTab: "mission" // "mission" | "tasks" | "power"
         property string settingsPage: "home"
         property string settingsSpotlight: ""
@@ -1165,9 +1195,8 @@ ShellRoot {
                 closePopovers();
                 collapseIslandApp();
                 closeModal();
-                detachedApp = "";
+                closeAllDetachedApps();
                 modalOverlayLoader.active = false;
-                detachedAppLoader.active = false;
                 lockScreenLoader.active = false;
             }
         }
@@ -1280,7 +1309,7 @@ ShellRoot {
             closePopovers();
             closeModal();
             if (islandApp !== "") collapseIslandApp();
-            if (detachedApp !== "") detachedApp = "";
+            closeAllDetachedApps();
             SoundService.stopLockAmbient();
             if (norm === "logout") SoundService.playSessionLogout();
             else if (norm === "reboot") SoundService.playSessionRestart();
@@ -1328,14 +1357,14 @@ ShellRoot {
             closePopovers();
             closeModal();
             if (islandApp !== "") collapseIslandApp();
-            if (detachedApp !== "") detachedApp = "";
+            closeAllDetachedApps();
             blackspacePreviewProc.running = true;
         }
 
         function requestShellReload(opts) {
             if (reloadPhase !== "idle") return;
             const cfg = opts || ({});
-            const hadExpandedSurface = (islandApp !== "" || openPopover !== "" || modalKind !== "" || detachedApp !== "");
+            const hadExpandedSurface = (islandApp !== "" || openPopover !== "" || modalKind !== "" || detachedApps.length > 0);
 
             _pendingReloadHyprland = cfg.reloadHyprland !== false;
             _pendingReloadHard = Boolean(cfg.hard);
@@ -1347,7 +1376,7 @@ ShellRoot {
             closePopovers();
             closeModal();
             if (islandApp !== "") collapseIslandApp();
-            if (detachedApp !== "") detachedApp = "";
+            closeAllDetachedApps();
 
             reloadState.lastWallpaperPath = bgLayer.currentWallpaperPath || reloadState.lastWallpaperPath;
             reloadState.lastWallpaperColorEnabled = Theme.wallpaperColorEnabled;
@@ -1775,7 +1804,7 @@ ShellRoot {
         }
 
         function closePopovers() {
-            if (islandApp === "picker" && detachedApp !== "picker") {
+            if (islandApp === "picker" && !isDetached("picker")) {
                 cancelPendingPortalPicker();
                 resetFilePickerState();
             }
@@ -1790,7 +1819,7 @@ ShellRoot {
             if (blatantUiSuspended) setBlatantUiSuspended(false);
             clearSuperPeek();
             ensureScreen(scr);
-            if (islandApp === "picker" && detachedApp !== "picker") {
+            if (islandApp === "picker" && !isDetached("picker")) {
                 cancelPendingPortalPicker();
                 resetFilePickerState();
             }
@@ -1806,8 +1835,8 @@ ShellRoot {
 
         function _openPicker(opts) {
             const o = opts || {};
-            const fromSettings = (islandApp === "settings" || detachedApp === "settings");
-            const fromSoftware = (islandApp === "software" || detachedApp === "software");
+            const fromSettings = (islandApp === "settings" || isDetached("settings"));
+            const fromSoftware = (islandApp === "software" || isDetached("software"));
             const retPage = o.returnSettingsPage !== undefined
                 ? String(o.returnSettingsPage)
                 : (fromSettings ? (settingsPage !== "" ? settingsPage : "home") : "");
@@ -1817,8 +1846,8 @@ ShellRoot {
             const retSoftwareFocus = o.returnSoftwareFocus !== undefined
                 ? String(o.returnSoftwareFocus)
                 : (fromSoftware ? softwareFocusModule : "");
-            const wasDetached = (detachedApp === "settings" && islandApp !== "settings")
-                || (detachedApp === "software" && islandApp !== "software");
+            const wasDetached = (isDetached("settings") && islandApp !== "settings")
+                || (isDetached("software") && islandApp !== "software");
 
             cancelPendingPortalPicker();
             resetFilePickerState();
@@ -1925,12 +1954,12 @@ ShellRoot {
             ensureScreen(scr);
             openPopover = "";
             searchQuery = "";
-            if (islandApp === "picker" && appKind !== "picker" && detachedApp !== "picker") {
+            if (islandApp === "picker" && appKind !== "picker" && !isDetached("picker")) {
                 cancelPendingPortalPicker();
                 resetFilePickerState();
             }
             _cleanupAppChooserOnLeave(appKind);
-            if (detachedApp === appKind) detachedApp = "";
+            if (isDetached(appKind)) _removeDetachedApp(appKind);
             islandApp = appKind;
         }
 
@@ -1950,12 +1979,12 @@ ShellRoot {
             if (islandApp === appKind && (!scr || activeScreen === scr)) {
                 collapseIslandApp();
             } else {
-                if (islandApp === "picker" && appKind !== "picker" && detachedApp !== "picker") {
+                if (islandApp === "picker" && appKind !== "picker" && !isDetached("picker")) {
                     cancelPendingPortalPicker();
                     resetFilePickerState();
                 }
                 _cleanupAppChooserOnLeave(appKind);
-                if (detachedApp === appKind) detachedApp = "";
+                if (isDetached(appKind)) _removeDetachedApp(appKind);
                 islandApp = appKind;
             }
         }
@@ -2010,7 +2039,7 @@ ShellRoot {
         }
 
         function collapseIslandApp() {
-            if (islandApp === "picker" && detachedApp !== "picker") {
+            if (islandApp === "picker" && !isDetached("picker")) {
                 cancelPendingPortalPicker();
                 const retPage = pickerReturnSettingsPage;
                 const retApp = pickerReturnApp;
@@ -2021,7 +2050,7 @@ ShellRoot {
                     settingsPage = retPage;
                     if (retDetached) {
                         islandApp = "";
-                        detachedApp = "settings";
+                        _addDetachedApp("settings");
                     } else {
                         islandApp = "settings";
                     }
@@ -2031,7 +2060,7 @@ ShellRoot {
                     if (retApp === "software") softwareFocusModule = retSwFocus;
                     if (retDetached) {
                         islandApp = "";
-                        detachedApp = retApp;
+                        _addDetachedApp(retApp);
                     } else {
                         islandApp = retApp;
                     }
@@ -2046,35 +2075,46 @@ ShellRoot {
             if (!appKind || appKind === "") return;
             detachedDragNearIsland = false;
             detachedWindowDragging = false;
-            detachedApp = appKind;
-            islandApp = "";
+            detachedDraggingApp = "";
+            _addDetachedApp(appKind);
+            if (islandApp === appKind) islandApp = "";
         }
 
         function reattachIslandApp(appKind) {
+            const target = (appKind && appKind !== "") ? String(appKind) : detachedApp;
             detachedDragNearIsland = false;
             detachedWindowDragging = false;
-            if (appKind && appKind !== "") {
+            detachedDraggingApp = "";
+            if (target !== "") {
+                _removeDetachedApp(target);
                 openPopover = "";
-                islandApp = appKind;
+                islandApp = target;
             }
-            detachedApp = "";
         }
 
-        function closeDetachedApp() {
-            detachedDragNearIsland = false;
-            detachedWindowDragging = false;
-            if (detachedApp === "picker" && islandApp !== "picker") {
+        function closeDetachedApp(appKind) {
+            const target = (appKind && appKind !== "") ? String(appKind) : "";
+            if (target === "") {
+                closeAllDetachedApps();
+                return;
+            }
+            if (detachedDraggingApp === target) {
+                detachedDragNearIsland = false;
+                detachedWindowDragging = false;
+                detachedDraggingApp = "";
+            }
+            if (target === "picker" && isDetached("picker") && islandApp !== "picker") {
                 cancelPendingPortalPicker();
                 const retPage = pickerReturnSettingsPage;
                 const retApp = pickerReturnApp;
                 const retSwFocus = pickerReturnSoftwareFocus;
                 const retDetached = pickerReturnDetached;
                 resetFilePickerState();
-                detachedApp = "";
+                _removeDetachedApp("picker");
                 if (retPage !== "") {
                     settingsPage = retPage;
                     if (retDetached) {
-                        detachedApp = "settings";
+                        _addDetachedApp("settings");
                     } else {
                         openPopover = "";
                         islandApp = "settings";
@@ -2082,7 +2122,7 @@ ShellRoot {
                 } else if (retApp !== "") {
                     if (retApp === "software") softwareFocusModule = retSwFocus;
                     if (retDetached) {
-                        detachedApp = retApp;
+                        _addDetachedApp(retApp);
                     } else {
                         openPopover = "";
                         islandApp = retApp;
@@ -2090,7 +2130,7 @@ ShellRoot {
                 }
                 return;
             }
-            detachedApp = "";
+            _removeDetachedApp(target);
         }
 
         function showOsd(kind, val) {
@@ -2846,22 +2886,23 @@ ShellRoot {
         }
     }
 
-    // Independent Floating Window for Detached Settings / Files / Picker (lazy-loaded on first detach)
-    Loader {
-        id: detachedAppLoader
-        active: false
-        function open() {
-            if (stateObj.blatantUiSuspended) return;
-            active = true;
-            if (source.toString() === "") setSource("components/DetachedAppWindow.qml", { shellState: stateObj });
+    // Independent Floating Windows for Detached Apps (instantiated per detached appKind)
+    ListModel {
+        id: detachedAppsModel
+    }
+
+    Instantiator {
+        id: detachedAppsInstantiator
+        active: !stateObj.blatantUiSuspended
+        model: detachedAppsModel
+        delegate: DetachedAppWindow {
+            shellState: stateObj
         }
-        Component.onCompleted: if (stateObj.detachedApp !== "") open()
     }
 
     Connections {
         target: stateObj
         function onModalKindChanged() { if (stateObj.modalKind !== "") modalOverlayLoader.open(); }
-        function onDetachedAppChanged() { if (stateObj.detachedApp !== "") detachedAppLoader.open(); }
     }
 
     Connections {
