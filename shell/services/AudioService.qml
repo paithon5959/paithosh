@@ -13,27 +13,25 @@ Singleton {
     property bool normalizeEnabled: false
     property int normalizeLimitDb: -10
     property bool normalizeAvailable: true
-    property string _preferredHardwareSinkName: ""
-    readonly property string hardwareSinkName: {
-        if (sink && sink.name && sink.name !== _normalizeNodeName) return sink.name;
-        if (_preferredHardwareSinkName !== "") {
-            for (let i = 0; i < outputDevices.length; i++) {
-                if (outputDevices[i] && outputDevices[i].name === _preferredHardwareSinkName) return _preferredHardwareSinkName;
-            }
-        }
-        for (let i = 0; i < outputDevices.length; i++) {
-            const d = outputDevices[i];
-            if (d && d.name && !d.name.startsWith("raop_sink.")) return d.name;
-        }
-        return (outputDevices.length > 0 && outputDevices[0] && outputDevices[0].name) ? outputDevices[0].name : "";
-    }
+    property bool normalizeActive: false
+    property string normalizeError: ""
+    readonly property bool _visualTestMode: (Quickshell.env("PAITHOSH_VISUAL_TEST") || "") === "1"
+    readonly property string hardwareSinkName: (sink && sink.name && sink.name !== _normalizeNodeName) ? sink.name : ""
     readonly property string _normalizeNodeName: "paithosh_normalized_sink"
     readonly property string _normalizePlaybackName: "paithosh_normalized_playback"
     readonly property string _configDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/paithosh"
     readonly property string _normalizeConfPath: _configDir + "/paithosh-normalize.conf"
+    readonly property string _normalizePidPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-normalize.pid"
     readonly property string _configPath: _configDir + "/audio.json"
     property bool _configLoaded: false
     property bool _ladspaProbed: false
+    property bool _pendingNormalizeEnabled: false
+    property bool _hasPendingNormalizeEnabled: false
+    property bool _normCtlDirty: false
+    property bool _normCtlForce: false
+    property string _normCtlAction: ""
+    property int _normRecoverAttempts: 0
+    property double _lastSelfWriteMs: 0
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool hasLiveSink: Boolean(sink && sink.audio)
@@ -58,7 +56,26 @@ Singleton {
 
     readonly property var allNodes: Pipewire.nodes && Pipewire.nodes.values ? Pipewire.nodes.values : []
 
-    readonly property var outputDevices: allNodes.filter(n => n && n.audio && n.isSink && !n.isStream && n.name !== root._normalizeNodeName)
+    readonly property var outputDevices: allNodes.filter(n => n && n.audio && n.isSink && !n.isStream && n.name !== root._normalizeNodeName && n.name !== "paithosh_rec_mix")
+
+    onAllNodesChanged: {
+        if (root._visualTestMode) return;
+        const alive = Boolean(_findNormalizeNode(root._normalizeNodeName)) && Boolean(_findNormalizeNode(root._normalizePlaybackName));
+        root.normalizeActive = alive;
+        if (alive) {
+            normRecoverTimer.stop();
+            normVerifyTimer.stop();
+            root._normRecoverAttempts = 0;
+            if (root.normalizeEnabled && root.normalizeAvailable) {
+                root.normalizeError = "";
+                _applyLiveNormalizeParams();
+            } else if (root._configLoaded && root._ladspaProbed && !normCtlProc.running) {
+                _syncNormalizeProcess(false);
+            }
+        } else if (root.normalizeEnabled && root.normalizeAvailable && root._configLoaded && root._ladspaProbed && !normCtlProc.running && !normRecoverTimer.running && !normVerifyTimer.running) {
+            _scheduleNormalizeRecovery();
+        }
+    }
     readonly property var inputDevices: allNodes.filter(n => n && n.audio && !n.isSink && !n.isStream)
     readonly property var playbackStreams: allNodes.filter(n => n && n.audio && n.isStream && n.isSink)
 
@@ -214,18 +231,6 @@ Singleton {
 
     function setDefaultOutput(node) {
         if (!node) return;
-        if (node.name && node.name !== root._normalizeNodeName) {
-            root._preferredHardwareSinkName = node.name;
-        }
-        if (root.normalizeEnabled) {
-            // Keep normalized sink as default; route its playback stream to the chosen hardware sink.
-            Quickshell.execDetached(["sh", "-c",
-                "for id in $(pactl list short sink-inputs 2>/dev/null | awk '{print $1}'); do " +
-                "  pactl list sink-inputs 2>/dev/null | awk -v id=\"$id\" '$0 ~ \"Sink Input #\"id {f=1} f && /node.name = \"paithosh_normalized_playback\"/ {print id; exit} f && /^Sink Input #/ && $0 !~ \"#\"id {f=0}' | grep -q . && pactl move-sink-input \"$id\" " + JSON.stringify(node.name) + " && break; " +
-                "done"
-            ]);
-            return;
-        }
         Pipewire.preferredDefaultAudioSink = node;
         Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
     }
@@ -236,105 +241,176 @@ Singleton {
         Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
     }
 
-    function _findNormalizedSink() {
+    function _normalizeMakeupDb(limitDb) {
+        return Math.max(0, Math.min(6, Math.round((-limitDb - 3) * 0.55)));
+    }
+
+    function _findNormalizeNode(nodeName) {
         for (let i = 0; i < allNodes.length; i++) {
             const n = allNodes[i];
-            if (n && n.name === root._normalizeNodeName) return n;
+            if (n && n.name === nodeName) return n;
         }
         return null;
     }
 
-    function _findHardwareSink() {
-        const target = root.hardwareSinkName;
-        if (target !== "") {
-            for (let i = 0; i < outputDevices.length; i++) {
-                if (outputDevices[i] && outputDevices[i].name === target) return outputDevices[i];
-            }
-        }
-        return outputDevices.length > 0 ? outputDevices[0] : null;
-    }
-
-    function _activateNormalizedSink() {
-        const normNode = _findNormalizedSink();
-        if (!normNode) return false;
-        if (!sink || sink.id !== normNode.id) {
-            Pipewire.preferredDefaultAudioSink = normNode;
-            Quickshell.execDetached(["wpctl", "set-default", String(normNode.id)]);
-        }
-        _applyLiveNormalizeParams();
-        return true;
-    }
-
     function _applyLiveNormalizeParams() {
-        const normNode = _findNormalizedSink();
+        if (root._visualTestMode) return true;
+        const normNode = _findNormalizeNode(root._normalizeNodeName);
         if (!normNode) return false;
         const limitDb = root.normalizeLimitDb.toFixed(1);
         const threshDb = Math.max(-30, root.normalizeLimitDb - 6).toFixed(1);
-        const pod = '{ params = [ "compressor:Threshold level (dB)" ' + threshDb + ' "limiter:Limit (dB)" ' + limitDb + ' ] }';
+        const makeupDb = _normalizeMakeupDb(root.normalizeLimitDb).toFixed(1);
+        const pod = '{ params = [ "compressor:Threshold level (dB)" ' + threshDb + ' "compressor:Makeup gain (dB)" ' + makeupDb + ' "limiter:Limit (dB)" ' + limitDb + ' ] }';
         Quickshell.execDetached(["pw-cli", "set-param", String(normNode.id), "Props", pod]);
         return true;
     }
 
-    function _ensureNormalizeRunning() {
-        const conf = _buildNormalizeConf();
-        const lockPath = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-normalize.lock";
-        Quickshell.execDetached([
-            "sh", "-c",
-            'mkdir -p "$(dirname "$1")" && tmp="$1.tmp.$$" && printf "%s" "$2" > "$tmp" && mv -f "$tmp" "$1" && flock -n "$3" sh -c \'pgrep -f "[p]ipewire -c $1" >/dev/null 2>&1 || setsid -f pipewire -c "$1" >/dev/null 2>&1\' _ "$1"',
-            "_", root._normalizeConfPath, conf, lockPath
-        ]);
+    function _scheduleNormalizeRecovery() {
+        if (root._visualTestMode || !root.normalizeEnabled || !root.normalizeAvailable) return;
+        if (root._normRecoverAttempts >= 3) {
+            root.normalizeError = "Audio limiter could not start";
+            return;
+        }
+        const delays = [500, 1500, 3000];
+        normRecoverTimer.interval = delays[root._normRecoverAttempts];
+        root._normRecoverAttempts += 1;
+        normRecoverTimer.restart();
     }
 
-    function _stopNormalizeProcess() {
-        const hw = _findHardwareSink();
-        const hwId = hw ? String(hw.id) : "";
-        const hwName = hw && hw.name ? hw.name : "";
-        if (hw) Pipewire.preferredDefaultAudioSink = hw;
-        Quickshell.execDetached([
-            "sh", "-c",
-            'if [ -n "$2" ]; then wpctl set-default "$2" >/dev/null 2>&1 || true; fi; ' +
-            'if [ -n "$3" ]; then ' +
-            '  pactl set-default-sink "$3" >/dev/null 2>&1 || true; ' +
-            '  for id in $(pactl list short sink-inputs 2>/dev/null | awk \'{print $1}\'); do ' +
-            '    pactl move-sink-input "$id" "$3" >/dev/null 2>&1 || true; ' +
-            '  done; ' +
-            '  sleep 0.08; ' +
-            'fi; ' +
-            'pkill -f "[p]ipewire -c $1" >/dev/null 2>&1 || true',
-            "_", root._normalizeConfPath, hwId, hwName
-        ]);
+    function _syncNormalizeProcess(forceRestart) {
+        if (root._visualTestMode) {
+            root.normalizeActive = root.normalizeEnabled && root.normalizeAvailable;
+            return;
+        }
+        if (normCtlProc.running) {
+            root._normCtlDirty = true;
+            if (forceRestart) root._normCtlForce = true;
+            return;
+        }
+        const wantOn = root.normalizeEnabled && root.normalizeAvailable;
+        if (wantOn) {
+            const alive = Boolean(_findNormalizeNode(root._normalizeNodeName)) && Boolean(_findNormalizeNode(root._normalizePlaybackName));
+            if (!forceRestart && alive) {
+                _syncNormalizeConf();
+                _applyLiveNormalizeParams();
+                root.normalizeActive = true;
+                root.normalizeError = "";
+                return;
+            }
+            const startScript =
+                'conf="$1"; body="$2"; pidf="$3"\n' +
+                'mkdir -p "$(dirname "$conf")" && tmp="$conf.tmp.$$" && printf \'%s\' "$body" > "$tmp" && mv -f "$tmp" "$conf" || exit 1\n' +
+                'if [ -r "$pidf" ]; then\n' +
+                '    old=$(cat "$pidf" 2>/dev/null || true)\n' +
+                '    case "$old" in *[!0-9]*|"") ;; *)\n' +
+                '        if [ -r "/proc/$old/cmdline" ] && tr \'\\0\' \' \' < "/proc/$old/cmdline" | grep -Fq "$conf"; then\n' +
+                '            kill "$old" 2>/dev/null || true\n' +
+                '        fi\n' +
+                '    ;; esac\n' +
+                '    rm -f "$pidf"\n' +
+                'fi\n' +
+                'for f in /proc/[0-9]*/cmdline; do\n' +
+                '    [ -r "$f" ] || continue\n' +
+                '    p=${f#/proc/}; p=${p%/cmdline}\n' +
+                '    [ "$p" = "$$" ] && continue\n' +
+                '    if tr \'\\0\' \' \' < "$f" 2>/dev/null | grep -Fq "pipewire -c $conf"; then\n' +
+                '        kill "$p" 2>/dev/null || true\n' +
+                '    fi\n' +
+                'done\n' +
+                'if command -v systemctl >/dev/null 2>&1 && command -v systemd-run >/dev/null 2>&1 && systemctl --user is-active --quiet pipewire.service 2>/dev/null; then\n' +
+                '    systemctl --user stop paithosh-normalize.service >/dev/null 2>&1 || true\n' +
+                '    systemctl --user reset-failed paithosh-normalize.service >/dev/null 2>&1 || true\n' +
+                '    exec systemd-run --user --quiet --unit=paithosh-normalize \\\n' +
+                '        --description="Paithosh Loudness Normalization" \\\n' +
+                '        --property=PartOf=pipewire.service \\\n' +
+                '        --property=CollectMode=inactive-or-failed \\\n' +
+                '        --property=Restart=on-failure --property=RestartSec=1 \\\n' +
+                '        pipewire -c "$conf"\n' +
+                'fi\n' +
+                'setsid -f sh -c \'echo $$ > "$2"; exec pipewire -c "$1"\' _ "$conf" "$pidf" >/dev/null 2>&1\n';
+            root._normCtlAction = "start";
+            normCtlProc.command = ["sh", "-c", startScript, "_", root._normalizeConfPath, _buildNormalizeConf(), root._normalizePidPath];
+            normCtlProc.running = true;
+            normVerifyTimer.restart();
+        } else {
+            normRecoverTimer.stop();
+            normVerifyTimer.stop();
+            root._normRecoverAttempts = 0;
+            root.normalizeError = "";
+            const stopScript =
+                'conf="$1"; pidf="$2"\n' +
+                'if command -v systemctl >/dev/null 2>&1; then\n' +
+                '    systemctl --user stop paithosh-normalize.service >/dev/null 2>&1 || true\n' +
+                '    systemctl --user reset-failed paithosh-normalize.service >/dev/null 2>&1 || true\n' +
+                'fi\n' +
+                'if [ -r "$pidf" ]; then\n' +
+                '    old=$(cat "$pidf" 2>/dev/null || true)\n' +
+                '    case "$old" in *[!0-9]*|"") ;; *)\n' +
+                '        if [ -r "/proc/$old/cmdline" ] && tr \'\\0\' \' \' < "/proc/$old/cmdline" | grep -Fq "$conf"; then\n' +
+                '            kill "$old" 2>/dev/null || true\n' +
+                '        fi\n' +
+                '    ;; esac\n' +
+                '    rm -f "$pidf"\n' +
+                'fi\n' +
+                'for f in /proc/[0-9]*/cmdline; do\n' +
+                '    [ -r "$f" ] || continue\n' +
+                '    p=${f#/proc/}; p=${p%/cmdline}\n' +
+                '    [ "$p" = "$$" ] && continue\n' +
+                '    if tr \'\\0\' \' \' < "$f" 2>/dev/null | grep -Fq "pipewire -c $conf"; then\n' +
+                '        kill "$p" 2>/dev/null || true\n' +
+                '    fi\n' +
+                'done\n';
+            root._normCtlAction = "stop";
+            normCtlProc.command = ["sh", "-c", stopScript, "_", root._normalizeConfPath, root._normalizePidPath];
+            normCtlProc.running = true;
+        }
     }
 
     function setNormalizeEnabled(enabled) {
-        const next = Boolean(enabled) && root.normalizeAvailable;
-        if (root.normalizeEnabled === next) return;
-        if (next && root.sink && root.sink.name && root.sink.name !== root._normalizeNodeName) {
-            root._preferredHardwareSinkName = root.sink.name;
-        }
+        const next = Boolean(enabled) ? root.normalizeAvailable : false;
+        if (root.normalizeEnabled === next && (!next || root.normalizeError === "")) return;
         root.normalizeEnabled = next;
-        _saveConfig();
-        if (next) {
-            _ensureNormalizeRunning();
-            normActivateTimer.restart();
-        } else {
-            normActivateTimer.stop();
-            _stopNormalizeProcess();
+        root.normalizeError = "";
+        root._normRecoverAttempts = 0;
+        if (root._visualTestMode) {
+            root.normalizeActive = next;
+            return;
         }
+        _saveConfig();
+        _syncNormalizeProcess(next);
     }
 
     function setNormalizeLimitDb(db) {
         const clamped = Math.max(-20, Math.min(-3, Math.round(db)));
         if (root.normalizeLimitDb === clamped) return;
         root.normalizeLimitDb = clamped;
-        if (root.normalizeEnabled && root.normalizeAvailable) {
-            _applyLiveNormalizeParams();
+        if (!root._visualTestMode) {
+            if (root.normalizeEnabled && root.normalizeAvailable) {
+                _applyLiveNormalizeParams();
+            }
+            normConfigSaveTimer.restart();
         }
-        normConfigSaveTimer.restart();
+    }
+
+    function setNormalizePreview(available, enabled, limitDb, errorMsg) {
+        root.normalizeAvailable = Boolean(available);
+        root.normalizeEnabled = Boolean(enabled) && root.normalizeAvailable;
+        root.normalizeActive = root.normalizeEnabled;
+        root.normalizeLimitDb = Math.max(-20, Math.min(-3, Math.round(Number(limitDb))));
+        root.normalizeError = String(errorMsg || "");
+    }
+
+    function reprobeNormalize() {
+        if (root._visualTestMode) return;
+        ladspaProbeProc.running = false;
+        ladspaProbeProc.running = true;
     }
 
     function _buildNormalizeConf() {
         const limitDb = root.normalizeLimitDb.toFixed(1);
         const threshDb = Math.max(-30, root.normalizeLimitDb - 6).toFixed(1);
+        const makeupDb = _normalizeMakeupDb(root.normalizeLimitDb).toFixed(1);
+        // ponytail: LADSPA sc4/limiter are 2ch stereo; 5.1/7.1 downmixes while active
         return [
             "# Generated by Paithosh AudioService",
             "context.properties = { log.level = 1 }",
@@ -350,15 +426,15 @@ Singleton {
             "            media.name = \"Normalized Output\"",
             "            filter.graph = {",
             "                nodes = [",
-            "                    { type = ladspa name = compressor plugin = sc4_1882 label = sc4 control = { \"RMS/peak\" = 0.5 \"Attack time (ms)\" = 5.0 \"Release time (ms)\" = 150.0 \"Threshold level (dB)\" = " + threshDb + " \"Ratio (1:n)\" = 4.0 \"Knee radius (dB)\" = 6.0 \"Makeup gain (dB)\" = 0.0 } }",
+            "                    { type = ladspa name = compressor plugin = sc4_1882 label = sc4 control = { \"RMS/peak\" = 0.5 \"Attack time (ms)\" = 5.0 \"Release time (ms)\" = 180.0 \"Threshold level (dB)\" = " + threshDb + " \"Ratio (1:n)\" = 4.0 \"Knee radius (dB)\" = 6.0 \"Makeup gain (dB)\" = " + makeupDb + " } }",
             "                    { type = ladspa name = limiter plugin = fast_lookahead_limiter_1913 label = fastLookaheadLimiter control = { \"Input gain (dB)\" = 0.0 \"Limit (dB)\" = " + limitDb + " \"Release time (s)\" = 0.15 } }",
             "                ]",
             "                links = [ { output = \"compressor:Left output\" input = \"limiter:Input 1\" } { output = \"compressor:Right output\" input = \"limiter:Input 2\" } ]",
             "                inputs = [ \"compressor:Left input\" \"compressor:Right input\" ]",
             "                outputs = [ \"limiter:Output 1\" \"limiter:Output 2\" ]",
             "            }",
-            "            capture.props = { node.name = \"paithosh_normalized_sink\" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] priority.session = 1500 }",
-            "            playback.props = { node.name = \"paithosh_normalized_playback\" node.passive = true audio.channels = 2 audio.position = [ FL FR ] }",
+            "            capture.props = { node.name = \"paithosh_normalized_sink\" media.class = Audio/Sink filter.smart = true filter.smart.name = \"paithosh.normalize\" state.restore-props = false state.restore-target = false channelmix.lock-volumes = true audio.channels = 2 audio.position = [ FL FR ] }",
+            "            playback.props = { node.name = \"paithosh_normalized_playback\" node.passive = true state.restore-props = false state.restore-target = false channelmix.lock-volumes = true audio.channels = 2 audio.position = [ FL FR ] }",
             "        }",
             "    }",
             "]"
@@ -366,6 +442,7 @@ Singleton {
     }
 
     function _syncNormalizeConf() {
+        if (root._visualTestMode) return;
         const conf = _buildNormalizeConf();
         Quickshell.execDetached([
             "sh", "-c",
@@ -375,23 +452,20 @@ Singleton {
     }
 
     function _reconcileNormalize() {
-        if (!root._configLoaded || !root._ladspaProbed) return;
-        if (!root.normalizeAvailable) {
-            if (root.normalizeEnabled) root.normalizeEnabled = false;
-            normActivateTimer.stop();
-            if (_findNormalizedSink()) _stopNormalizeProcess();
-            return;
+        if (root._visualTestMode || !root._configLoaded || !root._ladspaProbed) return;
+        if (root._hasPendingNormalizeEnabled) {
+            root.normalizeEnabled = root._pendingNormalizeEnabled && root.normalizeAvailable;
+            root._hasPendingNormalizeEnabled = false;
         }
-        if (root.normalizeEnabled) {
-            _ensureNormalizeRunning();
-            if (!_activateNormalizedSink()) normActivateTimer.restart();
-        } else {
-            normActivateTimer.stop();
-            if (_findNormalizedSink()) _stopNormalizeProcess();
+        if (!root.normalizeAvailable && root.normalizeEnabled) {
+            root.normalizeEnabled = false;
         }
+        _syncNormalizeProcess(false);
     }
 
     function _saveConfig() {
+        if (root._visualTestMode) return;
+        root._lastSelfWriteMs = Date.now();
         const payload = JSON.stringify({
             normalizeEnabled: root.normalizeEnabled,
             normalizeLimitDb: root.normalizeLimitDb
@@ -406,11 +480,15 @@ Singleton {
     FileView {
         id: audioConfigFile
         path: root._configPath
-        preload: true
-        watchChanges: true
+        preload: !root._visualTestMode
+        watchChanges: !root._visualTestMode
         printErrors: false
-        onFileChanged: reload()
+        onFileChanged: {
+            if (root._visualTestMode || normConfigSaveTimer.running || (Date.now() - root._lastSelfWriteMs) < 800) return;
+            reload();
+        }
         onLoaded: {
+            if (root._visualTestMode) return;
             let nextEnabled = root.normalizeEnabled;
             let nextLimitDb = root.normalizeLimitDb;
             try {
@@ -426,13 +504,20 @@ Singleton {
                 }
             } catch (e) {}
             const wasLoaded = root._configLoaded;
-            const changed = (nextEnabled !== root.normalizeEnabled) || (nextLimitDb !== root.normalizeLimitDb);
-            root.normalizeEnabled = nextEnabled;
+            const changed = (nextLimitDb !== root.normalizeLimitDb)
+                || (root._ladspaProbed ? (nextEnabled !== root.normalizeEnabled) : (!root._hasPendingNormalizeEnabled || nextEnabled !== root._pendingNormalizeEnabled));
             root.normalizeLimitDb = nextLimitDb;
+            if (root._ladspaProbed) {
+                root.normalizeEnabled = nextEnabled && root.normalizeAvailable;
+            } else {
+                root._pendingNormalizeEnabled = nextEnabled;
+                root._hasPendingNormalizeEnabled = true;
+            }
             root._configLoaded = true;
             if (!wasLoaded || changed) root._reconcileNormalize();
         }
         onLoadFailed: {
+            if (root._visualTestMode) return;
             root._configLoaded = true;
             root._reconcileNormalize();
         }
@@ -440,12 +525,45 @@ Singleton {
 
     Process {
         id: ladspaProbeProc
-        command: ["sh", "-c", "test -f /usr/lib64/ladspa/sc4_1882.so -o -f /usr/lib/ladspa/sc4_1882.so"]
-        running: true
+        command: [
+            "sh", "-c",
+            'has_so() { ' +
+            '  for d in $(printf "%s" "${LADSPA_PATH:-}" | tr ":" " ") /usr/lib64/ladspa /usr/lib/ladspa /usr/lib/*/ladspa /usr/local/lib/ladspa; do ' +
+            '    [ -f "$d/$1" ] && return 0; ' +
+            '  done; return 1; ' +
+            '}; ' +
+            'has_so sc4_1882.so && has_so fast_lookahead_limiter_1913.so && ' +
+            'command -v pipewire >/dev/null 2>&1 && command -v pw-cli >/dev/null 2>&1 && ' +
+            'pw-metadata -n filters 2>/dev/null | grep -q "filters"'
+        ]
+        running: !root._visualTestMode
         onExited: (exitCode) => {
             root.normalizeAvailable = (exitCode === 0);
             root._ladspaProbed = true;
             root._reconcileNormalize();
+        }
+    }
+
+    Process {
+        id: normCtlProc
+        stderr: StdioCollector {
+            id: normCtlStderr
+        }
+        onExited: (exitCode) => {
+            if (root._normCtlDirty) {
+                const force = root._normCtlForce;
+                root._normCtlDirty = false;
+                root._normCtlForce = false;
+                root._syncNormalizeProcess(force);
+                return;
+            }
+            if (root._normCtlAction === "start" && exitCode !== 0) {
+                normVerifyTimer.stop();
+                root.normalizeActive = false;
+                root.normalizeError = "Audio limiter could not start";
+            } else if (root._normCtlAction === "stop") {
+                root.normalizeActive = false;
+            }
         }
     }
 
@@ -460,24 +578,30 @@ Singleton {
     }
 
     Timer {
-        id: normActivateTimer
-        interval: 250
-        repeat: true
-        property int attempts: 0
+        id: normVerifyTimer
+        interval: 1500
+        repeat: false
         onTriggered: {
-            attempts += 1;
-            if (!root.normalizeEnabled || root._activateNormalizedSink() || attempts >= 16) {
-                attempts = 0;
-                stop();
+            if (root.normalizeEnabled && root.normalizeAvailable && !root.normalizeActive && !normCtlProc.running) {
+                root._scheduleNormalizeRecovery();
             }
         }
-        onRunningChanged: {
-            if (running) attempts = 0;
+    }
+
+    Timer {
+        id: normRecoverTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (root.normalizeEnabled && root.normalizeAvailable && !root.normalizeActive) {
+                root._syncNormalizeProcess(true);
+            }
         }
     }
 
     Component.onDestruction: {
-        normActivateTimer.stop();
         normConfigSaveTimer.stop();
+        normVerifyTimer.stop();
+        normRecoverTimer.stop();
     }
 }

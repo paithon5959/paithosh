@@ -223,6 +223,7 @@ Scope {
             PackageService.dismissStatusEvent();
             PackageService.triggerPreviewUpdates(0);
             VpnProxyService.setTailscalePreview("off");
+            AudioService.setNormalizePreview(true, false, -10, "");
 
             BackupService.backingUpSystem = false;
             BackupService.backingUpData = false;
@@ -777,6 +778,10 @@ Scope {
             VpnProxyService.setTailscalePreview(mode);
         }
 
+        function setNormalizePreview(available: bool, enabled: bool, limitDb: int, errorMsg: string): void {
+            AudioService.setNormalizePreview(available, enabled, limitDb, errorMsg || "");
+        }
+
         function setTailscaleConnectionMode(mode: string): void {
             VpnProxyService.tailscaleSetConnectionMode(mode);
         }
@@ -822,6 +827,10 @@ Scope {
                 tsShieldsUp: VpnProxyService.tsShieldsUp,
                 tsSelfIp: VpnProxyService.tsSelfIp,
                 tsConnectionMode: VpnProxyService.tsConnectionMode,
+                normalizeEnabled: AudioService.normalizeEnabled,
+                normalizeLimitDb: AudioService.normalizeLimitDb,
+                normalizeAvailable: AudioService.normalizeAvailable,
+                normalizeError: AudioService.normalizeError,
                 hasModuleProgress: ModuleApi.hasProgress,
                 moduleProgressPct: ModuleApi.activeProgress ? ModuleApi.activeProgress.progress : -1,
                 moduleProgressTone: ModuleApi.activeProgress ? ModuleApi.activeProgress.tone : "",

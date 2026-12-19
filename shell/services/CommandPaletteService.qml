@@ -76,7 +76,7 @@ Singleton {
         if (cmdName === "vpn") return VpnProxyService.vpnActive ? "ON" : "OFF";
         if (cmdName === "rec") return ScreenRecordService.recording ? "REC" : "OFF";
         if (cmdName === "remote") return RemoteDesktopService.running ? "ON" : "OFF";
-        if (cmdName === "mute") return AudioService.muted ? "MUTED" : String(Math.round(AudioService.volume)) + "%";
+        if (cmdName === "mute") return AudioService.muted ? "MUTED" : String(AudioService.volumePct) + "%";
         if (cmdName === "night") return root._nightActive ? "ON" : "OFF";
         if (cmdName === "theme") return Theme.activePreset;
         return "";

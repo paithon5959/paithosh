@@ -117,7 +117,7 @@ Singleton {
                 root._writePersistedOrig({});
                 return;
             }
-            const streams = AudioService.playbackStreams;
+            const streams = AudioService.appPlaybackStreams;
             if (streams.length === 0 && root._recoverRetries < 6) {
                 root._recoverRetries += 1;
                 reloadRecoverTimer.restart();
@@ -664,7 +664,7 @@ Singleton {
     }
 
     function _snapshotStreams() {
-        const streams = AudioService.playbackStreams;
+        const streams = AudioService.appPlaybackStreams;
         const liveKeys = ({});
         for (let i = 0; i < streams.length; i++) {
             const n = streams[i];

@@ -1233,6 +1233,7 @@ Singleton {
                         CursorService.checkDeps(() => {
                             if (CursorService.depsReady) CursorService.applyNow(true);
                         });
+                        AudioService.reprobeNormalize();
                         if (hasMissing) {
                             root.depsError = "Verification failed — still missing: " + root.missingCorePkgs;
                             root.triggerStatusEvent("Required packages incomplete", "danger", true);

@@ -151,12 +151,23 @@ var SUITE = {
             id: "settings.sound-normalization",
             title: "Sound & Audio: Loudness Normalization",
             source: "shell/components/SettingsView.qml",
-            description: "Verifies Sound & Audio page and Loudness Normalization toggle spotlight & containment.",
+            description: "Verifies Sound & Audio normalization toggle, ceiling slider, error/unavailable states, and spotlight containment without touching host PipeWire.",
             steps: [
-                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "setup", label: "Reset & seed normalization OFF", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "setNormalizePreview", args: ["true", "false", "-10", ""] }] },
                 { type: "action", label: "Open Sound & Audio", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", ""] }], afterMs: 480 },
-                { type: "action", label: "Spotlight 'normalization'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", "normalization"] }], afterMs: 480 },
-                { type: "reset", label: "Collapse Settings", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+                { type: "assert", label: "Verify normalization OFF", prop: "normalizeEnabled", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "toggle", label: "Loudness Normalization", initial: false, onCmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "true", "-10", ""] }], offCmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "false", "-10", ""] }] },
+                { type: "action", label: "Enable normalization", cmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "true", "-10", ""] }], afterMs: 260 },
+                { type: "assert", label: "Verify normalization ON", prop: "normalizeEnabled", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "slider", label: "Normalization ceiling", min: -20, max: -3, step: 1, value: -10, cmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "true", "{val}", ""] }] },
+                { type: "action", label: "Set ceiling -16 dB", cmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "true", "-16", ""] }], afterMs: 220 },
+                { type: "assert", label: "Verify ceiling -16 dB", prop: "normalizeLimitDb", expect: -16, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Preview error state", cmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["true", "false", "-10", "Audio limiter could not start"] }], afterMs: 240 },
+                { type: "assert", label: "Verify error message", prop: "normalizeError", expect: "Audio limiter could not start", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Preview unavailable state", cmds: [{ target: "visualtest", fn: "setNormalizePreview", args: ["false", "false", "-10", ""] }], afterMs: 240 },
+                { type: "assert", label: "Verify unavailable", prop: "normalizeAvailable", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Spotlight 'normalization'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["sound", "normalization"] }], afterMs: 420 },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
         }
     ]
