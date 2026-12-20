@@ -1368,50 +1368,116 @@ PanelWindow {
 
                         Item { width: 14; height: 1 }
 
-                        Text {
+                        SvgIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Workspace " + root.currentWs
+                            sourceName: "layers"
+                            iconSize: 16
                             color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 16
-                            font.weight: Font.DemiBold
                         }
 
                         Item { width: 8; height: 1 }
 
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-                            Repeater {
-                                model: root.wsIds
-                                delegate: Rectangle {
-                                    required property int modelData
-                                    readonly property int wsNum: modelData
-                                    readonly property bool isCurrent: root.currentWs === wsNum
-                                    width: isCurrent ? 34 : 26
-                                    height: 26
-                                    radius: 13
-                                    clip: true
-                                    color: isCurrent ? Theme.accent : Theme.cardHover
-                                    scale: isCurrent ? 1.06 : 1.0
+                            spacing: 5
 
-                                    Behavior on width {
-                                        NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.25 }
-                                    }
-                                    Behavior on scale {
-                                        NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
-                                    }
-                                    Behavior on color {
-                                        ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
-                                    }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Workspace"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: String(wsNum)
-                                        color: isCurrent ? Theme.accentFg : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 13
-                                        font.weight: Font.Bold
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: String(root.currentWs)
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        Item { width: 10; height: 1 }
+
+                        Rectangle {
+                            id: wsTrack
+                            anchors.verticalCenter: parent.verticalCenter
+                            readonly property int segW: 28
+                            readonly property int segH: 24
+                            readonly property int segGap: 2
+                            readonly property int trackPad: 4
+                            readonly property int activeIndex: root.wsIds ? root.wsIds.indexOf(root.currentWs) : -1
+
+                            width: trackPad * 2 + root.wsIds.length * segW + Math.max(0, root.wsIds.length - 1) * segGap
+                            height: segH + trackPad * 2
+                            radius: height / 2
+                            clip: true
+                            color: Theme.cardBg
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            Behavior on width {
+                                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                            }
+
+                            Rectangle {
+                                id: wsActivePill
+                                y: wsTrack.trackPad
+                                x: wsTrack.trackPad + Math.max(0, wsTrack.activeIndex) * (wsTrack.segW + wsTrack.segGap)
+                                width: wsTrack.segW
+                                height: wsTrack.segH
+                                radius: 12
+                                color: Theme.accent
+                                opacity: wsTrack.activeIndex >= 0 ? 1.0 : 0.0
+
+                                Behavior on x {
+                                    NumberAnimation {
+                                        duration: Theme.smoothMs
+                                        easing.type: Theme.motionEasing
+                                        easing.overshoot: Theme.reduceMotion ? 0.0 : 0.65
+                                    }
+                                }
+                                Behavior on opacity {
+                                    NumberAnimation {
+                                        duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(160 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                                Behavior on color {
+                                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            Row {
+                                x: wsTrack.trackPad
+                                y: wsTrack.trackPad
+                                spacing: wsTrack.segGap
+                                Repeater {
+                                    model: root.wsIds
+                                    delegate: Item {
+                                        required property int modelData
+                                        readonly property bool isCurrent: root.currentWs === modelData
+                                        width: wsTrack.segW
+                                        height: wsTrack.segH
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: String(modelData)
+                                            color: isCurrent ? Theme.accentFg : Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 12
+                                            font.weight: isCurrent ? Font.DemiBold : Font.Medium
+
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
