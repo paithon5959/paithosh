@@ -823,7 +823,7 @@ fn cmd_apply_config(args: &[String]) -> i32 {
         return 1;
     }
 
-    // Hot-apply virtual display geometry if currently active (or remove virtual screen in mirror mode)
+    // Hot-apply virtual display geometry if currently active (or create/remove virtual screen on mirror toggle)
     let (virt_active, _, primary) = query_virtual_monitor();
     if virt_active {
         if next_mirror {
@@ -831,6 +831,19 @@ fn cmd_apply_config(args: &[String]) -> i32 {
                 .args(["output", "remove", VIRTUAL_OUTPUT_NAME])
                 .output();
         } else {
+            let rule = format_virtual_monitor_rule(&cfg, 1920, 1080, 60, &primary);
+            let _ = Command::new("hyprctl")
+                .args(["eval", &rule])
+                .output();
+        }
+    } else if prev_mirror && !next_mirror && inhibit_pid_path().exists() {
+        let create_out = Command::new("hyprctl")
+            .args(["output", "create", "headless", VIRTUAL_OUTPUT_NAME])
+            .output();
+        if let Ok(out) = create_out
+            && out.status.success()
+        {
+            thread::sleep(Duration::from_millis(200));
             let rule = format_virtual_monitor_rule(&cfg, 1920, 1080, 60, &primary);
             let _ = Command::new("hyprctl")
                 .args(["eval", &rule])
@@ -1060,6 +1073,10 @@ fn cmd_prep_connect() -> i32 {
             "Client Connected",
             &format!("Mirroring {target}"),
         );
+        let w_str = client_w.to_string();
+        let h_str = client_h.to_string();
+        let fps_str = client_fps.to_string();
+        qs_ipc_call(&["paithosh", "openVirtualDisplayModal", &w_str, &h_str, &fps_str]);
     } else {
         thread::sleep(Duration::from_millis(150));
 
@@ -1152,24 +1169,17 @@ fn cleanup_virtual_and_inhibit(lock_if_configured: bool) {
     }
 }
 
-fn notify_island(title: &str, body: &str) {
+fn qs_ipc_call(call_args: &[&str]) {
     let mut tried_repo = false;
     if let Some(root) = util::resolve_repo_root() {
         let shell_dir = root.join("shell");
         if shell_dir.is_dir() {
             tried_repo = true;
+            let shell_dir_str = shell_dir.to_string_lossy().to_string();
+            let mut args = vec!["ipc", "-p", &shell_dir_str, "call"];
+            args.extend_from_slice(call_args);
             let ok = Command::new("qs")
-                .args([
-                    "ipc",
-                    "-p",
-                    &shell_dir.to_string_lossy(),
-                    "call",
-                    "paithosh",
-                    "triggerNotif",
-                    "Remote Desktop",
-                    title,
-                    body,
-                ])
+                .args(&args)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
@@ -1181,20 +1191,18 @@ fn notify_island(title: &str, body: &str) {
         }
     }
     if !tried_repo {
+        let mut args = vec!["ipc", "call"];
+        args.extend_from_slice(call_args);
         let _ = Command::new("qs")
-            .args([
-                "ipc",
-                "call",
-                "paithosh",
-                "triggerNotif",
-                "Remote Desktop",
-                title,
-                body,
-            ])
+            .args(&args)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
+}
+
+fn notify_island(title: &str, body: &str) {
+    qs_ipc_call(&["paithosh", "triggerNotif", "Remote Desktop", title, body]);
 }
 
 fn cmd_prep_disconnect() -> i32 {

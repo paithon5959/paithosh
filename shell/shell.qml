@@ -1889,6 +1889,7 @@ ShellRoot {
 
         property string modalKind: "" // "" | "confirm" | "multi" | "monitor" | "new-display" | "progress"
         property var pendingNewDisplay: null
+        property double _suppressVirtualModalUntil: 0
         property var savedDisplayProfiles: ({})
         readonly property string wallpaperPreviewUrl: bgLayer.currentWallpaperPreviewUrl || bgLayer.currentWallpaperPath
 
@@ -2494,6 +2495,7 @@ ShellRoot {
     Connections {
         target: CompositorService
         function onDisplayConnected(info) {
+            if (info && info.isVirtual && Date.now() < stateObj._suppressVirtualModalUntil) return;
             stateObj.openNewDisplayModal(info);
         }
     }
@@ -3161,6 +3163,23 @@ ShellRoot {
 
         function lock(): void {
             LockService.lock();
+        }
+
+        function openVirtualDisplayModal(width: int, height: int, refreshRate: int): void {
+            const outName = RemoteDesktopService.virtualOutput || "PAITHOSH-VIRTUAL";
+            stateObj.openNewDisplayModal({
+                name: outName,
+                description: "Virtual Display (Mirror)",
+                make: "",
+                model: "",
+                serial: "",
+                profileKey: outName,
+                isVirtual: true,
+                width: width > 0 ? width : 1920,
+                height: height > 0 ? height : 1080,
+                refreshRate: refreshRate > 0 ? refreshRate : 60,
+                availableModes: []
+            });
         }
 
         function listWindows(): string {

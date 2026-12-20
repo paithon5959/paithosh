@@ -113,7 +113,11 @@ PanelWindow {
         ndHzByRes = hzMap;
         ndResOptions = resOpts;
 
-        let targetLayout = saved && saved.layout ? String(saved.layout) : "extend-right";
+        let targetLayout = saved && saved.layout
+            ? String(saved.layout)
+            : ((isVirt && info.name === RemoteDesktopService.virtualOutput && RemoteDesktopService.vdLayoutMode)
+                ? String(RemoteDesktopService.vdLayoutMode)
+                : "extend-right");
         if (isVirt && targetLayout === "ext-only") targetLayout = "extend-right";
         ndLayout = targetLayout;
 
@@ -134,10 +138,18 @@ PanelWindow {
         const hz = Math.max(24, Math.round(ndRefreshRate || 60));
 
         const isSunshineVirtual = Boolean(info.isVirtual && info.name === RemoteDesktopService.virtualOutput);
+        const switchingFromMirror = isSunshineVirtual && RemoteDesktopService.vdLayoutMode === "mirror" && ndLayout !== "mirror";
         if (isSunshineVirtual && ndLayout === "mirror") {
             // Hyprland destroys wl_output on mirrored headless displays, breaking Sunshine wlr-screencopy;
             // route Sunshine output_name directly to the primary display instead.
             RemoteDesktopService.vdLayoutMode = "mirror";
+            RemoteDesktopService.applyConfig(true);
+        } else if (switchingFromMirror) {
+            root.shellState._suppressVirtualModalUntil = Date.now() + 3000;
+            RemoteDesktopService.vdLayoutMode = ndLayout;
+            RemoteDesktopService.vdResolutionMode = "fixed";
+            RemoteDesktopService.vdResolution = w + "x" + h;
+            RemoteDesktopService.vdRefreshRate = hz;
             RemoteDesktopService.applyConfig(true);
         } else {
             CompositorService.applyNewDisplayConfig(info.name, ndLayout, w, h, hz, ndKeepSettings);
@@ -151,7 +163,7 @@ PanelWindow {
                 height: h,
                 refreshRate: hz
             });
-            if (isSunshineVirtual && ndLayout !== "mirror") {
+            if (isSunshineVirtual && ndLayout !== "mirror" && !switchingFromMirror) {
                 RemoteDesktopService.vdLayoutMode = ndLayout;
                 RemoteDesktopService.vdResolutionMode = "fixed";
                 RemoteDesktopService.vdResolution = w + "x" + h;
