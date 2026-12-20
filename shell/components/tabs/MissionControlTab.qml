@@ -16,6 +16,15 @@ Item {
 
     readonly property int _pressMs: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
 
+    SystemClock {
+        id: dateClock
+        precision: SystemClock.Minutes
+    }
+
+    readonly property var _today: dateClock.date || new Date()
+    readonly property string _weekdayText: Qt.formatDate(_today, "dddd")
+    readonly property string _dateText: Qt.formatDate(_today, "MMM d, yyyy")
+
     component QuickTile: Rectangle {
         id: tile
         required property string iconName
@@ -138,120 +147,204 @@ Item {
             }
         }
 
-        // Weather Banner (click -> 7-day forecast in Dynamic Island)
-        Rectangle {
-            id: weatherCard
+        // 2-Column Context Pair (Weather & Date -> Dynamic Island)
+        RowLayout {
             Layout.fillWidth: true
-            height: 62
-            radius: 14
-            clip: true
-            color: weatherMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-            border.width: 1
-            border.color: weatherMouse.containsMouse
-                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
-                : Theme.borderSubtle
-            scale: weatherMouse.pressed ? Theme.pressScaleCard : 1.0
+            spacing: 8
 
-            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+            // Weather Tile (click -> 7-day forecast in Dynamic Island)
+            Rectangle {
+                id: weatherCard
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                height: 54
+                radius: 14
+                clip: true
+                color: weatherMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                border.width: 1
+                border.color: weatherMouse.containsMouse
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                    : Theme.borderSubtle
+                scale: weatherMouse.pressed ? Theme.pressScaleBtn : 1.0
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 10
+                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
 
-                Rectangle {
-                    width: 34
-                    height: 34
-                    radius: 10
-                    color: Theme.surfaceRaised
-                    border.width: 1
-                    border.color: Theme.borderSubtle
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 11
+                    anchors.rightMargin: 11
+                    spacing: 10
 
-                    SvgIcon {
-                        anchors.centerIn: parent
-                        sourceName: WeatherService.conditionIcon
-                        iconSize: 18
-                        color: Theme.accent.hslSaturation < 0.08 ? Theme.text : Theme.accent
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 2
-
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: WeatherService.locationName
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: WeatherService.conditionText + " • " + WeatherService.windKmh + " km/h"
-                        color: Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 2
-
-                    Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: WeatherService.tempCelsius + "°C"
-                        color: Theme.text
-                        font.family: Theme.fontMono
-                        font.pixelSize: 16
-                        font.weight: Font.Bold
-                    }
-
-                    Row {
-                        Layout.alignment: Qt.AlignRight
-                        spacing: 3
+                    Rectangle {
+                        width: 32
+                        height: 32
+                        radius: 10
+                        color: Theme.surfaceRaised
+                        border.width: 1
+                        border.color: Theme.borderSubtle
 
                         SvgIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            sourceName: "droplet"
-                            iconSize: 11
-                            color: Theme.textSub
+                            anchors.centerIn: parent
+                            sourceName: WeatherService.conditionIcon
+                            iconSize: 16
+                            color: Theme.accent.hslSaturation < 0.08 ? Theme.text : Theme.accent
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 6
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: WeatherService.locationName
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: WeatherService.tempCelsius + "°C"
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
                         }
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: WeatherService.humidityPct + "%"
-                            color: Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 6
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: WeatherService.conditionText
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            Row {
+                                spacing: 2
+
+                                SvgIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    sourceName: "droplet"
+                                    iconSize: 10
+                                    color: Theme.textSub
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: WeatherService.humidityPct + "%"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                            }
                         }
                     }
                 }
 
-                SvgIcon {
-                    sourceName: "chevron-right"
-                    iconSize: 14
-                    color: weatherMouse.containsMouse ? Theme.text : Theme.textMuted
+                MouseArea {
+                    id: weatherMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.shellState.openIslandApp("weather", null)
                 }
             }
 
-            MouseArea {
-                id: weatherMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.shellState.openIslandApp("weather", null)
+            // Date Tile (click -> Calendar in Dynamic Island)
+            Rectangle {
+                id: dateCard
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                height: 54
+                radius: 14
+                clip: true
+                color: dateMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                border.width: 1
+                border.color: dateMouse.containsMouse
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                    : Theme.borderSubtle
+                scale: dateMouse.pressed ? Theme.pressScaleBtn : 1.0
+
+                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 11
+                    anchors.rightMargin: 11
+                    spacing: 10
+
+                    Rectangle {
+                        width: 32
+                        height: 32
+                        radius: 10
+                        color: Theme.surfaceRaised
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "calendar"
+                            iconSize: 15
+                            color: Theme.accent.hslSaturation < 0.08 ? Theme.text : Theme.accent
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: root._weekdayText
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: root._dateText
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: dateMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.shellState.openIslandApp("calendar", null)
+                }
             }
         }
 

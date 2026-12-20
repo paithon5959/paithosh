@@ -180,6 +180,7 @@ PanelWindow {
         if (shellState.islandApp === "portal") return "Screen Share (Island)";
         if (shellState.islandApp === "appchooser") return "Choose Application (Island)";
         if (shellState.islandApp === "weather") return "Weather Forecast";
+        if (shellState.islandApp === "calendar") return "Calendar";
         if (_activeExpandedModule) return (_activeExpandedModule.name || _activeExpandedModule.id) + " (Island)";
         return "";
     }
@@ -342,6 +343,7 @@ PanelWindow {
     property bool _cachedSoftware: false
     property bool _cachedPicker: false
     property bool _cachedWeather: false
+    property bool _cachedCalendar: false
     property string _lastIslandApp: ""
     readonly property string _renderedIslandApp: root.shellState.islandApp !== "" ? root.shellState.islandApp : (appBody.visible ? root._lastIslandApp : "")
 
@@ -352,6 +354,7 @@ PanelWindow {
         else if (appName === "software") _cachedSoftware = true;
         else if (appName === "picker") _cachedPicker = true;
         else if (appName === "weather") _cachedWeather = true;
+        else if (appName === "calendar") _cachedCalendar = true;
     }
 
     Connections {
@@ -363,6 +366,7 @@ PanelWindow {
                 root._cachedSoftware = false;
                 root._cachedPicker = false;
                 root._cachedWeather = false;
+                root._cachedCalendar = false;
             } else if (root.isAppExpandedOnScreen) {
                 root._markAppCached(root.shellState.islandApp);
             }
@@ -377,6 +381,7 @@ PanelWindow {
             if (root._renderedIslandApp !== "software") root._cachedSoftware = false;
             if (root._renderedIslandApp !== "picker") root._cachedPicker = false;
             if (root._renderedIslandApp !== "weather") root._cachedWeather = false;
+            if (root._renderedIslandApp !== "calendar") root._cachedCalendar = false;
         }
     }
 
@@ -825,14 +830,16 @@ PanelWindow {
                 }
                 readonly property int compactWidth: Math.max(260, Math.ceil(weatherLabel.implicitWidth + slotsTargetWidth + clockLabel.implicitWidth + 84))
                 readonly property int targetAppWidth: {
-                    if (root.shellState.islandApp === "weather") return 680;
+                    if (root.shellState.islandApp === "weather") return 720;
+                    if (root.shellState.islandApp === "calendar") return 480;
                     if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.preferredWidth > 0) {
                         return root._activeExpandedModule.island.preferredWidth;
                     }
                     return 920;
                 }
                 readonly property int targetAppHeight: {
-                    if (root.shellState.islandApp === "weather") return 320;
+                    if (root.shellState.islandApp === "weather") return 344;
+                    if (root.shellState.islandApp === "calendar") return 420;
                     if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.preferredHeight > 0) {
                         return root._activeExpandedModule.island.preferredHeight;
                     }
@@ -2142,7 +2149,7 @@ PanelWindow {
                     y: root.isBottom ? (appHeaderSep.y - height) : (appHeaderSep.y + appHeaderSep.height)
                     width: parent.width
                     readonly property bool _isDetachable: {
-                        if (root.shellState.islandApp === "weather" || root.shellState.islandApp === "portal" || root.shellState.islandApp === "appchooser") return false;
+                        if (root.shellState.islandApp === "weather" || root.shellState.islandApp === "calendar" || root.shellState.islandApp === "portal" || root.shellState.islandApp === "appchooser") return false;
                         if (root._activeExpandedModule && root._activeExpandedModule.island && root._activeExpandedModule.island.detachable === false) return false;
                         return true;
                     }
@@ -2358,6 +2365,19 @@ PanelWindow {
                         }
                         Component.onCompleted: ensureSource()
                         onActiveChanged: ensureSource()
+                    }
+
+                    Loader {
+                        id: calendarLoader
+                        anchors.fill: parent
+                        active: (Theme.reduceMotion && root._cachedCalendar) || ((root.isAppExpandedOnScreen || appBody.visible) && root._renderedIslandApp === "calendar")
+                        visible: root._renderedIslandApp === "calendar"
+                        function ensureSource() {
+                            if (active && source.toString() === "") setSource("CalendarView.qml", { shellState: root.shellState });
+                        }
+                        Component.onCompleted: ensureSource()
+                        onActiveChanged: ensureSource()
+                        onLoaded: if (item && root.isAppExpandedOnScreen) Qt.callLater(() => { if (item) item.forceActiveFocus(); })
                     }
                 }
             }

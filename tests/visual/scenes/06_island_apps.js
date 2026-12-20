@@ -222,6 +222,19 @@ var SUITE = {
             ]
         },
         {
+            id: "app.calendar",
+            title: "CalendarView (Mission Control Date Card → Island)",
+            source: "shell/components/CalendarView.qml",
+            description: "Opens Mission Control showing the Date Card, then expands CalendarView in DynamicIsland.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Dashboard (Mission Control)", cmds: [{ target: "visualtest", fn: "togglePopover", args: ["dashboard"] }], afterMs: 420 },
+                { type: "action", label: "Open Calendar in DynamicIsland", cmds: [{ target: "visualtest", fn: "openIslandApp", args: ["calendar"] }], afterMs: 520 },
+                { type: "assert", label: "Verify islandApp === calendar", prop: "islandApp", expect: "calendar", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse Calendar", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "app.detached-window-lifecycle",
             title: "DetachedAppWindow (Top & Bottom Attach)",
             source: "shell/components/DetachedAppWindow.qml",
