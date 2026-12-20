@@ -1,0 +1,23 @@
+{
+  "id": "downloads",
+  "name": "Downloads",
+  "version": "1.0.0",
+  "description": "Fast multi-section download manager with dynamic work-stealing, browser download tracking, and persistent history.",
+  "category": "Utilities",
+  "icon": "download",
+  "keywords": "downloads download manager idm aria multi section chunk browser tracker history",
+  "entryView": "DownloadsView.qml",
+  "entryService": "DownloadsService.qml",
+  "allowBackground": true,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 920,
+    "preferredHeight": 626
+  },
+  "dependencies": [],
+  "configFiles": [
+    "appconfig/downloads/downloads.json",
+    "appconfig/downloads/history.json"
+  ]
+}

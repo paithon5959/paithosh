@@ -1,0 +1,22 @@
+[package]
+name = "paithosh-downloads"
+version = "1.0.0"
+edition = "2024"
+description = "Self-contained multi-section download engine and folder watcher for Paithosh Downloads module"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+libc = "0.2"
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "brotli", "deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "fs", "net"] }
+
+[dev-dependencies]
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+strip = true

@@ -691,6 +691,10 @@ Scope {
             }
         }
 
+        function downloadsPreview(active: bool): void {
+            ModuleApi.emit("module:downloads:preview", { active: Boolean(active) });
+        }
+
         function filesAction(action: string, arg: string): void {
             Qt.callLater(function() {
                 const fv = bridge.shellState._vtestFilesView;

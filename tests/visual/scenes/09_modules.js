@@ -173,6 +173,24 @@ var SUITE = {
                 { type: "action", label: "Detach KeyShow → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["keyshow"] }], afterMs: 520 },
                 { type: "reset", label: "Close KeyShow", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "mod.downloads-views",
+            title: "Downloads Module (Queue / Chunks / History / Settings / Detach)",
+            source: "modules/downloads/DownloadsView.qml",
+            description: "Verifies multi-section chunk bar, ProgressIsland ring, clipboard banner, Tracked/History/Settings views, Add modal, and Detach.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Downloads (Active)", cmds: [{ target: "visualtest", fn: "openModule", args: ["downloads", "{\"section\":\"active\"}"] }], afterMs: 600 },
+                { type: "assert", label: "Verify islandApp === downloads", prop: "islandApp", expect: "downloads", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Seed Multi-Section Preview + ProgressIsland", cmds: [{ target: "visualtest", fn: "downloadsPreview", args: ["true"] }], afterMs: 520 },
+                { type: "action", label: "Switch → Completed", cmds: [{ target: "visualtest", fn: "openModule", args: ["downloads", "{\"section\":\"completed\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Tracked External", cmds: [{ target: "visualtest", fn: "openModule", args: ["downloads", "{\"section\":\"tracked\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Settings & Presets", cmds: [{ target: "visualtest", fn: "openModule", args: ["downloads", "{\"section\":\"settings\"}"] }], afterMs: 420 },
+                { type: "action", label: "Open New Download Modal", cmds: [{ target: "visualtest", fn: "openModule", args: ["downloads", "{\"section\":\"active\",\"openAddModal\":true}"] }], afterMs: 480 },
+                { type: "action", label: "Detach Downloads → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["downloads"] }], afterMs: 520 },
+                { type: "reset", label: "Clear Preview & Reset", cmds: [{ target: "visualtest", fn: "downloadsPreview", args: ["false"] }, { target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };
