@@ -148,28 +148,26 @@ FocusScope {
                 // Header
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: 10
 
                     Rectangle {
-                        width: 36
-                        height: 36
-                        radius: 10
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: Theme.borderSubtle
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: Theme.accent
 
                         SvgIcon {
                             anchors.centerIn: parent
                             sourceName: "keyboard"
-                            iconSize: 18
-                            color: root.permissionDenied ? Theme.warn : Theme.textSub
+                            iconSize: 17
+                            color: Theme.accentFg
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: 2
+                        spacing: 1
 
                         Text {
                             Layout.fillWidth: true
@@ -186,7 +184,7 @@ FocusScope {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: root.statusCopy
-                            color: root.permissionDenied ? Theme.warn : Theme.textMuted
+                            color: root.permissionDenied ? Theme.warn : Theme.textSub
                             font.family: Theme.fontSans
                             font.pixelSize: 11
                             elide: Text.ElideRight

@@ -141,28 +141,26 @@ FocusScope {
                 // Header Row
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: 10
 
                     Rectangle {
-                        width: 36
-                        height: 36
-                        radius: 10
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: Theme.borderSubtle
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: Theme.accent
 
                         SvgIcon {
                             anchors.centerIn: parent
                             sourceName: "activity"
-                            iconSize: 18
-                            color: Theme.text
+                            iconSize: 17
+                            color: Theme.accentFg
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: 2
+                        spacing: 1
 
                         Text {
                             Layout.fillWidth: true

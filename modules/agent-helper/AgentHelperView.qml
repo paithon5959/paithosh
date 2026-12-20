@@ -212,19 +212,17 @@ FocusScope {
             header: [
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 10
                     Rectangle {
-                        width: 30
-                        height: 30
-                        radius: 9
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: Theme.borderSubtle
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: Theme.accent
                         SvgIcon {
                             anchors.centerIn: parent
                             sourceName: "sparkles"
-                            iconSize: 16
-                            color: Theme.accent
+                            iconSize: 17
+                            color: Theme.accentFg
                         }
                     }
                     ColumnLayout {

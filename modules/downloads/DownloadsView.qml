@@ -330,6 +330,53 @@ FocusScope {
             onItemClicked: function(it) {
                 root.currentPage = it.key;
             }
+            header: [
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: Theme.accent
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            sourceName: "download"
+                            iconSize: 17
+                            color: Theme.accentFg
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: "Downloads"
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: "Queue • Tracked"
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            ]
             footer: ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
