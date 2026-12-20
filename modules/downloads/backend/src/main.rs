@@ -99,12 +99,9 @@ async fn main() {
     let watch_bridge = tokio::spawn(async move {
         while let Some(ev) = watch_rx.recv().await {
             match ev {
-                WatcherEvent::Active {
-                    path,
-                    filename,
-                    size,
-                    hint,
-                } => engine_watch.handle_external_active(path, filename, size, hint),
+                WatcherEvent::ActiveBatch(updates) => {
+                    engine_watch.handle_external_active_batch(updates)
+                }
                 WatcherEvent::Completed {
                     path,
                     filename,

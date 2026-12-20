@@ -551,43 +551,54 @@ impl DownloadEngine {
         self.emit_snapshot();
     }
 
-    pub fn handle_external_active(&self, path: PathBuf, filename: String, size: u64, hint: String) {
-        let path_str = path.to_string_lossy().to_string();
+    pub fn handle_external_active_batch(&self, updates: Vec<crate::watcher::ExternalActiveUpdate>) {
+        if updates.is_empty() {
+            return;
+        }
         let mut items = self.items.lock().unwrap();
-        if let Some(existing) = items.iter_mut().find(|x| x.source == DownloadSource::External && x.path == path_str) {
-            existing.downloaded_bytes = size;
-            existing.source_hint = hint;
-        } else {
-            let item = DownloadItem {
-                id: format!("ext-{}", store::now_ms()),
-                kind: "http".to_string(),
-                url: String::new(),
-                filename,
-                path: path_str,
-                total_bytes: None,
-                downloaded_bytes: size,
-                speed_bps: 0,
-                eta_seconds: None,
-                status: DownloadStatus::Downloading,
-                source: DownloadSource::External,
-                source_hint: hint,
-                supports_range: false,
-                etag: None,
-                error: None,
-                active_connections: 1,
-                max_connections: 1,
-                sections: Vec::new(),
-                info_hash: None,
-                peers_connected: 0,
-                peers_seen: 0,
-                upload_bps: 0,
-                security_warning: None,
-                security_badges: Vec::new(),
-                created_at: store::now_ms(),
-                completed_at: None,
-            };
-            items.insert(0, item.clone());
-            let _ = self.tx.send(DaemonEvent::ExternalDetected { item });
+        let mut base_ts = store::now_ms();
+        for upd in updates {
+            let path_str = upd.path.to_string_lossy().to_string();
+            if let Some(existing) = items
+                .iter_mut()
+                .find(|x| x.source == DownloadSource::External && x.path == path_str)
+            {
+                existing.downloaded_bytes = upd.size;
+                existing.speed_bps = upd.speed_bps;
+                existing.source_hint = upd.hint;
+            } else {
+                base_ts += 1;
+                let item = DownloadItem {
+                    id: format!("ext-{base_ts}"),
+                    kind: "http".to_string(),
+                    url: String::new(),
+                    filename: upd.filename,
+                    path: path_str,
+                    total_bytes: None,
+                    downloaded_bytes: upd.size,
+                    speed_bps: upd.speed_bps,
+                    eta_seconds: None,
+                    status: DownloadStatus::Downloading,
+                    source: DownloadSource::External,
+                    source_hint: upd.hint,
+                    supports_range: false,
+                    etag: None,
+                    error: None,
+                    active_connections: 1,
+                    max_connections: 1,
+                    sections: Vec::new(),
+                    info_hash: None,
+                    peers_connected: 0,
+                    peers_seen: 0,
+                    upload_bps: 0,
+                    security_warning: None,
+                    security_badges: Vec::new(),
+                    created_at: base_ts,
+                    completed_at: None,
+                };
+                items.insert(0, item.clone());
+                let _ = self.tx.send(DaemonEvent::ExternalDetected { item });
+            }
         }
         drop(items);
         self.emit_progress();

@@ -12,6 +12,7 @@ ColumnLayout {
     property string label: ""
     property bool showPercent: false
     property int barHeight: Theme.progressHeight
+    property color trackColor: Theme.cardBg
 
     readonly property real normalizedValue: {
         const raw = Number(value || 0);
@@ -75,7 +76,7 @@ ColumnLayout {
         implicitHeight: root.barHeight
         height: root.barHeight
         radius: Math.max(2, Math.ceil(root.barHeight / 2))
-        color: Theme.cardBg
+        color: root.trackColor
         clip: true
 
         Rectangle {
@@ -85,24 +86,24 @@ ColumnLayout {
             clip: true
             color: root.fillColor
 
-            x: root.indeterminate ? _indetX : 0
+            x: root.indeterminate ? (-fillBar.width + _indetPhase * (track.width + fillBar.width)) : 0
             width: root.indeterminate
                 ? Math.max(24, track.width * 0.32)
                 : (root.normalizedValue <= 0.001 ? 0 : Math.max(parent.height, track.width * Math.max(0.04, root.normalizedValue)))
 
-            property real _indetX: 0
+            property real _indetPhase: 0
 
             Behavior on width {
                 enabled: !root.indeterminate && !Theme.reduceMotion
                 NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
             }
 
-            SequentialAnimation on _indetX {
+            SequentialAnimation on _indetPhase {
                 running: root.indeterminate && root.visible && !Theme.reduceMotion
                 loops: Animation.Infinite
                 NumberAnimation {
-                    from: -fillBar.width
-                    to: track.width
+                    from: 0.0
+                    to: 1.0
                     duration: Math.max(400, Math.round(1150 / Math.max(0.1, Theme.speedMultiplier)))
                     easing.type: Easing.InOutCubic
                 }

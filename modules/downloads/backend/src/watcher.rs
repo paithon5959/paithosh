@@ -7,17 +7,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug, Clone)]
+pub struct ExternalActiveUpdate {
+    pub path: PathBuf,
+    pub filename: String,
+    pub size: u64,
+    pub speed_bps: u64,
+    pub hint: String,
+}
+
+#[derive(Debug, Clone)]
 pub enum WatcherEvent {
-    Active {
-        path: PathBuf,
-        filename: String,
-        size: u64,
-        hint: String,
-    },
+    ActiveBatch(Vec<ExternalActiveUpdate>),
     Completed {
         path: PathBuf,
         filename: String,
@@ -33,6 +38,8 @@ pub enum WatcherEvent {
 struct TempRecord {
     hint: String,
     last_size: u64,
+    last_tick: Instant,
+    speed_bps: u64,
 }
 
 const TEMP_SUFFIXES: &[(&str, &str)] = &[
@@ -135,7 +142,44 @@ fn run_inotify_loop(
     }
 
     let mut active_temps: HashMap<PathBuf, TempRecord> = HashMap::new();
+    let mut moved_from_cookies: HashMap<u32, String> = HashMap::new();
     let mut buf = [0u8; 8192];
+
+    // Pick up any already-active browser temp files present on startup
+    let mut initial_updates = Vec::new();
+    for dir in wd_to_dir.values() {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if is_ignored_name(&name) || is_managed(&p, &managed_paths) {
+                    continue;
+                }
+                if let Some((_suffix, hint)) = detect_temp_suffix(&name) {
+                    let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                    active_temps.insert(
+                        p.clone(),
+                        TempRecord {
+                            hint: hint.to_string(),
+                            last_size: size,
+                            last_tick: Instant::now(),
+                            speed_bps: 0,
+                        },
+                    );
+                    initial_updates.push(ExternalActiveUpdate {
+                        path: p,
+                        filename: name,
+                        size,
+                        speed_bps: 0,
+                        hint: hint.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    if !initial_updates.is_empty() {
+        let _ = tx.send(WatcherEvent::ActiveBatch(initial_updates));
+    }
 
     while !stop.load(Ordering::Relaxed) {
         let mut pfd = libc::pollfd {
@@ -146,6 +190,7 @@ fn run_inotify_loop(
         let ready = unsafe { libc::poll(&mut pfd, 1, 500) };
 
         if ready > 0 && (pfd.revents & libc::POLLIN) != 0 {
+            let mut batch_updates = Vec::new();
             loop {
                 let n = unsafe {
                     libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len())
@@ -172,10 +217,13 @@ fn run_inotify_loop(
                                 let full_path = dir.join(&name);
                                 handle_fs_event(
                                     ev.mask,
+                                    ev.cookie,
                                     &full_path,
                                     &name,
                                     &managed_paths,
                                     &mut active_temps,
+                                    &mut moved_from_cookies,
+                                    &mut batch_updates,
                                     &tx,
                                 );
                             }
@@ -184,24 +232,56 @@ fn run_inotify_loop(
                     offset += step;
                 }
             }
+            if !batch_updates.is_empty() {
+                let _ = tx.send(WatcherEvent::ActiveBatch(batch_updates));
+            }
         }
 
-        // Refresh active temp file sizes periodically so UI sees live browser download progress
+        // Refresh active temp file sizes & live download speed in a single batched tick
+        let now = Instant::now();
         let mut stale = Vec::new();
+        let mut tick_updates = Vec::new();
         for (path, rec) in &mut active_temps {
             match fs::metadata(path) {
                 Ok(meta) => {
                     let sz = meta.len();
+                    let elapsed = now.duration_since(rec.last_tick).as_secs_f64();
                     if sz != rec.last_size {
+                        let delta = sz.saturating_sub(rec.last_size);
+                        let inst_bps = if elapsed > 0.05 {
+                            (delta as f64 / elapsed) as u64
+                        } else {
+                            rec.speed_bps
+                        };
+                        rec.speed_bps = if rec.speed_bps == 0 {
+                            inst_bps
+                        } else {
+                            (rec.speed_bps * 3 + inst_bps * 2) / 5
+                        };
                         rec.last_size = sz;
+                        rec.last_tick = now;
                         let filename = path
                             .file_name()
                             .map(|s| s.to_string_lossy().to_string())
                             .unwrap_or_default();
-                        let _ = tx.send(WatcherEvent::Active {
+                        tick_updates.push(ExternalActiveUpdate {
                             path: path.clone(),
                             filename,
                             size: sz,
+                            speed_bps: rec.speed_bps,
+                            hint: rec.hint.clone(),
+                        });
+                    } else if rec.speed_bps > 0 && elapsed >= 2.5 {
+                        rec.speed_bps = 0;
+                        let filename = path
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        tick_updates.push(ExternalActiveUpdate {
+                            path: path.clone(),
+                            filename,
+                            size: sz,
+                            speed_bps: 0,
                             hint: rec.hint.clone(),
                         });
                     }
@@ -209,9 +289,15 @@ fn run_inotify_loop(
                 Err(_) => stale.push(path.clone()),
             }
         }
+        if !tick_updates.is_empty() {
+            let _ = tx.send(WatcherEvent::ActiveBatch(tick_updates));
+        }
         for p in stale {
             active_temps.remove(&p);
             let _ = tx.send(WatcherEvent::Removed { path: p });
+        }
+        if moved_from_cookies.len() > 64 {
+            moved_from_cookies.clear();
         }
     }
 
@@ -227,10 +313,13 @@ fn is_managed(path: &Path, managed_paths: &Arc<Mutex<HashSet<PathBuf>>>) -> bool
 
 fn handle_fs_event(
     mask: u32,
+    cookie: u32,
     full_path: &Path,
     name: &str,
     managed_paths: &Arc<Mutex<HashSet<PathBuf>>>,
     active_temps: &mut HashMap<PathBuf, TempRecord>,
+    moved_from_cookies: &mut HashMap<u32, String>,
+    batch_updates: &mut Vec<ExternalActiveUpdate>,
     tx: &UnboundedSender<WatcherEvent>,
 ) {
     if is_managed(full_path, managed_paths) {
@@ -239,6 +328,9 @@ fn handle_fs_event(
 
     if let Some((_suffix, hint)) = detect_temp_suffix(name) {
         if (mask & (libc::IN_DELETE | libc::IN_MOVED_FROM)) != 0 {
+            if (mask & libc::IN_MOVED_FROM) != 0 && cookie != 0 {
+                moved_from_cookies.insert(cookie, hint.to_string());
+            }
             if active_temps.remove(full_path).is_some() {
                 let _ = tx.send(WatcherEvent::Removed {
                     path: full_path.to_path_buf(),
@@ -248,17 +340,31 @@ fn handle_fs_event(
         }
         if (mask & (libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE)) != 0 {
             let size = fs::metadata(full_path).map(|m| m.len()).unwrap_or(0);
+            let now = Instant::now();
+            let speed_bps = if let Some(prev) = active_temps.get(full_path) {
+                let elapsed = now.duration_since(prev.last_tick).as_secs_f64();
+                if size > prev.last_size && elapsed > 0.05 {
+                    ((size - prev.last_size) as f64 / elapsed) as u64
+                } else {
+                    prev.speed_bps
+                }
+            } else {
+                0
+            };
             active_temps.insert(
                 full_path.to_path_buf(),
                 TempRecord {
                     hint: hint.to_string(),
                     last_size: size,
+                    last_tick: now,
+                    speed_bps,
                 },
             );
-            let _ = tx.send(WatcherEvent::Active {
+            batch_updates.push(ExternalActiveUpdate {
                 path: full_path.to_path_buf(),
                 filename: name.to_string(),
                 size,
+                speed_bps,
                 hint: hint.to_string(),
             });
         }
@@ -272,8 +378,15 @@ fn handle_fs_event(
         if !meta.is_file() || meta.len() == 0 {
             return;
         }
-        // Check if this finalized a known browser temp file (e.g. file.zip.crdownload -> file.zip)
-        let mut inferred_hint = "External".to_string();
+        // Check rename cookie first (Chromium: Unconfirmed XXXXX.crdownload -> final.bin),
+        // then fall back to suffix matching (Firefox: file.zip.part -> file.zip).
+        let mut inferred_hint = if (mask & libc::IN_MOVED_TO) != 0 && cookie != 0 {
+            moved_from_cookies
+                .remove(&cookie)
+                .unwrap_or_else(|| "External".to_string())
+        } else {
+            "External".to_string()
+        };
         let mut matched_temp: Option<PathBuf> = None;
         for (suffix, hint) in TEMP_SUFFIXES {
             let candidate = PathBuf::from(format!("{}{}", full_path.to_string_lossy(), suffix));

@@ -50,18 +50,51 @@ FocusScope {
         return (moduleService && moduleService.items) ? moduleService.items : [];
     }
 
-    function _countSection(sec) {
+    readonly property var itemsById: {
+        const list = allItems;
+        const map = {};
+        for (let i = 0; i < list.length; ++i) {
+            const it = list[i];
+            if (it && it.id !== undefined) map[String(it.id)] = it;
+        }
+        return map;
+    }
+
+    readonly property int activeSectionCount: {
         const list = allItems;
         let c = 0;
         for (let i = 0; i < list.length; ++i) {
             const it = list[i];
-            if (!it) continue;
-            if (sec === "active" && (it.status === "downloading" || it.status === "queued" || it.status === "paused")) c++;
-            else if (sec === "completed" && it.status === "completed") c++;
-            else if (sec === "tracked" && it.source === "external") c++;
-            else if (sec === "history") c++;
+            if (it && (it.status === "downloading" || it.status === "queued" || it.status === "paused")) c++;
         }
         return c;
+    }
+    readonly property int completedSectionCount: {
+        const list = allItems;
+        let c = 0;
+        for (let i = 0; i < list.length; ++i) {
+            const it = list[i];
+            if (it && it.status === "completed") c++;
+        }
+        return c;
+    }
+    readonly property int trackedSectionCount: {
+        const list = allItems;
+        let c = 0;
+        for (let i = 0; i < list.length; ++i) {
+            const it = list[i];
+            if (it && it.source === "external") c++;
+        }
+        return c;
+    }
+    readonly property int historySectionCount: allItems.length
+
+    function _countSection(sec) {
+        if (sec === "active") return activeSectionCount;
+        if (sec === "completed") return completedSectionCount;
+        if (sec === "tracked") return trackedSectionCount;
+        if (sec === "history") return historySectionCount;
+        return 0;
     }
 
     readonly property var filteredItems: {
@@ -80,6 +113,61 @@ FocusScope {
             return true;
         });
     }
+
+    // Persistent keyed ID model so progress ticks update delegates in-place without destroying/recreating cards
+    ListModel {
+        id: visibleIdsModel
+    }
+
+    function _syncVisibleIds() {
+        const list = root.filteredItems || [];
+        const n = list.length;
+        let same = (visibleIdsModel.count === n);
+        if (same) {
+            for (let i = 0; i < n; ++i) {
+                if (visibleIdsModel.get(i).itemId !== String(list[i].id)) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (same) return;
+
+        // Diff in-place to preserve surviving delegates & running progress animations
+        const want = [];
+        for (let i = 0; i < n; ++i) want.push(String(list[i].id));
+
+        // Remove items no longer in filtered list
+        const wantSet = {};
+        for (let i = 0; i < want.length; ++i) wantSet[want[i]] = true;
+        for (let i = visibleIdsModel.count - 1; i >= 0; --i) {
+            if (!wantSet[visibleIdsModel.get(i).itemId]) {
+                visibleIdsModel.remove(i, 1);
+            }
+        }
+
+        // Insert/move into target order
+        for (let i = 0; i < want.length; ++i) {
+            const id = want[i];
+            if (i < visibleIdsModel.count && visibleIdsModel.get(i).itemId === id) {
+                continue;
+            }
+            let found = -1;
+            for (let j = i + 1; j < visibleIdsModel.count; ++j) {
+                if (visibleIdsModel.get(j).itemId === id) {
+                    found = j;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                visibleIdsModel.move(found, i, 1);
+            } else {
+                visibleIdsModel.insert(i, { itemId: id });
+            }
+        }
+    }
+
+    onFilteredItemsChanged: _syncVisibleIds()
 
     readonly property string pageTitle: {
         if (currentPage === "active") return "Active Downloads";
@@ -128,6 +216,7 @@ FocusScope {
 
         if (it.status === "downloading") {
             if (it.speedBps > 0) parts.push(moduleService.formatSpeed(it.speedBps));
+            else if (it.source === "external") parts.push("Downloading");
             if (it.etaSeconds !== null && it.etaSeconds !== undefined) parts.push(moduleService.formatEta(it.etaSeconds) + " left");
             if (it.kind === "torrent") {
                 parts.push((it.peersConnected || 0) + " peers");
@@ -146,7 +235,12 @@ FocusScope {
         }
 
         if (it.source === "external") {
-            parts.push(it.sourceHint ? ("Tracked • " + it.sourceHint) : "Tracked");
+            if (it.status === "downloading") {
+                if (it.sourceHint) parts.push(it.sourceHint);
+            } else {
+                parts.push(it.sourceHint ? ("Browser • " + it.sourceHint) : "Browser");
+                if (it.status === "completed" && it.completedAt) parts.push(_formatTime(it.completedAt));
+            }
         } else if (it.status === "completed" && it.completedAt) {
             parts.push(_formatTime(it.completedAt));
         }
@@ -197,6 +291,7 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        _syncVisibleIds();
         if (moduleService) {
             downloadDirDraft = moduleService.downloadDir;
         }
@@ -226,10 +321,10 @@ FocusScope {
             searchable: true
             searchPlaceholder: "Search downloads"
             navItems: [
-                { key: "active", label: "Active", badge: String(root._countSection("active")) },
-                { key: "completed", label: "Completed", badge: String(root._countSection("completed")) },
-                { key: "tracked", label: "Tracked", badge: String(root._countSection("tracked")) },
-                { key: "history", label: "All History", badge: String(root._countSection("history")) },
+                { key: "active", label: "Active", badge: String(root.activeSectionCount) },
+                { key: "completed", label: "Completed", badge: String(root.completedSectionCount) },
+                { key: "tracked", label: "Tracked", badge: String(root.trackedSectionCount) },
+                { key: "history", label: "All History", badge: String(root.historySectionCount) },
                 { key: "settings", label: "Settings" }
             ]
             onItemClicked: function(it) {
@@ -541,15 +636,15 @@ FocusScope {
                             }
                         }
 
-                        // Download Cards
+                        // Download Cards (keyed ListModel prevents delegate teardown/flicker on progress ticks)
                         Repeater {
-                            model: root.filteredItems
+                            model: visibleIdsModel
 
                             delegate: Rectangle {
                                 id: dlCard
-                                required property var modelData
-                                readonly property var item: modelData
-                                readonly property bool isActive: item && (item.status === "downloading" || item.status === "paused" || item.status === "queued")
+                                required property string itemId
+                                readonly property var item: root.itemsById[itemId] || null
+                                readonly property bool isActive: Boolean(item && (item.status === "downloading" || item.status === "paused" || item.status === "queued"))
                                 readonly property bool hasSections: Boolean(item && item.sections && item.sections.length > 0 && item.totalBytes > 0)
                                 readonly property real pct: (item && item.totalBytes > 0)
                                     ? Math.max(0, Math.min(1, Number(item.downloadedBytes || 0) / Number(item.totalBytes)))
@@ -726,10 +821,10 @@ FocusScope {
                                             property bool pausedState: Boolean(dlCard.item && dlCard.item.status === "paused")
                                             property color fillColor: pausedState ? Theme.textMuted : Theme.accent
 
-                                            onSectionsDataChanged: requestPaint()
-                                            onTotalDataChanged: requestPaint()
-                                            onFillColorChanged: requestPaint()
-                                            onWidthChanged: requestPaint()
+                                            onSectionsDataChanged: if (dlCard.isActive && dlCard.hasSections) requestPaint()
+                                            onTotalDataChanged: if (dlCard.isActive && dlCard.hasSections) requestPaint()
+                                            onFillColorChanged: if (dlCard.isActive && dlCard.hasSections) requestPaint()
+                                            onWidthChanged: if (dlCard.isActive && dlCard.hasSections) requestPaint()
 
                                             onPaint: {
                                                 const ctx = getContext("2d");
@@ -757,6 +852,7 @@ FocusScope {
                                         value: dlCard.pct
                                         indeterminate: !dlCard.item || !dlCard.item.totalBytes || Number(dlCard.item.totalBytes) <= 0
                                         tone: (dlCard.item && dlCard.item.status === "paused") ? "info" : "accent"
+                                        trackColor: Theme.surfaceRaised
                                     }
 
                                     // Torrent security notice (executable warning or VPN kill-switch)
