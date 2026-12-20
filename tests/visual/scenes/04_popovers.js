@@ -103,9 +103,9 @@ var SUITE = {
         },
         {
             id: "popover.taskmanager-apps-procs",
-            title: "TaskManagerTab (Apps, Background & Force Close/Kill)",
+            title: "TaskManagerTab (Unified Telemetry & Flat List)",
             source: "shell/components/tabs/TaskManagerTab.qml",
-            description: "Spawns a dummy window and opens Task Manager to verify Applications (with Close + Kill buttons), background tray apps, and Processes layout.",
+            description: "Spawns a dummy window and opens Task Manager to verify the Unified Telemetry Surface (2x2 hairline grid + integrated meta footer), quiet section/sort controls, and flat hairline-separated Applications/Processes rows with subtle Close/Kill actions.",
             steps: [
                 { type: "setup", label: "Reset & spawn dummy app", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "ctl", fn: "dummy-spawn", args: ["Dummy App", "1", ""] }], afterMs: 500 },
                 { type: "action", label: "Open Task Manager", cmds: [{ target: "visualtest", fn: "setDashboardTab", args: ["tasks"] }], afterMs: 600 },

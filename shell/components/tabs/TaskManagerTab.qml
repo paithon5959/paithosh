@@ -44,13 +44,13 @@ Item {
         return sortItems(out);
     }
 
-    implicitWidth: 468
-    implicitHeight: col.implicitHeight
+    implicitWidth: 720
+    implicitHeight: mainRow.implicitHeight
 
     function animateSparklines() {
-        cpuSpark.animateDraw();
-        ramSpark.animateDraw();
-        gpuSpark.animateDraw();
+        cpuRow.animate();
+        ramRow.animate();
+        gpuRow.animate();
         netSpark.animateDraw();
     }
 
@@ -60,535 +60,464 @@ Item {
     SequentialAnimation {
         id: listSwitchAnim
         ParallelAnimation {
-            NumberAnimation { target: listContainer; property: "opacity"; from: 0.35; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
-            NumberAnimation { target: listContainer; property: "y"; from: 6; to: 0; duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                target: listContainer
+                property: "opacity"
+                from: Theme.reduceMotion ? 1.0 : 0.45
+                to: 1.0
+                duration: Theme.hoverMs
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: listContainer
+                property: "y"
+                from: Theme.reduceMotion ? 0 : 4
+                to: 0
+                duration: Theme.hoverMs
+                easing.type: Easing.OutCubic
+            }
         }
     }
 
-    ColumnLayout {
-        id: col
+    component TelemetryRow: Item {
+        id: rowItem
+        property string iconName: ""
+        property string label: ""
+        property string detailText: ""
+        property int pct: 0
+        property var points: []
+
+        readonly property bool isHigh: pct >= 85
+        readonly property bool isCrit: pct >= 95
+        readonly property color metricColor: isCrit ? Theme.danger : (isHigh ? Theme.warn : Theme.accent)
+
+        function animate() { spark.animateDraw(); }
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 74
+        clip: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.topMargin: 9
+            anchors.bottomMargin: 9
+            spacing: 5
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                SvgIcon {
+                    sourceName: rowItem.iconName
+                    iconSize: 13
+                    color: Theme.textSub
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Text {
+                    text: rowItem.label
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: rowItem.detailText
+                    visible: text.length > 0
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 10
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
+                }
+                Item {
+                    Layout.fillWidth: true
+                    visible: rowItem.detailText.length === 0
+                }
+                Text {
+                    text: rowItem.pct + "%"
+                    color: rowItem.isCrit ? Theme.dangerText : (rowItem.isHigh ? Theme.warn : Theme.text)
+                    font.family: Theme.fontMono
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                }
+            }
+
+            Sparkline {
+                id: spark
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                points: rowItem.points
+                lineColor: rowItem.metricColor
+            }
+        }
+    }
+
+    RowLayout {
+        id: mainRow
         width: parent.width
-        spacing: 10
+        spacing: 12
 
-        // CPU & RAM Sparkline Cards
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            // CPU Sparkline Card
-            Rectangle {
-                readonly property bool isHigh: TelemetryService.cpuPct >= 85
-                readonly property bool isCrit: TelemetryService.cpuPct >= 95
-                readonly property color metricColor: isCrit ? Theme.danger : (isHigh ? Theme.warn : Theme.accent)
-
-                Layout.fillWidth: true
-                height: 92
-                radius: 14
-                color: Theme.cardBg
-                border.width: 1
-                border.color: isCrit
-                    ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
-                    : (isHigh ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40) : Theme.borderSubtle)
-                clip: true
-
-                Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 6
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        SvgIcon {
-                            sourceName: "cpu"
-                            iconSize: 14
-                            color: Theme.textSub
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "CPU"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: TelemetryService.cpuPct + "%"
-                            color: parent.parent.parent.isCrit
-                                ? Theme.dangerText
-                                : (parent.parent.parent.isHigh ? Theme.warn : Theme.text)
-                            font.family: Theme.fontMono
-                            font.pixelSize: 16
-                            font.weight: Font.Bold
-                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        }
-                    }
-
-                    Sparkline {
-                        id: cpuSpark
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        points: TelemetryService.cpuHistory
-                        lineColor: parent.parent.metricColor
-                    }
-                }
-            }
-
-            // RAM Sparkline Card
-            Rectangle {
-                readonly property bool isHigh: TelemetryService.ramPct >= 85
-                readonly property bool isCrit: TelemetryService.ramPct >= 95
-                readonly property color metricColor: isCrit ? Theme.danger : (isHigh ? Theme.warn : Theme.accent)
-
-                Layout.fillWidth: true
-                height: 92
-                radius: 14
-                color: Theme.cardBg
-                border.width: 1
-                border.color: isCrit
-                    ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
-                    : (isHigh ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40) : Theme.borderSubtle)
-                clip: true
-
-                Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 6
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        SvgIcon {
-                            sourceName: "activity"
-                            iconSize: 14
-                            color: Theme.textSub
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "RAM"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: TelemetryService.ramPct + "%"
-                            color: parent.parent.parent.isCrit
-                                ? Theme.dangerText
-                                : (parent.parent.parent.isHigh ? Theme.warn : Theme.text)
-                            font.family: Theme.fontMono
-                            font.pixelSize: 16
-                            font.weight: Font.Bold
-                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        }
-                    }
-
-                    Sparkline {
-                        id: ramSpark
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        points: TelemetryService.ramHistory
-                        lineColor: parent.parent.metricColor
-                    }
-                }
-            }
-        }
-
-        // GPU & Network (Upload / Download) Sparkline Cards
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            // GPU Sparkline Card
-            Rectangle {
-                readonly property bool isHigh: TelemetryService.gpuPct >= 85
-                readonly property bool isCrit: TelemetryService.gpuPct >= 95
-                readonly property color metricColor: isCrit ? Theme.danger : (isHigh ? Theme.warn : Theme.accent)
-
-                Layout.fillWidth: true
-                height: 92
-                radius: 14
-                color: Theme.cardBg
-                border.width: 1
-                border.color: isCrit
-                    ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
-                    : (isHigh ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40) : Theme.borderSubtle)
-                clip: true
-
-                Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 6
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        SvgIcon {
-                            sourceName: "monitor"
-                            iconSize: 14
-                            color: Theme.textSub
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "GPU"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                        Text {
-                            text: TelemetryService.gpuDetail
-                            visible: text.length > 0
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            elide: Text.ElideRight
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                            visible: TelemetryService.gpuDetail.length === 0
-                        }
-                        Text {
-                            text: TelemetryService.gpuPct + "%"
-                            color: parent.parent.parent.isCrit
-                                ? Theme.dangerText
-                                : (parent.parent.parent.isHigh ? Theme.warn : Theme.text)
-                            font.family: Theme.fontMono
-                            font.pixelSize: 16
-                            font.weight: Font.Bold
-                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        }
-                    }
-
-                    Sparkline {
-                        id: gpuSpark
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        points: TelemetryService.gpuHistory
-                        lineColor: parent.parent.metricColor
-                    }
-                }
-            }
-
-            // Network Upload & Download Sparkline Card
-            Rectangle {
-                Layout.fillWidth: true
-                height: 92
-                radius: 14
-                color: Theme.cardBg
-                border.width: 1
-                border.color: Theme.borderSubtle
-                clip: true
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 6
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        SvgIcon {
-                            sourceName: "globe"
-                            iconSize: 14
-                            color: Theme.textSub
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Text {
-                            text: "NET"
-                            color: Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: "↓" + TelemetryService.netDownText
-                            color: Theme.text
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                            font.weight: Font.DemiBold
-                            Layout.minimumWidth: 0
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            text: "↑" + TelemetryService.netUpText
-                            color: Theme.info
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                            font.weight: Font.DemiBold
-                            Layout.minimumWidth: 0
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    Sparkline {
-                        id: netSpark
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        points: TelemetryService.netDownHistory
-                        lineColor: Theme.accent
-                        secondaryPoints: TelemetryService.netUpHistory
-                        secondaryLineColor: Theme.info
-                    }
-                }
-            }
-        }
-
-        // System Meta Strip
+        // LEFT COLUMN: Unified Telemetry Stack (CPU, RAM, GPU, NET + Meta Footer)
         Rectangle {
-            readonly property bool tempWarn: TelemetryService.cpuTempC >= 75
+            id: telemetryCard
             readonly property bool tempCrit: TelemetryService.cpuTempC >= 90
 
-            Layout.fillWidth: true
-            height: 34
-            radius: 12
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04)
+            Layout.preferredWidth: 276
+            Layout.fillHeight: true
+            implicitHeight: telemetryCol.implicitHeight
+            radius: 14
+            color: Theme.cardBg
             border.width: 1
             border.color: tempCrit
                 ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.40)
                 : Theme.borderSubtle
             clip: true
 
-            Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 8
+            ColumnLayout {
+                id: telemetryCol
+                width: parent.width
+                spacing: 0
 
-                RowLayout {
-                    spacing: 4
-                    Layout.minimumWidth: 0
-
-                    SvgIcon {
-                        sourceName: "thermometer"
-                        iconSize: 12
-                        color: parent.parent.parent.tempCrit
-                            ? Theme.dangerText
-                            : (parent.parent.parent.tempWarn ? Theme.warn : Theme.textSub)
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Text {
-                        text: TelemetryService.cpuTempC > 0 ? (TelemetryService.cpuTempC + "°C") : "--°C"
-                        color: parent.parent.parent.tempCrit
-                            ? Theme.dangerText
-                            : (parent.parent.parent.tempWarn ? Theme.warn : Theme.textSub)
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
+                TelemetryRow {
+                    id: cpuRow
+                    iconName: "cpu"
+                    label: "CPU"
+                    pct: TelemetryService.cpuPct
+                    points: TelemetryService.cpuHistory
                 }
 
-                Item { Layout.fillWidth: true }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
 
-                Text {
-                    text: TelemetryService.memSummary
-                    color: Theme.textSub
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideRight
+                TelemetryRow {
+                    id: ramRow
+                    iconName: "activity"
+                    label: "RAM"
+                    pct: TelemetryService.ramPct
+                    points: TelemetryService.ramHistory
                 }
 
-                Item { Layout.fillWidth: true }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
 
-                Text {
-                    text: TelemetryService.swapSummary
-                    color: Theme.textSub
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideRight
+                TelemetryRow {
+                    id: gpuRow
+                    iconName: "monitor"
+                    label: "GPU"
+                    detailText: TelemetryService.gpuDetail
+                    pct: TelemetryService.gpuPct
+                    points: TelemetryService.gpuHistory
                 }
 
-                Item { Layout.fillWidth: true }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
 
-                Text {
-                    text: TelemetryService.uptimeText
-                    color: Theme.textSub
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideRight
-                }
-            }
-        }
-
-        // Section Switcher: Applications | Processes
-        Rectangle {
-            Layout.fillWidth: true
-            height: 34
-            radius: 12
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-            border.width: 1
-            border.color: Theme.borderSubtle
-            clip: true
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 3
-                spacing: 4
-
-                // Applications Tab
-                Rectangle {
-                    readonly property bool selected: root.activeSection === "apps"
-
+                // NET Dual-Line Row
+                Item {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: 0
-                    radius: 9
+                    Layout.preferredHeight: 74
                     clip: true
-                    color: selected
-                        ? Theme.accent
-                        : (appsTabMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
-                    scale: appsTabMouse.pressed ? 0.96 : 1.0
 
-                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        anchors.topMargin: 9
+                        anchors.bottomMargin: 9
+                        spacing: 5
 
-                    RowLayout {
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, Math.max(0, parent.width - 12))
-                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
 
-                        Text {
-                            text: "Applications"
-                            color: parent.parent.selected ? Theme.accentFg : (appsTabMouse.containsMouse ? Theme.text : Theme.textSub)
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            Layout.minimumWidth: 0
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        }
-
-                        Rectangle {
-                            height: 16
-                            width: Math.max(20, appCountText.implicitWidth + 10)
-                            radius: 5
-                            color: parent.parent.selected
-                                ? Qt.rgba(Theme.accentFg.r, Theme.accentFg.g, Theme.accentFg.b, 0.16)
-                                : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
+                            SvgIcon {
+                                sourceName: "globe"
+                                iconSize: 13
+                                color: Theme.textSub
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                             Text {
-                                id: appCountText
-                                anchors.centerIn: parent
-                                text: String(TelemetryService.appList ? TelemetryService.appList.length : 0)
-                                color: parent.parent.parent.selected ? Theme.accentFg : Theme.textMuted
+                                text: "NET"
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: "↓" + TelemetryService.netDownText
+                                color: Theme.text
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
                             }
-                        }
-                    }
-
-                    MouseArea {
-                        id: appsTabMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.activeSection = "apps"
-                    }
-                }
-
-                // Processes Tab
-                Rectangle {
-                    readonly property bool selected: root.activeSection === "procs"
-
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: 0
-                    radius: 9
-                    clip: true
-                    color: selected
-                        ? Theme.accent
-                        : (procsTabMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
-                    scale: procsTabMouse.pressed ? 0.96 : 1.0
-
-                    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, Math.max(0, parent.width - 12))
-                        spacing: 6
-
-                        Text {
-                            text: "Processes"
-                            color: parent.parent.selected ? Theme.accentFg : (procsTabMouse.containsMouse ? Theme.text : Theme.textSub)
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            Layout.minimumWidth: 0
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        }
-
-                        Rectangle {
-                            height: 16
-                            width: Math.max(20, procCountText.implicitWidth + 10)
-                            radius: 5
-                            color: parent.parent.selected
-                                ? Qt.rgba(Theme.accentFg.r, Theme.accentFg.g, Theme.accentFg.b, 0.16)
-                                : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
                             Text {
-                                id: procCountText
-                                anchors.centerIn: parent
-                                text: String(TelemetryService.processList ? TelemetryService.processList.length : 0)
-                                color: parent.parent.parent.selected ? Theme.accentFg : Theme.textMuted
+                                text: "↑" + TelemetryService.netUpText
+                                color: Theme.info
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
                             }
                         }
-                    }
 
-                    MouseArea {
-                        id: procsTabMouse
+                        Sparkline {
+                            id: netSpark
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            points: TelemetryService.netDownHistory
+                            lineColor: Theme.accent
+                            secondaryPoints: TelemetryService.netUpHistory
+                            secondaryLineColor: Theme.info
+                        }
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
+
+                // Compact 2-Row Meta Footer (Temp + Up / Mem + Swap)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 54
+
+                    ColumnLayout {
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.activeSection = "procs"
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        anchors.topMargin: 8
+                        anchors.bottomMargin: 8
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                spacing: 4
+                                Layout.minimumWidth: 0
+
+                                SvgIcon {
+                                    sourceName: "thermometer"
+                                    iconSize: 12
+                                    color: TelemetryService.cpuTempC >= 90
+                                        ? Theme.dangerText
+                                        : (TelemetryService.cpuTempC >= 75 ? Theme.warn : Theme.textSub)
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Text {
+                                    text: TelemetryService.cpuTempC > 0 ? (TelemetryService.cpuTempC + "°C") : "--°C"
+                                    color: TelemetryService.cpuTempC >= 90
+                                        ? Theme.dangerText
+                                        : (TelemetryService.cpuTempC >= 75 ? Theme.warn : Theme.textSub)
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Text {
+                                text: TelemetryService.uptimeText
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: TelemetryService.memSummary
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Text {
+                                text: TelemetryService.swapSummary
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Process / Application Search Input + Sort Toggle
-        RowLayout {
+        // RIGHT COLUMN: Compact Controls + Tall Hairline Process List
+        ColumnLayout {
             Layout.fillWidth: true
+            Layout.preferredHeight: telemetryCard.implicitHeight
             spacing: 8
 
+            // Row 1: Applications / Processes (left) + CPU / RAM Sort (right)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 32
+                    radius: 10
+                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035)
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    clip: true
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        spacing: 3
+
+                        Repeater {
+                            model: [
+                                { key: "apps", label: "Applications", count: TelemetryService.appList ? TelemetryService.appList.length : 0 },
+                                { key: "procs", label: "Processes", count: TelemetryService.processList ? TelemetryService.processList.length : 0 }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool selected: root.activeSection === modelData.key
+
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumWidth: 0
+                                radius: 7
+                                clip: true
+                                color: selected
+                                    ? Theme.surfaceRaised
+                                    : (secMouse.containsMouse ? Theme.cardBg : "transparent")
+                                scale: secMouse.pressed ? Theme.pressScaleBtn : 1.0
+
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    width: Math.min(implicitWidth, Math.max(0, parent.width - 10))
+                                    spacing: 5
+
+                                    Text {
+                                        text: modelData.label
+                                        color: parent.parent.selected ? Theme.text : (secMouse.containsMouse ? Theme.text : Theme.textSub)
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                        Layout.minimumWidth: 0
+                                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                    }
+
+                                    Text {
+                                        text: String(modelData.count)
+                                        color: parent.parent.selected ? Theme.textSub : Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: secMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.activeSection = modelData.key
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 32
+                    width: sortRow.implicitWidth + 6
+                    radius: 10
+                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035)
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    clip: true
+
+                    Row {
+                        id: sortRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { key: "cpu", label: "CPU" },
+                                { key: "ram", label: "RAM" }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool selected: root.sortBy === modelData.key
+
+                                width: 40
+                                height: 26
+                                radius: 7
+                                clip: true
+                                color: selected
+                                    ? Theme.surfaceRaised
+                                    : (sortMouse.containsMouse ? Theme.cardBg : "transparent")
+                                scale: sortMouse.pressed ? Theme.pressScaleBtn : 1.0
+
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.selected ? Theme.text : (sortMouse.containsMouse ? Theme.text : Theme.textMuted)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                }
+
+                                MouseArea {
+                                    id: sortMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.sortBy = modelData.key
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 2: Full-width Search Input
             UI.InputField {
                 id: procInput
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                fieldHeight: 36
-                radius: 12
+                fieldHeight: 34
+                radius: 10
                 surface: "pill"
                 iconName: "search"
                 placeholder: root.activeSection === "apps"
-                    ? "Filter applications (firefox, kitty, code...)"
-                    : "Filter processes (kitty, firefox, code, pipewire...)"
+                    ? "Filter applications..."
+                    : "Filter processes..."
                 onLiveTextChanged: root.procFilter = liveText
                 onEscapePressed: {
                     if (composedText.length > 0) {
@@ -600,231 +529,206 @@ Item {
                 onCleared: root.procFilter = ""
             }
 
-            // Sort Switcher: CPU | RAM (high -> low)
+            // Row 3: Tall Flat Hairline-Separated List
             Rectangle {
-                height: 36
-                width: sortRow.implicitWidth + 6
-                radius: 12
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: 14
+                color: Theme.cardBg
                 border.width: 1
                 border.color: Theme.borderSubtle
                 clip: true
 
-                Row {
-                    id: sortRow
-                    anchors.centerIn: parent
-                    spacing: 3
+                readonly property var activeModel: root.activeSection === "apps" ? root.filteredApps : root.filteredProcs
 
-                    Repeater {
-                        model: [
-                            { key: "cpu", label: "CPU" },
-                            { key: "ram", label: "RAM" }
-                        ]
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property bool selected: root.sortBy === modelData.key
-
-                            width: 44
-                            height: 30
-                            radius: 9
-                            clip: true
-                            color: selected
-                                ? Theme.accent
-                                : (sortMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
-                            scale: sortMouse.pressed ? 0.94 : 1.0
-
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: parent.selected ? Theme.accentFg : (sortMouse.containsMouse ? Theme.text : Theme.textSub)
-                                font.family: Theme.fontSans
-                                font.pixelSize: 11
-                                font.weight: Font.DemiBold
-                                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            }
-
-                            MouseArea {
-                                id: sortMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.sortBy = modelData.key
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Scrollable Applications / Processes List
-        Item {
-            Layout.fillWidth: true
-            height: 186
-            clip: true
-
-            readonly property var activeModel: root.activeSection === "apps" ? root.filteredApps : root.filteredProcs
-
-            Item {
-                id: listContainer
-                width: parent.width
-                height: parent.height
-                y: 0
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: parent.parent.activeModel.length === 0
-                    text: root.activeSection === "apps" ? "No matching applications" : "No matching processes"
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                }
-
-                ListView {
-                    id: procListView
+                Item {
+                    id: listContainer
                     anchors.fill: parent
-                    visible: parent.parent.activeModel.length > 0
-                    clip: true
-                    spacing: 6
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: parent.parent.activeModel
+                    y: 0
 
-                    delegate: Item {
-                        id: procWrap
-                        required property var modelData
-                        property bool removing: false
+                    Text {
+                        anchors.centerIn: parent
+                        visible: parent.parent.activeModel.length === 0
+                        text: root.activeSection === "apps" ? "No matching applications" : "No matching processes"
+                        color: Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: 12
+                    }
 
-                        property string pendingAction: ""
-
-                        width: procListView.width
-                        height: removing ? 0 : 44
-                        opacity: removing ? 0.0 : 1.0
+                    ListView {
+                        id: procListView
+                        anchors.fill: parent
+                        visible: parent.parent.activeModel.length > 0
                         clip: true
+                        spacing: 0
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: parent.parent.activeModel
 
-                        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        delegate: Item {
+                            id: procWrap
+                            required property var modelData
+                            required property int index
+                            property bool removing: false
+                            property string pendingAction: ""
 
-                        Timer {
-                            id: killDelay
-                            interval: 220
-                            repeat: false
-                            onTriggered: {
-                                TelemetryService.pruneItem(
-                                    procWrap.modelData.address || "",
-                                    procWrap.modelData.pid || 0,
-                                    root.activeSection === "apps" || procWrap.pendingAction === "kill-tree"
-                                );
-                            }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 44
-                            x: procWrap.removing ? 18 : 0
-                            radius: 14
-                            color: pMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-                            border.width: 1
-                            border.color: pMouse.containsMouse
-                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                                : Theme.borderSubtle
-                            scale: (root.activeSection === "apps" && pMouse.pressed) ? 0.985 : 1.0
+                            width: procListView.width
+                            height: removing ? 0 : 46
+                            opacity: removing ? 0.0 : 1.0
                             clip: true
 
-                            Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                            Behavior on height { enabled: !Theme.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-                            MouseArea {
-                                id: pMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: root.activeSection === "apps" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: {
-                                    if (root.activeSection === "apps") {
-                                        TelemetryService.focusApp(procWrap.modelData.address, procWrap.modelData.trayItem);
-                                    }
+                            Timer {
+                                id: killDelay
+                                interval: Theme.reduceMotion ? 10 : 220
+                                repeat: false
+                                onTriggered: {
+                                    TelemetryService.pruneItem(
+                                        procWrap.modelData.address || "",
+                                        procWrap.modelData.pid || 0,
+                                        root.activeSection === "apps" || procWrap.pendingAction === "kill-tree"
+                                    );
                                 }
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 10
-                                spacing: 8
+                            Rectangle {
+                                width: parent.width
+                                height: 46
+                                x: procWrap.removing ? 18 : 0
+                                color: pMouse.containsMouse ? Theme.cardHover : "transparent"
+                                scale: (root.activeSection === "apps" && pMouse.pressed) ? 0.99 : 1.0
 
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    spacing: 1
+                                Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: procWrap.modelData.name
-                                        color: Theme.text
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 13
-                                        font.weight: Font.Medium
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        visible: root.activeSection === "apps" && (procWrap.modelData.title || "") !== ""
-                                        text: procWrap.modelData.title || ""
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 10
-                                        elide: Text.ElideRight
-                                    }
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: 1
+                                    color: Theme.borderSubtle
+                                    visible: procWrap.index > 0
                                 }
 
-                                Text {
-                                    text: "CPU " + procWrap.modelData.cpu + "% • " + procWrap.modelData.memText
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-
-                                UI.Button {
-                                    visible: root.activeSection === "apps"
-                                    text: "Close"
-                                    textColorOverride: Theme.accent
-                                    fontSize: 11
-                                    horizontalPadding: 8
-                                    verticalPadding: 4
-                                    radius: 9
-                                    Layout.alignment: Qt.AlignVCenter
+                                MouseArea {
+                                    id: pMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: root.activeSection === "apps" ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: {
-                                        if (!procWrap.removing) {
-                                            procWrap.pendingAction = "close";
-                                            procWrap.removing = true;
-                                            TelemetryService.closeApp(procWrap.modelData.address, procWrap.modelData.pid, true);
-                                            killDelay.restart();
+                                        if (root.activeSection === "apps") {
+                                            TelemetryService.focusApp(procWrap.modelData.address, procWrap.modelData.trayItem);
                                         }
                                     }
                                 }
 
-                                UI.Button {
-                                    text: "Kill"
-                                    variant: "primary"
-                                    fontSize: 11
-                                    horizontalPadding: 8
-                                    verticalPadding: 4
-                                    radius: 9
-                                    Layout.alignment: Qt.AlignVCenter
-                                    onClicked: {
-                                        if (!procWrap.removing) {
-                                            procWrap.pendingAction = root.activeSection === "apps" ? "kill-tree" : "kill";
-                                            procWrap.removing = true;
-                                            TelemetryService.killProcess(procWrap.modelData.pid, root.activeSection === "apps", true);
-                                            killDelay.restart();
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 8
+                                    spacing: 6
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 1
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: procWrap.modelData.name
+                                            color: Theme.text
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            visible: root.activeSection === "apps" && (procWrap.modelData.title || "") !== ""
+                                            text: procWrap.modelData.title || ""
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 10
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    Text {
+                                        text: procWrap.modelData.cpu + "% • " + procWrap.modelData.memText
+                                        color: Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        Layout.alignment: Qt.AlignVCenter
+                                    }
+
+                                    UI.Button {
+                                        visible: root.activeSection === "apps"
+                                        text: "Close"
+                                        variant: "subtle"
+                                        textColorOverride: Theme.textSub
+                                        fontSize: 11
+                                        horizontalPadding: 7
+                                        verticalPadding: 4
+                                        fixedHeight: 26
+                                        radius: 7
+                                        Layout.alignment: Qt.AlignVCenter
+                                        onClicked: {
+                                            if (!procWrap.removing) {
+                                                procWrap.pendingAction = "close";
+                                                procWrap.removing = true;
+                                                TelemetryService.closeApp(procWrap.modelData.address, procWrap.modelData.pid, true);
+                                                killDelay.restart();
+                                            }
+                                        }
+                                    }
+
+                                    // Quiet Kill button: monochrome at rest, danger tint only on hover
+                                    Rectangle {
+                                        id: killBtn
+                                        width: killText.implicitWidth + 14
+                                        height: 26
+                                        radius: 7
+                                        clip: true
+                                        color: killMouse.containsMouse
+                                            ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16)
+                                            : "transparent"
+                                        border.width: killMouse.containsMouse ? 1 : 0
+                                        border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35)
+                                        scale: killMouse.pressed ? Theme.pressScaleBtn : 1.0
+                                        Layout.alignment: Qt.AlignVCenter
+
+                                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Theme.motionEasing; easing.overshoot: Theme.springOvershoot } }
+
+                                        Text {
+                                            id: killText
+                                            anchors.centerIn: parent
+                                            text: "Kill"
+                                            color: killMouse.containsMouse ? Theme.dangerText : Theme.textMuted
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                        }
+
+                                        MouseArea {
+                                            id: killMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!procWrap.removing) {
+                                                    procWrap.pendingAction = root.activeSection === "apps" ? "kill-tree" : "kill";
+                                                    procWrap.removing = true;
+                                                    TelemetryService.killProcess(procWrap.modelData.pid, root.activeSection === "apps", true);
+                                                    killDelay.restart();
+                                                }
+                                            }
                                         }
                                     }
                                 }
