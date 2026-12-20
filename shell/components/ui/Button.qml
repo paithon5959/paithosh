@@ -62,7 +62,8 @@ Item {
             if (root._isPrimary && !root._isDanger) return Theme.accent;
             if (root.enabled && mouseArea.containsMouse) {
                 if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.18);
-                return root._isSubtle ? Theme.cardBg : Theme.cardHover;
+                if (root._isSubtle) return Theme.cardBg;
+                return Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08));
             }
             if (root.bgOverride.a > 0) return root.bgOverride;
             if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10);

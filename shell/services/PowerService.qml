@@ -150,6 +150,8 @@ Singleton {
     function executeAction(action) {
         if (action === "Lock") {
             LockService.lock();
+        } else if (action === "Suspend") {
+            Quickshell.execDetached(["systemctl", "suspend"]);
         } else if (action === "Logout" || action === "Reboot" || action === "Shutdown") {
             sessionActionRequested(action);
         }
