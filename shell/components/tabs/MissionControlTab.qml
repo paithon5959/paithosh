@@ -11,8 +11,10 @@ Item {
 
     required property var shellState
 
-    implicitWidth: 408
-    implicitHeight: col.implicitHeight
+    readonly property bool hasNotifs: NotificationService.unreadCount > 0
+
+    implicitWidth: hasNotifs ? 720 : 408
+    implicitHeight: mainRow.implicitHeight
 
     readonly property int _pressMs: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
 
@@ -118,10 +120,22 @@ Item {
         }
     }
 
-    ColumnLayout {
-        id: col
+    RowLayout {
+        id: mainRow
         width: parent.width
-        spacing: 10
+        spacing: root.hasNotifs ? 10 : 0
+        clip: true
+
+        Behavior on spacing { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        ColumnLayout {
+            id: leftCol
+            Layout.preferredWidth: root.hasNotifs ? 380 : 408
+            Layout.fillWidth: false
+            Layout.alignment: Qt.AlignTop
+            spacing: 10
+
+            Behavior on Layout.preferredWidth { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         // 2-Column Quick Toggles (Wi-Fi & Do Not Disturb)
         RowLayout {
@@ -562,36 +576,38 @@ Item {
                 }
             }
         }
+        }
 
-        // Collapsible Notification Center List
+        // Right Column: Notification Center Panel
         Rectangle {
             id: notifBox
-            readonly property bool hasItems: NotificationService.unreadCount > 0
-            Layout.fillWidth: true
-            Layout.preferredHeight: hasItems ? Math.min(220, notifHeader.implicitHeight + 32 + notifList.contentHeight) : 0
-            radius: 14
-            color: Theme.cardBg
-            border.width: 1
+            readonly property bool hasItems: root.hasNotifs
+            Layout.fillWidth: false
+            Layout.preferredWidth: hasItems ? 330 : 0
+            Layout.fillHeight: true
+            Layout.minimumHeight: hasItems ? leftCol.implicitHeight : 0
+            Layout.preferredHeight: hasItems ? Math.max(leftCol.implicitHeight, 224) : 0
+            radius: 16
+            color: Theme.surfaceBg
+            border.width: hasItems ? 1 : 0
             border.color: Theme.borderSubtle
             clip: true
             opacity: hasItems ? 1.0 : 0.0
-            visible: Layout.preferredHeight > 1 || opacity > 0.01
+            visible: opacity > 0.01 || Layout.preferredWidth > 1
 
-            Behavior on Layout.preferredHeight {
-                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-            }
-            Behavior on opacity {
-                NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
-            }
+            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on Layout.preferredWidth { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
+                anchors.margins: 8
                 spacing: 8
 
                 RowLayout {
                     id: notifHeader
                     Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 2
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -606,23 +622,13 @@ Item {
                             font.weight: Font.DemiBold
                         }
 
-                        Rectangle {
-                            height: 16
-                            width: Math.max(18, notifCountText.implicitWidth + 8)
-                            radius: 5
-                            color: Theme.surfaceRaised
-                            border.width: 1
-                            border.color: Theme.borderSubtle
-
-                            Text {
-                                id: notifCountText
-                                anchors.centerIn: parent
-                                text: String(NotificationService.unreadCount)
-                                color: Theme.textMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
+                        Text {
+                            id: notifCountText
+                            text: String(NotificationService.unreadCount)
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
 
                         Item { Layout.fillWidth: true }
@@ -636,126 +642,149 @@ Item {
                         verticalPadding: 3
                         fixedHeight: 24
                         radius: 8
+                        opacity: notifBox.hasItems ? 1.0 : 0.0
+                        enabled: notifBox.hasItems
+                        visible: opacity > 0.01
+                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                         onClicked: NotificationService.clearAll()
                     }
                 }
 
-                ListView {
-                    id: notifList
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    reuseItems: true
-                    spacing: 6
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: NotificationService.historyList
 
-                    delegate: Item {
-                        id: rowWrap
-                        required property var modelData
-                        property bool removing: false
-
-                        width: notifList.width
-                        height: removing ? 0 : 54
-                        opacity: removing ? 0.0 : 1.0
+                    ListView {
+                        id: notifList
+                        anchors.fill: parent
                         clip: true
+                        reuseItems: true
+                        spacing: 6
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: NotificationService.historyList
+                        opacity: notifBox.hasItems ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
-                        Behavior on height { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-                        Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                        delegate: Item {
+                            id: rowWrap
+                            required property var modelData
+                            property bool removing: false
 
-                        Timer {
-                            id: removeDelay
-                            interval: Theme.smoothMs
-                            repeat: false
-                            onTriggered: NotificationService.dismissById(rowWrap.modelData.id)
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 54
-                            x: rowWrap.removing ? 16 : 0
-                            radius: 10
-                            color: rowHover.hovered ? Theme.cardHover : Theme.cardBg
-                            border.width: 1
-                            border.color: rowHover.hovered ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
+                            width: notifList.width
+                            height: removing ? 0 : 64
+                            opacity: removing ? 0.0 : 1.0
                             clip: true
 
-                            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-                            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                            Behavior on height { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
-                            HoverHandler {
-                                id: rowHover
+                            Timer {
+                                id: removeDelay
+                                interval: Theme.smoothMs
+                                repeat: false
+                                onTriggered: NotificationService.dismissById(rowWrap.modelData.id)
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 10
-                                spacing: 8
+                            Rectangle {
+                                width: parent.width
+                                height: 64
+                                x: rowWrap.removing ? 16 : 0
+                                radius: 8
+                                color: rowHover.hovered
+                                    ? Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08))
+                                    : Theme.surfaceRaised
+                                border.width: 1
+                                border.color: rowHover.hovered ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.38) : Theme.borderSubtle
+                                scale: rowTap.pressed ? 0.98 : 1.0
+                                clip: true
 
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    spacing: 1
+                                Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: root._pressMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 4
-
-                                        Text {
-                                            Layout.maximumWidth: 160
-                                            Layout.minimumWidth: 0
-                                            text: rowWrap.modelData.appName
-                                            color: Theme.textMuted
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 10
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            text: "• " + rowWrap.modelData.timeText
-                                            color: Theme.textMuted
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 10
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                        }
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: rowWrap.modelData.summary
-                                        color: Theme.text
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        visible: text !== ""
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: rowWrap.modelData.body
-                                        color: Theme.textSub
-                                        font.family: Theme.fontSans
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
+                                HoverHandler { id: rowHover }
+                                TapHandler {
+                                    id: rowTap
+                                    onTapped: {
+                                        NotificationService.activateNotification(rowWrap.modelData);
+                                        root.shellState.closePopovers();
                                     }
                                 }
 
-                                UI.Button {
-                                    variant: "subtle"
-                                    iconName: "close"
-                                    iconSize: 12
-                                    fixedWidth: 26
-                                    fixedHeight: 26
-                                    radius: 8
-                                    onClicked: {
-                                        if (!rowWrap.removing) {
-                                            rowWrap.removing = true;
-                                            removeDelay.restart();
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 2
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 4
+
+                                            Text {
+                                                Layout.maximumWidth: 160
+                                                Layout.minimumWidth: 0
+                                                text: rowWrap.modelData.appName
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                text: "• " + rowWrap.modelData.timeText
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                            }
+                                        }
+                                        Text {
+                                            visible: text !== "" && !(rowWrap.modelData.summary === rowWrap.modelData.appName && rowWrap.modelData.body !== "")
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: rowWrap.modelData.summary
+                                            color: Theme.text
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            visible: text !== ""
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: rowWrap.modelData.body
+                                            color: rowWrap.modelData.summary === rowWrap.modelData.appName ? Theme.text : Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: rowWrap.modelData.summary === rowWrap.modelData.appName ? 13 : 12
+                                            font.weight: rowWrap.modelData.summary === rowWrap.modelData.appName ? Font.Medium : Font.Normal
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    UI.Button {
+                                        variant: "subtle"
+                                        iconName: "close"
+                                        iconSize: 12
+                                        fixedWidth: 26
+                                        fixedHeight: 26
+                                        radius: 6
+                                        onClicked: {
+                                            if (!rowWrap.removing) {
+                                                rowWrap.removing = true;
+                                                removeDelay.restart();
+                                            }
                                         }
                                     }
                                 }

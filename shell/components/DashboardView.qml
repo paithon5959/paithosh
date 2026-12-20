@@ -10,7 +10,7 @@ Item {
     required property var shellState
 
     readonly property string activeTab: shellState.dashboardTab
-    readonly property int targetWidth: activeTab === "tasks" ? 720 : 408
+    readonly property int targetWidth: (activeTab === "tasks" || (activeTab === "mission" && NotificationService.unreadCount > 0)) ? 720 : 408
 
     implicitWidth: targetWidth
     implicitHeight: tabBar.height + 12 + activeContentHeight
