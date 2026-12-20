@@ -590,7 +590,7 @@ FocusScope {
                         color: Theme.accent
                         SvgIcon {
                             anchors.centerIn: parent
-                            sourceName: "download"
+                            sourceName: "packages"
                             iconSize: 17
                             color: Theme.accentFg
                         }

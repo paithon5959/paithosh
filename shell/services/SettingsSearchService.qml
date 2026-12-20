@@ -45,7 +45,7 @@ QtObject {
         ]],
         ["updates", "Updates", [
             ["updates-shell", "Paithosh Update", "Update shell from GitHub main branch or stable releases", "paithosh shell git repo pull self update reload release stable main github", "bolt"],
-            ["updates-software-manager", "Software & Modules", "Install or remove Paithosh modules, Flatpak, and system apps", "software store manager modules flatpak install remove music packages", "download"],
+            ["updates-software-manager", "Software & Modules", "Install or remove Paithosh modules, Flatpak, and system apps", "software store manager modules flatpak install remove music packages", "packages"],
             ["updates-shell-stream", "Shell Update Stream", "Choose between Main (GitHub) and Release (Stable)", "update stream channel release stable main github branch", "download"],
             ["updates-hypr-sync", "Hyprland Default Config", "Sync defaults/hypr Lua config & automatic backup", "hyprland config lua defaults sync backup", "code"],
             ["updates-packages", "Updates", "System repositories & installed packages", "pacman aur apt upgrade software check updates", "package-update"]

@@ -35,7 +35,7 @@ Singleton {
         const builtins = [
             { id: "paithosh-files", name: "Files", category: "System", keywords: "file manager folder explorer paithosh", iconName: "", fallbackSvg: "folder", islandApp: "files" },
             { id: "paithosh-settings", name: "Settings", category: "System", keywords: "preferences control panel config paithosh", iconName: "", fallbackSvg: "settings", islandApp: "settings" },
-            { id: "paithosh-software", name: "Software", category: "System", keywords: "software store apps modules flatpak install remove packages paithosh", iconName: "", fallbackSvg: "download", islandApp: "software" }
+            { id: "paithosh-software", name: "Software", category: "System", keywords: "software store apps modules flatpak install remove packages paithosh", iconName: "", fallbackSvg: "packages", islandApp: "software" }
         ];
         const mods = ModuleService.installedModules || [];
         for (let i = 0; i < mods.length; ++i) {
