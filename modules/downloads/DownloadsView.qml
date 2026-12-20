@@ -362,7 +362,12 @@ FocusScope {
                         text: {
                             if (!moduleService) return "Unavailable";
                             if (moduleService.buildingBackend) return "Preparing engine...";
-                            if (moduleService.activeCount > 0) return moduleService.formatSpeed(moduleService.globalSpeedBps);
+                            if (moduleService.activeCount > 0) {
+                                const spd = moduleService.formatSpeed(moduleService.globalSpeedBps);
+                                return moduleService.globalEtaSeconds >= 0
+                                    ? (spd + " • " + moduleService.formatEta(moduleService.globalEtaSeconds))
+                                    : spd;
+                            }
                             return moduleService.daemonReady ? "Engine ready" : "Starting engine...";
                         }
                     }
@@ -402,7 +407,14 @@ FocusScope {
 
                     Text {
                         visible: Boolean(moduleService && moduleService.activeCount > 0 && root.currentPage !== "settings")
-                        text: moduleService ? (moduleService.activeCount + " active • " + moduleService.formatSpeed(moduleService.globalSpeedBps)) : ""
+                        text: {
+                            if (!moduleService) return "";
+                            let s = moduleService.activeCount + " active • " + moduleService.formatSpeed(moduleService.globalSpeedBps);
+                            if (moduleService.globalEtaSeconds >= 0) {
+                                s += " • ~" + moduleService.formatEta(moduleService.globalEtaSeconds) + " left";
+                            }
+                            return s;
+                        }
                         font.family: Theme.fontMono
                         font.pixelSize: 11
                         color: Theme.textSub
@@ -728,14 +740,34 @@ FocusScope {
                                             }
                                         }
 
-                                        // Percentage readout for active downloads
-                                        Text {
+                                        // Percentage + ETA readout for active downloads
+                                        ColumnLayout {
                                             visible: dlCard.isActive && dlCard.item && Number(dlCard.item.totalBytes || 0) > 0
-                                            text: Math.round(dlCard.pct * 100) + "%"
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                            color: Theme.text
+                                            spacing: 1
+
+                                            Text {
+                                                Layout.alignment: Qt.AlignRight
+                                                text: Math.round(dlCard.pct * 100) + "%"
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                color: Theme.text
+                                            }
+
+                                            Text {
+                                                readonly property bool hasEta: Boolean(
+                                                    dlCard.item
+                                                    && dlCard.item.status === "downloading"
+                                                    && dlCard.item.etaSeconds !== null
+                                                    && dlCard.item.etaSeconds !== undefined
+                                                )
+                                                visible: hasEta
+                                                Layout.alignment: Qt.AlignRight
+                                                text: hasEta && moduleService ? (moduleService.formatEta(dlCard.item.etaSeconds) + " left") : ""
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 10
+                                                color: Theme.textMuted
+                                            }
                                         }
 
                                         // Row Action Controls

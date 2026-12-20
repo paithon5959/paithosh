@@ -15,6 +15,7 @@ Scope {
     property bool buildingBackend: false
     property string lastError: ""
     property real globalSpeedBps: 0
+    property int globalEtaSeconds: -1
     property int activeCount: 0
     property bool previewMode: false
     property var _savedItems: []
@@ -78,7 +79,9 @@ Scope {
         const remS = s % 60;
         if (m < 60) return m + "m " + remS + "s";
         const h = Math.floor(m / 60);
-        return h + "h " + (m % 60) + "m";
+        if (h < 24) return h + "h " + (m % 60) + "m";
+        const d = Math.floor(h / 24);
+        return d + "d " + (h % 24) + "h";
     }
 
     function _sendCmd(obj) {
@@ -223,33 +226,42 @@ Scope {
         let active = 0;
         let knownTotal = 0;
         let knownDone = 0;
+        let knownSpeed = 0;
         let speed = 0;
 
         for (let i = 0; i < list.length; ++i) {
             const it = list[i];
             if (!it || it.status !== "downloading") continue;
             active++;
-            speed += Number(it.speedBps || 0);
+            const itemSpeed = Number(it.speedBps || 0);
+            speed += itemSpeed;
             const tot = Number(it.totalBytes || 0);
             const dl = Number(it.downloadedBytes || 0);
             if (tot > 0) {
                 knownTotal += tot;
                 knownDone += Math.min(tot, dl);
+                knownSpeed += itemSpeed;
             }
         }
 
+        const etaSecs = (knownTotal > knownDone && knownSpeed > 0)
+            ? Math.round((knownTotal - knownDone) / knownSpeed)
+            : -1;
+
         root.activeCount = active;
         root.globalSpeedBps = speed;
+        root.globalEtaSeconds = etaSecs;
 
         if (active > 0) {
             const hasTotal = knownTotal > 0;
             const prog = hasTotal ? Math.max(0, Math.min(1, knownDone / knownTotal)) : 0;
             const pctText = hasTotal ? (Math.round(prog * 100) + "%") : (active + " active");
             const spdText = speed > 0 ? formatSpeed(speed) : "Downloading";
+            const etaText = etaSecs >= 0 ? formatEta(etaSecs) : "";
             api.setProgress(root.moduleId, {
                 progress: prog,
                 indeterminate: !hasTotal,
-                text: spdText,
+                text: etaText ? (spdText + " • " + etaText) : spdText,
                 icon: "download",
                 tone: "accent",
                 priority: 5,
@@ -257,7 +269,7 @@ Scope {
             });
             api.setStatus(root.moduleId, {
                 icon: "download",
-                text: spdText + " • " + pctText,
+                text: spdText + " • " + pctText + (etaText ? (" • " + etaText) : ""),
                 tone: "accent",
                 progress: hasTotal ? prog : -1,
                 onClick: function() { api.openModule(root.moduleId); }
