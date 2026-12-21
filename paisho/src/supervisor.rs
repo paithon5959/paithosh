@@ -925,8 +925,6 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
                     let lower = d.to_ascii_lowercase();
                     if lower.contains("hyprland") {
                         Some(WmKind::Hyprland)
-                    } else if lower.contains("labwc") {
-                        Some(WmKind::Labwc)
                     } else if lower.contains("mango") {
                         Some(WmKind::MangoWm)
                     } else {

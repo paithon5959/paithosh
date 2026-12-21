@@ -42,13 +42,11 @@ echo -e "${BOLD}${CYAN}=== Paithosh Installer (TTY CLI Mode) ===${RESET}"
 
 echo "Select Window Manager / Compositor:"
 echo "  [1] Hyprland (Dynamic tiling • Full visual effects & motion) [default]"
-echo "  [2] Labwc (Experimental • wlroots • Lightweight Openbox-style stacking)"
-echo "  [3] MangoWM / MangoWC (Experimental • wlroots + SceneFX • Tag-based tiling)"
-prompt_read wm_ans "Choice [1-3, default 1]: "
+echo "  [2] MangoWM / MangoWC (Experimental • wlroots + SceneFX • Tag-based tiling)"
+prompt_read wm_ans "Choice [1-2, default 1]: "
 SELECTED_WM="hyprland"
 case "${wm_ans:-1}" in
-    2) SELECTED_WM="labwc" ;;
-    3) SELECTED_WM="mangowm" ;;
+    2) SELECTED_WM="mangowm" ;;
 esac
 if [[ "$SELECTED_WM" != "hyprland" ]]; then
     echo -e "${YELLOW}[experimental] ${SELECTED_WM} support is experimental; some visual effects or automation features may be limited compared to Hyprland.${RESET}"

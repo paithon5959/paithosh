@@ -36,7 +36,7 @@ Opens a nested compositor window so your real config stays untouched.
 # Change window size/scale (default: 1440x900 @ 0.75)
 ./tests/visual/run.sh --size 1600x960 --scale 0.7
 
-# Test across Hyprland, MangoWM, and Labwc
+# Test across Hyprland and MangoWM
 ./tests/visual/run-matrix.sh
 ```
 

@@ -65,7 +65,6 @@ fi
 WM_BIN=""
 case "$WM" in
     hyprland) WM_BIN="$(command -v Hyprland || true)" ;;
-    labwc) WM_BIN="$(command -v labwc || true)" ;;
     mangowm) WM_BIN="$(command -v mango || true)" ;;
 esac
 
@@ -124,31 +123,28 @@ run_smoke_inner() {
             else
                 echo "[stage4] Hyprland --verify-config: config ok"
             fi
-            # Aquamarine requires DRM/seatd or a parent Wayland compositor; use headless labwc (pure C/wlroots,
-            # zero Qt/Python deps, installed strictly AFTER Stage 3 audit) as the wlr-layer-shell host for Quickshell.
+            # Aquamarine requires DRM/seatd or a parent Wayland compositor; use headless cage (wlroots,
+            # wlr-layer-shell support, installed strictly AFTER Stage 3 audit) as the Wayland host for Quickshell.
             local host_wl=""
-            host_wl="$(command -v labwc || true)"
+            host_wl="$(command -v cage || true)"
             if [[ -z "$host_wl" ]]; then
-                echo "[stage4] Installing lightweight headless wlroots host (labwc) for Stage 4 Wayland socket..."
+                echo "[stage4] Installing lightweight headless wlroots host (cage) for Stage 4 Wayland socket..."
                 if command -v dnf5 >/dev/null 2>&1; then
-                    sudo dnf5 install -y --setopt=install_weak_deps=False labwc >>"$WM_LOG" 2>&1 || true
+                    sudo dnf5 install -y --setopt=install_weak_deps=False cage >>"$WM_LOG" 2>&1 || true
                 elif command -v pacman >/dev/null 2>&1; then
-                    sudo pacman -S --noconfirm --needed labwc >>"$WM_LOG" 2>&1 || true
+                    sudo pacman -S --noconfirm --needed cage >>"$WM_LOG" 2>&1 || true
                 fi
-                host_wl="$(command -v labwc || true)"
+                host_wl="$(command -v cage || true)"
             fi
             if [[ -z "$host_wl" ]]; then
-                echo "[stage4] FAIL: no headless Wayland host (labwc) available to run Quickshell."
+                echo "[stage4] FAIL: no headless Wayland host (cage) available to run Quickshell."
                 write_stage4 "fail" "no headless wayland host available" "false" "false" "0"
                 return 1
             fi
             # Copy to /tmp to strip file capabilities (e.g. cap_sys_nice on Arch) that fail with EPERM in rootless Podman
             cp "$host_wl" "${RT_DIR}/wl-host"
             chmod 755 "${RT_DIR}/wl-host"
-            "${RT_DIR}/wl-host" >>"$WM_LOG" 2>&1 &
-            ;;
-        labwc)
-            "$WM_BIN" -C "${HOME}/.config/labwc" >"$WM_LOG" 2>&1 &
+            "${RT_DIR}/wl-host" -- sleep 3600 >>"$WM_LOG" 2>&1 &
             ;;
         mangowm)
             "$WM_BIN" -c "${HOME}/.config/mango/config.conf" >"$WM_LOG" 2>&1 &

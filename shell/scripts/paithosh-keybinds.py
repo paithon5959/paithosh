@@ -789,7 +789,7 @@ def main():
         ks = _load_keybind_sync()
         shell_dir = rest[1] if len(rest) > 1 and rest[1] else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if wm != "hyprland":
-            # Preserve Hyprland-only (hidden) binds so editing on Labwc/MangoWM never drops them
+            # Preserve Hyprland-only (hidden) binds so editing on MangoWM never drops them
             edited = json.loads(rest[0])
             existing = _read_canonical_binds([shell_dir])
             hidden = [b for b in existing if not ks.is_bind_supported(b, wm)]

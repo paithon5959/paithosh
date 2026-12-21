@@ -95,7 +95,7 @@ FloatingWindow {
         }
     }
 
-    // ponytail: wlroots/labwc has no global window-position IPC; clear drag state if user cancels or drops elsewhere
+    // ponytail: wlroots has no global window-position IPC; clear drag state if user cancels or drops elsewhere
     Timer {
         id: wlrootsDragTimeout
         interval: 8000

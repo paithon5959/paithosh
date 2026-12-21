@@ -126,7 +126,7 @@ Singleton {
     property bool backingUpBeforeUpdate: false
 
     readonly property var matchedMajorPackages: {
-        const re = /^(linux|linux-lts|linux-zen|kernel|kernel-core|kernel-modules|hyprland|labwc|mangowm|wlroots|mesa|systemd|glibc|nvidia|grub2|btrfs-progs|pipewire|quickshell)(-|$)/i;
+        const re = /^(linux|linux-lts|linux-zen|kernel|kernel-core|kernel-modules|hyprland|mangowm|wlroots|mesa|systemd|glibc|nvidia|grub2|btrfs-progs|pipewire|quickshell)(-|$)/i;
         const hits = [];
         for (let i = 0; i < packages.length; ++i) {
             const pkg = packages[i];
@@ -1072,10 +1072,9 @@ Singleton {
         hyprSyncProc._stderrDone = false;
         hyprSyncProc._exited = false;
         hyprSyncProc._exitCode = -1;
-        if (CompositorService.isLabwc || CompositorService.isMango) {
-            const wmId = CompositorService.isMango ? "mangowm" : "labwc";
+        if (CompositorService.isMango) {
             hyprSyncProc.command = [
-                "bash", root.shellProjectRoot + "/installer/lib/wm/" + wmId + ".sh",
+                "bash", root.shellProjectRoot + "/installer/lib/wm/mangowm.sh",
                 "sync", syncMode, "--repo-root", root.shellProjectRoot
             ];
             triggerStatusEvent(syncMode === "update" ? ("Updating " + CompositorService.compositorLabel + " config...") : ("Syncing " + CompositorService.compositorLabel + " defaults..."), "info", false);
@@ -1093,7 +1092,7 @@ Singleton {
 
     function installCompositor(wmId) {
         const clean = String(wmId || "").trim().toLowerCase();
-        if (clean !== "hyprland" && clean !== "labwc" && clean !== "mangowm") return;
+        if (clean !== "hyprland" && clean !== "mangowm") return;
         if (installingDeps || buildingCoreBackends || shellUpdating) return;
         installingDeps = true;
         depsError = "";
@@ -1486,7 +1485,7 @@ Singleton {
                 "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$target\" \"$behind\" \"$ahead\" \"$summary\"; " +
                 "[ \"$behind\" -gt 0 ] 2>/dev/null && git -C \"$dir\" log --pretty=format:'COMMIT=%h %s' -n 30 \"HEAD..${target}\" 2>/dev/null || true; " +
             "fi",
-            "sh", root.shellProjectRoot, root.shellUpdateStream, CompositorService.isLabwc ? "labwc" : CompositorService.compositorId
+            "sh", root.shellProjectRoot, root.shellUpdateStream, CompositorService.compositorId
         ]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1747,9 +1746,9 @@ Singleton {
             } catch (e) {}
         }
 
-        command: (CompositorService.isLabwc || CompositorService.isMango)
+        command: CompositorService.isMango
             ? [
-                "bash", root.shellProjectRoot + "/installer/lib/wm/" + (CompositorService.isMango ? "mangowm" : "labwc") + ".sh",
+                "bash", root.shellProjectRoot + "/installer/lib/wm/mangowm.sh",
                 "sync", "status", "--repo-root", root.shellProjectRoot
               ]
             : [

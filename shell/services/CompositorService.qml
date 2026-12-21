@@ -10,19 +10,16 @@ Singleton {
     readonly property string compositorId: {
         if ((Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") !== "") return "hyprland";
         const forced = (Quickshell.env("PAISHO_COMPOSITOR") || "").trim().toLowerCase();
-        if (forced === "hyprland" || forced === "labwc" || forced === "mangowm") return forced;
-        if ((Quickshell.env("LABWC_PID") || "") !== "") return "labwc";
+        if (forced === "hyprland" || forced === "mangowm") return forced;
         const desk = (Quickshell.env("XDG_CURRENT_DESKTOP") || "").toLowerCase();
         if (desk.indexOf("mango") !== -1) return "mangowm";
-        if (desk.indexOf("labwc") !== -1) return "labwc";
         if ((Quickshell.env("WAYLAND_DISPLAY") || "") !== "") return "wlroots";
         return "unknown";
     }
     readonly property bool isHyprland: compositorId === "hyprland"
-    readonly property bool isLabwc: compositorId === "labwc"
     readonly property bool isMango: compositorId === "mangowm"
-    readonly property bool isWlroots: isLabwc || isMango || compositorId === "wlroots"
-    readonly property string compositorLabel: isHyprland ? "Hyprland" : (isMango ? "MangoWM" : (isLabwc ? "Labwc" : (isWlroots ? "wlroots" : "Preview")))
+    readonly property bool isWlroots: isMango || compositorId === "wlroots"
+    readonly property string compositorLabel: isHyprland ? "Hyprland" : (isMango ? "MangoWM" : (isWlroots ? "wlroots" : "Preview"))
     property string compositorVersion: compositorLabel + " (Wayland)"
 
     readonly property var caps: ({
@@ -52,7 +49,7 @@ Singleton {
         penCursorHide: isHyprland,
         dodgeCursor: isHyprland,
         autoHideOnOverlap: isHyprland,
-        detachedDragReattach: isHyprland || isLabwc,
+        detachedDragReattach: isHyprland,
         virtualHeadlessMonitor: isHyprland,
         mouseEmulation: isHyprland,
         automationModule: isHyprland,
@@ -70,8 +67,8 @@ Singleton {
     signal displayDisconnected(string outputName)
 
     readonly property string sessionConfigPath: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "/tmp") + "/.config")) + "/paithosh/session.json"
-    property string configuredCompositor: isHyprland ? "hyprland" : (isLabwc ? "labwc" : (isMango ? "mangowm" : "hyprland"))
-    property var installedCompositors: ({ hyprland: false, labwc: false, mangowm: false })
+    property string configuredCompositor: isHyprland ? "hyprland" : (isMango ? "mangowm" : "hyprland")
+    property var installedCompositors: ({ hyprland: false, mangowm: false })
 
     // Preview/fallback properties used when running outside a supported compositor
     property int previewWs: 1
@@ -223,7 +220,7 @@ Singleton {
                 if (raw && raw.trim() !== "") {
                     const obj = JSON.parse(raw);
                     const c = String(obj.compositor || "").trim().toLowerCase();
-                    if (c === "hyprland" || c === "labwc" || c === "mangowm") {
+                    if (c === "hyprland" || c === "mangowm") {
                         root.configuredCompositor = c;
                     }
                 }
@@ -237,7 +234,7 @@ Singleton {
 
     function setConfiguredCompositor(id) {
         const clean = String(id || "").trim().toLowerCase();
-        if (clean !== "hyprland" && clean !== "labwc" && clean !== "mangowm") return;
+        if (clean !== "hyprland" && clean !== "mangowm") return;
         configuredCompositor = clean;
         const payload = JSON.stringify({ compositor: clean, version: 1 }, null, 2) + "\n";
         sessionWriteProc.command = [
@@ -253,16 +250,15 @@ Singleton {
         id: probeCompositorsProc
         command: [
             "sh", "-c",
-            'h=0; l=0; m=0; command -v Hyprland >/dev/null 2>&1 && h=1; command -v labwc >/dev/null 2>&1 && l=1; command -v mango >/dev/null 2>&1 && m=1; printf "%s,%s,%s\\n" "$h" "$l" "$m"'
+            'h=0; m=0; command -v Hyprland >/dev/null 2>&1 && h=1; command -v mango >/dev/null 2>&1 && m=1; printf "%s,%s\\n" "$h" "$m"'
         ]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = (this.text || "").trim().split(",");
-                if (parts.length >= 3) {
+                if (parts.length >= 2) {
                     root.installedCompositors = {
                         hyprland: parts[0] === "1",
-                        labwc: parts[1] === "1",
-                        mangowm: parts[2] === "1"
+                        mangowm: parts[1] === "1"
                     };
                 }
             }
@@ -514,7 +510,7 @@ Singleton {
     }
 
     function workspaceOverviewModel() {
-        const count = isMango ? 9 : (isLabwc ? 4 : 10);
+        const count = isMango ? 9 : 10;
         const slots = [];
         for (let i = 1; i <= count; ++i) {
             slots.push({

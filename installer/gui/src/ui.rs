@@ -796,10 +796,9 @@ impl UiEngine {
             0 => {
                 c.draw_text(fonts, "Window Manager / Compositor", body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
                 y += 18.0;
-                let wm_w = (view_w - 16.0) / 3.0;
+                let wm_w = (view_w - 8.0) / 2.0;
                 let wms = [
                     (WmChoice::Hyprland, "Hyprland", "Full effects & Lua"),
-                    (WmChoice::Labwc, "Labwc", "Experimental • stacking"),
                     (WmChoice::MangoWm, "MangoWM", "Experimental • SceneFX"),
                 ];
                 for (wi, (wval, wt, ws)) in wms.iter().enumerate() {

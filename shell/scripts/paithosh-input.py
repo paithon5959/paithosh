@@ -1903,8 +1903,8 @@ def main() -> int:
     try:
         if args.cmd in ("read-hypr-input", "write-hypr-input"):
             wm = (getattr(args, "wm", "hyprland") or "hyprland").strip().lower()
-            if wm in ("labwc", "mangowm"):
-                adapter_name = "labwc_adapter.py" if wm == "labwc" else "mango_adapter.py"
+            if wm == "mangowm":
+                adapter_name = "mango_adapter.py"
                 adapter_path = Path(__file__).resolve().parent / "wm" / adapter_name
                 sub_cmd = "read-input" if args.cmd == "read-hypr-input" else "write-input"
                 cmd_args = [sys.executable, str(adapter_path), sub_cmd]

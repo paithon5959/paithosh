@@ -202,7 +202,6 @@ ColumnLayout {
             "MISSING=''; " +
             "COMP_CMDS='wl-copy nmcli pw-play grim slurp cliphist wf-recorder python3 unzip xdg-open'; " +
             "if [ \"$3\" = 'hyprland' ]; then COMP_CMDS=\"hyprctl hyprcursor-util $COMP_CMDS\"; " +
-            "elif [ \"$3\" = 'labwc' ]; then COMP_CMDS=\"labwc wlr-randr $COMP_CMDS\"; " +
             "elif [ \"$3\" = 'mangowm' ]; then COMP_CMDS=\"mango mmsg wlr-randr $COMP_CMDS\"; fi; " +
             "for cmd in $COMP_CMDS; do command -v \"$cmd\" >/dev/null 2>&1 || MISSING=\"$MISSING $cmd\"; done; " +
             "if ! command -v wpctl >/dev/null 2>&1 && ! command -v pactl >/dev/null 2>&1; then MISSING=\"$MISSING wpctl/pactl\"; fi; " +

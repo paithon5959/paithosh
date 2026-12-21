@@ -993,10 +993,10 @@ mod tests {
 
     #[test]
     fn test_wlroots_state_trigger_and_shell_exclusion() {
-        let fs_game = r#"{"compositor":"labwc","activeAppId":"mpv","anyFullscreen":true,"fullscreenApps":["mpv"]}"#;
+        let fs_game = r#"{"compositor":"mangowm","activeAppId":"mpv","anyFullscreen":true,"fullscreenApps":["mpv"]}"#;
         assert!(parse_wlroots_trigger(fs_game));
 
-        let fs_shell = r#"{"compositor":"labwc","activeAppId":"org.quickshell","anyFullscreen":true,"fullscreenApps":["org.quickshell"]}"#;
+        let fs_shell = r#"{"compositor":"mangowm","activeAppId":"org.quickshell","anyFullscreen":true,"fullscreenApps":["org.quickshell"]}"#;
         assert!(!parse_wlroots_trigger(fs_shell));
 
         let idle_term = r#"{"compositor":"mangowm","activeAppId":"kitty","anyFullscreen":false,"fullscreenApps":[]}"#;

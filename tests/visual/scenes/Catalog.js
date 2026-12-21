@@ -56,7 +56,7 @@ function matchesCompositor(item, compId) {
     for (var i = 0; i < item.compositors.length; ++i) {
         var c = String(item.compositors[i] || "").toLowerCase();
         if (c === target) return true;
-        if (c === "wlroots" && (target === "labwc" || target === "mangowm")) return true;
+        if (c === "wlroots" && target === "mangowm") return true;
     }
     return false;
 }

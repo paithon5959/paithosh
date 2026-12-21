@@ -12,7 +12,7 @@ Scope {
     readonly property string _runtimeStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-toplevel-state.json"
 
     Component.onCompleted: {
-        const adapterFile = service.isMango ? "MangoAdapter.qml" : "LabwcAdapter.qml";
+        const adapterFile = "MangoAdapter.qml";
         const comp = Qt.createComponent(adapterFile);
         if (comp.status === Component.Ready) {
             _subAdapter = comp.createObject(backend, { service: backend.service });
@@ -407,7 +407,7 @@ Scope {
                 title: tl.title ? String(tl.title) : appName,
                 appClass: appName,
                 focused: tl === active || Boolean(tl.activated),
-                floating: service.isLabwc,
+                floating: false,
                 wayland: tl,
                 hasGeom: false,
                 relX: 0.02, relY: 0.04, relW: 0.96, relH: 0.92

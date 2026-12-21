@@ -11,10 +11,10 @@ QtObject {
             ["home-brightness", "Display Brightness", "Backlight brightness level", "screen backlight dim light", "sun"]
         ]],
         ["system", "System", [
-            ["system-compositor", "Session Compositor", "Choose Hyprland, MangoWM or Labwc for next login", "compositor wm hyprland labwc mangowm wlroots session switch", "layers"],
+            ["system-compositor", "Session Compositor", "Choose Hyprland or MangoWM for next login", "compositor wm hyprland mangowm wlroots session switch", "layers"],
             ["system-dnd", "Do Not Disturb", "Silence popups on the Dynamic Island status bar", "dnd notifications silence quiet dynamic island", "bell-off"],
             ["system-power-mode", "Power mode", "Tune CPU governor and thermal profile", "performance balanced powersave cpu", "bolt"],
-            ["system-reload-shell", "Reload Shell", "Smoothly reload Quickshell and compositor config", "reload shell restart quickshell qs hyprctl labwc mmsg", "refresh"],
+            ["system-reload-shell", "Reload Shell", "Smoothly reload Quickshell and compositor config", "reload shell restart quickshell qs hyprctl mmsg", "refresh"],
             ["system-gc-shell", "Oh my god, this shell too bloated", "\u201CLet go of your illusions and return to the world that is the case.\u201D", "oh my god this shell too bloated gc garbage collect ram memory bloat subahibi purge clean", "sparkles"],
             ["system-blackspace-preview", "Can i see inside?", "Do you want to see?", "can i see inside blackspace fallback recovery paisho preview omori", "eye"]
         ]],

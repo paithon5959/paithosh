@@ -774,14 +774,7 @@ def _apply_live_cursor(theme_id: str, size: int) -> None:
 
 def _sync_wlroots_cursor_env(wm: str, theme_id: str, size: int) -> None:
     cfg_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    if wm == "labwc":
-        env_path = os.path.join(cfg_home, "labwc", "environment")
-        if os.path.isdir(os.path.dirname(env_path)):
-            lines = open(env_path, encoding="utf-8", errors="ignore").read().splitlines() if os.path.isfile(env_path) else []
-            out = [ln for ln in lines if not ln.startswith("XCURSOR_THEME=") and not ln.startswith("XCURSOR_SIZE=")]
-            out.extend([f"XCURSOR_THEME={theme_id}", f"XCURSOR_SIZE={size}"])
-            atomic_write_text(env_path, "\n".join(out) + "\n")
-    elif wm == "mangowm":
+    if wm == "mangowm":
         pconf = os.path.join(cfg_home, "mango", "paithosh.conf")
         if os.path.isdir(os.path.dirname(pconf)):
             lines = open(pconf, encoding="utf-8", errors="ignore").read().splitlines() if os.path.isfile(pconf) else []
@@ -928,9 +921,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     _sync_persistent_toolkits(active_id, size, sync_env=not args.no_live, wm=wm)
     if not args.no_live:
         _apply_live_cursor(active_id, size)
-        if wm == "labwc" and shutil.which("labwc"):
-            subprocess.run(["labwc", "--reconfigure"], capture_output=True, check=False)
-        elif wm == "mangowm" and shutil.which("mmsg"):
+        if wm == "mangowm" and shutil.which("mmsg"):
             subprocess.run(["mmsg", "-d", "reload_config"], capture_output=True, check=False)
     _prune_old_themes([active_id, light_id, dark_id])
 

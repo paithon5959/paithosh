@@ -18,7 +18,7 @@ curl -fsSL https://paithosh.vercel.app/install.sh | bash
   - **Arch Linux** (`pacman` / `yay`): Arch, CachyOS, EndeavourOS, Manjaro.
   - **Fedora** (`dnf`): Automatically enables the `lionheartp/Hyprland` COPR repository.
   - **Unsupported:** `apt`-based distros (Debian, Ubuntu, Pop!_OS, Linux Mint) and other package managers are not supported yet.
-- **Wayland Compositors:** Hyprland (native), MangoWM, and Labwc.
+- **Wayland Compositors:** Hyprland (native) and MangoWM.
 
 ## Why This Shell Exists
 

@@ -2,8 +2,8 @@
 
 var SUITE = {
     id: "13_wlroots_compositor",
-    title: "13. wlroots Compositor (Labwc / MangoWM)",
-    compositors: ["labwc", "mangowm", "wlroots"],
+    title: "13. wlroots Compositor (MangoWM)",
+    compositors: ["mangowm", "wlroots"],
     scenes: [
         {
             id: "wlr.toplevel-lifecycle",
@@ -12,8 +12,8 @@ var SUITE = {
             description: "Spawns real Wayland dummy windows on a wlroots stage and queries CompositorService runtime state.",
             steps: [
                 { type: "setup", label: "Reset & clear dummy windows", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "ctl", fn: "dummy-close-all" }] },
-                { type: "action", label: "Spawn Window #1", cmds: [{ target: "ctl", fn: "dummy-spawn", args: ["Labwc Window 1", "1", ""] }], afterMs: 520 },
-                { type: "action", label: "Spawn Window #2", cmds: [{ target: "ctl", fn: "dummy-spawn", args: ["Labwc Window 2", "1", ""] }], afterMs: 520 },
+                { type: "action", label: "Spawn Window #1", cmds: [{ target: "ctl", fn: "dummy-spawn", args: ["MangoWM Window 1", "1", ""] }], afterMs: 520 },
+                { type: "action", label: "Spawn Window #2", cmds: [{ target: "ctl", fn: "dummy-spawn", args: ["MangoWM Window 2", "1", ""] }], afterMs: 520 },
                 { type: "assert", label: "Verify isWlroots = true", cmds: [{ target: "visualtest", fn: "getCompositorState" }], prop: "isWlroots", expect: true },
                 { type: "reset", label: "Close dummy windows", cmds: [{ target: "ctl", fn: "dummy-close-all" }] }
             ]

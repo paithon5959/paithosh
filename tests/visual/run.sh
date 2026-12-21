@@ -4,7 +4,7 @@ set -euo pipefail
 # Paithosh Isolated Nested Wayland Visual Test Launcher
 # Usage:
 #   ./tests/visual/run.sh                           # Auto-detect compositor & launch Browser + Nested Stage
-#   ./tests/visual/run.sh --compositor <id>         # auto | hyprland | labwc | mangowm
+#   ./tests/visual/run.sh --compositor <id>         # auto | hyprland | mangowm
 #   ./tests/visual/run.sh --scene <id>              # Open directly to a specific scene ID
 #   ./tests/visual/run.sh --size 1440x900           # Custom nested stage resolution
 #   ./tests/visual/run.sh --scale 0.75              # Nested stage scale (default 0.75)
@@ -51,23 +51,19 @@ if [[ "$COMPOSITOR" == "auto" ]]; then
         COMPOSITOR="hyprland"
     elif [[ "${XDG_CURRENT_DESKTOP:-}" == *mango* ]] && command -v mango >/dev/null 2>&1; then
         COMPOSITOR="mangowm"
-    elif [[ "${XDG_CURRENT_DESKTOP:-}" == *labwc* ]] && command -v labwc >/dev/null 2>&1; then
-        COMPOSITOR="labwc"
     elif command -v Hyprland >/dev/null 2>&1; then
         COMPOSITOR="hyprland"
-    elif command -v labwc >/dev/null 2>&1; then
-        COMPOSITOR="labwc"
     elif command -v mango >/dev/null 2>&1; then
         COMPOSITOR="mangowm"
     else
-        echo "[vtest] No supported Wayland compositor found (Hyprland, labwc, or mango)." >&2
+        echo "[vtest] No supported Wayland compositor found (Hyprland or mango)." >&2
         exit 1
     fi
 fi
 
 STAGE_DRIVER="$SCRIPT_DIR/stages/${COMPOSITOR}.sh"
 if [[ ! -f "$STAGE_DRIVER" ]]; then
-    echo "[vtest] Unsupported compositor '$COMPOSITOR' (expected auto, hyprland, labwc, or mangowm)" >&2
+    echo "[vtest] Unsupported compositor '$COMPOSITOR' (expected auto, hyprland, or mangowm)" >&2
     exit 2
 fi
 

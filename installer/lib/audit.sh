@@ -92,7 +92,7 @@ audit_json() {
             target_wm="hyprland"
         fi
     fi
-    [[ "$target_wm" != "hyprland" && "$target_wm" != "labwc" && "$target_wm" != "mangowm" ]] && target_wm="hyprland"
+    [[ "$target_wm" != "hyprland" && "$target_wm" != "mangowm" ]] && target_wm="hyprland"
 
     if [[ -n "${HOME:-}" && -d "${HOME}/.cargo/bin" && ":${PATH}:" != *":${HOME}/.cargo/bin:"* ]]; then
         export PATH="${HOME}/.cargo/bin:${PATH}"
@@ -158,7 +158,6 @@ audit_json() {
         "core|hyprland|hyprctl|bin:hyprctl|Hyprland"
         "core|hyprland|hyprland-guiutils|bin:hyprland-dialog|Hyprland GUI Utils"
         "core|hyprland|hyprcursor|bin:hyprcursor-util|Hyprcursor (Custom Cursors)"
-        "core|labwc|labwc|bin:labwc|Labwc (wlroots Compositor)"
         "core|mangowm|mango|bin:mango|MangoWM (wlroots + SceneFX)"
         "core|wlroots|wlr-randr|bin:wlr-randr|wlr-randr (Display Config)"
         "core|all|cursor-render|py:cairo_rsvg|Cursor Renderer (Cairo/Rsvg)"
@@ -258,7 +257,6 @@ def pkg_name(fam, mgr, item_id):
         "hyprctl": {"arch": "hyprland", "fedora": "hyprland", "debian": "hyprland"},
         "hyprland-guiutils": {"arch": "hyprland-guiutils", "fedora": "hyprland-guiutils"},
         "hyprcursor": {"arch": "hyprcursor", "fedora": "hyprcursor", "debian": "hyprcursor-util"},
-        "labwc": {"arch": "labwc", "fedora": "labwc", "debian": "labwc"},
         "mango": {"arch": "mangowc-git" if mgr in ("paru", "yay") else "", "fedora": "mango-source", "debian": "mango-source"},
         "wlr-randr": {"arch": "wlr-randr", "fedora": "wlr-randr", "debian": "wlr-randr"},
         "xdg-portal-wlr": {"arch": "xdg-desktop-portal-wlr", "fedora": "xdg-desktop-portal-wlr", "debian": "xdg-desktop-portal-wlr"},
@@ -424,7 +422,7 @@ def wm_matches(scope):
     if scope == "all":
         return True
     if scope == "wlroots":
-        return target_wm in ("labwc", "mangowm")
+        return target_wm == "mangowm"
     return scope == target_wm
 
 packages = []
@@ -450,11 +448,8 @@ for s in specs:
     })
 
 detected_wm = "hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else (
-    "labwc" if os.environ.get("LABWC_PID") else (
-        "mangowm" if "mango" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower() else target_wm
-    )
+    "mangowm" if "mango" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower() else target_wm
 )
-labwc_dir = os.path.join(config_home, "labwc")
 mango_dir = os.path.join(config_home, "mango")
 
 copr_enabled = (copr_enabled_flag == "true")
@@ -489,12 +484,9 @@ print(json.dumps({
         "detected": detected_wm,
         "available": {
             "hyprland": shutil.which("Hyprland") is not None,
-            "labwc": shutil.which("labwc") is not None,
             "mangowm": shutil.which("mango") is not None,
         },
         "configs": {
-            "labwcExists": os.path.isdir(labwc_dir),
-            "labwcManagedByPaithosh": os.path.isfile(os.path.join(labwc_dir, ".paithosh-manifest")),
             "mangoExists": os.path.isdir(mango_dir),
             "mangoManagedByPaithosh": os.path.isfile(os.path.join(mango_dir, ".paithosh-manifest")),
         },

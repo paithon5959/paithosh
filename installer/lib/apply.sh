@@ -70,7 +70,7 @@ BAR_POSITION="${BAR_POSITION,,}"
 [[ "$BAR_POSITION" != "bottom" ]] && BAR_POSITION="top"
 
 SELECTED_WM="${SELECTED_WM,,}"
-[[ "$SELECTED_WM" != "labwc" && "$SELECTED_WM" != "mangowm" ]] && SELECTED_WM="hyprland"
+[[ "$SELECTED_WM" != "mangowm" ]] && SELECTED_WM="hyprland"
 
 UPDATE_STREAM="${UPDATE_STREAM,,}"
 [[ "$UPDATE_STREAM" != "release" ]] && UPDATE_STREAM="main"
@@ -656,7 +656,7 @@ EOF
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.paithosh
 Interfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.AppChooser;
-UseIn=Hyprland;hyprland;wlroots;labwc;mango
+UseIn=Hyprland;hyprland;wlroots;mango
 EOF
     fi
     wm_setup_portals

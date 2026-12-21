@@ -137,7 +137,6 @@ impl UpdateStream {
 #[serde(rename_all = "lowercase")]
 pub enum WmChoice {
     Hyprland,
-    Labwc,
     MangoWm,
 }
 
@@ -145,7 +144,6 @@ impl WmChoice {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hyprland => "hyprland",
-            Self::Labwc => "labwc",
             Self::MangoWm => "mangowm",
         }
     }
@@ -153,7 +151,6 @@ impl WmChoice {
     pub fn label(self) -> &'static str {
         match self {
             Self::Hyprland => "Hyprland",
-            Self::Labwc => "Labwc",
             Self::MangoWm => "MangoWM",
         }
     }
@@ -773,8 +770,6 @@ impl InstallerState {
             "if [ \"$sync_hypr\" = \"1\" ]; then ",
             "  if [ \"$wm\" = \"hyprland\" ] && [ -n \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ] && command -v hyprctl >/dev/null 2>&1; then ",
             "    hyprctl reload >/dev/null 2>&1 || true; sleep 0.2; ",
-            "  elif [ \"$wm\" = \"labwc\" ] && command -v labwc >/dev/null 2>&1; then ",
-            "    labwc --reconfigure >/dev/null 2>&1 || true; sleep 0.2; ",
             "  elif [ \"$wm\" = \"mangowm\" ] && command -v mmsg >/dev/null 2>&1; then ",
             "    mmsg -d reload_config >/dev/null 2>&1 || true; sleep 0.2; ",
             "  fi; ",

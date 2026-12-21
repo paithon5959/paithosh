@@ -22,7 +22,7 @@ fn print_help() {
            alert                    Play 9-note warning SFX on external speaker\n\n\
          OPTIONS:\n\
            --repo <path>            Explicit path to Paithosh repository root\n\
-           --wm <id>                Override compositor (hyprland | labwc | mangowm)\n\
+           --wm <id>                Override compositor (hyprland | mangowm)\n\
            --preview                (blackspace) Preview Blackspace inside active session\n\
            --notice                 (blackspace) Show rollback error notice dialog\n\
            --compositor             (blackspace) Launch built-in Blackspace Wayland compositor\n\
@@ -130,11 +130,11 @@ fn main() {
             }
             "--wm" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[paisho] --wm requires a compositor id (hyprland|labwc|mangowm)");
+                    eprintln!("[paisho] --wm requires a compositor id (hyprland|mangowm)");
                     process::exit(2);
                 };
                 let Some(parsed) = wm::parse_wm_id(&val) else {
-                    eprintln!("[paisho] Unknown compositor '{val}' (expected hyprland, labwc, or mangowm)");
+                    eprintln!("[paisho] Unknown compositor '{val}' (expected hyprland or mangowm)");
                     process::exit(2);
                 };
                 wm_override = Some(parsed);

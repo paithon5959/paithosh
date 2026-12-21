@@ -17,20 +17,6 @@ var SUITE = {
             ]
         },
         {
-            id: "modal.labwc-deprecation-notice",
-            title: "ModalOverlay (Labwc Deprecation Notice)",
-            source: "shell/components/ModalOverlay.qml",
-            description: "Verifies final Labwc release deprecation modal entry, copy containment, and dismiss.",
-            steps: [
-                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
-                { type: "action", label: "Open Labwc Deprecation Modal", cmds: [{ target: "visualtest", fn: "openModal", args: ["labwc-deprecated"] }], afterMs: 460 },
-                { type: "assert", label: "Verify modalKind === labwc-deprecated", prop: "modalKind", expect: "labwc-deprecated", cmds: [{ target: "visualtest", fn: "getState" }] },
-                { type: "wait", label: "Inspect copy & action buttons", ms: 600 },
-                { type: "reset", label: "Close Modal", cmds: [{ target: "visualtest", fn: "openModal", args: [""] }] },
-                { type: "assert", label: "Verify modal closed", prop: "modalKind", expect: "", cmds: [{ target: "visualtest", fn: "getState" }] }
-            ]
-        },
-        {
             id: "overlay.modal-multi-progress",
             title: "ModalOverlay (Multi & Progress)",
             source: "shell/components/ModalOverlay.qml",

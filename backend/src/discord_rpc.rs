@@ -147,9 +147,6 @@ fn compositor_display_name() -> &'static str {
     let forced = env::var("PAISHO_COMPOSITOR")
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if forced == "labwc" {
-        return "Labwc";
-    }
     if forced == "mangowm" {
         return "MangoWM";
     }
@@ -158,9 +155,6 @@ fn compositor_display_name() -> &'static str {
         .to_ascii_lowercase();
     if desk.contains("mango") {
         return "MangoWM";
-    }
-    if desk.contains("labwc") {
-        return "Labwc";
     }
     "Wayland"
 }

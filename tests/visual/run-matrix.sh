@@ -3,13 +3,13 @@ set -euo pipefail
 
 # Dual-platform Visual Test Matrix Runner & Static Integrity Verifier
 # Usage:
-#   ./tests/visual/run-matrix.sh [--static-only] [--compositors hyprland,labwc,mangowm]
+#   ./tests/visual/run-matrix.sh [--static-only] [--compositors hyprland,mangowm]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 STATIC_ONLY="false"
-COMPOSITORS_CSV="hyprland,labwc,mangowm"
+COMPOSITORS_CSV="hyprland,mangowm"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --compositors)
-            COMPOSITORS_CSV="${2:-hyprland,labwc,mangowm}"
+            COMPOSITORS_CSV="${2:-hyprland,mangowm}"
             shift 2
             ;;
         -h|--help)
@@ -97,7 +97,6 @@ for comp in "${COMPS[@]}"; do
     comp="$(echo "$comp" | xargs)"
     case "$comp" in
         hyprland) bin="Hyprland" ;;
-        labwc)    bin="labwc" ;;
         mangowm)  bin="mango" ;;
         *)
             echo "  SKIP [$comp]: unknown compositor"

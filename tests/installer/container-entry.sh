@@ -149,8 +149,7 @@ export PAITHOSH_BRANCH='$BRANCH'
 
 # Build deterministic answers for install_cli.sh
 wm_choice=1
-[[ '$WM' == 'labwc' ]] && wm_choice=2
-[[ '$WM' == 'mangowm' ]] && wm_choice=3
+[[ '$WM' == 'mangowm' ]] && wm_choice=2
 
 pkg_choice=1
 [[ '$PROFILE' == 'all' ]] && pkg_choice=2

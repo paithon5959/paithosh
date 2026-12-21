@@ -364,7 +364,7 @@ main() {
         active_wm="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compositor","hyprland"))' "$session_json" 2>/dev/null || echo hyprland)"
         active_wm="${active_wm,,}"
     fi
-    if [[ "$active_wm" == "labwc" || "$active_wm" == "mangowm" ]]; then
+    if [[ "$active_wm" == "mangowm" ]]; then
         if [[ -f "${dir}/installer/lib/wm/${active_wm}.sh" ]]; then
             printf 'STAGE|86|Syncing %s config...\n' "$active_wm"
             bash "${dir}/installer/lib/wm/${active_wm}.sh" sync update --repo-root "$dir" || echo "HYPR_SYNC_WARN=1"

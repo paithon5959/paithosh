@@ -35,7 +35,7 @@ FloatingWindow {
     property var inlineToggleState: ({})
     property var inlineSliderValues: ({})
     property bool showAllPlatformSuites: false
-    readonly property string compositorLabel: runner.compositor === "labwc" ? "Labwc" : (runner.compositor === "mangowm" ? "MangoWM" : "Hyprland")
+    readonly property string compositorLabel: runner.compositor === "mangowm" ? "MangoWM" : "Hyprland"
 
     // Live QML Log Drawer State
     property bool logDrawerOpen: false

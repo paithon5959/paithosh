@@ -14,9 +14,8 @@
 
 # [core] Bat buoc de shell khoi dong va render icon/UI
 quickshell            # hoac `quickshell-git` (AUR qua paru/yay) neu repo extra chua co
-# Chon 1 trong 3 WM:
+# Chon 1 trong 2 WM:
 hyprland              # (neu chon Hyprland) + hyprland-guiutils + hyprcursor
-labwc                 # (neu chon Labwc) + wlr-randr + xdg-desktop-portal-wlr + wtype
 mangowc-git           # (AUR, neu chon MangoWM) + wlr-randr + xdg-desktop-portal-wlr + wtype
 python-cairo          # Bat buoc de rasterize vector cursor -> XCursor (GTK/Qt)
 librsvg               # Bat buoc de render SVG cursor & icon

@@ -14,8 +14,8 @@ End-to-end installer verification inside **ephemeral, empty rootless Podman cont
 # 3. Test across multiple distros in one run
 ./tests/installer/run.sh --distro fedora,arch,ubuntu --wm hyprland
 
-# 4. Test Arch with AUR helper (paru-bin) + Labwc
-./tests/installer/run.sh --distro arch-aur --wm labwc
+# 4. Test Arch with AUR helper (paru-bin) + MangoWM
+./tests/installer/run.sh --distro arch-aur --wm mangowm
 
 # 5. 100% cold network run (bypass persistent package & Cargo download caches)
 ./tests/installer/run.sh --distro fedora --cold

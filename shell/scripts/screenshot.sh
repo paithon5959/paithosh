@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Unified Wayland screenshot helper (Hyprland, Labwc, MangoWM)
+# Unified Wayland screenshot helper (Hyprland, MangoWM)
 # Usage: screenshot.sh <region-clip|full-clip|region-save|full-save> [shell_dir]
 
 MODE="${1:-region-clip}"

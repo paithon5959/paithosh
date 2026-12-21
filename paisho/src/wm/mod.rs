@@ -1,5 +1,4 @@
 pub mod hyprland;
-pub mod labwc;
 pub mod mangowm;
 
 use std::fs;
@@ -11,14 +10,12 @@ use crate::env::Paths;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WmKind {
     Hyprland,
-    Labwc,
     MangoWm,
 }
 
 pub fn parse_wm_id(raw: &str) -> Option<WmKind> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "hyprland" => Some(WmKind::Hyprland),
-        "labwc" => Some(WmKind::Labwc),
         "mangowm" | "mango" => Some(WmKind::MangoWm),
         _ => None,
     }
@@ -79,7 +76,6 @@ impl WmKind {
     pub fn id(self) -> &'static str {
         match self {
             WmKind::Hyprland => "hyprland",
-            WmKind::Labwc => "labwc",
             WmKind::MangoWm => "mangowm",
         }
     }
@@ -87,7 +83,6 @@ impl WmKind {
     pub fn display_name(self) -> &'static str {
         match self {
             WmKind::Hyprland => "Hyprland",
-            WmKind::Labwc => "Labwc",
             WmKind::MangoWm => "MangoWM",
         }
     }
@@ -95,7 +90,6 @@ impl WmKind {
     pub fn binary_name(self) -> &'static str {
         match self {
             WmKind::Hyprland => "Hyprland",
-            WmKind::Labwc => "labwc",
             WmKind::MangoWm => "mango",
         }
     }
@@ -103,7 +97,6 @@ impl WmKind {
     pub fn xdg_current_desktop(self) -> &'static str {
         match self {
             WmKind::Hyprland => "Hyprland",
-            WmKind::Labwc => "labwc:wlroots",
             WmKind::MangoWm => "mango:wlroots",
         }
     }
@@ -111,7 +104,6 @@ impl WmKind {
     pub fn xdg_session_desktop(self) -> &'static str {
         match self {
             WmKind::Hyprland => "Hyprland",
-            WmKind::Labwc => "labwc",
             WmKind::MangoWm => "mango",
         }
     }
@@ -119,7 +111,6 @@ impl WmKind {
     pub fn preflight(self, paths: &Paths) -> (Option<PathBuf>, bool, String) {
         match self {
             WmKind::Hyprland => hyprland::preflight(paths),
-            WmKind::Labwc => labwc::preflight(paths),
             WmKind::MangoWm => mangowm::preflight(paths),
         }
     }
@@ -127,7 +118,6 @@ impl WmKind {
     pub fn start(self, paths: &Paths) -> Result<RunningCompositor, String> {
         match self {
             WmKind::Hyprland => hyprland::start(paths),
-            WmKind::Labwc => labwc::start(paths),
             WmKind::MangoWm => mangowm::start(paths),
         }
     }
@@ -135,7 +125,6 @@ impl WmKind {
     pub fn collect_crash_log(self, paths: &Paths, comp: &RunningCompositor) -> String {
         match self {
             WmKind::Hyprland => hyprland::collect_crash_log(paths, comp),
-            WmKind::Labwc => labwc::collect_crash_log(paths, comp),
             WmKind::MangoWm => mangowm::collect_crash_log(paths, comp),
         }
     }
@@ -163,7 +152,7 @@ mod tests {
     fn test_parse_wm_id_accepts_known_variants() {
         assert_eq!(parse_wm_id("hyprland"), Some(WmKind::Hyprland));
         assert_eq!(parse_wm_id("Hyprland"), Some(WmKind::Hyprland));
-        assert_eq!(parse_wm_id(" labwc "), Some(WmKind::Labwc));
+        assert_eq!(parse_wm_id(" labwc "), None);
         assert_eq!(parse_wm_id("mangowm"), Some(WmKind::MangoWm));
         assert_eq!(parse_wm_id("mango"), Some(WmKind::MangoWm));
         assert_eq!(parse_wm_id("sway"), None);
@@ -178,7 +167,7 @@ mod tests {
         let file = dir.join("paithosh/session.json");
 
         fs::write(&file, r#"{"compositor": "labwc", "version": 1}"#).unwrap();
-        assert_eq!(read_configured_wm(&dir), WmKind::Labwc);
+        assert_eq!(read_configured_wm(&dir), WmKind::Hyprland);
 
         fs::write(
             &file,

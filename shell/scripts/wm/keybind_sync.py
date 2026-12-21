@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-WM keybind synchronization engine (Hyprland binds.lua as canonical source of truth).
 
-Translates canonical Paithosh keybinds into native Labwc (rc.xml) and MangoWM (paithosh.conf)
+Translates canonical Paithosh keybinds into native MangoWM (paithosh.conf)
 bindings, automatically hiding/omitting binds that are not supported on the target WM.
 """
 
@@ -68,8 +68,6 @@ def _expand_shell_command(bind: dict, shell_dir: str, wm: str) -> str:
 
     # Hyprland exit command -> target WM exit
     if "hyprshutdown" in action_lua or "hyprctl dispatch exit" in action_lua or "hyprshutdown" in cmd:
-        if wm == "labwc":
-            return "labwc --exit"
         if wm == "mangowm":
             return "mmsg -d quit"
 
@@ -171,27 +169,11 @@ def is_bind_supported(bind: dict, wm: str) -> bool:
     if kind in ("mouse_wm", "super_tap", "hypr_only", "win_pseudo", "win_split", "unknown"):
         return False
 
-    if wm_norm == "labwc":
-        # Labwc is stacking-only: no tiling float toggle or directional tile focus/move
-        if kind in ("win_float", "move_dir", "focus_dir"):
-            return False
-        return True
-
     if wm_norm == "mangowm":
         return True
 
     return True
 
-
-_LABWC_MOD_MAP = {
-    "SUPER": "W",
-    "META": "W",
-    "WIN": "W",
-    "CTRL": "C",
-    "CONTROL": "C",
-    "ALT": "A",
-    "SHIFT": "S",
-}
 
 _KEY_CASE_MAP = {
     "left": "Left",
@@ -224,25 +206,6 @@ def _normalize_key_sym(key: str) -> str:
     return k
 
 
-def translate_combo_labwc(combo: str) -> str:
-    parts = [p.strip() for p in str(combo or "").split("+") if p.strip()]
-    if not parts:
-        return ""
-    mods: list[str] = []
-    key = ""
-    for idx, tok in enumerate(parts):
-        up = tok.upper()
-        if idx < len(parts) - 1 and up in _LABWC_MOD_MAP:
-            m = _LABWC_MOD_MAP[up]
-            if m not in mods:
-                mods.append(m)
-        else:
-            key = _normalize_key_sym(tok)
-    if not key:
-        return ""
-    return "-".join(mods + [key]) if mods else key
-
-
 def translate_combo_mango(combo: str) -> tuple[str, str]:
     parts = [p.strip() for p in str(combo or "").split("+") if p.strip()]
     if not parts:
@@ -271,68 +234,6 @@ def _wrap_shell_if_needed(cmd: str) -> str:
     if any(tok in cmd for tok in ("|", "&&", "||", ";", "$(", "`", ">", "<", "~")):
         return f"sh -c {shlex.quote(cmd)}"
     return cmd
-
-
-def render_labwc_keybinds_xml(binds: list[dict], shell_dir: str) -> str:
-    lines: list[str] = [f"    {KEYBIND_BEGIN_XML}"]
-    seen_keys: set[str] = set()
-
-    for b in binds:
-        if not isinstance(b, dict) or not is_bind_supported(b, "labwc"):
-            continue
-        kind, arg = _classify_wm_action(b)
-        if kind == "ws_loop":
-            for i in range(1, 5):
-                k_go = f"W-{i}"
-                k_mv = f"W-S-{i}"
-                if k_go not in seen_keys:
-                    seen_keys.add(k_go)
-                    lines.append(f'    <keybind key="{k_go}">')
-                    lines.append(f'      <action name="GoToDesktop" to="{i}" />')
-                    lines.append("    </keybind>")
-                if k_mv not in seen_keys:
-                    seen_keys.add(k_mv)
-                    lines.append(f'    <keybind key="{k_mv}">')
-                    lines.append(f'      <action name="SendToDesktop" to="{i}" follow="yes" />')
-                    lines.append("    </keybind>")
-            continue
-        action_xml = ""
-        if kind in ("win_close", "win_kill"):
-            action_xml = '<action name="Close" />'
-        elif kind == "win_fullscreen":
-            action_xml = '<action name="ToggleFullscreen" />'
-        elif kind == "focus_dir":
-            action_xml = f'<action name="Focus" direction="{arg}" />'
-        elif kind == "focus_ws":
-            if arg == "e+1":
-                action_xml = '<action name="GoToDesktop" to="right" wrap="yes" />'
-            elif arg == "e-1":
-                action_xml = '<action name="GoToDesktop" to="left" wrap="yes" />'
-            elif arg.isdigit():
-                action_xml = f'<action name="GoToDesktop" to="{arg}" />'
-        elif kind == "move_ws" and arg.isdigit():
-            action_xml = f'<action name="SendToDesktop" to="{arg}" follow="yes" />'
-        elif kind in ("exec", "wm_exit"):
-            cmd = _wrap_shell_if_needed(_expand_shell_command(b, shell_dir, "labwc"))
-            if cmd:
-                action_xml = f'<action name="Execute" command="{xml_escape(cmd, {chr(34): "&quot;"})}" />'
-
-        if not action_xml:
-            continue
-
-        for c in b.get("combos") or []:
-            if c.get("release") or c.get("mouse"):
-                continue
-            lkey = translate_combo_labwc(c.get("combo") or "")
-            if not lkey or lkey in seen_keys:
-                continue
-            seen_keys.add(lkey)
-            lines.append(f'    <keybind key="{xml_escape(lkey)}">')
-            lines.append(f"      {action_xml}")
-            lines.append("    </keybind>")
-
-    lines.append(f"    {KEYBIND_END_XML}")
-    return "\n".join(lines)
 
 
 def render_mango_keybinds_conf(binds: list[dict], shell_dir: str) -> str:
@@ -397,39 +298,6 @@ def render_mango_keybinds_conf(binds: list[dict], shell_dir: str) -> str:
     return "\n".join(lines)
 
 
-def sync_to_labwc(binds: list[dict], shell_dir: str, live_reload: bool = True) -> bool:
-    rc = cfg_home() / "labwc" / "rc.xml"
-    if not rc.is_file():
-        return False
-    block = render_labwc_keybinds_xml(binds, shell_dir)
-    text = rc.read_text(encoding="utf-8", errors="ignore")
-    pat = re.compile(
-        rf"[ \t]*{re.escape(KEYBIND_BEGIN_XML)}[\s\S]*?{re.escape(KEYBIND_END_XML)}",
-        re.MULTILINE,
-    )
-    if pat.search(text):
-        updated = pat.sub(lambda _m: block, text, count=1)
-    elif "</keyboard>" in text:
-        updated = text.replace("</keyboard>", f"{block}\n  </keyboard>", 1)
-    elif "</labwc_config>" in text:
-        updated = text.replace("</labwc_config>", f"  <keyboard>\n    <default />\n{block}\n  </keyboard>\n</labwc_config>", 1)
-    else:
-        updated = text + f"\n  <keyboard>\n{block}\n  </keyboard>\n"
-    _atomic_write(rc, updated)
-    if live_reload and shutil.which("labwc"):
-        lpid = os.environ.get("LABWC_PID", "").strip()
-        if not lpid:
-            try:
-                out = subprocess.check_output(["pgrep", "-u", str(os.getuid()), "-x", "labwc"], text=True, stderr=subprocess.DEVNULL).strip()
-                lpid = out.splitlines()[0] if out else ""
-            except Exception:
-                lpid = ""
-        if lpid:
-            env = {**os.environ, "LABWC_PID": lpid}
-            subprocess.run(["labwc", "--reconfigure"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-    return True
-
-
 def sync_to_mango(binds: list[dict], shell_dir: str, live_reload: bool = True) -> bool:
     pconf = cfg_home() / "mango" / "paithosh.conf"
     if not pconf.parent.is_dir():
@@ -452,6 +320,5 @@ def sync_to_mango(binds: list[dict], shell_dir: str, live_reload: bool = True) -
 
 def sync_all_wms(binds: list[dict], shell_dir: str, live_reload: bool = True) -> dict[str, bool]:
     return {
-        "labwc": sync_to_labwc(binds, shell_dir, live_reload=live_reload),
         "mangowm": sync_to_mango(binds, shell_dir, live_reload=live_reload),
     }

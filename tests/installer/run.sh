@@ -35,7 +35,7 @@ Usage: ./tests/installer/run.sh [OPTIONS]
 Options:
   --distro <list>      fedora | arch | arch-aur | debian | ubuntu | all
                        (comma-separated, default: fedora)
-  --wm <wm>            hyprland | labwc | mangowm (default: hyprland)
+  --wm <wm>            hyprland | mangowm (default: hyprland)
   --profile <p>        core | recommended | all (default: recommended)
   --flow <f>           curl-cli | apply-direct (default: curl-cli)
   --audit-only         Run Stages 1-3 only (skip Stage 4 headless Wayland smoke boot)
@@ -79,7 +79,7 @@ if [[ "$LIST_MATRIX" == "true" ]]; then
     printf "  %-10s  %-44s  %s\n" "debian"   "$IMG_DEBIAN" "Compat (apt; reports repo gaps)"
     printf "  %-10s  %-44s  %s\n" "ubuntu"   "$IMG_UBUNTU" "Compat (apt; reports repo gaps)"
     echo ""
-    echo "Supported WMs: hyprland, labwc, mangowm"
+    echo "Supported WMs: hyprland, mangowm"
     echo "Cache root: $CACHE_ROOT"
     if [[ -d "$CACHE_ROOT" ]]; then
         du -sh "$CACHE_ROOT"/* 2>/dev/null || echo "  (empty)"
@@ -96,8 +96,8 @@ fi
 
 WM="${WM,,}"
 case "$WM" in
-    hyprland|labwc|mangowm) ;;
-    *) echo "[installer-test] Invalid --wm '$WM' (expected hyprland|labwc|mangowm)" >&2; exit 2 ;;
+    hyprland|mangowm) ;;
+    *) echo "[installer-test] Invalid --wm '$WM' (expected hyprland|mangowm)" >&2; exit 2 ;;
 esac
 
 PROFILE="${PROFILE,,}"

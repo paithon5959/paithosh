@@ -46,7 +46,6 @@ run_self_checks() {
         "$REPO_ROOT/installer/lib/update-shell.sh"
         "$REPO_ROOT/installer/lib/sync-hypr.sh"
         "$REPO_ROOT/installer/lib/wm/hyprland.sh"
-        "$REPO_ROOT/installer/lib/wm/labwc.sh"
         "$REPO_ROOT/installer/lib/wm/mangowm.sh"
         "$REPO_ROOT/installer/test_installer.sh"
         "$REPO_ROOT/shell/scripts/xdph-share-picker.sh"
@@ -57,7 +56,7 @@ run_self_checks() {
     for sf in "${sh_files[@]}"; do
         bash -n "$sf"
     done
-    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py" "$REPO_ROOT/shell/scripts/wm/labwc_adapter.py" "$REPO_ROOT/shell/scripts/wm/mango_adapter.py"
+    python3 -m py_compile "$REPO_ROOT/shell/scripts/paithosh-file-portal.py" "$REPO_ROOT/shell/scripts/test-app-chooser.py" "$REPO_ROOT/shell/scripts/paithosh-cursor-gen.py" "$REPO_ROOT/shell/scripts/test-theme-sync.py" "$REPO_ROOT/shell/scripts/wm/mango_adapter.py"
     python3 "$REPO_ROOT/shell/scripts/test-app-chooser.py" >/dev/null
     python3 "$REPO_ROOT/shell/scripts/test-theme-sync.py" >/dev/null
     echo "  PASS: syntax checks clean"
@@ -143,11 +142,10 @@ PY
     # polkit-agent probe must use exec: and ignore polkit-agent-helper-1 / .so libs
     grep -Fq '"system|all|polkit-agent|exec:' "$REPO_ROOT/installer/lib/audit.sh"
     grep -Fq 'polkit-agent-helper' "$REPO_ROOT/installer/lib/audit.sh"
-    # Verify multi-WM audit scoping (--wm labwc / --wm mangowm exclude Hyprland core packages)
-    for wm_mode in labwc mangowm; do
+    # Verify multi-WM audit scoping (--wm mangowm excludes Hyprland core packages)
+    for wm_mode in mangowm; do
         local wm_json
-        local mock_os="arch"
-        [[ "$wm_mode" == "mangowm" ]] && mock_os="fedora"
+        local mock_os="fedora"
         wm_json="$(HOME="$TMP_HOME" PAITHOSH_MOCK_OS="$mock_os" bash "$REPO_ROOT/installer/lib/audit.sh" --json --wm "$wm_mode")"
         python3 - "$wm_mode" "$wm_json" <<'PY'
 import json, sys
@@ -158,10 +156,7 @@ assert d["compositors"]["selected"] == wm_mode, d["compositors"]
 for hypr_only in ("hyprctl", "hyprland-guiutils", "hyprcursor", "hyprlock"):
     assert hypr_only not in pkgs, f"{hypr_only} leaked into --wm {wm_mode}"
 assert "wlr-randr" in pkgs and "xdg-portal-wlr" in pkgs and "wtype" in pkgs, list(pkgs.keys())
-if wm_mode == "labwc":
-    assert "labwc" in pkgs
-else:
-    assert "mango" in pkgs and pkgs["mango"].get("sourceBuildAvailable") is True, pkgs.get("mango")
+assert "mango" in pkgs and pkgs["mango"].get("sourceBuildAvailable") is True, pkgs.get("mango")
 PY
     done
     # --verify-pkgs must pass for installed core tools and fail on nonexistent package

@@ -129,8 +129,6 @@ def main():
     }
     if args.wm == "hyprland":
         configs["wm_config"] = (cfg / "hypr" / "hyprland.lua").is_file()
-    elif args.wm == "labwc":
-        configs["wm_config"] = (cfg / "labwc" / "rc.xml").is_file()
     else:
         configs["wm_config"] = (cfg / "mango" / "config.conf").is_file()
 
