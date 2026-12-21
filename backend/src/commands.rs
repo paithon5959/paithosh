@@ -494,6 +494,13 @@ pub fn run_user_command(token: &str, rest: &[String]) -> i32 {
     }
 
     let plain = stdout.trim();
+    if matches!(plain, "Function not found." | "Target not found.") {
+        eprintln!(
+            "paithosh: shell IPC endpoint is outdated ({plain}) — run 'qs -p {} ipc call paithosh reloadShell hard'",
+            shell_dir.display()
+        );
+        return 1;
+    }
     if !plain.is_empty() {
         println!("{plain}");
     }
