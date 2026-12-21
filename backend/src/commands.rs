@@ -63,6 +63,18 @@ impl Style {
         Self::new(should_colorize(), load_theme_palette())
     }
 
+    fn current_stderr() -> Self {
+        Self::new(should_colorize_stderr(), load_theme_palette())
+    }
+
+    fn format_ok(&self, msg: &str) -> String {
+        format!("{} {}", self.paint(self.palette.accent, "paithosh:", true), msg)
+    }
+
+    fn format_err(&self, prefix: &str, msg: &str) -> String {
+        format!("{} {}", self.paint(self.palette.danger, prefix, true), msg)
+    }
+
     fn paint(&self, rgb: (u8, u8, u8), text: &str, bold: bool) -> String {
         if !self.color || text.is_empty() {
             return text.to_string();
@@ -87,7 +99,15 @@ pub fn find_command<'a>(cmds: &'a [CommandDef], token: &str) -> Option<&'a Comma
 }
 
 fn should_colorize() -> bool {
-    if !std::io::stdout().is_terminal() {
+    should_colorize_tty(std::io::stdout().is_terminal())
+}
+
+fn should_colorize_stderr() -> bool {
+    should_colorize_tty(std::io::stderr().is_terminal())
+}
+
+fn should_colorize_tty(is_tty: bool) -> bool {
+    if !is_tty {
         return false;
     }
     if env::var_os("NO_COLOR").is_some() {
@@ -407,11 +427,11 @@ fn open_localhost_port(port: &str) -> i32 {
         .spawn()
     {
         Ok(_) => {
-            println!("Opened {url}");
+            println!("{}", Style::current().format_ok(&format!("Opened {url}")));
             0
         }
         Err(e) => {
-            eprintln!("paithosh: failed to open {url}: {e}");
+            eprintln!("{}", Style::current_stderr().format_err("paithosh:", &format!("failed to open {url}: {e}")));
             1
         }
     }
@@ -424,11 +444,10 @@ pub fn run_user_command(token: &str, rest: &[String]) -> i32 {
 
     let cmds = load_commands();
     let Some(cmd) = find_command(&cmds, token) else {
-        let st = Style::current();
+        let st = Style::current_stderr();
         eprintln!(
-            "{} unknown command '{}' (try 'paithosh --help')",
-            st.paint(st.palette.danger, "paithosh:", true),
-            token
+            "{}",
+            st.format_err("paithosh:", &format!("unknown command '{token}' (try 'paithosh --help')"))
         );
         return 2;
     };
@@ -443,7 +462,7 @@ pub fn run_user_command(token: &str, rest: &[String]) -> i32 {
     }
 
     let Some(qs_bin) = which("qs").or_else(|| which("quickshell")) else {
-        eprintln!("paithosh: quickshell ('qs') not found in PATH");
+        eprintln!("{}", Style::current_stderr().format_err("paithosh:", "quickshell ('qs') not found in PATH"));
         return 1;
     };
     let shell_dir = resolve_shell_dir();
@@ -462,17 +481,21 @@ pub fn run_user_command(token: &str, rest: &[String]) -> i32 {
     {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("paithosh: failed to invoke {}: {e}", qs_bin.display());
+            eprintln!(
+                "{}",
+                Style::current_stderr().format_err("paithosh:", &format!("failed to invoke {}: {e}", qs_bin.display()))
+            );
             return 1;
         }
     };
 
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let st = Style::current_stderr();
         if err.is_empty() {
-            eprintln!("paithosh: failed to reach Paithosh shell (is Quickshell running?)");
+            eprintln!("{}", st.format_err("paithosh:", "failed to reach Paithosh shell (is Quickshell running?)"));
         } else {
-            eprintln!("paithosh: {err}");
+            eprintln!("{}", st.format_err("paithosh:", &err));
         }
         return 1;
     }
@@ -481,28 +504,32 @@ pub fn run_user_command(token: &str, rest: &[String]) -> i32 {
     if let Some((ok, msg)) = parse_ipc_reply(&stdout) {
         if ok {
             if !msg.is_empty() {
-                println!("{msg}");
+                println!("{}", Style::current().format_ok(&msg));
             }
             return 0;
         }
-        if !msg.is_empty() {
-            eprintln!("paithosh {}: {msg}", cmd.name);
-        } else {
-            eprintln!("paithosh {}: command failed", cmd.name);
-        }
+        let prefix = format!("paithosh {}:", cmd.name);
+        let text = if !msg.is_empty() { msg.as_str() } else { "command failed" };
+        eprintln!("{}", Style::current_stderr().format_err(&prefix, text));
         return 1;
     }
 
     let plain = stdout.trim();
     if matches!(plain, "Function not found." | "Target not found.") {
         eprintln!(
-            "paithosh: shell IPC endpoint is outdated ({plain}) — run 'qs -p {} ipc call paithosh reloadShell hard'",
-            shell_dir.display()
+            "{}",
+            Style::current_stderr().format_err(
+                "paithosh:",
+                &format!(
+                    "shell IPC endpoint is outdated ({plain}) — run 'qs -p {} ipc call paithosh reloadShell hard'",
+                    shell_dir.display()
+                )
+            )
         );
         return 1;
     }
     if !plain.is_empty() {
-        println!("{plain}");
+        println!("{}", Style::current().format_ok(plain));
     }
     0
 }
@@ -543,6 +570,28 @@ mod tests {
 
         let colored = render_help(&cmds, true, palette);
         assert!(colored.contains("\x1b[1;38;2;136;192;208m"));
+    }
+
+    #[test]
+    fn formats_ok_and_err_with_theme_prefix() {
+        let palette = ThemePalette {
+            accent: (136, 192, 208),
+            danger: (255, 105, 97),
+            ..ThemePalette::default()
+        };
+        let plain = Style::new(false, palette);
+        assert_eq!(plain.format_ok("Toggled audio mute"), "paithosh: Toggled audio mute");
+        assert_eq!(plain.format_err("paithosh mute:", "Expected on, off, or toggle"), "paithosh mute: Expected on, off, or toggle");
+
+        let colored = Style::new(true, palette);
+        assert_eq!(
+            colored.format_ok("Toggled audio mute"),
+            "\x1b[1;38;2;136;192;208mpaithosh:\x1b[0m Toggled audio mute"
+        );
+        assert_eq!(
+            colored.format_err("paithosh:", "unknown command 'sd'"),
+            "\x1b[1;38;2;255;105;97mpaithosh:\x1b[0m unknown command 'sd'"
+        );
     }
 
     #[test]
