@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -2462,27 +2463,178 @@ PanelWindow {
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasMedia
                 gooeyActive: gooSource.layer.enabled
-                targetWidth: Math.min(260, Math.max(120, Math.ceil(mediaRow.implicitWidth) + 36))
+                targetWidth: Math.min(248, Math.max(176, Math.ceil(mediaTextCol.implicitWidth) + 92))
 
                 Item {
                     id: mediaPill
                     anchors.fill: parent
+                    clip: true
+                    scale: mediaMouse.pressed ? 0.96 : 1.0
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
+                            easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                            easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+                        }
+                    }
 
-                    Row {
+                    // Subtle hover wash inside clipped pill bounds
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.islandRadius
+                        color: Theme.cardHover
+                        opacity: mediaMouse.containsMouse ? 0.55 : 0.0
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Math.max(60, Math.round(160 / Math.max(0.1, Theme.speedMultiplier)))
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
+                    RowLayout {
                         id: mediaRow
-                        anchors.centerIn: parent
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 14
                         spacing: 10
 
-                        // Flat equalizer glyph: bars dance while playing, rest low when paused
+                        // 36x36 live progress ring wrapping 28x28 circular cover art
+                        Item {
+                            id: artRingWrap
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            Layout.alignment: Qt.AlignVCenter
+
+                            Canvas {
+                                id: progressRing
+                                anchors.fill: parent
+                                property real pct: Math.max(0, Math.min(1, Number(MediaService.progress || 0)))
+                                property color ringColor: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
+                                property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+                                onPctChanged: requestPaint()
+                                onRingColorChanged: requestPaint()
+                                onTrackColorChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d");
+                                    ctx.reset();
+                                    const cx = width / 2;
+                                    const cy = height / 2;
+                                    const r = Math.min(cx, cy) - 1.5;
+
+                                    ctx.lineWidth = 2;
+                                    ctx.lineCap = "round";
+
+                                    ctx.beginPath();
+                                    ctx.strokeStyle = trackColor;
+                                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                                    ctx.stroke();
+
+                                    if (pct > 0.005) {
+                                        ctx.beginPath();
+                                        ctx.strokeStyle = ringColor;
+                                        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+                                        ctx.stroke();
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                id: artCircle
+                                width: 28
+                                height: 28
+                                radius: 14
+                                anchors.centerIn: parent
+                                color: Theme.surfaceRaised
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+                                clip: true
+
+                                Image {
+                                    id: artImg
+                                    anchors.fill: parent
+                                    source: MediaService.trackArtUrl
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    smooth: true
+                                    visible: false
+                                    layer.enabled: true
+                                }
+
+                                Rectangle {
+                                    id: artMask
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    color: "white"
+                                    visible: false
+                                    layer.enabled: true
+                                }
+
+                                MultiEffect {
+                                    anchors.fill: parent
+                                    source: artImg
+                                    maskEnabled: true
+                                    maskSource: artMask
+                                    maskThresholdMin: 0.5
+                                    maskSpreadAtMin: 1.0
+                                    visible: artImg.status === Image.Ready
+                                }
+
+                                SvgIcon {
+                                    anchors.centerIn: parent
+                                    sourceName: "music"
+                                    iconSize: 13
+                                    color: Theme.textSub
+                                    visible: artImg.status !== Image.Ready
+                                }
+                            }
+                        }
+
+                        // Dual-line track info with strict containment
+                        ColumnLayout {
+                            id: mediaTextCol
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: MediaService.trackTitle
+                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.94)
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: MediaService.trackArtist
+                                visible: text !== ""
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.Normal
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+                        }
+
+                        // Compact 3-bar equalizer glyph on the right
                         Row {
                             id: eq
-                            y: Math.round((mediaRow.height - height) / 2)
+                            Layout.alignment: Qt.AlignVCenter
                             spacing: 2.5
                             height: 16
-                            readonly property var maxH: [10, 16, 12, 15]
-                            readonly property var durs: [420, 340, 480, 380]
+                            readonly property var maxH: [10, 16, 12]
+                            readonly property var durs: [420, 340, 480]
                             Repeater {
-                                model: 4
+                                model: 3
                                 delegate: Rectangle {
                                     required property int index
                                     width: 2.5
@@ -2490,9 +2642,13 @@ PanelWindow {
                                     id: bar
                                     height: eq.maxH[index]
                                     y: Math.round((eq.height - height) / 2)
-                                    color: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
-                                    Behavior on color { ColorAnimation { duration: 220 } }
-                                    // Scale only vertically, around the bar's center, so all bars stay on the pill midline
+                                    color: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40)
+                                    Behavior on color {
+                                        ColorAnimation {
+                                            duration: Math.max(60, Math.round(200 / Math.max(0.1, Theme.speedMultiplier)))
+                                            easing.type: Easing.OutCubic
+                                        }
+                                    }
                                     transform: Scale { id: sc; origin.y: bar.height / 2; yScale: 0.3 }
 
                                     SequentialAnimation {
@@ -2505,20 +2661,10 @@ PanelWindow {
                                 }
                             }
                         }
-
-                        Text {
-                            y: Math.round((mediaRow.height - height) / 2)
-                            text: MediaService.trackTitle
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.92)
-                            font.family: Theme.fontSans
-                            font.pixelSize: 14
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            width: Math.min(implicitWidth, 140)
-                        }
                     }
 
                     MouseArea {
+                        id: mediaMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
