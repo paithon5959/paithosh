@@ -299,7 +299,7 @@ FloatingWindow {
                             text: "Attach"
                             iconName: root.shellState.barPosition === "bottom" ? "arrow-down" : "arrow-up"
                             iconSize: 13
-                            bgOverride: Theme.cardBg
+                            variant: "subtle"
                             radius: 8
                             fixedHeight: 28
                             horizontalPadding: 10
