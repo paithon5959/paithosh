@@ -1313,7 +1313,7 @@ ShellRoot {
             ScreenRecordService.saveDir = recordSaveDir;
             if (!stateObj._applyingExternalState) saveSettings();
         }
-        property string islandCornerRadius: "26px (Default)"
+        property string islandCornerRadius: "27px (Default)"
         property string barPosition: "top" // "top" | "bottom"
         property bool activeIslandHidden: false
         property real activeIslandEdgeOffset: Theme.topOffsetRest
@@ -1699,7 +1699,7 @@ ShellRoot {
         }
 
         function applyIslandMetrics() {
-            Theme.islandRadius = islandCornerRadius.indexOf("12") !== -1 ? 12 : (islandCornerRadius.indexOf("18") !== -1 ? 18 : 26);
+            Theme.islandRadius = islandCornerRadius.indexOf("12") !== -1 ? 12 : (islandCornerRadius.indexOf("18") !== -1 ? 18 : 27);
             Theme.topOffsetRest = topEdgeOffset ? 12 : 4;
             Theme.topOffsetHover = topEdgeOffset ? 16 : 8;
         }

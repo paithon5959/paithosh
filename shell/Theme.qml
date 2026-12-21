@@ -34,7 +34,7 @@ Singleton {
 
     // Island Dimensions & Spacing
     property int islandHeight: 54
-    property int islandRadius: 26
+    property int islandRadius: 27
     property int topOffsetRest: 12
     property int topOffsetHover: 16
     property int splitGap: 14
@@ -1145,7 +1145,7 @@ Singleton {
             borderSize: compositor ? Math.round(compositor.borderSize) : 1,
             activeBorderHighlight: stateObj ? Boolean(stateObj.activeBorderHighlight) : true,
             barPosition: stateObj ? stateObj.barPosition : "top",
-            islandCornerRadius: stateObj ? stateObj.islandCornerRadius : "26px (Default)",
+            islandCornerRadius: stateObj ? stateObj.islandCornerRadius : "27px (Default)",
             topEdgeOffset: stateObj ? Boolean(stateObj.topEdgeOffset) : true,
             hideBarFullscreen: stateObj ? Boolean(stateObj.hideBarFullscreen) : true,
             autoHideOnOverlap: stateObj ? Boolean(stateObj.autoHideOnOverlap) : false,

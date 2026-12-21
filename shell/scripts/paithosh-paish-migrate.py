@@ -98,7 +98,7 @@ def decode_v1(raw_input: str, fallback_name: str = "") -> dict[str, Any]:
         raise ValueError(f"Expected v1 schema version 1, got {nums[0]}")
 
     rad_val = round(nums[3])
-    island_rad = "12px" if rad_val <= 12 else ("18px" if rad_val <= 18 else "26px (Default)")
+    island_rad = "12px" if rad_val <= 12 else ("18px" if rad_val <= 18 else "27px (Default)")
 
     hue = _clamp(nums[9], 0.0, 1.0)
     sat = _clamp(nums[10], 0.0, 1.0)

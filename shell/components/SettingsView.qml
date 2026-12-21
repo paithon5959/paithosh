@@ -436,7 +436,7 @@ Item {
     property bool islandAutoHide: false
     property string globalSurfaceTheme: "OLED Pure"
     property bool activeBorderHighlight: true
-    property string islandCornerRadius: "26px (Default)"
+    property string islandCornerRadius: "27px (Default)"
     property string barPosition: "top"
     property bool topEdgeOffset: true
     property bool hideBarFullscreen: false
@@ -6504,7 +6504,7 @@ Item {
                                             width: Math.min(parent.width - 40, 260)
                                             height: 28
                                             radius: {
-                                                const r = root.islandCornerRadius.indexOf("12") !== -1 ? 12 : (root.islandCornerRadius.indexOf("18") !== -1 ? 18 : 26);
+                                                const r = root.islandCornerRadius.indexOf("12") !== -1 ? 12 : (root.islandCornerRadius.indexOf("18") !== -1 ? 18 : 27);
                                                 return Math.round(r * 0.54);
                                             }
                                             color: Theme.pillBg
@@ -8816,13 +8816,13 @@ Item {
                                 Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
                                 PresetCard {
                                     title: "Floating Pill"
-                                    subtitle: "26px radius • 12px offset"
-                                    active: (root.shellState ? root.shellState.islandCornerRadius : root.islandCornerRadius) === "26px (Default)" && (root.shellState ? root.shellState.topEdgeOffset : root.topEdgeOffset)
+                                    subtitle: "27px radius • 12px offset"
+                                    active: (root.shellState ? root.shellState.islandCornerRadius : root.islandCornerRadius) === "27px (Default)" && (root.shellState ? root.shellState.topEdgeOffset : root.topEdgeOffset)
                                     onTriggered: {
-                                        root.islandCornerRadius = "26px (Default)";
+                                        root.islandCornerRadius = "27px (Default)";
                                         root.topEdgeOffset = true;
                                         if (root.shellState) {
-                                            root.shellState.islandCornerRadius = "26px (Default)";
+                                            root.shellState.islandCornerRadius = "27px (Default)";
                                             root.shellState.topEdgeOffset = true;
                                         }
                                     }
@@ -8963,7 +8963,7 @@ Item {
                                 SettingRow {
                                     showDivider: false; iconName: "square-rounded"; title: "Status bar corner radius"; subtitle: "Roundness of Dynamic Island pills"
                                     CtrlSelect {
-                                        options: ["12px", "18px", "26px (Default)"]
+                                        options: ["12px", "18px", "27px (Default)"]
                                         currentText: root.shellState ? root.shellState.islandCornerRadius : root.islandCornerRadius
                                         onSelected: (v) => {
                                             root.islandCornerRadius = v;
