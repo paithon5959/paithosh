@@ -921,32 +921,37 @@ PanelWindow {
                         id: slotWindow
                         open: root.hasFocus && !root.anyTransientSlot
                         maxSlotWidth: 340
+                        spacing: 12
 
-                        Text {
+                        Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "  •  "
-                            color: Theme.textMuted
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
+                            width: 1
+                            height: 18
+                            radius: 0.5
+                            color: Theme.borderSubtle
                         }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.activeTitle
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.9)
+                            color: Theme.text
                             font.family: Theme.fontSans
-                            font.pixelSize: 20
-                            font.weight: Font.Normal
+                            font.pixelSize: 18
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                             width: Math.min(implicitWidth, 270)
+
+                            Behavior on color {
+                                ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
                         }
 
-                        Text {
+                        Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "  •  "
-                            color: Theme.textMuted
-                            font.family: Theme.fontSans
-                            font.pixelSize: 15
+                            width: 1
+                            height: 18
+                            radius: 0.5
+                            color: Theme.borderSubtle
                         }
                     }
 
