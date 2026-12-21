@@ -6765,8 +6765,9 @@ Item {
 
                             AdvancedSection {
                                 expanded: true
-                                title: ".paish Profile Files (Local Presets)"
-                                subtitle: "Save or load plain-text profiles at ~/.config/paithosh/paish/<profile>.paish"
+                                iconName: "file"
+                                title: ".paish profile files"
+                                subtitle: "Save or load plain-text local presets"
                                 Item {
                                     Layout.fillWidth: true
                                     implicitHeight: paishCol.implicitHeight + 24
