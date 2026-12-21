@@ -8,6 +8,9 @@ Singleton {
 
     property bool previewMediaActive: false
     property bool previewPlaying: true
+    property bool previewMixing: false
+    property string previewNextTrackTitle: ""
+    property string previewNextTrackArtist: ""
 
     readonly property var mprisPlayer: {
         const list = Mpris.players ? Mpris.players.values : [];
@@ -50,6 +53,15 @@ Singleton {
     readonly property url trackArtUrl: useModuleProvider
         ? (moduleProvider.trackArtUrl || "")
         : ((mprisPlayer && mprisPlayer.trackArtUrl) ? mprisPlayer.trackArtUrl : "")
+    readonly property bool isMixing: useModuleProvider
+        ? Boolean(moduleProvider.isMixing)
+        : (previewMediaActive && previewMixing)
+    readonly property string nextTrackTitle: useModuleProvider
+        ? String(moduleProvider.nextTrackTitle || "")
+        : ((previewMediaActive && previewMixing) ? previewNextTrackTitle : "")
+    readonly property string nextTrackArtist: useModuleProvider
+        ? String(moduleProvider.nextTrackArtist || "")
+        : ((previewMediaActive && previewMixing) ? previewNextTrackArtist : "")
 
     readonly property real progress: {
         if (useModuleProvider) return Number(moduleProvider.progress || 0);

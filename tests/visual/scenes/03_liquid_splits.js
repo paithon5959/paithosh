@@ -18,6 +18,19 @@ var SUITE = {
             ]
         },
         {
+            id: "split.media-pill-mix",
+            title: "Media Split Pill (Mix Ring Pulse & Next Track)",
+            source: "shell/components/DynamicIsland.qml",
+            description: "Verifies album ring pulse, 'Next to track..' intro animation, then next track title + artist reveal with strict elide containment.",
+            steps: [
+                { type: "setup", label: "Reset stage & open Media", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "setMediaPreview", args: ["true", "true"] }], afterMs: 480 },
+                { type: "action", label: "Start mix (Next to track.. → title & artist)", cmds: [{ target: "visualtest", fn: "setMediaMixPreview", args: ["true", "Midnight Echo", "Nujabes"] }], afterMs: 2400 },
+                { type: "action", label: "Mix long title & artist containment", cmds: [{ target: "visualtest", fn: "setMediaMixPreview", args: ["true", "A Very Long Next Track Title That Must Elide Cleanly", "A Very Long Artist Name For Containment"] }], afterMs: 900 },
+                { type: "action", label: "Finish mix (restore current track)", cmds: [{ target: "visualtest", fn: "setMediaMixPreview", args: ["false", "", ""] }], afterMs: 650 },
+                { type: "reset", label: "Collapse Media Split", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "split.alert-overheat-battery",
             title: "Alert Liquid Split (Overheat & Low Battery)",
             source: "shell/components/DynamicIsland.qml",

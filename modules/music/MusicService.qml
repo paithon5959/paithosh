@@ -467,6 +467,9 @@ Scope {
         readonly property real progress: root.progress
         readonly property real position: root.position
         readonly property real effectiveDuration: root.effectiveDuration
+        readonly property bool isMixing: root.isMixing
+        readonly property string nextTrackTitle: root.mixNextTrack ? String(root.mixNextTrack.name || "") : ""
+        readonly property string nextTrackArtist: root.mixNextTrack ? String(root.mixNextTrack.artist || "") : ""
         function togglePlay() { root.togglePlay(); }
         function next() { root.next(); }
         function previous() { root.previous(); }
@@ -476,6 +479,8 @@ Scope {
     onHasActiveSessionChanged: if (root.api) root.api.notifyMediaChanged()
     onIsPlayingChanged: if (root.api) root.api.notifyMediaChanged()
     onCurrentTrackChanged: if (root.api) root.api.notifyMediaChanged()
+    onIsMixingChanged: if (root.api) root.api.notifyMediaChanged()
+    onMixNextTrackChanged: if (root.api) root.api.notifyMediaChanged()
 
     Component.onCompleted: {
         if (root.api) {

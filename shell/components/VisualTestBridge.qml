@@ -135,6 +135,9 @@ Scope {
         NotificationService.previewNotifActive = false;
         MediaService.previewMediaActive = false;
         MediaService.previewPlaying = true;
+        MediaService.previewMixing = false;
+        MediaService.previewNextTrackTitle = "";
+        MediaService.previewNextTrackArtist = "";
     }
 
     IpcHandler {
@@ -319,6 +322,12 @@ Scope {
         function setMediaPreview(active: bool, playing: bool): void {
             MediaService.previewMediaActive = active;
             MediaService.previewPlaying = playing;
+        }
+
+        function setMediaMixPreview(mixing: bool, nextTitle: string, nextArtist: string): void {
+            MediaService.previewMixing = mixing;
+            MediaService.previewNextTrackTitle = nextTitle;
+            MediaService.previewNextTrackArtist = nextArtist;
         }
 
         function setNotifBadge(active: bool): void {

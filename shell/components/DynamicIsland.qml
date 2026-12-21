@@ -2463,7 +2463,7 @@ PanelWindow {
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasMedia
                 gooeyActive: gooSource.layer.enabled
-                targetWidth: Math.min(248, Math.max(176, Math.ceil(mediaTextCol.implicitWidth) + 92))
+                targetWidth: Math.min(248, Math.max(176, Math.ceil(mediaTextCol.implicitWidth) + 104))
 
                 Item {
                     id: mediaPill
@@ -2516,6 +2516,26 @@ PanelWindow {
                                 onRingColorChanged: requestPaint()
                                 onTrackColorChanged: requestPaint()
                                 onWidthChanged: requestPaint()
+                                SequentialAnimation {
+                                    id: mixRingPulse
+                                    running: MediaService.isMixing && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen) && root._animActive
+                                    loops: Animation.Infinite
+                                    onStopped: progressRing.opacity = 1.0
+                                    NumberAnimation {
+                                        target: progressRing
+                                        property: "opacity"
+                                        to: 0.25
+                                        duration: Math.max(80, Math.round(450 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.InOutSine
+                                    }
+                                    NumberAnimation {
+                                        target: progressRing
+                                        property: "opacity"
+                                        to: 1.0
+                                        duration: Math.max(80, Math.round(450 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.InOutSine
+                                    }
+                                }
                                 onPaint: {
                                     const ctx = getContext("2d");
                                     ctx.reset();
@@ -2591,30 +2611,124 @@ PanelWindow {
                             }
                         }
 
-                        // Dual-line track info with strict containment
+                        // Dual-line track info with strict containment & animated mix sequence
+                        // _displayMixPhase: 0 = current track, 1 = "Next to track..", 2 = next title & artist
                         ColumnLayout {
                             id: mediaTextCol
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             Layout.alignment: Qt.AlignVCenter
                             spacing: 0
+                            clip: true
 
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: MediaService.trackTitle
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.94)
-                                font.family: Theme.fontSans
-                                font.pixelSize: 13
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
+                            readonly property bool mixActive: MediaService.isMixing && MediaService.nextTrackTitle !== ""
+                            property int _displayMixPhase: 0
+                            property int _targetMixPhase: 0
+
+                            transform: Translate { id: mediaTextSlide; y: 0 }
+
+                            function transitionToPhase(nextPhase) {
+                                if (nextPhase === _displayMixPhase && !_mixSwapAnim.running) return;
+                                _targetMixPhase = nextPhase;
+                                _mixSwapAnim.stop();
+                                _mixSwapAnim.restart();
+                            }
+
+                            onMixActiveChanged: {
+                                _mixRevealTimer.stop();
+                                if (mixActive) {
+                                    transitionToPhase(1);
+                                    _mixRevealTimer.restart();
+                                } else {
+                                    transitionToPhase(0);
+                                }
+                            }
+
+                            Timer {
+                                id: _mixRevealTimer
+                                repeat: false
+                                interval: Theme.reduceMotion ? 1000 : Math.max(250, Math.round(1350 / Math.max(0.1, Theme.speedMultiplier)))
+                                onTriggered: {
+                                    if (mediaTextCol.mixActive) {
+                                        mediaTextCol.transitionToPhase(2);
+                                    }
+                                }
+                            }
+
+                            SequentialAnimation {
+                                id: _mixSwapAnim
+                                ParallelAnimation {
+                                    NumberAnimation {
+                                        target: mediaTextCol
+                                        property: "opacity"
+                                        to: 0.0
+                                        duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(140 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                    NumberAnimation {
+                                        target: mediaTextSlide
+                                        property: "y"
+                                        to: Theme.reduceMotion ? 0 : -5
+                                        duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(140 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                                ScriptAction {
+                                    script: {
+                                        mediaTextCol._displayMixPhase = mediaTextCol._targetMixPhase;
+                                        mediaTextSlide.y = Theme.reduceMotion ? 0 : 5;
+                                    }
+                                }
+                                ParallelAnimation {
+                                    NumberAnimation {
+                                        target: mediaTextCol
+                                        property: "opacity"
+                                        to: 1.0
+                                        duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(220 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                    NumberAnimation {
+                                        target: mediaTextSlide
+                                        property: "y"
+                                        to: 0
+                                        duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(220 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: MediaService.trackArtist
+                                text: mediaTextCol._displayMixPhase === 1
+                                    ? "Next to track..."
+                                    : (mediaTextCol._displayMixPhase === 2 && MediaService.nextTrackTitle !== ""
+                                        ? MediaService.nextTrackTitle
+                                        : MediaService.trackTitle)
+                                color: mediaTextCol._displayMixPhase > 0
+                                    ? Theme.accent
+                                    : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.94)
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Math.max(60, Math.round(200 / Math.max(0.1, Theme.speedMultiplier)))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: mediaTextCol._displayMixPhase === 1
+                                    ? ""
+                                    : (mediaTextCol._displayMixPhase === 2
+                                        ? MediaService.nextTrackArtist
+                                        : MediaService.trackArtist)
                                 visible: text !== ""
                                 color: Theme.textSub
                                 font.family: Theme.fontSans
