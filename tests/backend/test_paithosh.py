@@ -1026,8 +1026,8 @@ class TestRemoteDesktop(unittest.TestCase):
             self.assertIn("origin_web_ui_allowed = pc", conf_txt)
             self.assertIn("upnp = disabled", conf_txt)
             self.assertIn("max_bitrate = 60000", conf_txt)
-            self.assertIn("remote-desktop prep-connect", conf_txt)
-            self.assertIn("remote-desktop prep-disconnect", conf_txt)
+            self.assertIn("__internal remote-desktop prep-connect", conf_txt)
+            self.assertIn("__internal remote-desktop prep-disconnect", conf_txt)
 
             bad_pin = run_rust("remote-desktop", ["pair", "--pin", "12a4", "--name", "Phone"], env=env)
             self.assertEqual(bad_pin.returncode, 2)

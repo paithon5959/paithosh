@@ -259,8 +259,8 @@ pub fn merge_sunshine_conf(
     primary_name: &str,
 ) -> String {
     let prep_json = json!([{
-        "do": format!("{bin_path} remote-desktop prep-connect"),
-        "undo": format!("{bin_path} remote-desktop prep-disconnect"),
+        "do": format!("{bin_path} __internal remote-desktop prep-connect"),
+        "undo": format!("{bin_path} __internal remote-desktop prep-disconnect"),
         "elevated": "false"
     }])
     .to_string();
@@ -1299,7 +1299,8 @@ origin_web_ui_allowed = wan
         assert!(merged.contains("lan_encryption_mode = 2"));
         assert!(merged.contains("max_bitrate = 40000"));
         assert!(merged.contains("qp = 20"));
-        assert!(merged.contains("paithosh remote-desktop prep-connect"));
+        assert!(merged.contains("paithosh __internal remote-desktop prep-connect"));
+        assert!(merged.contains("paithosh __internal remote-desktop prep-disconnect"));
 
         let mirror_cfg = RemoteDesktopConfig {
             vd_layout_mode: "mirror".to_string(),
