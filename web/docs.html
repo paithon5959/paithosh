@@ -1,0 +1,1552 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Paithosh Docs — ModuleApi &amp; UI Kit</title>
+  <link rel="icon" type="image/svg+xml" href="paithosh.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    :root {
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+      --spring-ms: 420ms;
+      --smooth-ms: 320ms;
+      --hover-ms: 140ms;
+      --warn: #ffd60a;
+      --info: #64a8ff;
+
+      /* Calm OLED-friendly syntax palette */
+      --syn-kw: #c9d1d9;
+      --syn-type: #ffffff;
+      --syn-prop: #9ecbff;
+      --syn-str: #8ddb8c;
+      --syn-num: #f0c674;
+      --syn-fn: #d2a8ff;
+      --syn-cmt: rgba(255, 255, 255, 0.38);
+      --syn-punc: rgba(255, 255, 255, 0.50);
+    }
+
+    /* Concentric Tier-3 App Shell (r: 18) */
+    .docs-page { max-width: 1120px; margin: 86px auto 64px; padding: 0 20px; }
+    .docs-shell {
+      display: grid; grid-template-columns: 248px minmax(0, 1fr);
+      background: var(--surface-bg); border: 1px solid var(--border-subtle);
+      border-radius: 18px; overflow: hidden; min-height: 78vh;
+    }
+
+    /* UI.Sidebar (248px, Tier-1 pillBg, pad 12, active 3px left bar) */
+    .docs-side {
+      background: var(--pill-bg); border-right: 1px solid var(--border-subtle);
+      padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+    }
+    .docs-side-head { display: flex; align-items: center; gap: 10px; padding: 4px 6px 2px; min-width: 0; }
+    .docs-side-head img { width: 28px; height: 28px; flex: none; }
+    .docs-side-meta { min-width: 0; }
+    .docs-side-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .docs-side-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+
+    .docs-nav { display: flex; flex-direction: column; gap: 3px; }
+    .docs-nav-btn {
+      display: flex; align-items: center; gap: 10px; width: 100%; height: 36px;
+      padding: 0 10px 0 12px; border: 0; border-radius: 8px; background: transparent;
+      color: var(--text-sub); font-size: 12px; font-weight: 500; cursor: pointer;
+      text-align: left; position: relative; min-width: 0; overflow: hidden;
+      transition: background var(--hover-ms) var(--ease-smooth), color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .docs-nav-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .docs-nav-btn .ui-count { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+    .docs-nav-btn:hover { background: var(--card-bg); color: var(--text); }
+    .docs-nav-btn:active { transform: scale(0.97); }
+    .docs-nav-btn.is-active { background: var(--card-hover); color: var(--text); font-weight: 600; }
+    .docs-nav-btn::before {
+      content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
+      border-radius: 2px; background: var(--accent);
+      transform: scaleY(0); opacity: 0;
+      transition: transform var(--smooth-ms) var(--ease-spring), opacity 180ms var(--ease-smooth);
+    }
+    .docs-nav-btn.is-active::before { transform: scaleY(1); opacity: 1; }
+
+    /* Main Workspace */
+    .docs-main { padding: 20px 24px 36px; min-width: 0; overflow: hidden; }
+    .docs-sections { position: relative; }
+    .docs-section {
+      display: flex; flex-direction: column; gap: 12px;
+      opacity: 0; transform: translateY(10px); pointer-events: none;
+      max-height: 0; overflow: hidden; visibility: hidden;
+      transition: opacity var(--smooth-ms) var(--ease-smooth), transform var(--spring-ms) var(--ease-spring), visibility 0s linear var(--smooth-ms);
+    }
+    .docs-section.is-active {
+      opacity: 1; transform: translateY(0); pointer-events: auto;
+      max-height: none; overflow: visible; visibility: visible;
+      transition: opacity var(--smooth-ms) var(--ease-smooth), transform var(--spring-ms) var(--ease-spring), visibility 0s linear 0s;
+    }
+    .docs-h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
+    .docs-lead { font-size: 13px; color: var(--text-sub); max-width: 64ch; }
+    .docs-label {
+      font-size: 11px; font-weight: 600; color: var(--text-muted);
+      letter-spacing: 0.04em; text-transform: uppercase; margin-top: 6px;
+    }
+
+    /* Inline code token */
+    code.inline {
+      font-family: var(--font-mono); font-size: 11px; padding: 1px 5px;
+      border-radius: 5px; background: var(--surface-raised);
+      border: 1px solid var(--border-subtle); color: var(--text);
+    }
+
+    /* Tier-1 Sticky Dynamic Island Simulator (H: 54, r: 26) */
+    .sim-wrap {
+      position: sticky; top: 76px; z-index: 20;
+      display: flex; align-items: center; justify-content: center; gap: 14px;
+      padding: 12px 16px; border-radius: 14px;
+      background: rgba(11, 11, 12, 0.88); backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      min-height: 78px; flex-wrap: wrap;
+    }
+    .sim-pill-outer { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 4px; }
+    .sim-ring-svg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; overflow: visible;
+    }
+    .sim-ring-track { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 2.5; opacity: 0; transition: opacity 220ms var(--ease-smooth); }
+    .sim-ring-arc {
+      fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round;
+      stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
+      transition: stroke-dashoffset var(--smooth-ms) var(--ease-smooth), opacity 220ms var(--ease-smooth), stroke 220ms var(--ease-smooth);
+    }
+    .sim-pill-outer.has-ring .sim-ring-track,
+    .sim-pill-outer.has-ring .sim-ring-arc { opacity: 1; }
+
+    .sim-pill {
+      position: relative; height: 54px; min-width: 230px; max-width: 100%;
+      padding: 0 20px; border-radius: 26px; background: var(--pill-bg);
+      border: 1px solid var(--border-subtle);
+      display: inline-flex; align-items: center; gap: 12px; overflow: hidden;
+      transition: border-color 180ms var(--ease-smooth), min-width var(--spring-ms) var(--ease-spring), transform 180ms var(--ease-spring);
+    }
+    .sim-pill.tone-ok { border-color: rgba(48, 209, 88, 0.50); }
+    .sim-pill.tone-warn { border-color: rgba(255, 214, 10, 0.50); }
+    .sim-pill.tone-info { border-color: rgba(100, 168, 255, 0.50); }
+    .sim-pill.tone-danger { border-color: rgba(255, 69, 58, 0.55); }
+    .sim-pill.is-bump { transform: scale(1.03); }
+
+    .sim-time { font-family: var(--font-mono); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); flex: none; }
+    .sim-divider { width: 1px; height: 18px; background: var(--border-subtle); flex: none; }
+    .sim-status-box { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .sim-status-box .icon { width: 14px; height: 14px; color: var(--text-sub); }
+    .sim-pill.tone-ok .sim-status-box .icon { color: var(--ok); }
+    .sim-pill.tone-warn .sim-status-box .icon { color: var(--warn); }
+    .sim-pill.tone-info .sim-status-box .icon { color: var(--info); }
+    .sim-pill.tone-danger .sim-status-box .icon { color: var(--danger-text); }
+    .sim-status {
+      font-size: 12px; font-weight: 500; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px;
+    }
+
+    /* Split Pill (zero instant unmount!) */
+    .sim-split {
+      height: 46px; border-radius: 23px; background: var(--pill-bg);
+      border: 1px solid var(--border-hover); overflow: hidden;
+      display: inline-flex; align-items: center; gap: 8px;
+      max-width: 0; opacity: 0; padding: 0; border-width: 0; transform: scale(0.86) translateX(-10px);
+      pointer-events: none;
+      transition: max-width var(--spring-ms) var(--ease-spring), opacity 220ms var(--ease-smooth), padding 260ms var(--ease-smooth), transform var(--spring-ms) var(--ease-spring), border-width 180ms var(--ease-smooth);
+    }
+    .sim-split.is-open {
+      max-width: 240px; opacity: 1; padding: 0 8px 0 14px; border-width: 1px;
+      transform: scale(1) translateX(0); pointer-events: auto;
+    }
+    .sim-split-text { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+
+    /* Cards (r: 12, pad: 14) */
+    .doc-card {
+      background: var(--card-bg); border: 1px solid var(--border-subtle);
+      border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+      min-width: 0; overflow: hidden;
+      transition: border-color var(--hover-ms) var(--ease-smooth), opacity var(--smooth-ms) var(--ease-smooth);
+    }
+    .doc-card.is-filtered-out { display: none; }
+    .doc-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+    .doc-name { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--text); }
+    .doc-desc { font-size: 12px; color: var(--text-sub); min-width: 0; }
+    .doc-badge {
+      font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
+      padding: 2px 6px; border-radius: 5px; background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Interactive Preview Stage */
+    .doc-preview {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      padding: 14px; border-radius: 8px; background: var(--surface-bg);
+      border: 1px solid var(--border-subtle); min-height: 54px; overflow: visible;
+    }
+    .doc-preview-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      width: 100%; padding-top: 8px; border-top: 1px solid var(--border-subtle);
+    }
+    .mini-label { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+
+    /* Syntax-Highlighted Live Code Block */
+    .doc-code {
+      position: relative; background: var(--pill-bg); border: 1px solid var(--border-subtle);
+      border-radius: 8px; padding: 11px 64px 11px 13px; overflow-x: auto;
+      transition: border-color 220ms var(--ease-smooth), background 220ms var(--ease-smooth);
+    }
+    .doc-code.is-updated { border-color: rgba(255, 255, 255, 0.34); background: #070709; }
+    .doc-code pre {
+      margin: 0; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55;
+      color: var(--text); white-space: pre; tab-size: 2;
+    }
+    .tok-kw { color: var(--syn-kw); font-weight: 500; }
+    .tok-type { color: var(--syn-type); font-weight: 600; }
+    .tok-prop { color: var(--syn-prop); }
+    .tok-str { color: var(--syn-str); }
+    .tok-num { color: var(--syn-num); }
+    .tok-fn { color: var(--syn-fn); }
+    .tok-cmt { color: var(--syn-cmt); font-style: italic; }
+    .tok-punc { color: var(--syn-punc); }
+
+    .copy-btn {
+      position: absolute; top: 8px; right: 8px; height: 24px; padding: 0 8px;
+      border-radius: 6px; border: 1px solid var(--border-subtle);
+      background: var(--surface-raised); color: var(--text-sub);
+      font-family: var(--font-mono); font-size: 10px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px;
+      transition: background var(--hover-ms) var(--ease-smooth), color var(--hover-ms) var(--ease-smooth), border-color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .copy-btn:hover { background: var(--card-hover); color: var(--text); border-color: var(--border-hover); }
+    .copy-btn:active { transform: scale(0.94); }
+    .copy-btn.is-copied { color: var(--ok); border-color: rgba(48, 209, 88, 0.45); }
+
+    /* Canonical Paithosh UI Control Replicas */
+    .ui-btn {
+      height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-subtle);
+      background: var(--surface-raised); color: var(--text); font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; white-space: nowrap; flex: none;
+      transition: background var(--hover-ms) var(--ease-smooth), border-color var(--hover-ms) var(--ease-smooth), color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .ui-btn .icon { width: 13px; height: 13px; }
+    .ui-btn:hover { background: var(--card-hover); border-color: var(--border-hover); }
+    .ui-btn:active { transform: scale(0.94); }
+    .ui-btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+    .ui-btn.primary:hover { opacity: 0.90; }
+    .ui-btn.subtle { background: transparent; border-color: transparent; color: var(--text-sub); }
+    .ui-btn.subtle:hover { background: var(--card-bg); color: var(--text); }
+    .ui-btn.danger { background: rgba(255, 69, 58, 0.12); border-color: rgba(255, 69, 58, 0.35); color: var(--danger-text); }
+    .ui-btn.danger:hover { background: rgba(255, 69, 58, 0.22); border-color: rgba(255, 69, 58, 0.52); }
+
+    .ui-btn.seg { height: 26px; padding: 0 9px; font-size: 11px; border-radius: 6px; font-family: var(--font-mono); }
+    .ui-btn.seg.is-on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+    /* UI.LargeButton */
+    .ui-large-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 8px; width: 100%; }
+    .ui-large {
+      padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-subtle);
+      background: var(--card-bg); text-align: left; cursor: pointer;
+      display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden;
+      transition: background var(--hover-ms) var(--ease-smooth), border-color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .ui-large:hover { background: var(--card-hover); border-color: var(--border-hover); }
+    .ui-large:active { transform: scale(0.97); }
+    .ui-large.is-active { border: 1.5px solid var(--accent); background: rgba(255, 255, 255, 0.11); }
+    .ui-icon-well {
+      width: 30px; height: 30px; border-radius: 8px; flex: none;
+      background: var(--surface-raised); border: 1px solid var(--border-subtle);
+      display: inline-flex; align-items: center; justify-content: center; color: var(--text-sub);
+    }
+    .ui-icon-well .icon { width: 15px; height: 15px; }
+    .ui-large.is-active .ui-icon-well { color: var(--text); }
+    .ui-large-text { min-width: 0; flex: 1; }
+    .ui-large-text strong { display: block; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ui-large-text span { display: block; font-size: 11px; color: var(--text-sub); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* UI.Toggle (38x22, r: 11, thumb 16x16 r: 8) */
+    .ui-toggle {
+      position: relative; width: 38px; height: 22px; border-radius: 11px; border: 1px solid var(--border-subtle);
+      background: var(--surface-raised); cursor: pointer; padding: 0; flex: none;
+      transition: background 180ms var(--ease-smooth), border-color 180ms var(--ease-smooth), transform 160ms var(--ease-spring);
+    }
+    .ui-toggle:hover { border-color: var(--border-hover); }
+    .ui-toggle:active { transform: scale(0.94); }
+    .ui-toggle::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+      border-radius: 8px; background: var(--text-sub);
+      transition: transform 180ms var(--ease-spring), background 180ms var(--ease-smooth);
+    }
+    .ui-toggle[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+    .ui-toggle[aria-checked="true"]::after { transform: translateX(16px); background: var(--accent-fg); }
+
+    /* UI.Slider (h: 6 r: 3, thumb 14x14 r: 7) */
+    .ui-slider-wrap { display: inline-flex; align-items: center; gap: 10px; }
+    .ui-slider {
+      -webkit-appearance: none; appearance: none; width: 148px; height: 6px;
+      border-radius: 3px; background: var(--card-hover); outline: none; cursor: pointer;
+    }
+    .ui-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 14px; height: 14px;
+      border-radius: 7px; background: var(--accent); border: 0; cursor: pointer;
+      transition: transform 160ms var(--ease-spring);
+    }
+    .ui-slider::-webkit-slider-thumb:hover { transform: scale(1.18); }
+    .ui-slider::-webkit-slider-thumb:active { transform: scale(0.92); }
+    .ui-slider::-moz-range-thumb {
+      width: 14px; height: 14px; border-radius: 7px; background: var(--accent); border: 0; cursor: pointer;
+    }
+    .ui-mono { font-family: var(--font-mono); font-size: 11px; color: var(--text-sub); font-variant-numeric: tabular-nums; }
+
+    /* UI.Dropdown (custom ContextMenu, r: 12, pad: 6, item r: 8) */
+    .ui-dd { position: relative; display: inline-block; }
+    .ui-dd-trigger {
+      height: 30px; min-width: 164px; padding: 0 10px 0 12px; border-radius: 8px;
+      border: 1px solid var(--border-subtle); background: var(--surface-raised);
+      color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+      transition: background var(--hover-ms) var(--ease-smooth), border-color var(--hover-ms) var(--ease-smooth), transform 160ms var(--ease-spring);
+    }
+    .ui-dd-trigger:hover { background: var(--card-hover); border-color: var(--border-hover); }
+    .ui-dd-trigger:active { transform: scale(0.96); }
+    .ui-dd-trigger .icon { width: 14px; height: 14px; color: var(--text-sub); transform: rotate(90deg); transition: transform 200ms var(--ease-spring); }
+    .ui-dd.is-open .ui-dd-trigger .icon { transform: rotate(-90deg); }
+    .ui-dd-menu {
+      position: absolute; top: calc(100% + 6px); left: 0; min-width: 196px; z-index: 40;
+      padding: 6px; border-radius: 12px; background: var(--pill-bg);
+      border: 1px solid var(--border-subtle);
+      display: flex; flex-direction: column; gap: 2px;
+      opacity: 0; transform: translateY(-6px) scale(0.96); transform-origin: top left;
+      pointer-events: none; visibility: hidden;
+      transition: opacity 180ms var(--ease-smooth), transform 240ms var(--ease-spring), visibility 0s linear 180ms;
+    }
+    .ui-dd.is-open .ui-dd-menu {
+      opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; visibility: visible;
+      transition: opacity 180ms var(--ease-smooth), transform 240ms var(--ease-spring), visibility 0s linear 0s;
+    }
+    .ui-dd-item {
+      height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent;
+      color: var(--text-sub); font-size: 12px; text-align: left; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      transition: background 120ms var(--ease-smooth), color 120ms var(--ease-smooth);
+    }
+    .ui-dd-item:hover { background: var(--card-bg); color: var(--text); }
+    .ui-dd-item.is-selected { color: var(--text); font-weight: 600; background: var(--card-hover); }
+    .ui-dd-item .icon { width: 13px; height: 13px; opacity: 0; }
+    .ui-dd-item.is-selected .icon { opacity: 1; }
+
+    /* UI.MultiSelect (chips) */
+    .ui-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ui-chip {
+      height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--border-subtle);
+      background: var(--surface-raised); color: var(--text-sub); font-size: 12px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: border-color 140ms var(--ease-smooth), color 140ms var(--ease-smooth), background 140ms var(--ease-smooth), transform 160ms var(--ease-spring);
+    }
+    .ui-chip:hover { border-color: var(--border-hover); color: var(--text); }
+    .ui-chip:active { transform: scale(0.94); }
+    .ui-chip .icon { width: 12px; height: 12px; width: 0; opacity: 0; overflow: hidden; transition: width 180ms var(--ease-spring), opacity 140ms var(--ease-smooth); }
+    .ui-chip.is-on { border: 1.5px solid var(--accent); color: var(--text); background: var(--card-hover); }
+    .ui-chip.is-on .icon { width: 12px; opacity: 1; }
+
+    /* UI.InputField (h: 32, r: 8, icon + clear + shake) */
+    .ui-input-box {
+      display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px;
+      border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--card-bg);
+      transition: border-color 140ms var(--ease-smooth), background 140ms var(--ease-smooth);
+      min-width: 0;
+    }
+    .ui-input-box:focus-within { border-color: var(--accent); }
+    .ui-input-box.is-error { border-color: var(--danger); }
+    .ui-input-box.is-pill { background: var(--pill-bg); }
+    .ui-input-box .icon { width: 14px; height: 14px; color: var(--text-muted); }
+    .ui-input-box input {
+      flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
+      font-size: 12px; font-family: var(--font-sans); outline: none; padding: 0;
+    }
+    .ui-input-box input::placeholder { color: var(--text-muted); }
+    .ui-input-clear {
+      width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent;
+      color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none; transition: opacity 140ms var(--ease-smooth), background 120ms var(--ease-smooth);
+    }
+    .ui-input-clear.is-visible { opacity: 1; pointer-events: auto; }
+    .ui-input-clear:hover { background: var(--card-hover); color: var(--text); }
+    .ui-input-clear .icon { width: 12px; height: 12px; }
+    .ui-error-msg {
+      font-size: 11px; color: var(--danger-text); min-height: 15px;
+      opacity: 0; transform: translateY(-2px); transition: opacity 160ms var(--ease-smooth), transform 160ms var(--ease-smooth);
+    }
+    .ui-error-msg.is-visible { opacity: 1; transform: translateY(0); }
+
+    /* UI.ProgressBar (h: 5, r: 3) */
+    .ui-progress-track { width: 200px; max-width: 100%; height: 5px; border-radius: 3px; background: var(--card-bg); overflow: hidden; }
+    .ui-progress-fill { height: 100%; border-radius: 3px; background: var(--accent); transition: width var(--smooth-ms) var(--ease-smooth), background 200ms var(--ease-smooth); }
+    .ui-progress-fill.tone-ok { background: var(--ok); }
+    .ui-progress-fill.tone-warn { background: var(--warn); }
+    .ui-progress-fill.tone-info { background: var(--info); }
+    .ui-progress-fill.tone-danger { background: var(--danger); }
+
+    /* Magic Spell collapsible preview in Quick Start */
+    .magic-reveal {
+      display: grid; grid-template-rows: 0fr; opacity: 0;
+      transition: grid-template-rows var(--spring-ms) var(--ease-spring), opacity 220ms var(--ease-smooth);
+    }
+    .magic-reveal.is-open { grid-template-rows: 1fr; opacity: 1; }
+    .magic-reveal-inner { overflow: hidden; }
+    .magic-app {
+      display: grid; grid-template-columns: 168px minmax(0, 1fr);
+      border-radius: 14px; overflow: hidden; margin-top: 4px;
+      background: var(--surface-bg); border: 1px solid var(--border-subtle);
+    }
+    .magic-app-side {
+      background: var(--pill-bg); border-right: 1px solid var(--border-subtle);
+      padding: 10px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .magic-app-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    @media (max-width: 600px) {
+      .magic-app { grid-template-columns: 1fr; }
+      .magic-app-side { border-right: 0; border-bottom: 1px solid var(--border-subtle); flex-direction: row; }
+    }
+
+    /* UI.Sidebar mini preview */
+    .ui-sb-frame {
+      width: 248px; max-width: 100%; border-radius: 12px; overflow: hidden;
+      background: var(--pill-bg); border: 1px solid var(--border-subtle);
+      padding: 12px; display: flex; flex-direction: column; gap: 8px;
+      transition: width var(--smooth-ms) var(--ease-smooth);
+    }
+    .ui-sb-frame.is-compact { width: 224px; }
+    .ui-sb-search-wrap {
+      display: grid; grid-template-rows: 1fr;
+      transition: grid-template-rows var(--smooth-ms) var(--ease-smooth), opacity 180ms var(--ease-smooth);
+    }
+    .ui-sb-search-wrap.is-hidden { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
+    .ui-sb-search-inner { overflow: hidden; }
+    .ui-sb-item {
+      display: flex; align-items: center; gap: 9px; width: 100%; height: 34px;
+      padding: 0 10px 0 12px; border: 0; border-radius: 8px; background: transparent;
+      color: var(--text-sub); font-size: 12px; font-weight: 500; cursor: pointer;
+      position: relative; text-align: left;
+      transition: background var(--hover-ms) var(--ease-smooth), color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .ui-sb-item .icon { width: 14px; height: 14px; }
+    .ui-sb-item:hover { background: var(--card-bg); color: var(--text); }
+    .ui-sb-item:active { transform: scale(0.97); }
+    .ui-sb-item.is-active { background: var(--card-hover); color: var(--text); font-weight: 600; }
+    .ui-sb-item::before {
+      content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
+      border-radius: 2px; background: var(--accent); transform: scaleY(0); opacity: 0;
+      transition: transform var(--smooth-ms) var(--ease-spring), opacity 180ms var(--ease-smooth);
+    }
+    .ui-sb-item.is-active::before { transform: scaleY(1); opacity: 1; }
+    .ui-sb-item.is-filtered-out { display: none; }
+
+    /* UI.SettingGroup & UI.SettingRow */
+    .ui-group { width: 100%; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--card-bg); overflow: hidden; }
+    .ui-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      min-height: 54px; padding: 10px 14px; border-top: 1px solid var(--border-subtle);
+    }
+    .ui-row:first-child { border-top: 0; }
+    .ui-row-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+    .ui-row-text { min-width: 0; flex: 1; }
+    .ui-row-title { font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ui-row-sub { font-size: 11px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* UI.AdvancedSection (zero instant unmount: grid-template-rows 0fr <-> 1fr) */
+    .ui-adv { width: 100%; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--card-bg); overflow: hidden; }
+    .ui-adv-head {
+      width: 100%; height: 50px; padding: 0 14px; border: 0; background: transparent;
+      color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      transition: background var(--hover-ms) var(--ease-smooth);
+    }
+    .ui-adv-head:hover { background: var(--card-hover); }
+    .ui-adv-head .icon { width: 14px; height: 14px; color: var(--text-sub); transition: transform 240ms var(--ease-spring); }
+    .ui-adv.is-open .ui-adv-head .icon { transform: rotate(90deg); }
+    .ui-adv-collapse {
+      display: grid; grid-template-rows: 0fr;
+      transition: grid-template-rows var(--smooth-ms) var(--ease-smooth);
+    }
+    .ui-adv.is-open .ui-adv-collapse { grid-template-rows: 1fr; }
+    .ui-adv-inner { overflow: hidden; }
+    .ui-adv-body {
+      border-top: 1px solid var(--border-subtle); padding: 12px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 12px; color: var(--text-sub);
+    }
+
+    /* UI.Checkbox (18x18, r: 5) */
+    .ui-check {
+      width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--border-hover);
+      background: transparent; color: var(--accent-fg); cursor: pointer; flex: none;
+      display: inline-flex; align-items: center; justify-content: center; padding: 0;
+      transition: background 160ms var(--ease-smooth), border-color 160ms var(--ease-smooth), transform 160ms var(--ease-spring);
+    }
+    .ui-check:active { transform: scale(0.90); }
+    .ui-check .icon { width: 12px; height: 12px; stroke-width: 2.6; transform: scale(0.5); opacity: 0; transition: transform 180ms var(--ease-spring), opacity 140ms var(--ease-smooth); }
+    .ui-check.is-on { background: var(--accent); border-color: var(--accent); }
+    .ui-check.is-on .icon { transform: scale(1); opacity: 1; }
+
+    /* UI.HubCard (h: 62, r: 12) */
+    .ui-hub {
+      width: 100%; max-width: 310px; height: 62px; padding: 0 14px; border-radius: 12px;
+      border: 1px solid var(--border-subtle); background: var(--card-bg);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      cursor: pointer; text-align: left;
+      transition: background var(--hover-ms) var(--ease-smooth), border-color var(--hover-ms) var(--ease-smooth), transform 180ms var(--ease-spring);
+    }
+    .ui-hub:hover { background: var(--card-hover); border-color: var(--border-hover); }
+    .ui-hub:active { transform: scale(0.98); }
+    .ui-hub .icon.chev { width: 14px; height: 14px; color: var(--text-muted); transition: transform 200ms var(--ease-spring); }
+    .ui-hub:hover .icon.chev { transform: translateX(3px); color: var(--text); }
+
+    /* UI.Modal (Tier-5, zero instant unmount: opacity + scale 0.94 -> 1.0) */
+    .ui-modal-backdrop {
+      position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, 0.56);
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+      opacity: 0; pointer-events: none; visibility: hidden;
+      transition: opacity 220ms var(--ease-smooth), visibility 0s linear 220ms;
+    }
+    .ui-modal-backdrop.is-open {
+      opacity: 1; pointer-events: auto; visibility: visible;
+      transition: opacity 220ms var(--ease-smooth), visibility 0s linear 0s;
+    }
+    .ui-modal-card {
+      width: 100%; max-width: 396px; border-radius: 14px; padding: 18px;
+      background: var(--surface-raised); border: 1px solid var(--border-subtle);
+      display: flex; flex-direction: column; gap: 12px;
+      transform: scale(0.94) translateY(8px);
+      transition: transform var(--spring-ms) var(--ease-spring);
+    }
+    .ui-modal-backdrop.is-open .ui-modal-card { transform: scale(1) translateY(0); }
+    .ui-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+    /* 4-beat canonical error shake (-8 -> +8 -> -6 -> 0, 45ms each) */
+    @keyframes shake4 {
+      0% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      50% { transform: translateX(8px); }
+      75% { transform: translateX(-6px); }
+      100% { transform: translateX(0); }
+    }
+    .is-shaking { animation: shake4 180ms linear; }
+
+    @media (prefers-reduced-motion: reduce) {
+      :root { --spring-ms: 100ms; --smooth-ms: 100ms; --hover-ms: 90ms; --ease-spring: cubic-bezier(0.22, 1, 0.36, 1); }
+      .is-shaking { animation: none; }
+    }
+    @media (max-width: 780px) {
+      .docs-shell { grid-template-columns: 1fr; }
+      .docs-side { border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+      .docs-nav { flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+      .docs-nav-btn { width: auto; flex: none; }
+      .docs-nav-btn::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 2px; transform: scaleX(0); }
+      .docs-nav-btn.is-active::before { transform: scaleX(1); }
+    }
+  </style>
+</head>
+<body>
+  <header class="island-wrap">
+    <nav class="island" aria-label="Primary">
+      <a class="island-brand" href="index.html">
+        <img class="brand-mark" src="paithosh.svg" alt="" width="20" height="20" draggable="false" aria-hidden="true">
+        <span class="brand-name">Paithosh</span>
+      </a>
+      <div class="island-links">
+        <a class="island-link" href="index.html">Home</a>
+        <a class="island-link" href="docs.html" aria-current="page" style="color: var(--text);">Docs</a>
+        <a class="island-link island-ext" href="https://github.com/paithon5959/paithosh" target="_blank" rel="noopener noreferrer" aria-label="Paithosh on GitHub">
+          <span>GitHub</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="docs-page">
+    <div class="docs-shell">
+      <aside class="docs-side" aria-label="Docs navigation">
+        <div class="docs-side-head">
+          <img src="paithosh.svg" alt="" aria-hidden="true">
+          <div class="docs-side-meta">
+            <div class="docs-side-title">ModuleApi &amp; UI</div>
+            <div class="docs-side-sub">qs.components.ui</div>
+          </div>
+        </div>
+
+        <div class="ui-input-box" style="height: 32px;">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+          <input id="side-search" placeholder="Filter docs..." aria-label="Filter docs">
+          <button class="ui-input-clear" id="side-search-clear" aria-label="Clear filter">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <nav class="docs-nav" role="tablist">
+          <button class="docs-nav-btn is-active" role="tab" aria-selected="true" data-sec="start">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Quick Start</span>
+          </button>
+          <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="api">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>ModuleApi</span>
+            <span class="ui-count">13</span>
+          </button>
+          <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="controls">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
+            <span>UI Controls</span>
+            <span class="ui-count">10</span>
+          </button>
+          <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="layout">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            <span>Layout Pieces</span>
+            <span class="ui-count">7</span>
+          </button>
+        </nav>
+      </aside>
+
+      <div class="docs-main">
+        <div class="docs-sections">
+          <!-- QUICK START -->
+          <section class="docs-section is-active" id="sec-start">
+            <h1 class="docs-h1">Quick Start</h1>
+            <p class="docs-lead">Everything you need to start using Paithosh's shared UI controls and <code class="inline">api</code> helpers. Play with any preview — its QML snippet updates right underneath.</p>
+
+            <div class="doc-card" data-filter="import ui theme common quick start">
+              <div class="doc-card-head">
+                <span class="doc-name">Imports</span>
+                <span class="doc-desc">Always alias <code class="inline">ui</code> as <code class="inline">UI</code> so names never clash with Qt controls.</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>import QtQuick
+import QtQuick.Layouts
+import qs
+import qs.components.common
+import qs.components.ui as UI</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="module props api shellstate cleanup quick start">
+              <div class="doc-card-head">
+                <span class="doc-name">Module props &amp; cleanup</span>
+                <span class="doc-desc">Paithosh passes these in automatically. Never import <code class="inline">qs.services</code> inside a module.</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>required property var api
+required property var shellState
+
+// Clean up status, progress ring, split pill, and listeners on close
+Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="magic spell example full app starter quick start">
+              <button class="ui-large" id="magic-btn" onclick="toggleMagicSpell()" style="width:100%;">
+                <span class="ui-icon-well">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
+                </span>
+                <span class="ui-large-text">
+                  <strong>Magic Spell</strong>
+                  <span id="magic-sub">See a tiny Paithosh app + live preview</span>
+                </span>
+                <svg class="icon" id="magic-chev" style="width:14px;height:14px;color:var(--text-muted);flex:none;transition:transform 240ms var(--ease-spring);" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+              </button>
+
+              <div class="magic-reveal" id="magic-reveal">
+                <div class="magic-reveal-inner" style="display:flex;flex-direction:column;gap:10px;padding-top:6px;">
+                  <div class="magic-app">
+                    <div class="magic-app-side">
+                      <button class="ui-sb-item is-active" type="button" style="height:30px;"><span>Counter</span></button>
+                      <button class="ui-sb-item" type="button" style="height:30px;" onclick="switchSection('controls')"><span>UI Kit</span></button>
+                    </div>
+                    <div class="magic-app-body">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <strong style="font-size:15px;font-weight:700;">Quick Counter</strong>
+                        <span class="ui-mono" id="magic-count">0</span>
+                      </div>
+                      <div class="ui-group">
+                        <div class="ui-row" style="min-height:46px;padding:8px 12px;">
+                          <div class="ui-row-text"><div class="ui-row-title" style="font-size:12px;">Show on Island</div></div>
+                          <button class="ui-toggle" id="magic-toggle" role="switch" aria-checked="true" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true'); updateMagicCode(true)"></button>
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="ui-btn primary" onclick="bumpMagicCount(1)">Count +1</button>
+                        <button class="ui-btn" onclick="bumpMagicCount(0)">Reset</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-magic" data-hl></pre></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- MODULE API -->
+          <section class="docs-section" id="sec-api">
+            <h1 class="docs-h1">ModuleApi</h1>
+            <p class="docs-lead">Try each method on the live Dynamic Island below. Changing tone or value updates the QML snippet right away.</p>
+
+            <div class="sim-wrap" aria-label="Dynamic Island simulator">
+              <div class="sim-pill-outer" id="sim-outer">
+                <svg class="sim-ring-svg" id="sim-ring-svg" aria-hidden="true">
+                  <rect class="sim-ring-track" id="sim-ring-track" x="2" y="2" rx="28" ry="28" pathLength="1"></rect>
+                  <rect class="sim-ring-arc" id="sim-ring-arc" x="2" y="2" rx="28" ry="28" pathLength="1"></rect>
+                </svg>
+                <div class="sim-pill" id="sim-pill">
+                  <span class="sim-time" id="sim-clock">21:40</span>
+                  <span class="sim-divider"></span>
+                  <div class="sim-status-box">
+                    <svg class="icon" id="sim-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span class="sim-status" id="sim-status">Idle</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sim-split" id="sim-split">
+                <svg class="icon" style="width:14px;height:14px;color:var(--text-sub);" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                <span class="sim-split-text" id="sim-split-text">Timer 04:20</span>
+                <button class="ui-btn subtle" style="height:26px;width:26px;padding:0;border-radius:13px;" id="sim-split-close" aria-label="Close split pill">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="doc-card" data-filter="setstatus clearstatus status island tone">
+              <div class="doc-card-head"><span class="doc-name">setStatus / clearStatus</span><span class="doc-desc">Shows a short message inside the Dynamic Island.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn primary" onclick="triggerStatus()">Show status</button>
+                <button class="ui-btn" onclick="clearDemoStatus()">Clear</button>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">tone:</span>
+                  <button class="ui-btn seg is-on" data-st-tone="ok" onclick="pickStatusTone(this)">ok</button>
+                  <button class="ui-btn seg" data-st-tone="info" onclick="pickStatusTone(this)">info</button>
+                  <button class="ui-btn seg" data-st-tone="warn" onclick="pickStatusTone(this)">warn</button>
+                  <button class="ui-btn seg" data-st-tone="danger" onclick="pickStatusTone(this)">danger</button>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-status" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="setsplitpill clearsplitpill split pill side">
+              <div class="doc-card-head"><span class="doc-name">setSplitPill / clearSplitPill</span><span class="doc-desc">Pops a side pill next to the Island with an optional action button.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn primary" onclick="triggerSplit(true)">Show split pill</button>
+                <button class="ui-btn" onclick="triggerSplit(false)">Clear</button>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">text:</span>
+                  <div class="ui-input-box" style="height:28px;max-width:190px;">
+                    <input id="split-input" value="Timer 04:20" oninput="updateSplitCode()">
+                  </div>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-split" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="setprogress clearprogress progressisland ring">
+              <div class="doc-card-head"><span class="doc-name">setProgress / clearProgress</span><span class="doc-desc">Draws a clockwise progress ring around the Island.</span></div>
+              <div class="doc-preview">
+                <div class="ui-slider-wrap">
+                  <input class="ui-slider" id="ring-slider" type="range" min="0" max="100" value="65" oninput="updateRingDemo(this.value)">
+                  <span class="ui-mono" id="ring-val">65%</span>
+                </div>
+                <button class="ui-btn primary" onclick="showRingDemo()">Apply ring</button>
+                <button class="ui-btn" onclick="clearRingDemo()">Clear</button>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">tone:</span>
+                  <button class="ui-btn seg is-on" data-rg-tone="accent" onclick="pickRingTone(this)">accent</button>
+                  <button class="ui-btn seg" data-rg-tone="ok" onclick="pickRingTone(this)">ok</button>
+                  <button class="ui-btn seg" data-rg-tone="info" onclick="pickRingTone(this)">info</button>
+                  <button class="ui-btn seg" data-rg-tone="warn" onclick="pickRingTone(this)">warn</button>
+                  <button class="ui-btn seg" data-rg-tone="danger" onclick="pickRingTone(this)">danger</button>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-ring" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="confirm modal dialog">
+              <div class="doc-card-head"><span class="doc-name">confirm</span><span class="doc-desc">Opens a confirm popup without closing your app.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn danger" onclick="openModal('Reset cache?', 'This removes saved temporary files.', 'Reset', true)">Try confirm</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.confirm({
+  title: "Reset cache?",
+  body: "This removes saved temporary files.",
+  danger: true,
+  onConfirm: () => resetCache()
+})</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="notify notifystatus toast message">
+              <div class="doc-card-head"><span class="doc-name">notify / notifyStatus</span><span class="doc-desc">Sends a notification toast or a quick Island message.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn" onclick="demoStatus('Backup done', 'ok', 'check')">Try notify</button>
+                <button class="ui-btn" onclick="demoStatus('Saved!', 'info', 'info')">Try notifyStatus</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.notify("MyApp", "Backup done", "All files are safe.")
+api.notifyStatus("Saved!")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="copytoclipboard clipboard copy">
+              <div class="doc-card-head"><span class="doc-name">copyToClipboard</span><span class="doc-desc">Copies text and optionally flashes a quick message.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn" onclick="navigator.clipboard?.writeText('hello from paithosh'); demoStatus('Copied!', 'ok', 'check')">Try copyToClipboard</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.copyToClipboard("hello from paithosh", "Copied!")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="playsound sound sfx audio">
+              <div class="doc-card-head"><span class="doc-name">playSound</span><span class="doc-desc">Plays a built-in sound effect by name.</span></div>
+              <div class="doc-preview"><span class="ui-mono">"key" | "notify" | "done" | "success" | "bell" | "error" | "pop"</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.playSound("success")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="readconfig writeconfig json storage config">
+              <div class="doc-card-head"><span class="doc-name">readConfig / writeConfig</span><span class="doc-desc">Loads and saves your module's JSON settings file.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn" onclick="demoStatus('Loaded { volume: 80 }', 'info', 'info')">Simulate read</button>
+                <button class="ui-btn" onclick="demoStatus('Config saved', 'ok', 'check')">Simulate write</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.readConfig("my-mod", { volume: 80 }, (cfg, ok) => { /* use cfg */ })
+api.writeConfig("my-mod", { volume: 90 }, (ok) => {})</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="opensettings openfiles openmodule closemodule opensoftware navigation">
+              <div class="doc-card-head"><span class="doc-name">openSettings / openFiles / openModule / closeModule / openSoftware</span><span class="doc-desc">Jumps straight to a built-in page or module.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn" onclick="demoStatus('Settings: sound', 'info', 'info')">openSettings</button>
+                <button class="ui-btn" onclick="demoStatus('Files: ~/Downloads', 'info', 'info')">openFiles</button>
+                <button class="ui-btn" onclick="demoStatus('Software: music', 'info', 'info')">openSoftware</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.openSettings("sound")
+api.openFiles("/home/user/Downloads")
+api.openModule("music")
+api.closeModule("music")
+api.openSoftware("music")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="runbackend backend paithosh command">
+              <div class="doc-card-head"><span class="doc-name">runBackend</span><span class="doc-desc">Runs an allowed <code class="inline">paithosh</code> command and returns stdout/stderr.</span></div>
+              <div class="doc-preview"><span class="ui-mono">drives • storage • search • software • wallpaper-color • paish • module-config</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.runBackend("drives", [], (res) => {
+  if (res.ok) console.log(res.stdout)
+})</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="registermediaprovider unregistermediaprovider notifymediachanged media">
+              <div class="doc-card-head"><span class="doc-name">registerMediaProvider / unregisterMediaProvider / notifyMediaChanged</span><span class="doc-desc">Shares now-playing info with the Island and LockScreen.</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.registerMediaProvider("my-mod", mediaObj)
+api.notifyMediaChanged()
+api.unregisterMediaProvider("my-mod")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="on off offall emit event pubsub">
+              <div class="doc-card-head"><span class="doc-name">on / off / offAll / emit</span><span class="doc-desc">Simple event helper to pass messages between parts.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn" onclick="demoStatus('ping -> { ok: true }', 'ok', 'check')">Emit ping</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.on("my:ping", "my-mod", (data) => console.log(data))
+api.emit("my:ping", { ok: true })
+api.offAll("my-mod")</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="cleanupmodule destroy">
+              <div class="doc-card-head"><span class="doc-name">cleanupModule</span><span class="doc-desc">Clears your status, progress ring, split pill, media hook, and listeners on close.</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
+            </div>
+          </section>
+
+          <!-- UI CONTROLS (10) -->
+          <section class="docs-section" id="sec-controls">
+            <h1 class="docs-h1">UI Controls (10)</h1>
+            <p class="docs-lead">Every control is live and wired to the QML code below it — click or drag to see the snippet update.</p>
+
+            <!-- 1. UI.Button -->
+            <div class="doc-card" data-filter="button variant primary secondary subtle danger">
+              <div class="doc-card-head"><span class="doc-name">1. UI.Button</span><span class="doc-desc">Standard action button in four styles.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn primary" id="demo-btn" onclick="bumpBtnClick()">Save</button>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">variant:</span>
+                  <button class="ui-btn seg is-on" data-bv="primary" onclick="pickBtnVariant(this)">primary</button>
+                  <button class="ui-btn seg" data-bv="secondary" onclick="pickBtnVariant(this)">secondary</button>
+                  <button class="ui-btn seg" data-bv="subtle" onclick="pickBtnVariant(this)">subtle</button>
+                  <button class="ui-btn seg" data-bv="danger" onclick="pickBtnVariant(this)">danger</button>
+                  <span class="ui-mono" id="btn-clicks" style="margin-left:auto;">clicks: 0</span>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-btn" data-hl></pre></div>
+            </div>
+
+            <!-- 2. UI.LargeButton -->
+            <div class="doc-card" data-filter="largebutton preset card">
+              <div class="doc-card-head"><span class="doc-name">2. UI.LargeButton</span><span class="doc-desc">Card-style button for presets and home shortcuts.</span></div>
+              <div class="doc-preview">
+                <div class="ui-large-grid">
+                  <button class="ui-large is-active" data-preset="OLED Pure" onclick="selectLarge(this)">
+                    <span class="ui-icon-well"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg></span>
+                    <span class="ui-large-text"><strong>OLED Pure</strong><span>True black monochrome</span></span>
+                  </button>
+                  <button class="ui-large" data-preset="Nord Frost" onclick="selectLarge(this)">
+                    <span class="ui-icon-well"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 19 12 12 22 5 12 12 2"/></svg></span>
+                    <span class="ui-large-text"><strong>Nord Frost</strong><span>Muted cool accent</span></span>
+                  </button>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-large" data-hl></pre></div>
+            </div>
+
+            <!-- 3. UI.Toggle -->
+            <div class="doc-card" data-filter="toggle switch on off">
+              <div class="doc-card-head"><span class="doc-name">3. UI.Toggle</span><span class="doc-desc">Simple on/off switch.</span></div>
+              <div class="doc-preview">
+                <button class="ui-toggle" id="demo-toggle" role="switch" aria-checked="true" onclick="toggleDemoSwitch(this)"></button>
+                <span class="ui-mono" id="toggle-label">checked: true</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-toggle" data-hl></pre></div>
+            </div>
+
+            <!-- 4. UI.Slider -->
+            <div class="doc-card" data-filter="slider range value unit">
+              <div class="doc-card-head"><span class="doc-name">4. UI.Slider</span><span class="doc-desc">Drag to pick a number with live mono readout.</span></div>
+              <div class="doc-preview">
+                <div class="ui-slider-wrap">
+                  <input class="ui-slider" id="demo-slider" type="range" min="0" max="100" value="72" oninput="updateSliderDemo(this.value)">
+                  <span class="ui-mono" id="sl-val">72%</span>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-slider" data-hl></pre></div>
+            </div>
+
+            <!-- 5. UI.Dropdown -->
+            <div class="doc-card" data-filter="dropdown select menu">
+              <div class="doc-card-head"><span class="doc-name">5. UI.Dropdown</span><span class="doc-desc">Pick one option from a floating Paithosh menu.</span></div>
+              <div class="doc-preview">
+                <div class="ui-dd" id="demo-dd">
+                  <button class="ui-dd-trigger" type="button" onclick="toggleDropdown(event)">
+                    <span id="demo-dd-val">Balanced</span>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                  </button>
+                  <div class="ui-dd-menu" role="listbox">
+                    <button class="ui-dd-item is-selected" data-opt="Balanced" onclick="pickDropdown(this)"><span>Balanced</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>
+                    <button class="ui-dd-item" data-opt="Performance" onclick="pickDropdown(this)"><span>Performance</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>
+                    <button class="ui-dd-item" data-opt="Battery Saver" onclick="pickDropdown(this)"><span>Battery Saver</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-dd" data-hl></pre></div>
+            </div>
+
+            <!-- 6. UI.MultiSelect -->
+            <div class="doc-card" data-filter="multiselect chips tags">
+              <div class="doc-card-head"><span class="doc-name">6. UI.MultiSelect</span><span class="doc-desc">Pick multiple options as chips (or dropdown mode).</span></div>
+              <div class="doc-preview">
+                <div class="ui-chips" id="demo-chips">
+                  <button class="ui-chip is-on" data-val="Clock" onclick="toggleChip(this)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Clock</span></button>
+                  <button class="ui-chip is-on" data-val="Media" onclick="toggleChip(this)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Media</span></button>
+                  <button class="ui-chip" data-val="Weather" onclick="toggleChip(this)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Weather</span></button>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-chips" data-hl></pre></div>
+            </div>
+
+            <!-- 7. UI.InputField -->
+            <div class="doc-card" data-filter="inputfield input search error shake">
+              <div class="doc-card-head"><span class="doc-name">7. UI.InputField</span><span class="doc-desc">Text box with search icon, clear button, and 4-beat error shake.</span></div>
+              <div class="doc-preview" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                <div style="display:flex;align-items:center;gap:8px;width:100%;max-width:340px;">
+                  <div class="ui-input-box" id="demo-input-box" style="flex:1;">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                    <input id="demo-input" placeholder="Search settings..." oninput="updateInputDemo()">
+                    <button class="ui-input-clear" id="demo-input-clear" onclick="clearDemoInput()" aria-label="Clear">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                  </div>
+                  <button class="ui-btn danger" onclick="shakeInput()">Error</button>
+                </div>
+                <span class="ui-error-msg" id="demo-input-err"></span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-input" data-hl></pre></div>
+            </div>
+
+            <!-- 8. UI.ProgressBar -->
+            <div class="doc-card" data-filter="progressbar bar percent">
+              <div class="doc-card-head"><span class="doc-name">8. UI.ProgressBar</span><span class="doc-desc">Horizontal bar with optional mono percentage.</span></div>
+              <div class="doc-preview">
+                <div class="ui-progress-track"><div class="ui-progress-fill" id="pb-fill" style="width:60%;"></div></div>
+                <span class="ui-mono" id="pb-val">60%</span>
+                <button class="ui-btn" onclick="bumpProgress()">+15%</button>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">tone:</span>
+                  <button class="ui-btn seg is-on" data-pb-tone="accent" onclick="pickPbTone(this)">accent</button>
+                  <button class="ui-btn seg" data-pb-tone="ok" onclick="pickPbTone(this)">ok</button>
+                  <button class="ui-btn seg" data-pb-tone="info" onclick="pickPbTone(this)">info</button>
+                  <button class="ui-btn seg" data-pb-tone="warn" onclick="pickPbTone(this)">warn</button>
+                  <button class="ui-btn seg" data-pb-tone="danger" onclick="pickPbTone(this)">danger</button>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-pb" data-hl></pre></div>
+            </div>
+
+            <!-- 9. UI.ProgressIsland -->
+            <div class="doc-card" data-filter="progressisland ring island">
+              <div class="doc-card-head"><span class="doc-name">9. UI.ProgressIsland</span><span class="doc-desc">Perimeter ring around the Island. Drive it with <code class="inline">api.setProgress</code>.</span></div>
+              <div class="doc-preview"><button class="ui-btn primary" onclick="switchSection('api'); showRingDemo()">Try it on the Island</button></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.setProgress("my-mod", { progress: 0.65, tone: "accent" })</pre></div>
+            </div>
+
+            <!-- 10. UI.Modal -->
+            <div class="doc-card" data-filter="modal dialog popup">
+              <div class="doc-card-head"><span class="doc-name">10. UI.Modal</span><span class="doc-desc">Centered dialog hoisted to the view root. Smooth scale &amp; fade.</span></div>
+              <div class="doc-preview">
+                <button class="ui-btn primary" onclick="openModal('Save changes?', 'You can always change this later in Settings.', 'Save', false)">Open Modal</button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.Modal {
+  open: modalOpen
+  title: "Save changes?"
+  subtitle: "You can always change this later in Settings."
+  confirmText: "Save"
+  onClosed: modalOpen = false
+}</pre></div>
+            </div>
+          </section>
+
+          <!-- LAYOUT PIECES (7) -->
+          <section class="docs-section" id="sec-layout">
+            <h1 class="docs-h1">Layout Pieces (7)</h1>
+            <p class="docs-lead">Simple building blocks that keep any module matching Paithosh Settings.</p>
+
+            <div class="doc-card" data-filter="sidebar nav">
+              <div class="doc-card-head"><span class="doc-name">UI.Sidebar</span><span class="doc-desc">Left nav column with search input and sliding 3px active bar.</span></div>
+              <div class="doc-preview">
+                <div class="ui-sb-frame" id="demo-sb">
+                  <div class="ui-sb-search-wrap" id="demo-sb-search-wrap">
+                    <div class="ui-sb-search-inner">
+                      <div class="ui-input-box" style="height:30px;">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                        <input id="demo-sb-search" placeholder="Find a page..." oninput="filterDemoSidebar(this.value)">
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:2px;" id="demo-sb-list">
+                    <button class="ui-sb-item is-active" data-key="home" onclick="pickDemoSb(this)">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><polyline points="9 21 9 12 15 12 15 21"/></svg>
+                      <span>Home</span>
+                    </button>
+                    <button class="ui-sb-item" data-key="display" onclick="pickDemoSb(this)">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                      <span>Display</span>
+                    </button>
+                    <button class="ui-sb-item" data-key="sound" onclick="pickDemoSb(this)">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                      <span>Sound</span>
+                    </button>
+                  </div>
+                </div>
+                  <div class="doc-preview-controls">
+                  <button class="ui-btn seg is-on" id="sb-opt-search" onclick="toggleSbOpt('search', this)">searchable: true</button>
+                  <button class="ui-btn seg" id="sb-opt-compact" onclick="toggleSbOpt('compact', this)">compact: false (248px)</button>
+                  <span class="ui-mono" id="sb-width-readout" style="margin-left:auto;">width: 248px</span>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-sb" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="sectionlabel heading">
+              <div class="doc-card-head"><span class="doc-name">UI.SectionLabel</span><span class="doc-desc">Quiet label above a setting group.</span></div>
+              <div class="doc-preview"><span class="docs-label" style="margin:0;">Audio &amp; Sounds</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.SectionLabel { text: "Audio & Sounds" }</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="settinggroup settingrow row group">
+              <div class="doc-card-head"><span class="doc-name">UI.SettingGroup + UI.SettingRow</span><span class="doc-desc">Card box holding rows with 30x30 icon wells and right-aligned controls.</span></div>
+              <div class="doc-preview">
+                <div class="ui-group">
+                  <div class="ui-row">
+                    <div class="ui-row-left">
+                      <span class="ui-icon-well"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                      <div class="ui-row-text"><div class="ui-row-title">System Sound</div><div class="ui-row-sub">Short UI clicks and alerts</div></div>
+                    </div>
+                    <button class="ui-toggle" role="switch" aria-checked="true" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')"></button>
+                  </div>
+                  <div class="ui-row">
+                    <div class="ui-row-left">
+                      <span class="ui-icon-well"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+                      <div class="ui-row-text"><div class="ui-row-title">Master Volume</div><div class="ui-row-sub">Default output</div></div>
+                    </div>
+                    <input class="ui-slider" type="range" min="0" max="100" value="75" style="width:120px;">
+                  </div>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.SettingGroup {
+  UI.SettingRow {
+    showDivider: false
+    iconName: "bell"
+    title: "System Sound"
+    UI.Toggle { checked: true }
+  }
+}</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="advancedsection accordion collapse">
+              <div class="doc-card-head"><span class="doc-name">UI.AdvancedSection</span><span class="doc-desc">Smoothly collapses extra options out of the way.</span></div>
+              <div class="doc-preview">
+                <div class="ui-adv" id="demo-adv">
+                  <button class="ui-adv-head" onclick="toggleAdv()">
+                    <span>Advanced options</span>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                  </button>
+                  <div class="ui-adv-collapse"><div class="ui-adv-inner">
+                    <div class="ui-adv-body">
+                      <span>Debug logging</span>
+                      <button class="ui-toggle" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')"></button>
+                    </div>
+                  </div></div>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-adv" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="checkbox tick">
+              <div class="doc-card-head"><span class="doc-name">UI.Checkbox</span><span class="doc-desc">Small square tick box.</span></div>
+              <div class="doc-preview">
+                <button class="ui-check is-on" id="demo-check" onclick="toggleCheckDemo(this)" aria-label="Include hidden files">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <span class="doc-desc">Include hidden files</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-check" data-hl></pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="hubcard card jump">
+              <div class="doc-card-head"><span class="doc-name">UI.HubCard</span><span class="doc-desc">Compact card for jumping to a page or showing a quick status.</span></div>
+              <div class="doc-preview">
+                <button class="ui-hub" onclick="switchSection('controls')">
+                  <div class="ui-row-left">
+                    <span class="ui-icon-well"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+                    <div class="ui-row-text"><div class="ui-row-title">Sound</div><div class="ui-row-sub">Default speakers</div></div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="ui-mono">75%</span>
+                    <svg class="icon chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                  </div>
+                </button>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.HubCard {
+  iconName: "volume"
+  title: "Sound"
+  subtitle: "Default speakers"
+  pillText: "75%"
+}</pre></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Root-hoisted UI.Modal -->
+  <div class="ui-modal-backdrop" id="ui-modal" onclick="if(event.target===this) closeModal()">
+    <div class="ui-modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <strong id="modal-title" style="font-size:16px;font-weight:700;">Confirm</strong>
+      <p id="modal-body" class="doc-desc"></p>
+      <div class="ui-modal-actions">
+        <button class="ui-btn" onclick="closeModal()">Cancel</button>
+        <button class="ui-btn primary" id="modal-ok" onclick="closeModal(); demoStatus('Confirmed!', 'ok', 'check')">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Tiny zero-dep QML/JS syntax highlighter
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function highlightQML(src) {
+      const re = /(\/\/[^\n]*)|("(?:\\.|[^"\\])*")|(\b(?:import|as|required|readonly|property|var|const|let|function|if|else|return|true|false|null)\b)|(\b(?:UI\.[A-Z]\w*|Component|QtQuick|Layouts|api)\b)|(\b[a-zA-Z_]\w*)(?=\s*:)|(\b\d+(?:\.\d+)?\b)|(\b[a-zA-Z_]\w*)(?=\s*\()/g;
+      let out = '', last = 0, m;
+      while ((m = re.exec(src)) !== null) {
+        out += esc(src.slice(last, m.index));
+        const tok = esc(m[0]);
+        if (m[1]) out += `<span class="tok-cmt">${tok}</span>`;
+        else if (m[2]) out += `<span class="tok-str">${tok}</span>`;
+        else if (m[3]) out += `<span class="tok-kw">${tok}</span>`;
+        else if (m[4]) out += `<span class="tok-type">${tok}</span>`;
+        else if (m[5]) out += `<span class="tok-prop">${tok}</span>`;
+        else if (m[6]) out += `<span class="tok-num">${tok}</span>`;
+        else if (m[7]) out += `<span class="tok-fn">${tok}</span>`;
+        last = re.lastIndex;
+      }
+      return out + esc(src.slice(last));
+    }
+
+    function setCode(id, src, flash = false) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = highlightQML(src);
+      if (flash) {
+        const box = el.closest('.doc-code');
+        box.classList.add('is-updated');
+        clearTimeout(box._t);
+        box._t = setTimeout(() => box.classList.remove('is-updated'), 380);
+      }
+    }
+
+    // Highlight all static blocks
+    document.querySelectorAll('pre[data-hl]').forEach(el => {
+      if (el.textContent.trim()) el.innerHTML = highlightQML(el.textContent);
+    });
+
+    // Sidebar section switcher
+    function switchSection(sec) {
+      document.querySelectorAll('.docs-nav-btn').forEach(b => {
+        const active = b.dataset.sec === sec;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      document.querySelectorAll('.docs-section').forEach(s => {
+        s.classList.toggle('is-active', s.id === 'sec-' + sec);
+      });
+      requestAnimationFrame(sizeRingRect);
+    }
+    document.querySelectorAll('.docs-nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchSection(btn.dataset.sec));
+    });
+
+    // Sidebar live filter
+    const sideSearch = document.getElementById('side-search');
+    const sideClear = document.getElementById('side-search-clear');
+    function applyFilter() {
+      const q = sideSearch.value.trim().toLowerCase();
+      sideClear.classList.toggle('is-visible', q.length > 0);
+      document.querySelectorAll('.doc-card[data-filter]').forEach(card => {
+        const hay = (card.dataset.filter + ' ' + card.textContent).toLowerCase();
+        card.classList.toggle('is-filtered-out', q !== '' && !hay.includes(q));
+      });
+    }
+    sideSearch.addEventListener('input', applyFilter);
+    sideClear.addEventListener('click', () => { sideSearch.value = ''; applyFilter(); sideSearch.focus(); });
+
+    // Copy buttons (always copy plain text of current live code)
+    document.querySelectorAll('[data-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const text = btn.parentElement.querySelector('pre').textContent;
+        navigator.clipboard?.writeText(text);
+        btn.textContent = 'Copied';
+        btn.classList.add('is-copied');
+        clearTimeout(btn._t);
+        btn._t = setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('is-copied'); }, 1200);
+      });
+    });
+
+    // Dynamic Island Simulator
+    const simOuter = document.getElementById('sim-outer');
+    const simPill = document.getElementById('sim-pill');
+    const simStatus = document.getElementById('sim-status');
+    const simIcon = document.getElementById('sim-icon');
+    const simSplit = document.getElementById('sim-split');
+    const simSplitText = document.getElementById('sim-split-text');
+    const simTrack = document.getElementById('sim-ring-track');
+    const simArc = document.getElementById('sim-ring-arc');
+
+    const ICONS = {
+      check: '<polyline points="20 6 9 17 4 12"/>',
+      info: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+      warn: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+      danger: '<circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>'
+    };
+    const TONE_COLOR = {
+      accent: 'var(--accent)', ok: 'var(--ok)', info: 'var(--info)', warn: 'var(--warn)', danger: 'var(--danger)'
+    };
+
+    function sizeRingRect() {
+      const w = Math.max(2, simOuter.offsetWidth - 4);
+      const h = Math.max(2, simOuter.offsetHeight - 4);
+      [simTrack, simArc].forEach(r => {
+        r.setAttribute('width', w);
+        r.setAttribute('height', h);
+      });
+    }
+    window.addEventListener('resize', sizeRingRect);
+
+    function demoStatus(text, tone, iconKey = 'info') {
+      simStatus.textContent = text;
+      simIcon.innerHTML = ICONS[iconKey] || ICONS.info;
+      simPill.className = 'sim-pill' + (tone ? ' tone-' + tone : '');
+      simPill.classList.add('is-bump');
+      clearTimeout(simPill._b);
+      simPill._b = setTimeout(() => simPill.classList.remove('is-bump'), 180);
+      requestAnimationFrame(sizeRingRect);
+    }
+
+    // Status demo state
+    let stTone = 'ok';
+    const stMessages = { ok: 'Synced 12 files', info: 'Indexing folder', warn: 'Low disk space', danger: 'Sync failed' };
+    const stIcon = { ok: 'check', info: 'info', warn: 'warn', danger: 'danger' };
+    function updateStatusCode(flash) {
+      setCode('code-status', `api.setStatus("my-mod", {\n  text: "${stMessages[stTone]}",\n  tone: "${stTone}",\n  autoHideMs: 3000\n})`, flash);
+    }
+    function pickStatusTone(btn) {
+      btn.parentElement.querySelectorAll('.seg').forEach(b => b.classList.remove('is-on'));
+      btn.classList.add('is-on');
+      stTone = btn.dataset.stTone;
+      triggerStatus();
+      updateStatusCode(true);
+    }
+    function triggerStatus() { demoStatus(stMessages[stTone], stTone, stIcon[stTone]); }
+    function clearDemoStatus() { demoStatus('Idle', '', 'info'); }
+
+    // Split pill demo state
+    function updateSplitCode(flash) {
+      const txt = document.getElementById('split-input').value || 'Timer 04:20';
+      simSplitText.textContent = txt;
+      setCode('code-split', `api.setSplitPill("my-mod", {\n  icon: "clock",\n  text: "${txt}"\n})`, flash);
+    }
+    function triggerSplit(open) {
+      simSplitText.textContent = document.getElementById('split-input').value || 'Timer 04:20';
+      simSplit.classList.toggle('is-open', open);
+    }
+    document.getElementById('sim-split-close').addEventListener('click', () => triggerSplit(false));
+
+    // ProgressIsland ring demo state
+    let rgTone = 'accent', rgVal = 65;
+    function updateRingCode(flash) {
+      setCode('code-ring', `api.setProgress("my-mod", {\n  text: "Downloading",\n  progress: ${(rgVal / 100).toFixed(2)},\n  tone: "${rgTone}"\n})`, flash);
+    }
+    function pickRingTone(btn) {
+      btn.parentElement.querySelectorAll('.seg').forEach(b => b.classList.remove('is-on'));
+      btn.classList.add('is-on');
+      rgTone = btn.dataset.rgTone;
+      showRingDemo();
+      updateRingCode(true);
+    }
+    function updateRingDemo(v) {
+      rgVal = Number(v);
+      document.getElementById('ring-val').textContent = rgVal + '%';
+      simArc.style.strokeDashoffset = String(1 - rgVal / 100);
+      if (simOuter.classList.contains('has-ring')) {
+        simStatus.textContent = `Downloading ${rgVal}%`;
+      }
+      updateRingCode(true);
+    }
+    function showRingDemo() {
+      sizeRingRect();
+      simArc.style.stroke = TONE_COLOR[rgTone] || 'var(--accent)';
+      simArc.style.strokeDashoffset = String(1 - rgVal / 100);
+      simOuter.classList.add('has-ring');
+      demoStatus(`Downloading ${rgVal}%`, rgTone === 'accent' ? '' : rgTone, rgTone === 'danger' ? 'danger' : (rgTone === 'warn' ? 'warn' : 'info'));
+    }
+    function clearRingDemo() {
+      simOuter.classList.remove('has-ring');
+      simArc.style.strokeDashoffset = '1';
+      demoStatus('Idle', '', 'info');
+    }
+
+    // 1. UI.Button
+    let btnVariant = 'primary', btnClicks = 0;
+    function updateBtnCode(flash) {
+      setCode('code-btn', `UI.Button {\n  text: "Save"\n  variant: "${btnVariant}"\n  onClicked: save()\n}`, flash);
+    }
+    function pickBtnVariant(btn) {
+      btn.parentElement.querySelectorAll('.seg').forEach(b => b.classList.remove('is-on'));
+      btn.classList.add('is-on');
+      btnVariant = btn.dataset.bv;
+      document.getElementById('demo-btn').className = 'ui-btn ' + btnVariant;
+      updateBtnCode(true);
+    }
+    function bumpBtnClick() {
+      btnClicks += 1;
+      document.getElementById('btn-clicks').textContent = `clicks: ${btnClicks}`;
+    }
+
+    // 2. UI.LargeButton
+    function selectLarge(el) {
+      el.parentElement.querySelectorAll('.ui-large').forEach(c => c.classList.remove('is-active'));
+      el.classList.add('is-active');
+      const name = el.dataset.preset;
+      setCode('code-large', `UI.LargeButton {\n  title: "${name}"\n  subtitle: "${name === 'OLED Pure' ? 'True black monochrome' : 'Muted cool accent'}"\n  active: true\n}`, true);
+    }
+
+    // 3. UI.Toggle
+    function toggleDemoSwitch(el) {
+      const next = el.getAttribute('aria-checked') !== 'true';
+      el.setAttribute('aria-checked', String(next));
+      document.getElementById('toggle-label').textContent = `checked: ${next}`;
+      setCode('code-toggle', `UI.Toggle {\n  checked: ${next}\n  onToggled: (v) => enabled = v\n}`, true);
+    }
+
+    // 4. UI.Slider
+    function updateSliderDemo(v) {
+      document.getElementById('sl-val').textContent = v + '%';
+      setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: ${v}; unit: "%"\n}`, true);
+    }
+
+    // 5. UI.Dropdown
+    let ddVal = 'Balanced';
+    function toggleDropdown(e) {
+      e.stopPropagation();
+      document.getElementById('demo-dd').classList.toggle('is-open');
+    }
+    function pickDropdown(item) {
+      ddVal = item.dataset.opt;
+      document.getElementById('demo-dd-val').textContent = ddVal;
+      item.parentElement.querySelectorAll('.ui-dd-item').forEach(i => i.classList.toggle('is-selected', i === item));
+      document.getElementById('demo-dd').classList.remove('is-open');
+      setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "${ddVal}"\n}`, true);
+    }
+    document.addEventListener('click', () => document.getElementById('demo-dd').classList.remove('is-open'));
+
+    // 6. UI.MultiSelect
+    function updateChipsCode(flash) {
+      const vals = [...document.querySelectorAll('#demo-chips .ui-chip.is-on')].map(c => `"${c.dataset.val}"`).join(', ');
+      setCode('code-chips', `UI.MultiSelect {\n  mode: "chips"\n  options: ["Clock", "Media", "Weather"]\n  selectedValues: [${vals}]\n}`, flash);
+    }
+    function toggleChip(el) {
+      el.classList.toggle('is-on');
+      updateChipsCode(true);
+    }
+
+    // 7. UI.InputField
+    function updateInputDemo(errText = '') {
+      const inp = document.getElementById('demo-input');
+      const clr = document.getElementById('demo-input-clear');
+      const box = document.getElementById('demo-input-box');
+      const err = document.getElementById('demo-input-err');
+      clr.classList.toggle('is-visible', inp.value.length > 0);
+      if (!errText) { box.classList.remove('is-error'); err.classList.remove('is-visible'); }
+      const errLine = errText ? `\n  errorText: "${errText}"` : '';
+      const textLine = inp.value ? `\n  text: "${inp.value.replace(/"/g, '\\"')}"` : '';
+      setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."${textLine}${errLine}\n}`, true);
+    }
+    function clearDemoInput() { document.getElementById('demo-input').value = ''; updateInputDemo(); document.getElementById('demo-input').focus(); }
+    function shakeInput() {
+      const box = document.getElementById('demo-input-box');
+      const err = document.getElementById('demo-input-err');
+      box.classList.remove('is-shaking');
+      void box.offsetWidth;
+      box.classList.add('is-error', 'is-shaking');
+      err.textContent = 'Please type something first.';
+      err.classList.add('is-visible');
+      updateInputDemo('Please type something first.');
+    }
+
+    // 8. UI.ProgressBar
+    let pbVal = 60, pbTone = 'accent';
+    function updatePbCode(flash) {
+      setCode('code-pb', `UI.ProgressBar {\n  value: ${(pbVal / 100).toFixed(2)}\n  tone: "${pbTone}"\n  showPercent: true\n}`, flash);
+    }
+    function bumpProgress() {
+      pbVal = pbVal >= 100 ? 15 : Math.min(100, pbVal + 15);
+      document.getElementById('pb-fill').style.width = pbVal + '%';
+      document.getElementById('pb-val').textContent = pbVal + '%';
+      updatePbCode(true);
+    }
+    function pickPbTone(btn) {
+      btn.parentElement.querySelectorAll('.seg').forEach(b => b.classList.remove('is-on'));
+      btn.classList.add('is-on');
+      pbTone = btn.dataset.pbTone;
+      const fill = document.getElementById('pb-fill');
+      fill.className = 'ui-progress-fill' + (pbTone === 'accent' ? '' : ' tone-' + pbTone);
+      updatePbCode(true);
+    }
+
+    // Magic Spell starter app preview
+    let magicCount = 0;
+    function updateMagicCode(flash) {
+      const show = document.getElementById('magic-toggle').getAttribute('aria-checked') === 'true';
+      setCode('code-magic', `import QtQuick\nimport QtQuick.Layouts\nimport qs\nimport qs.components.ui as UI\n\nFocusScope {\n  required property var api\n  property int count: ${magicCount}\n  property bool showOnIsland: ${show}\n\n  Component.onDestruction: api.cleanupModule("quick-counter")\n\n  RowLayout {\n    anchors.fill: parent; spacing: 0\n    UI.Sidebar { compact: true; currentKey: "counter"; navItems: [{ key: "counter", label: "Counter" }] }\n    ColumnLayout {\n      Layout.fillWidth: true; anchors.margins: 16; spacing: 12\n      UI.SettingGroup {\n        UI.SettingRow {\n          showDivider: false; title: "Show on Island"\n          UI.Toggle { checked: showOnIsland; onToggled: (v) => showOnIsland = v }\n        }\n      }\n      UI.Button {\n        variant: "primary"; text: "Count +1"\n        onClicked: {\n          count += 1\n          if (showOnIsland) api.setStatus("quick-counter", { text: "Count: " + count, tone: "ok" })\n        }\n      }\n    }\n  }\n}`, flash);
+    }
+    function toggleMagicSpell() {
+      const open = document.getElementById('magic-reveal').classList.toggle('is-open');
+      document.getElementById('magic-btn').classList.toggle('is-active', open);
+      document.getElementById('magic-chev').style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+      document.getElementById('magic-sub').textContent = open ? 'Click again to hide' : 'See a tiny Paithosh app + live preview';
+    }
+    function bumpMagicCount(delta) {
+      magicCount = delta === 0 ? 0 : magicCount + delta;
+      document.getElementById('magic-count').textContent = String(magicCount);
+      if (document.getElementById('magic-toggle').getAttribute('aria-checked') === 'true') {
+        demoStatus(delta === 0 ? 'Idle' : `Count: ${magicCount}`, delta === 0 ? '' : 'ok', delta === 0 ? 'info' : 'check');
+      }
+      updateMagicCode(true);
+    }
+
+    // Layout interactive states
+    let sbKey = 'home', sbSearchable = true, sbCompact = false;
+    function updateSbCode(flash) {
+      setCode('code-sb', `UI.Sidebar {\n  currentKey: "${sbKey}"\n  searchable: ${sbSearchable}\n  compact: ${sbCompact}\n  navItems: [{ key: "home", label: "Home" }, ...]\n  onItemClicked: (it) => page = it.key\n}`, flash);
+    }
+    function pickDemoSb(btn) {
+      btn.parentElement.querySelectorAll('.ui-sb-item').forEach(b => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      sbKey = btn.dataset.key;
+      updateSbCode(true);
+    }
+    function toggleSbOpt(opt, btn) {
+      if (opt === 'search') {
+        sbSearchable = !sbSearchable;
+        btn.classList.toggle('is-on', sbSearchable);
+        btn.textContent = `searchable: ${sbSearchable}`;
+        document.getElementById('demo-sb-search-wrap').classList.toggle('is-hidden', !sbSearchable);
+      } else {
+        sbCompact = !sbCompact;
+        const w = sbCompact ? 224 : 248;
+        btn.classList.toggle('is-on', sbCompact);
+        btn.textContent = `compact: ${sbCompact} (${w}px)`;
+        document.getElementById('sb-width-readout').textContent = `width: ${w}px`;
+        document.getElementById('demo-sb').classList.toggle('is-compact', sbCompact);
+      }
+      updateSbCode(true);
+    }
+    function filterDemoSidebar(q) {
+      const s = q.trim().toLowerCase();
+      document.querySelectorAll('#demo-sb-list .ui-sb-item').forEach(b => {
+        b.classList.toggle('is-filtered-out', s !== '' && !b.textContent.toLowerCase().includes(s));
+      });
+    }
+
+    function toggleAdv() {
+      const adv = document.getElementById('demo-adv');
+      const open = adv.classList.toggle('is-open');
+      setCode('code-adv', `UI.AdvancedSection {\n  expanded: ${open}\n  subtitle: "Extra options"\n  UI.SettingRow { title: "Debug logging"; UI.Toggle {} }\n}`, true);
+    }
+    function toggleCheckDemo(el) {
+      const on = el.classList.toggle('is-on');
+      setCode('code-check', `UI.Checkbox {\n  checked: ${on}\n  onToggled: (v) => checked = v\n}`, true);
+    }
+
+    // Modal
+    function openModal(title, body, okText, danger) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').textContent = body;
+      const ok = document.getElementById('modal-ok');
+      ok.textContent = okText;
+      ok.className = 'ui-btn ' + (danger ? 'danger' : 'primary');
+      document.getElementById('ui-modal').classList.add('is-open');
+    }
+    function closeModal() { document.getElementById('ui-modal').classList.remove('is-open'); }
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeModal();
+        document.getElementById('demo-dd').classList.remove('is-open');
+      }
+    });
+
+    // Init all dynamic code blocks
+    updateStatusCode(false);
+    updateSplitCode(false);
+    updateRingCode(false);
+    updateBtnCode(false);
+    setCode('code-large', `UI.LargeButton {\n  title: "OLED Pure"\n  subtitle: "True black monochrome"\n  active: true\n}`);
+    setCode('code-toggle', `UI.Toggle {\n  checked: true\n  onToggled: (v) => enabled = v\n}`);
+    setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: 72; unit: "%"\n}`);
+    setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "Balanced"\n}`);
+    updateChipsCode(false);
+    setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."\n}`);
+    updatePbCode(false);
+    updateSbCode(false);
+    updateMagicCode(false);
+    setCode('code-adv', `UI.AdvancedSection {\n  expanded: false\n  subtitle: "Extra options"\n  UI.SettingRow { title: "Debug logging"; UI.Toggle {} }\n}`);
+    setCode('code-check', `UI.Checkbox {\n  checked: true\n  onToggled: (v) => checked = v\n}`);
+    sizeRingRect();
+  </script>
+</body>
+</html>
