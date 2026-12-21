@@ -361,7 +361,7 @@ Item {
             }
         }
 
-        // 3. Session & System Power Actions (grouped rows using canonical UI.Button)
+        // 3. Session & System Power Actions (primary Lock/Suspend row + guarded overflow menu)
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 6
@@ -371,7 +371,7 @@ Item {
                 text: "Session"
             }
 
-            ColumnLayout {
+            RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -383,7 +383,7 @@ Item {
                     text: flashed ? modelData.flash : modelData.label
                     iconName: modelData.icon
                     iconSize: 14
-                    variant: modelData.danger ? "danger" : "secondary"
+                    variant: "secondary"
                     fillWidth: true
                     Layout.preferredWidth: 0
                     Layout.minimumWidth: 0
@@ -403,33 +403,88 @@ Item {
                     }
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Repeater {
-                        model: [
-                            { label: "Lock", flash: "Locked", icon: "lock", danger: false },
-                            { label: "Suspend", flash: "Suspending", icon: "moon", danger: false },
-                            { label: "Logout", flash: "Logging out", icon: "log-out", danger: false }
-                        ]
-                        delegate: PowerActionButton {}
-                    }
+                Repeater {
+                    model: [
+                        { label: "Lock", flash: "Locked", icon: "lock" },
+                        { label: "Suspend", flash: "Suspending", icon: "moon" }
+                    ]
+                    delegate: PowerActionButton {}
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Repeater {
-                        model: [
-                            { label: "Reboot", flash: "Rebooting", icon: "refresh", danger: false },
-                            { label: "Shutdown", flash: "Shutting down", icon: "power", danger: true }
-                        ]
-                        delegate: PowerActionButton {}
+                UI.Button {
+                    id: sessionMenuBtn
+                    iconName: "power"
+                    iconSize: 14
+                    variant: "secondary"
+                    Layout.preferredWidth: 38
+                    Layout.minimumWidth: 38
+                    fixedHeight: 38
+                    radius: 10
+                    onClicked: {
+                        const menu = root._ensureSessionMenu();
+                        if (!menu) return;
+                        const host = menu.parent || root;
+                        menu.menuWidth = 176;
+                        const pt = sessionMenuBtn.mapToItem(host, sessionMenuBtn.width - menu.menuWidth, sessionMenuBtn.height + 6);
+                        menu.openAt(pt.x, pt.y, [
+                            {
+                                text: "Logout",
+                                iconName: "log-out",
+                                action: () => PowerService.executeAction("Logout")
+                            },
+                            {
+                                text: "Reboot",
+                                iconName: "refresh",
+                                action: () => PowerService.executeAction("Reboot")
+                            },
+                            { separator: true },
+                            {
+                                text: "Shutdown",
+                                iconName: "power",
+                                danger: true,
+                                action: () => PowerService.executeAction("Shutdown")
+                            }
+                        ], {
+                            alignRight: true,
+                            anchorHeight: sessionMenuBtn.height,
+                            gap: 6
+                        });
                     }
                 }
             }
+        }
+    }
+
+    property var _sessionMenu: null
+
+    function _resolveMenuHost() {
+        let p = root.parent;
+        let top = root;
+        while (p) {
+            if (p.width > 0 && p.height > 0) top = p;
+            p = p.parent;
+        }
+        return top;
+    }
+
+    function _ensureSessionMenu() {
+        const host = _resolveMenuHost();
+        if (_sessionMenu && _sessionMenu.parent === host) return _sessionMenu;
+        if (_sessionMenu) {
+            _sessionMenu.destroy();
+            _sessionMenu = null;
+        }
+        const comp = Qt.createComponent("../common/ContextMenu.qml");
+        if (comp.status === Component.Ready) {
+            _sessionMenu = comp.createObject(host, { z: 250 });
+        }
+        return _sessionMenu;
+    }
+
+    Component.onDestruction: {
+        if (_sessionMenu) {
+            _sessionMenu.destroy();
+            _sessionMenu = null;
         }
     }
 }
