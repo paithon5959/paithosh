@@ -12,6 +12,7 @@ Item {
     property string procFilter: ""
     property string activeSection: "apps" // "apps" | "procs"
     property string sortBy: "cpu" // "cpu" | "ram"
+    property bool shellOnly: false
 
     function sortItems(src) {
         const byRam = root.sortBy === "ram";
@@ -36,10 +37,13 @@ Item {
     readonly property var filteredProcs: {
         const q = procFilter.trim().toLowerCase();
         const src = TelemetryService.processList || [];
-        if (q === "") return sortItems(src);
+        const shMap = TelemetryService.shellPidsMap || ({});
         const out = [];
         for (let i = 0; i < src.length; ++i) {
-            if (src[i].name.toLowerCase().indexOf(q) !== -1) out.push(src[i]);
+            const p = src[i];
+            if (root.shellOnly && !shMap[p.pid]) continue;
+            if (q !== "" && p.name.toLowerCase().indexOf(q) === -1) continue;
+            out.push(p);
         }
         return sortItems(out);
     }
@@ -54,8 +58,12 @@ Item {
         netSpark.animateDraw();
     }
 
-    onActiveSectionChanged: listSwitchAnim.restart()
+    onActiveSectionChanged: {
+        if (activeSection !== "procs" && shellOnly) shellOnly = false;
+        listSwitchAnim.restart();
+    }
     onSortByChanged: listSwitchAnim.restart()
+    onShellOnlyChanged: listSwitchAnim.restart()
 
     SequentialAnimation {
         id: listSwitchAnim
@@ -281,6 +289,86 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
 
+                // Shell Footprint Row (qs + daemons; click to filter Processes)
+                Rectangle {
+                    id: shellRow
+                    readonly property bool isSelected: root.activeSection === "procs" && root.shellOnly
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 50
+                    color: isSelected
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                        : (shellRowMouse.containsMouse ? Theme.cardHover : "transparent")
+                    clip: true
+
+                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        anchors.topMargin: 8
+                        anchors.bottomMargin: 8
+                        spacing: 2
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            SvgIcon {
+                                sourceName: "layers"
+                                iconSize: 13
+                                color: shellRow.isSelected ? Theme.accent : Theme.textSub
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Text {
+                                text: "Shell"
+                                color: shellRow.isSelected ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: TelemetryService.shellCpu + "% • " + TelemetryService.shellMemText
+                                color: shellRow.isSelected ? Theme.accent : Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: TelemetryService.shellDetailText
+                            visible: text.length > 0
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    MouseArea {
+                        id: shellRowMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (shellRow.isSelected) {
+                                root.shellOnly = false;
+                            } else {
+                                root.shellOnly = true;
+                                root.activeSection = "procs";
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderSubtle }
+
                 // Compact 2-Row Meta Footer (Temp + Up / Mem + Swap)
                 Item {
                     Layout.fillWidth: true
@@ -440,7 +528,10 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.activeSection = modelData.key
+                                    onClicked: {
+                                        root.shellOnly = false;
+                                        root.activeSection = modelData.key;
+                                    }
                                 }
                             }
                         }
@@ -517,7 +608,7 @@ Item {
                 iconName: "search"
                 placeholder: root.activeSection === "apps"
                     ? "Filter applications..."
-                    : "Filter processes..."
+                    : (root.shellOnly ? "Filter shell processes..." : "Filter processes...")
                 onLiveTextChanged: root.procFilter = liveText
                 onEscapePressed: {
                     if (composedText.length > 0) {

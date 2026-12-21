@@ -65,6 +65,13 @@ Singleton {
     property var netDownHistory: [0, 0]
     property var netUpHistory: [0, 0]
     property var processList: []
+    property string shellCpu: "0.0"
+    property real shellCpuVal: 0
+    property string shellMemText: "-- MB"
+    property int shellRssKb: 0
+    property string shellDetailText: ""
+    property int shellProcCount: 0
+    property var shellPidsMap: ({})
 
     function formatNetRate(bps) {
         if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
@@ -430,15 +437,29 @@ Singleton {
 
     Process {
         id: psProc
-        command: ["ps", "-eo", "pid=,ppid=,%cpu=,rss=,comm=", "--sort=-%cpu"]
+        command: ["sh", "-c", "ps -eo pid=,ppid=,%cpu=,rss=,comm= --sort=-%cpu; printf '%s\\n' '---ARGS---'; ps -eo pid=,args="]
         stdout: StdioCollector {
             onStreamFinished: {
-                const lines = text.trim().split("\n");
+                const rawLines = text.trim().split("\n");
                 const out = [];
                 const pmap = {};
                 const cmap = {};
-                for (let i = 0; i < lines.length; ++i) {
-                    const m = lines[i].trim().match(/^(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(.+)$/);
+                const argsMap = {};
+                const commMap = {};
+                const qsRoots = [];
+                let inArgs = false;
+                for (let i = 0; i < rawLines.length; ++i) {
+                    const line = rawLines[i].trim();
+                    if (line === "---ARGS---") {
+                        inArgs = true;
+                        continue;
+                    }
+                    if (inArgs) {
+                        const am = line.match(/^(\d+)\s+(.+)$/);
+                        if (am) argsMap[parseInt(am[1], 10)] = am[2].trim();
+                        continue;
+                    }
+                    const m = line.match(/^(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(.+)$/);
                     if (!m) continue;
                     const pid = parseInt(m[1], 10);
                     const ppid = parseInt(m[2], 10);
@@ -449,13 +470,87 @@ Singleton {
                     const name = m[5].trim();
                     const memStr = root.formatMemKb(rssKb);
                     pmap[pid] = { cpuVal: rawCpu, rssKb: rssKb, memText: memStr };
+                    commMap[pid] = name;
                     if (!cmap[ppid]) cmap[ppid] = [];
                     cmap[ppid].push(pid);
+                    if (name === "qs" || name === "quickshell") qsRoots.push(pid);
                     out.push({ pid: pid, ppid: ppid, name: name, cpu: cpu, cpuVal: normCpu, memText: memStr, rssKb: rssKb });
                 }
                 root.pidStatsMap = pmap;
                 root.pidChildrenMap = cmap;
                 root.processList = out;
+
+                // Aggregate shell footprint: qs tree (excluding launched windowed apps) + orphaned paithosh/paisho daemons
+                const appPids = {};
+                for (let i = 0; i < root.appList.length; ++i) {
+                    const a = root.appList[i];
+                    if (!a.isBackground && a.pid > 0) appPids[a.pid] = true;
+                }
+                const shellSet = {};
+                const qsSet = {};
+                const queue = [];
+                for (let i = 0; i < qsRoots.length; ++i) {
+                    const rp = qsRoots[i];
+                    qsSet[rp] = true;
+                    queue.push(rp);
+                }
+                while (queue.length > 0) {
+                    const p = queue.shift();
+                    if (shellSet[p] || (!qsSet[p] && appPids[p])) continue;
+                    shellSet[p] = true;
+                    const children = cmap[p];
+                    if (children) {
+                        for (let i = 0; i < children.length; ++i) {
+                            if (!shellSet[children[i]]) queue.push(children[i]);
+                        }
+                    }
+                }
+                const ignoredComms = {
+                    sh: true, bash: true, zsh: true, fish: true, dash: true,
+                    ps: true, awk: true, grep: true, rg: true, sed: true,
+                    "sddm-helper": true, cargo: true, rustc: true,
+                    node: true, vim: true, nvim: true
+                };
+                for (let i = 0; i < out.length; ++i) {
+                    const pid = out[i].pid;
+                    if (shellSet[pid]) continue;
+                    const comm = (commMap[pid] || "").toLowerCase();
+                    if (ignoredComms[comm]) continue;
+                    const args = argsMap[pid] || "";
+                    if (args.indexOf("---ARGS---") !== -1) continue;
+                    if (comm === "paisho" || comm === "paithosh" || comm.indexOf("paithosh-") === 0
+                        || /(?:^|\/)paisho(?:\s|$)/.test(args)
+                        || /(?:^|\/)paithosh(?:[-_][^\s]*)?(?:\s|$)/.test(args)) {
+                        shellSet[pid] = true;
+                    }
+                }
+                let shRawCpu = 0;
+                let shRssKb = 0;
+                let qsRssKb = 0;
+                let shCount = 0;
+                let daemonCount = 0;
+                for (const k in shellSet) {
+                    const pid = parseInt(k, 10);
+                    const st = pmap[pid];
+                    if (!st) continue;
+                    shRawCpu += st.cpuVal;
+                    shRssKb += st.rssKb;
+                    shCount += 1;
+                    if (qsSet[pid]) qsRssKb += st.rssKb;
+                    else daemonCount += 1;
+                }
+                const shNormCpu = Math.min(100.0, shRawCpu / Math.max(1, root.cpuThreadCount));
+                const daemonRssKb = Math.max(0, shRssKb - qsRssKb);
+                root.shellCpuVal = shNormCpu;
+                root.shellCpu = shNormCpu.toFixed(1);
+                root.shellRssKb = shRssKb;
+                root.shellMemText = root.formatMemKb(shRssKb);
+                root.shellProcCount = shCount;
+                root.shellDetailText = daemonCount > 0
+                    ? ("qs " + root.formatMemKb(qsRssKb) + " • " + daemonCount + " daemons " + root.formatMemKb(daemonRssKb))
+                    : ("qs " + root.formatMemKb(qsRssKb));
+                root.shellPidsMap = shellSet;
+
                 if (root.appList.length > 0) {
                     const updatedApps = [];
                     for (let i = 0; i < root.appList.length; ++i) {
