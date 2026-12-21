@@ -13,6 +13,7 @@ mod module_config;
 mod module_watch;
 mod mouse_ctl;
 mod mouse_emu;
+mod open_file;
 mod open_url;
 mod paish;
 mod pak;
@@ -57,6 +58,7 @@ fn print_help() {
            hypr-diff         Semantic Hyprland Lua config diff, manifest, and reapply\n\
            mouse-ctl         Virtual pointer injector via /dev/uinput\n\
            mouse-emu         Hold-modifier keyboard mouse emulation daemon\n\
+           file              Open a folder or file in Paithosh Files (with system FM fallback)\n\
            open-url          Handle paithosh:// URI scheme deep links\n\
            search            Smart fuzzy/diacritic/acronym search engine & file finder\n\
            software          Software Manager & Internal Module registry/installer\n\
@@ -108,6 +110,7 @@ fn main() {
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),
         "mouse-emu" => mouse_emu::run(rest),
+        "file" => open_file::run(rest),
         "open-url" => open_url::run(rest),
         "search" => search::run(rest),
         "software" => software::run(rest),

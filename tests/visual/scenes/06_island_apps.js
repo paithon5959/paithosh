@@ -17,6 +17,18 @@ var SUITE = {
             ]
         },
         {
+            id: "files.open-folder-ipc",
+            title: "FilesView (External openFilesAt IPC)",
+            source: "shell/shell.qml",
+            description: "Verifies `paithosh openFilesAt` opens FilesView directly at the requested directory (used by `paithosh file` and xdg-open).",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open ~/Downloads via IPC", cmds: [{ target: "paithosh", fn: "openFilesAt", args: ["~/Downloads", ""] }], afterMs: 540 },
+                { type: "assert", label: "Verify islandApp === files", prop: "islandApp", expect: "files", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
+            ]
+        },
+        {
             id: "files.home-page-overview",
             title: "FilesView (Home Page: Quick Actions & Storage)",
             source: "shell/components/FilesHomeView.qml",

@@ -3243,6 +3243,17 @@ ShellRoot {
             stateObj.openIslandApp("files", null);
         }
 
+        function openFilesAt(dirPath: string, selectPath: string): void {
+            const target = String(dirPath || "").trim();
+            const sel = String(selectPath || "").trim();
+            FileService.pendingSelectPath = sel;
+            if (target !== "") {
+                FileService.lastPath = target;
+                FileService.pendingOpenPath = target;
+            }
+            stateObj.showIslandApp("files", null);
+        }
+
         function openSoftware(focusId: string): void {
             if (LockService.locked) return;
             ModuleApi.openSoftware(focusId);

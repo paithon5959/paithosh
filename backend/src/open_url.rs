@@ -36,7 +36,7 @@ fn is_valid_module_id(id: &str) -> bool {
         .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-fn resolve_shell_dir() -> PathBuf {
+pub(crate) fn resolve_shell_dir() -> PathBuf {
     if let Ok(dir) = env::var("PAITHOSH_SHELL_DIR") {
         let p = PathBuf::from(dir);
         if p.join("shell.qml").is_file() {

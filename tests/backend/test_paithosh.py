@@ -1242,5 +1242,127 @@ class TestKeyMonitor(unittest.TestCase):
             self.assertEqual(ks["icon"], "keyboard")
 
 
+class TestOpenFile(unittest.TestCase):
+    def _make_stub_bin(self, bin_dir: Path, name: str, log_path: Path, exit_code: int = 0) -> None:
+        script = bin_dir / name
+        script.write_text(
+            f"#!{sys.executable}\n"
+            f"import json, sys\n"
+            f"with open({str(log_path)!r}, 'a', encoding='utf-8') as f:\n"
+            f"    f.write(json.dumps({{'bin': {name!r}, 'args': sys.argv[1:]}}) + '\\n')\n"
+            f"raise SystemExit({exit_code})\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+
+    def _read_log(self, log_path: Path) -> list[dict]:
+        if not log_path.exists():
+            return []
+        return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def test_help_and_invalid_flag_and_missing_path(self) -> None:
+        r_help = run_rust("file", ["--help"])
+        self.assertEqual(r_help.returncode, 0, r_help.stderr)
+        self.assertIn("Usage: paithosh file", r_help.stdout)
+
+        r_flag = run_rust("file", ["--bogus"])
+        self.assertEqual(r_flag.returncode, 2)
+
+        with tempfile.TemporaryDirectory() as td:
+            missing = Path(td) / "no-such-folder"
+            r_miss = run_rust("file", [str(missing)])
+            self.assertEqual(r_miss.returncode, 1)
+            self.assertFalse(missing.exists())
+
+    def test_dir_uri_file_and_detach_dispatch_to_qs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            shell_dir = root / "shell"
+            target_dir = root / "My Skins"
+            bin_dir.mkdir()
+            shell_dir.mkdir()
+            target_dir.mkdir()
+            (shell_dir / "shell.qml").write_text("// stub\n", encoding="utf-8")
+            target_file = target_dir / "skin.ini"
+            target_file.write_text("[General]\n", encoding="utf-8")
+            log_path = root / "calls.jsonl"
+            self._make_stub_bin(bin_dir, "qs", log_path, exit_code=0)
+
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ.get('PATH', '')}",
+                PAITHOSH_SHELL_DIR=str(shell_dir),
+            )
+
+            # 1) file:// URI with %20
+            uri = f"file://{str(target_dir).replace(' ', '%20')}"
+            r_uri = run_rust("file", [uri], env=env)
+            self.assertEqual(r_uri.returncode, 0, r_uri.stderr)
+
+            # 2) regular file -> parent dir + selectPath + --detach
+            r_file = run_rust("file", ["--detach", str(target_file)], env=env)
+            self.assertEqual(r_file.returncode, 0, r_file.stderr)
+
+            calls = self._read_log(log_path)
+            self.assertEqual(len(calls), 3, calls)
+            self.assertEqual(
+                calls[0]["args"],
+                ["ipc", "-p", str(shell_dir), "call", "paithosh", "openFilesAt", str(target_dir.resolve()), ""],
+            )
+            self.assertEqual(
+                calls[1]["args"],
+                [
+                    "ipc",
+                    "-p",
+                    str(shell_dir),
+                    "call",
+                    "paithosh",
+                    "openFilesAt",
+                    str(target_dir.resolve()),
+                    str(target_file.resolve()),
+                ],
+            )
+            self.assertEqual(
+                calls[2]["args"],
+                ["ipc", "-p", str(shell_dir), "call", "paithosh", "detachApp", "files"],
+            )
+
+    def test_falls_back_to_dolphin_when_qs_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            shell_dir = root / "shell"
+            target_dir = root / "folder"
+            bin_dir.mkdir()
+            shell_dir.mkdir()
+            target_dir.mkdir()
+            (shell_dir / "shell.qml").write_text("// stub\n", encoding="utf-8")
+            log_path = root / "calls.jsonl"
+            self._make_stub_bin(bin_dir, "qs", log_path, exit_code=1)
+            self._make_stub_bin(bin_dir, "dolphin", log_path, exit_code=0)
+
+            env = dict(
+                os.environ,
+                PATH=str(bin_dir),
+                PAITHOSH_SHELL_DIR=str(shell_dir),
+            )
+            r = run_rust("file", [str(target_dir)], env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            # Wait briefly for detached fallback process to write log
+            import time
+            deadline = time.time() + 2.0
+            calls = []
+            while time.time() < deadline:
+                calls = self._read_log(log_path)
+                if len(calls) >= 2:
+                    break
+                time.sleep(0.05)
+
+            self.assertEqual([c["bin"] for c in calls], ["qs", "dolphin"])
+            self.assertEqual(calls[1]["args"], [str(target_dir.resolve())])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -656,11 +656,13 @@ EOF
     echo "[paithosh] XDG Desktop Portals configured."
 fi
 
-# 6c. Register paithosh:// URI scheme handler (paithosh-url.desktop)
+# 6c. Register paithosh:// URI scheme handler & Paithosh Files (inode/directory)
 APPS_DIR="${HOME}/.local/share/applications"
 URL_DESKTOP="${APPS_DIR}/paithosh-url.desktop"
+FILES_DESKTOP="${APPS_DIR}/paithosh-files.desktop"
 if [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] Write ${URL_DESKTOP} and register x-scheme-handler/paithosh"
+    echo "[dry-run] Write ${FILES_DESKTOP} and register inode/directory"
 else
     mkdir -p "$APPS_DIR"
     cat > "$URL_DESKTOP" <<'EOF'
@@ -671,7 +673,20 @@ Exec=paithosh open-url %u
 NoDisplay=true
 MimeType=x-scheme-handler/paithosh;
 EOF
-    command -v xdg-mime >/dev/null 2>&1 && xdg-mime default paithosh-url.desktop x-scheme-handler/paithosh || true
+    cat > "$FILES_DESKTOP" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Paithosh Files
+Comment=Open folders in Paithosh Files
+Exec=paithosh file %U
+Icon=system-file-manager
+NoDisplay=true
+MimeType=inode/directory;
+EOF
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default paithosh-url.desktop x-scheme-handler/paithosh || true
+        xdg-mime default paithosh-files.desktop inode/directory || true
+    fi
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 fi
 
