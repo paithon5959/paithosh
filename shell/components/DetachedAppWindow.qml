@@ -20,17 +20,19 @@ FloatingWindow {
         return ModuleService.getModule(appKind);
     }
 
-    title: {
-        if (appKind === "settings") return "Settings (Detached)";
-        if (appKind === "files") return "Files (Detached)";
-        if (appKind === "software") return "Software (Detached)";
+    readonly property string displayTitle: {
+        if (appKind === "settings") return "Settings";
+        if (appKind === "files") return "Files";
+        if (appKind === "software") return "Software";
         if (appKind === "picker") {
-            if (shellState.pickerDirectory) return "Select Folder (Detached)";
-            return shellState.pickerMode === "download" ? "Save Location (Detached)" : "Upload Location (Detached)";
+            if (shellState.pickerDirectory) return "Select Folder";
+            return shellState.pickerMode === "download" ? "Save Location" : "Upload Location";
         }
-        if (activeModule) return (activeModule.name || activeModule.id) + " (Detached)";
+        if (activeModule) return activeModule.name || activeModule.id;
         return "Paithosh";
     }
+
+    title: displayTitle === "Paithosh" ? displayTitle : (displayTitle + " (Detached)")
 
     visible: isOpen
     implicitWidth: (activeModule && activeModule.island && activeModule.island.preferredWidth > 0)
@@ -201,11 +203,20 @@ FloatingWindow {
 
             // Top Drag Strip (Native Wayland Move + Re-Attach to Dynamic Island)
             Rectangle {
+                id: dragStrip
                 Layout.fillWidth: true
-                Layout.preferredHeight: 38
-                color: Theme.surfaceRaised
+                Layout.preferredHeight: 40
+                color: root._draggingWindow
+                    ? Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04))
+                    : Theme.surfaceRaised
                 topLeftRadius: 13
                 topRightRadius: 13
+                clip: true
+
+                Behavior on color {
+                    enabled: !Theme.reduceMotion
+                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                }
 
                 Rectangle {
                     anchors.bottom: parent.bottom
@@ -216,7 +227,9 @@ FloatingWindow {
                 }
 
                 MouseArea {
+                    id: dragMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.SizeAllCursor
                     onPressed: {
                         root._draggingWindow = true;
@@ -237,20 +250,26 @@ FloatingWindow {
 
                 Item {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 16
                     anchors.rightMargin: 8
+                    clip: true
 
                     Text {
                         anchors.left: parent.left
                         anchors.right: grabPill.left
                         anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.title
-                        color: Theme.textSub
+                        text: root.displayTitle
+                        color: (dragMouse.containsMouse || root._draggingWindow) ? Theme.text : Theme.textSub
                         font.family: Theme.fontSans
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
+
+                        Behavior on color {
+                            enabled: !Theme.reduceMotion
+                            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                        }
                     }
 
                     Rectangle {
@@ -259,18 +278,30 @@ FloatingWindow {
                         width: 44
                         height: 4
                         radius: 2
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
+                        color: root._draggingWindow
+                            ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.72)
+                            : (dragMouse.containsMouse
+                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.48)
+                                : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24))
+
+                        Behavior on color {
+                            enabled: !Theme.reduceMotion
+                            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                        }
                     }
 
                     Row {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                        spacing: 4
 
                         UI.Button {
-                            text: root.shellState.barPosition === "bottom" ? "Attach ↓" : "Attach ↑"
+                            text: "Attach"
+                            iconName: root.shellState.barPosition === "bottom" ? "arrow-down" : "arrow-up"
+                            iconSize: 13
+                            bgOverride: Theme.cardBg
                             radius: 8
-                            fixedHeight: 26
+                            fixedHeight: 28
                             horizontalPadding: 10
                             fontSize: 11
                             onClicked: {
@@ -281,11 +312,11 @@ FloatingWindow {
 
                         UI.Button {
                             iconName: "close"
-                            iconSize: 12
+                            iconSize: 13
                             variant: "subtle"
                             radius: 8
-                            fixedWidth: 26
-                            fixedHeight: 26
+                            fixedWidth: 28
+                            fixedHeight: 28
                             horizontalPadding: 0
                             onClicked: root.shellState.closeDetachedApp(root.appKind)
                         }
