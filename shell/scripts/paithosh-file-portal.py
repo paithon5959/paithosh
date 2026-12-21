@@ -40,6 +40,9 @@ JOBVIEW_SERVER_V2_IFACE = "org.kde.JobViewServerV2"
 KUISERVER_IFACE = "org.kde.kuiserver"
 JOBVIEW_V2_IFACE = "org.kde.JobViewV2"
 JOBVIEW_V3_IFACE = "org.kde.JobViewV3"
+FILE_MANAGER_BUS_NAME = "org.freedesktop.FileManager1"
+FILE_MANAGER_OBJECT_PATH = "/org/freedesktop/FileManager1"
+FILE_MANAGER_IFACE = "org.freedesktop.FileManager1"
 SHELL_QML = str(Path(__file__).resolve().parent.parent / "shell.qml")
 LOG_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"paithosh-file-portal-{os.getuid()}.log")
 
@@ -1355,7 +1358,135 @@ class JobViewServer(dbus.service.Object):
         return dbus.ObjectPath(path)
 
 
+def _write_if_changed(path: Path, content: str) -> bool:
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8") == content:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def ensure_file_manager_integration() -> None:
+    """Self-sync org.freedesktop.FileManager1 D-Bus service & inode/directory default."""
+    home = Path.home()
+    script_path = Path(__file__).resolve()
+
+    dbus_service = home / ".local/share/dbus-1/services/org.freedesktop.FileManager1.service"
+    dbus_content = (
+        "[D-BUS Service]\n"
+        f"Name={FILE_MANAGER_BUS_NAME}\n"
+        f"Exec={script_path}\n"
+    )
+    if _write_if_changed(dbus_service, dbus_content):
+        log(f"Synced {dbus_service}")
+
+    apps_dir = home / ".local/share/applications"
+    desktop_file = apps_dir / "paithosh-files.desktop"
+    desktop_content = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Paithosh Files\n"
+        "Comment=Open folders in Paithosh Files\n"
+        "Exec=paithosh file %U\n"
+        "Icon=system-file-manager\n"
+        "NoDisplay=true\n"
+        "MimeType=inode/directory;\n"
+    )
+    desktop_changed = _write_if_changed(desktop_file, desktop_content)
+    if desktop_changed:
+        log(f"Synced {desktop_file}")
+
+    if shutil.which("xdg-mime"):
+        try:
+            cur = subprocess.run(
+                ["xdg-mime", "query", "default", "inode/directory"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            ).stdout.strip()
+            if cur != "paithosh-files.desktop":
+                subprocess.run(
+                    ["xdg-mime", "default", "paithosh-files.desktop", "inode/directory"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                )
+                log(f"Updated inode/directory default: {cur!r} -> 'paithosh-files.desktop'")
+        except Exception as exc:
+            log(f"Failed to sync xdg-mime default: {exc}")
+
+    if desktop_changed and shutil.which("update-desktop-database"):
+        try:
+            subprocess.run(
+                ["update-desktop-database", str(apps_dir)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except Exception:
+            pass
+
+
+def _resolve_paithosh_bin() -> str:
+    found = shutil.which("paithosh")
+    if found:
+        return found
+    local_bin = Path.home() / ".local/bin/paithosh"
+    if local_bin.is_file():
+        return str(local_bin)
+    repo_bin = Path(__file__).resolve().parents[2] / "backend/target/release/paithosh"
+    if repo_bin.is_file():
+        return str(repo_bin)
+    return "paithosh"
+
+
+class FileManager1Service(dbus.service.Object):
+    """Implements org.freedesktop.FileManager1 so browsers/apps open Paithosh Files."""
+
+    def __init__(self, bus):
+        super().__init__(bus, FILE_MANAGER_OBJECT_PATH)
+
+    def _open_uris(self, method: str, uris, startup_id):
+        bin_path = _resolve_paithosh_bin()
+        items = [str(u).strip() for u in (uris or []) if str(u).strip()]
+        log(f"FileManager1.{method} startup_id={str(startup_id)!r} uris={items!r}")
+        for uri in items:
+            try:
+                subprocess.Popen(
+                    [bin_path, "file", uri],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except Exception as exc:
+                log(f"FileManager1.{method} spawn failed for {uri!r}: {exc}")
+
+    @dbus.service.method(FILE_MANAGER_IFACE, in_signature="ass", out_signature="")
+    def ShowFolders(self, uris, startup_id):
+        self._open_uris("ShowFolders", uris, startup_id)
+
+    @dbus.service.method(FILE_MANAGER_IFACE, in_signature="ass", out_signature="")
+    def ShowItems(self, uris, startup_id):
+        self._open_uris("ShowItems", uris, startup_id)
+
+    @dbus.service.method(FILE_MANAGER_IFACE, in_signature="ass", out_signature="")
+    def ShowItemProperties(self, uris, startup_id):
+        self._open_uris("ShowItemProperties", uris, startup_id)
+
+
 def main():
+    if "--sync-only" in sys.argv[1:]:
+        ensure_file_manager_integration()
+        return 0
+
+    ensure_file_manager_integration()
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
     _name = dbus.service.BusName(BUS_NAME, bus)
@@ -1367,6 +1498,13 @@ def main():
         except Exception as exc:
             log(f"Could not claim {kname}: {exc}")
     _job_server = JobViewServer(bus)
+    _fm_name = None
+    try:
+        _fm_name = dbus.service.BusName(FILE_MANAGER_BUS_NAME, bus, do_not_queue=True)
+        _fm_service = FileManager1Service(bus)
+        log(f"Claimed {FILE_MANAGER_BUS_NAME} at {FILE_MANAGER_OBJECT_PATH}")
+    except Exception as exc:
+        log(f"Could not claim {FILE_MANAGER_BUS_NAME}: {exc}")
     log(f"Started {BUS_NAME} at {OBJECT_PATH} (+ JobViewServer)")
     loop = GLib.MainLoop()
     loop.run()

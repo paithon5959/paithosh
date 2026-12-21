@@ -1958,6 +1958,9 @@ Singleton {
             _exited = false;
             const ok = _exitCode === 0;
             const errMsg = ok ? "" : (root.extractShellError(errBuf) || "Failed to build paithosh core backend (exit " + _exitCode + ")");
+            if (ok) {
+                Quickshell.execDetached(["python3", Quickshell.shellDir + "/scripts/paithosh-file-portal.py", "--sync-only"]);
+            }
             BackendService.refresh(() => {
                 root.buildingCoreBackends = false;
                 const cbs = nativeBuildProc._callbacks.slice();

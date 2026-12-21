@@ -636,12 +636,19 @@ if [[ "$SETUP_PORTALS" == "true" ]]; then
     PORTALS_DIR="${HOME}/.local/share/xdg-desktop-portal/portals"
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "[dry-run] Write ${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service"
+        echo "[dry-run] Write ${DBUS_DIR}/org.freedesktop.FileManager1.service"
         echo "[dry-run] Write ${PORTALS_DIR}/paithosh.portal"
     else
         mkdir -p "$DBUS_DIR" "$PORTALS_DIR"
         cat > "${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service" <<EOF
 [D-BUS Service]
 Name=org.freedesktop.impl.portal.desktop.paithosh
+Exec=${REPO_ROOT}/shell/scripts/paithosh-file-portal.py
+EOF
+
+        cat > "${DBUS_DIR}/org.freedesktop.FileManager1.service" <<EOF
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
 Exec=${REPO_ROOT}/shell/scripts/paithosh-file-portal.py
 EOF
 
