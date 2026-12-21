@@ -50,6 +50,43 @@ Singleton {
     property bool _nightActive: false
     property bool _pendingVpnToggle: false
     property string _pendingVpnTarget: ""
+    property int _pendingWs: 0
+
+    Timer {
+        id: wsSwitchTimer
+        interval: 40
+        repeat: false
+        onTriggered: {
+            const ws = root._pendingWs;
+            root._pendingWs = 0;
+            if (ws >= 1 && ws <= 9) {
+                CompositorService.switchWorkspace(ws);
+            }
+        }
+    }
+
+    FileView {
+        id: commandsFile
+        path: Quickshell.shellDir + "/commands.json"
+        blockLoading: true
+        printErrors: false
+        onLoaded: root._loadCommandsFromFile()
+    }
+
+    function _loadCommandsFromFile() {
+        try {
+            const raw = commandsFile.text();
+            if (!raw || raw.trim() === "") return;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                root.commands = parsed;
+            }
+        } catch (e) {
+            // Keep fallback registry if JSON is momentarily malformed during edit
+        }
+    }
+
+    Component.onCompleted: _loadCommandsFromFile()
 
     FileView {
         id: commandsFile
@@ -537,8 +574,16 @@ Singleton {
             if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 9) {
                 return { ok: false, message: "Expected workspace 1-9" };
             }
-            CompositorService.switchWorkspace(ws);
-            return finish(true, "Switched to workspace " + ws);
+            if (fromCli) {
+                CompositorService.switchWorkspace(ws);
+                return { ok: true, message: "Switched to workspace " + ws };
+            }
+            // Close the search popover first so releasing WlrKeyboardFocus.Exclusive
+            // commits before Hyprland processes the workspace focus switch.
+            if (shellState) shellState.closePopovers();
+            root._pendingWs = ws;
+            wsSwitchTimer.restart();
+            return { ok: true, message: "Switched to workspace " + ws };
         } else if (name === "kill") {
             _dispatchHypr("killactive", "");
             return finish(true, "Closed active window");
