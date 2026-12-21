@@ -34,6 +34,7 @@ Singleton {
         { name: "kill",     alias: "k",   argHint: "",                        desc: "Close active focused window",        icon: "close",      category: "Window",  argCompletions: [] },
         { name: "float",    alias: "f",   argHint: "",                        desc: "Toggle floating on active window",   icon: "maximize",   category: "Window",  argCompletions: [] },
         { name: "pin",      alias: "p",   argHint: "",                        desc: "Toggle pin on active window",        icon: "circle-dot", category: "Window",  argCompletions: [] },
+        { name: "layout",   alias: "lay", argHint: "[tiling|floating|toggle]",desc: "Switch new-window spawn mode (tiling / floating)", icon: "layout", category: "Window", argCompletions: ["tiling", "floating", "toggle"] },
         { name: "file",     alias: "fm",  argHint: "[--detach] [path]",       desc: "Open folder or file in Paithosh Files", icon: "folder",  category: "Tools",   argCompletions: ["--detach"] },
         { name: "settings", alias: "set", argHint: "[page]",                  desc: "Open Paithosh Settings",             icon: "settings",   category: "Tools",   argCompletions: ["home", "display", "sound", "input", "performance", "updates", "backup", "storage", "accessibility", "wifi", "vpn", "discord_rpc", "kde_connect", "appearance", "keybind", "layout", "lockscreen", "about"] },
         { name: "software", alias: "sw",  argHint: "[app]",                   desc: "Open Paithosh Software Manager",     icon: "packages",   category: "Tools",   argCompletions: [] },
@@ -64,29 +65,6 @@ Singleton {
             }
         }
     }
-
-    FileView {
-        id: commandsFile
-        path: Quickshell.shellDir + "/commands.json"
-        blockLoading: true
-        printErrors: false
-        onLoaded: root._loadCommandsFromFile()
-    }
-
-    function _loadCommandsFromFile() {
-        try {
-            const raw = commandsFile.text();
-            if (!raw || raw.trim() === "") return;
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                root.commands = parsed;
-            }
-        } catch (e) {
-            // Keep fallback registry if JSON is momentarily malformed during edit
-        }
-    }
-
-    Component.onCompleted: _loadCommandsFromFile()
 
     FileView {
         id: commandsFile
@@ -274,6 +252,17 @@ Singleton {
             if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 9) return { desc: "Expected workspace 1-9", invalid: true };
             return { desc: "Switch to workspace " + ws, invalid: false };
         }
+        if (name === "layout") {
+            const low = arg.toLowerCase();
+            if (low === "" || low === "toggle") {
+                const next = CompositorService.layoutName === "floating" ? "Tiling" : "Floating";
+                return { desc: "Switch new-window spawn mode to " + next, invalid: false };
+            }
+            if (low === "tiling" || low === "floating") {
+                return { desc: "Switch new-window spawn mode to " + (low === "floating" ? "Floating" : "Tiling"), invalid: false };
+            }
+            return { desc: "Expected tiling, floating, or toggle", invalid: true };
+        }
         if (name === "reload") {
             const low = arg.toLowerCase();
             if (low === "qml-only" || low === "hard" || low === "restart") {
@@ -303,6 +292,7 @@ Singleton {
         if (cmdName === "mute") return AudioService.muted ? "MUTED" : String(AudioService.volumePct) + "%";
         if (cmdName === "night") return root._nightActive ? "ON" : "OFF";
         if (cmdName === "theme") return Theme.activePreset;
+        if (cmdName === "layout") return CompositorService.layoutName === "floating" ? "FLOATING" : "TILING";
         return "";
     }
 
@@ -593,6 +583,18 @@ Singleton {
         } else if (name === "pin") {
             _dispatchHypr("pin", "");
             return finish(true, "Toggled pin");
+        } else if (name === "layout") {
+            const low = arg.toLowerCase();
+            let target = "";
+            if (low === "" || low === "toggle") {
+                target = CompositorService.layoutName === "floating" ? "tiling" : "floating";
+            } else if (low === "tiling" || low === "floating") {
+                target = low;
+            } else {
+                return { ok: false, message: "Expected tiling, floating, or toggle" };
+            }
+            CompositorService.setLayout(target);
+            return finish(true, "New windows will spawn " + (target === "floating" ? "Floating" : "Tiling"));
         } else if (name === "file") {
             const f = _parseFileArg(arg);
             if (shellState) {

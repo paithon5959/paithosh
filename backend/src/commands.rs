@@ -541,9 +541,10 @@ mod tests {
     #[test]
     fn embedded_commands_registry_is_valid_and_lookup_works() {
         let cmds = load_commands();
-        assert_eq!(cmds.len(), 23);
+        assert_eq!(cmds.len(), 24);
         assert_eq!(find_command(&cmds, "vol").unwrap().name, "vol");
         assert_eq!(find_command(&cmds, "t").unwrap().name, "theme");
+        assert_eq!(find_command(&cmds, "lay").unwrap().name, "layout");
         assert_eq!(find_command(&cmds, "fm").unwrap().name, "file");
         assert_eq!(find_command(&cmds, "sw").unwrap().name, "software");
         assert_eq!(find_command(&cmds, "?").unwrap().name, "cmd");

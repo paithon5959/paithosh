@@ -91,7 +91,7 @@ Singleton {
     property int cornerRounding: 18
     property bool shadowEnabled: true
     property real inactiveOpacity: 0.96
-    property string layoutName: "dwindle"
+    property string layoutName: "tiling"
     property bool reduceMotionActive: false
 
     property var _backend: null
@@ -667,7 +667,7 @@ Singleton {
     }
 
     function setLayout(name) {
-        layoutName = (name === "master") ? "master" : "dwindle";
+        layoutName = (name === "floating") ? "floating" : "tiling";
         if (_backend && _backend.setLayout) _backend.setLayout(layoutName);
     }
 

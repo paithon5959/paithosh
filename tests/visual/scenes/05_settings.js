@@ -56,6 +56,23 @@ var SUITE = {
             ]
         },
         {
+            id: "settings.layout-spawn-mode",
+            title: "Layout Spawn Mode (Tiling / Floating)",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies Tiling/Floating spawn mode cards, floating diagram, explanatory note containment, and live switching.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Layout page", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["layout", ""] }], afterMs: 480 },
+                { type: "assert", label: "Verify default Tiling", prop: "layoutName", expect: "tiling", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Switch to Floating", cmds: [{ target: "visualtest", fn: "setLayout", args: ["floating"] }], afterMs: 360 },
+                { type: "assert", label: "Verify Floating active", prop: "layoutName", expect: "floating", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "toggle", label: "Floating Spawn Mode", initial: true, onCmds: [{ target: "visualtest", fn: "setLayout", args: ["floating"] }], offCmds: [{ target: "visualtest", fn: "setLayout", args: ["tiling"] }] },
+                { type: "action", label: "Switch back to Tiling", cmds: [{ target: "visualtest", fn: "setLayout", args: ["tiling"] }], afterMs: 360 },
+                { type: "assert", label: "Verify Tiling restored", prop: "layoutName", expect: "tiling", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "settings.input-and-tablet",
             title: "Input & Tablet Pane",
             source: "shell/components/InputSettingsPage.qml",

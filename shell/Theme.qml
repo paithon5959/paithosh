@@ -1137,7 +1137,7 @@ Singleton {
             blurPasses: compositor ? Math.round(compositor.blurPasses) : 2,
             blurVibrancy: compositor ? compositor.blurVibrancy : 0.12,
             // 3. Layout & Dynamic Island
-            layoutName: compositor ? compositor.layoutName : "dwindle",
+            layoutName: compositor ? compositor.layoutName : "tiling",
             masterRatio: Math.round(root.masterRatio),
             preserveSplit: Boolean(root.preserveSplit),
             gapsIn: compositor ? Math.round(compositor.gapsIn) : 6,

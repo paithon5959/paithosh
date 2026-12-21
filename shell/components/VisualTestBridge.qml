@@ -193,6 +193,10 @@ Scope {
             bridge.shellState.setAdaptiveWindowBorder(enabled);
         }
 
+        function setLayout(name: string): void {
+            CompositorService.setLayout(name);
+        }
+
         // --- Master Reset ---
         function resetAll(): void {
             bridge._stopSyntheticTimers();
@@ -204,6 +208,7 @@ Scope {
             bridge._clearPreviewMediaAndNotifs();
 
             CompositorService.previewTitle = "";
+            CompositorService.layoutName = "tiling";
             st.previewAlertMode = 0;
             st.osdOpen = false;
             st.wsSlotOpen = false;
@@ -836,6 +841,7 @@ Scope {
                 adaptiveWindowBorder: Theme.adaptiveWindowBorder,
                 locked: LockService.locked,
                 focusTitle: CompositorService.previewTitle,
+                layoutName: CompositorService.layoutName,
                 mediaActive: MediaService.active,
                 notifBadge: NotificationService.hasUnreadBadge,
                 alertMode: st.previewAlertMode,

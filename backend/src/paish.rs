@@ -301,8 +301,8 @@ pub fn encode_state(state: &Map<String, Value>) -> String {
     bw.write(clamp_int_from_f64(vib * 100.0, 0, 100, 12) as u64, 7);
 
     // 3. Layout & Dynamic Island (30 bits)
-    let layout_name = str_or(state.get("layoutName"), "dwindle");
-    bw.write(u64::from(layout_name == "master"), 1);
+    let layout_name = str_or(state.get("layoutName"), "tiling");
+    bw.write(u64::from(layout_name == "floating"), 1);
     bw.write((clamp_int(state.get("masterRatio"), 30, 80, 55) - 30) as u64, 6);
     bw.write(u64::from(to_bool(state.get("preserveSplit"), true)), 1);
     bw.write(clamp_int(state.get("gapsIn"), 0, 32, 6) as u64, 6);
@@ -446,7 +446,7 @@ pub fn decode_code(code: &str) -> Result<Value, String> {
     let blur_vibrancy = py_round_decimals((br.read(7)?.min(100) as f64) / 100.0, 2);
 
     // 3. Layout & Dynamic Island (30 bits)
-    let layout_name = if br.read(1)? == 1 { "master" } else { "dwindle" };
+    let layout_name = if br.read(1)? == 1 { "floating" } else { "tiling" };
     let master_ratio = 30 + br.read(6)?.min(50);
     let preserve_split = br.read(1)? == 1;
     let gaps_in = br.read(6)?.min(32);

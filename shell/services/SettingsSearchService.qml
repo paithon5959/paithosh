@@ -101,7 +101,7 @@ QtObject {
             ["keybind-shortcuts", "Binding", "Shortcuts, apps, screenshot & Island IPC", "keybind shortcut hotkey keys super", "keyboard"]
         ]],
         ["layout", "Layout", [
-            ["layout-tiling", "Layout & Tiling", "Dwindle, Master, window gaps & borders", "hyprland tiling dwindle master gaps borders", "layout"],
+            ["layout-tiling", "Layout & Window Mode", "Tiling, Floating, window gaps & borders", "hyprland tiling floating spawn mode gaps borders", "layout"],
             ["layout-dynamic-island", "Dynamic Island Bar", "Control position (top/bottom), auto-hide, corner radius & screen edge offset", "dynamic island status bar position top bottom notch pill corner radius edge offset fullscreen overlap", "move-vertical"]
         ]],
         ["lockscreen", "Lock Screen", [

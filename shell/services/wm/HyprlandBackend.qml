@@ -13,6 +13,8 @@ Scope {
     property bool _dirtyAppearance: false
     property bool _dirtyAnimations: false
     property bool _dirtyColors: false
+    property bool _dirtyRules: false
+    property bool _reloadAfterWrite: false
     property bool _flushAgain: false
     property var _pendingThemeColors: null
     property var _islandDragSuppressors: ({})
@@ -683,7 +685,7 @@ Scope {
                     if (typeof cfg.cornerRounding === "number") service.cornerRounding = cfg.cornerRounding;
                     if (typeof cfg.shadowEnabled === "boolean") service.shadowEnabled = cfg.shadowEnabled;
                     if (typeof cfg.inactiveOpacity === "number") service.inactiveOpacity = cfg.inactiveOpacity;
-                    if (typeof cfg.layoutName === "string") service.layoutName = cfg.layoutName;
+                    if (typeof cfg.layoutName === "string") service.layoutName = (cfg.layoutName === "floating") ? "floating" : "tiling";
                 } catch (e) {}
             }
         }
@@ -712,6 +714,11 @@ Scope {
     Process {
         id: hyprConfigWriter
         onExited: (code) => {
+            const shouldReload = backend._reloadAfterWrite;
+            backend._reloadAfterWrite = false;
+            if (code === 0 && shouldReload) {
+                Quickshell.execDetached(["hyprctl", "reload", "config-only"]);
+            }
             if (code === 0 && service.reduceMotionActive) {
                 reduceMotionReapplyTimer.restart();
             }
@@ -736,7 +743,7 @@ Scope {
     }
 
     function _flushHyprConfig() {
-        if (!_dirtyAppearance && !_dirtyAnimations && !_dirtyColors) return;
+        if (!_dirtyAppearance && !_dirtyAnimations && !_dirtyColors && !_dirtyRules) return;
         if (hyprConfigWriter.running) {
             _flushAgain = true;
             return;
@@ -745,6 +752,7 @@ Scope {
             appearance: _dirtyAppearance,
             animations: _dirtyAnimations,
             colors: _dirtyColors,
+            rules: _dirtyRules,
             themeColors: _pendingThemeColors,
             gapsIn: service.gapsIn,
             gapsOut: service.gapsOut,
@@ -764,6 +772,7 @@ Scope {
         _dirtyAppearance = false;
         _dirtyAnimations = false;
         _dirtyColors = false;
+        _dirtyRules = false;
         hyprConfigWriter.command = ["python3", _hyprCfgScript, "write-visual", payloadJson];
         hyprConfigWriter.running = true;
     }
@@ -853,7 +862,9 @@ Scope {
     }
 
     function setLayout(name) {
-        _hyprEval('hl.config({ general = { layout = "' + name + '" } })');
+        // Keep Hyprland's tiling engine on dwindle; spawn mode is controlled via rules.lua
+        _dirtyRules = true;
+        _reloadAfterWrite = true;
         _scheduleHyprWrite(true, false);
     }
 

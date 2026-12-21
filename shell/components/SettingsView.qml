@@ -6554,10 +6554,11 @@ Item {
                                             }
                                         }
 
-                                        // Simulated Tiled Windows using real Theme & CompositorService values
+                                        // Simulated Windows using real Theme & CompositorService values
                                         RowLayout {
-                                            readonly property real baseGap: Math.max(4, Math.min(18, CompositorService.gapsOut * 0.8))
-                                            readonly property real islandClearance: previewIsland.edgeMargin + previewIsland.height + Math.max(6, Math.min(14, CompositorService.gapsIn + 4))
+                                            readonly property bool isFloatingPreview: CompositorService.layoutName === "floating"
+                                            readonly property real baseGap: Math.max(4, Math.min(18, CompositorService.gapsOut * 0.8)) + (isFloatingPreview ? 10 : 0)
+                                            readonly property real islandClearance: previewIsland.edgeMargin + previewIsland.height + Math.max(6, Math.min(14, CompositorService.gapsIn + 4)) + (isFloatingPreview ? 4 : 0)
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
@@ -6566,15 +6567,18 @@ Item {
                                             anchors.rightMargin: baseGap
                                             anchors.topMargin: previewIsland.isBottomPreview ? baseGap : islandClearance
                                             anchors.bottomMargin: previewIsland.isBottomPreview ? islandClearance : baseGap
-                                            spacing: Math.max(3, Math.min(14, CompositorService.gapsIn * 0.8))
-                                            Behavior on anchors.topMargin { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                                            Behavior on anchors.bottomMargin { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                            spacing: Math.max(3, Math.min(14, CompositorService.gapsIn * 0.8)) + (isFloatingPreview ? 6 : 0)
+                                            Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                            Behavior on anchors.rightMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                            Behavior on anchors.topMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                            Behavior on anchors.bottomMargin { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                            Behavior on spacing { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
                                             // Focused Window (Active Border Highlight)
                                             Rectangle {
                                                 Layout.fillWidth: true
                                                 Layout.fillHeight: true
-                                                Layout.preferredWidth: CompositorService.layoutName === "master" ? 1.45 : 1.2
+                                                Layout.preferredWidth: 1.2
                                                 radius: Math.max(0, Math.min(18, CompositorService.cornerRounding * 0.65))
                                                 clip: true
                                                 color: Qt.rgba(Theme.surfaceBg.r, Theme.surfaceBg.g, Theme.surfaceBg.b, CompositorService.blurEnabled ? 0.80 : 0.97)
@@ -6882,7 +6886,7 @@ Item {
                             SectionLabel { text: "Customize by area" }
                             HubCard { iconName: "palette"; title: "Appearance"; subtitle: "Themes, colors, wallpaper, decoration & blur"; pillText: (Theme.wallpaperColorEnabled ? ("Wallpaper (" + (Theme.reduceMotion ? "Solid" : Theme.wallpaperColorMode) + ")") : Theme.activePreset) + " • " + ((!Theme.reduceMotion && CompositorService.blurEnabled) ? "Blur" : "No Blur"); onTriggered: root.openPage("appearance") }
                             HubCard { iconName: "keyboard"; title: "Binding"; subtitle: "Shortcuts, apps, capture & Island IPC"; pillText: KeybindService.totalComboCount + " binds"; onTriggered: root.openPage("keybind") }
-                            HubCard { iconName: "layout"; title: "Layout"; subtitle: "Tiling, gaps, borders & Dynamic Island"; pillText: CompositorService.layoutName + " • " + CompositorService.gapsIn + "/" + CompositorService.gapsOut + "px"; onTriggered: root.openPage("layout") }
+                            HubCard { iconName: "layout"; title: "Layout"; subtitle: "Window spawn mode, gaps & Dynamic Island"; pillText: CompositorService.layoutName + " • " + CompositorService.gapsIn + "/" + CompositorService.gapsOut + "px"; onTriggered: root.openPage("layout") }
                             HubCard {
                                 iconName: "lock"
                                 title: "Lock Screen"
@@ -8667,13 +8671,13 @@ Item {
                             sourceComponent: ColumnLayout {
                             spacing: 12
 
-                            SectionLabel { text: "Window Tiling Layout" }
+                            SectionLabel { text: "Window Layout" }
                             GridLayout {
                                 Layout.fillWidth: true; columns: 2; columnSpacing: 10; rowSpacing: 10
                                 Repeater {
                                     model: [
-                                        { id: "dwindle", name: "Dwindle", desc: "Binary space partitioning that splits each new window cleanly." },
-                                        { id: "master", name: "Master", desc: "Large primary workspace on the left with stacked auxiliaries." }
+                                        { id: "tiling", name: "Tiling", desc: "New windows tile automatically and split available space" },
+                                        { id: "floating", name: "Floating", desc: "New windows open floating and centered at their default size" }
                                     ]
                                     delegate: UI.LargeButton {
                                         required property var modelData
@@ -8686,12 +8690,12 @@ Item {
                                         onClicked: CompositorService.setLayout(modelData.id)
 
                                         Rectangle {
-                                            width: 64; height: 44; radius: 6; color: Theme.surfaceRaised
+                                            width: 64; height: 44; radius: 6; color: Theme.surfaceRaised; clip: true
                                             border.width: 1; border.color: selected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
 
                                             Item {
                                                 anchors.fill: parent
-                                                visible: modelData.id === "dwindle"
+                                                visible: modelData.id === "tiling"
                                                 Rectangle { x: 4; y: 4; width: 26; height: 36; radius: 3; color: Theme.accent; opacity: selected ? 0.95 : 0.78 }
                                                 Rectangle { x: 33; y: 4; width: 27; height: 17; radius: 3; color: Theme.textSub; opacity: 0.65 }
                                                 Rectangle { x: 33; y: 24; width: 12; height: 16; radius: 2; color: Theme.textSub; opacity: 0.48 }
@@ -8701,25 +8705,55 @@ Item {
 
                                             Item {
                                                 anchors.fill: parent
-                                                visible: modelData.id === "master"
-                                                Rectangle { x: 4; y: 4; width: 32; height: 36; radius: 3; color: Theme.accent; opacity: selected ? 0.95 : 0.78 }
-                                                Rectangle { x: 39; y: 4; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.65 }
-                                                Rectangle { x: 39; y: 17; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.48 }
-                                                Rectangle { x: 39; y: 30; width: 21; height: 10; radius: 2; color: Theme.textSub; opacity: 0.32 }
+                                                visible: modelData.id === "floating"
+                                                Rectangle { x: 6; y: 5; width: 32; height: 22; radius: 3; color: Theme.textSub; opacity: 0.36 }
+                                                Rectangle {
+                                                    x: 22; y: 15; width: 36; height: 24; radius: 3
+                                                    color: Theme.accent; opacity: selected ? 0.95 : 0.78
+                                                    border.width: 1.5; border.color: Theme.surfaceRaised
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            AdvancedSection {
-                                subtitle: "Master split ratio & split orientation"
-                                SettingRow {
-                                    showDivider: false; iconName: "layout"; title: "Master split ratio"; subtitle: "Percentage width reserved for primary window"
-                                    CtrlSlider { from: 30; to: 80; value: root.masterRatio; unit: "%"; onMoved: (v) => { root.masterRatio = v; Theme.masterRatio = v; root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    title: "Preserve split direction"; subtitle: "Keep orientation consistent when closing windows"
-                                    CtrlTickBox { checked: root.preserveSplit; onToggled: (v) => { root.preserveSplit = v; Theme.preserveSplit = v; root.markAppearanceChanged(); } }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: layoutNoteRow.implicitHeight + 20
+                                radius: Theme.radiusCard
+                                color: Theme.cardBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+                                clip: true
+
+                                RowLayout {
+                                    id: layoutNoteRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    SvgIcon {
+                                        sourceName: "info"
+                                        iconSize: 15
+                                        color: Theme.textSub
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.topMargin: 2
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        wrapMode: Text.WordWrap
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        lineHeight: 1.35
+                                        text: "Controls how newly opened windows appear. Existing windows keep their current tiled or floating state, so you can switch freely at any time — or toggle quickly via .layout in Command Palette."
+                                    }
                                 }
                             }
 

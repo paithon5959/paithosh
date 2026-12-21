@@ -160,6 +160,16 @@
     "examples": ["paithosh pin"]
   },
   {
+    "name": "layout",
+    "alias": "lay",
+    "argHint": "[tiling|floating|toggle]",
+    "desc": "Switch new-window spawn mode (tiling / floating)",
+    "icon": "layout",
+    "category": "Window",
+    "argCompletions": ["tiling", "floating", "toggle"],
+    "examples": ["paithosh layout", "paithosh layout floating", "paithosh layout tiling"]
+  },
+  {
     "name": "file",
     "alias": "fm",
     "argHint": "[--detach] [path]",

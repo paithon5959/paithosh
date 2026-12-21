@@ -1,11 +1,49 @@
 #!/usr/bin/env python3
-"""Read and update Hyprland Lua config files (monitors.lua, animations.lua, appearance.lua, colors.lua)."""
+"""Read and update Hyprland Lua config files (monitors.lua, animations.lua, appearance.lua, rules.lua, colors.lua)."""
 
 import fcntl
 import json
 import os
 import re
 import sys
+
+SPAWN_MODE_START = "-- paithosh:spawn-mode:start"
+SPAWN_MODE_END = "-- paithosh:spawn-mode:end"
+
+
+def _spawn_mode_block(mode):
+    if mode == "floating":
+        return (
+            f"{SPAWN_MODE_START}\n"
+            "-- Mode: floating (new windows spawn floating & centered; existing windows stay unchanged)\n"
+            "hl.window_rule({\n"
+            '    name   = "paithosh-spawn-floating",\n'
+            '    match  = { class = ".*" },\n'
+            "    float  = true,\n"
+            "    center = true,\n"
+            "})\n"
+            f"{SPAWN_MODE_END}"
+        )
+    return (
+        f"{SPAWN_MODE_START}\n"
+        "-- Mode: tiling (new windows tile automatically with dwindle)\n"
+        f"{SPAWN_MODE_END}"
+    )
+
+
+def _read_spawn_mode(rules_path):
+    if not os.path.exists(rules_path):
+        return "tiling"
+    txt = open(rules_path, encoding="utf-8").read()
+    m = re.search(
+        re.escape(SPAWN_MODE_START) + r"(.*?)" + re.escape(SPAWN_MODE_END),
+        txt,
+        flags=re.DOTALL,
+    )
+    body = m.group(1) if m else txt
+    if re.search(r'^\s*name\s*=\s*"paithosh-spawn-floating"', body, flags=re.MULTILINE):
+        return "floating"
+    return "tiling"
 
 
 def cmd_apply_display(args):
@@ -60,9 +98,6 @@ def cmd_read_visual():
             m = re.search(pat, txt)
             if m:
                 res[key] = cast(m.group(1))
-        ml = re.search(r'layout\s*=\s*"([^"]+)"', txt)
-        if ml:
-            res["layoutName"] = ml.group(1)
         msh = re.search(r"shadow\s*=\s*\{[^}]*?enabled\s*=\s*(true|false)", txt, re.DOTALL)
         if msh:
             res["shadowEnabled"] = (msh.group(1) == "true")
@@ -78,6 +113,7 @@ def cmd_read_visual():
                 m = re.search(pat, blk)
                 if m:
                     res[key] = cast(m.group(1))
+    res["layoutName"] = _read_spawn_mode(os.path.expanduser("~/.config/hypr/config/rules.lua"))
     print(json.dumps(res))
     return 0
 
@@ -133,7 +169,7 @@ def cmd_write_visual(payload_json):
                 txt = re.sub(r"(gaps_in\s*=\s*)\d+", r"\g<1>" + str(cfg["gapsIn"]), txt, count=1)
                 txt = re.sub(r"(gaps_out\s*=\s*)\d+", r"\g<1>" + str(cfg["gapsOut"]), txt, count=1)
                 txt = re.sub(r"(border_size\s*=\s*)\d+", r"\g<1>" + str(cfg["borderSize"]), txt, count=1)
-                txt = re.sub(r'(layout\s*=\s*)"[^"]+"', r'\g<1>"' + str(cfg["layoutName"]) + '"', txt, count=1)
+                txt = re.sub(r'(layout\s*=\s*)"[^"]+"', r'\g<1>"dwindle"', txt, count=1)
                 txt = re.sub(r"(rounding\s*=\s*)\d+", r"\g<1>" + str(cfg["cornerRounding"]), txt, count=1)
                 txt = re.sub(r"(inactive_opacity\s*=\s*)[0-9.]+", r"\g<1>" + f'{cfg["inactiveOpacity"]:.2f}', txt, count=1)
                 sh_en = "true" if cfg["shadowEnabled"] else "false"
@@ -154,6 +190,21 @@ def cmd_write_visual(payload_json):
                 return txt
 
             stage_update(os.path.expanduser("~/.config/hypr/config/appearance.lua"), update_appearance)
+
+        if cfg.get("rules") or "layoutName" in cfg:
+            mode = "floating" if cfg.get("layoutName") == "floating" else "tiling"
+            block = _spawn_mode_block(mode)
+            marker_pat = re.compile(
+                re.escape(SPAWN_MODE_START) + r".*?" + re.escape(SPAWN_MODE_END),
+                flags=re.DOTALL,
+            )
+
+            def update_rules(txt):
+                if marker_pat.search(txt):
+                    return marker_pat.sub(block, txt, count=1)
+                return txt.rstrip() + "\n\n" + block + "\n"
+
+            stage_update(os.path.expanduser("~/.config/hypr/config/rules.lua"), update_rules)
 
         for tmp, path in staged:
             os.replace(tmp, path)

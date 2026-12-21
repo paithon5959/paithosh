@@ -204,7 +204,7 @@ def cmd_read_visual() -> int:
         "shadowEnabled": kv.get("shadows", "1") == "1",
         "animationsEnabled": kv.get("animations", "1") == "1",
         "inactiveOpacity": float(kv.get("unfocused_opacity", "0.95") or 0.95),
-        "layoutName": "master" if kv.get("default_layout", "tile") == "tile" else "dwindle",
+        "layoutName": "floating" if kv.get("default_layout", "tile") == "floating" else "tiling",
     }
     print(json.dumps(res))
     return 0

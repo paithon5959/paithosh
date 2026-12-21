@@ -33,3 +33,7 @@ hl.window_rule({
     size   = "926 536",
     center = true,
 })
+
+-- paithosh:spawn-mode:start
+-- Mode: tiling (new windows tile automatically with dwindle)
+-- paithosh:spawn-mode:end

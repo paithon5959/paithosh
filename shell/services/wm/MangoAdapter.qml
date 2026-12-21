@@ -46,7 +46,7 @@ Scope {
                     if (typeof cfg.cornerRounding === "number") service.cornerRounding = cfg.cornerRounding;
                     if (typeof cfg.shadowEnabled === "boolean") service.shadowEnabled = cfg.shadowEnabled;
                     if (typeof cfg.inactiveOpacity === "number") service.inactiveOpacity = cfg.inactiveOpacity;
-                    if (typeof cfg.layoutName === "string") service.layoutName = cfg.layoutName;
+                    if (typeof cfg.layoutName === "string") service.layoutName = (cfg.layoutName === "floating") ? "floating" : "tiling";
                 } catch (e) {}
             }
         }
