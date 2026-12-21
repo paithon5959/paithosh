@@ -378,20 +378,19 @@ fn handle_fs_event(
         if !meta.is_file() || meta.len() == 0 {
             return;
         }
-        // Check rename cookie first (Chromium: Unconfirmed XXXXX.crdownload -> final.bin),
+        // Only record completions backed by a known browser/app temp-file rename:
+        // check rename cookie first (Chromium: Unconfirmed XXXXX.crdownload -> final.bin),
         // then fall back to suffix matching (Firefox: file.zip.part -> file.zip).
-        let mut inferred_hint = if (mask & libc::IN_MOVED_TO) != 0 && cookie != 0 {
-            moved_from_cookies
-                .remove(&cookie)
-                .unwrap_or_else(|| "External".to_string())
+        let mut inferred_hint: Option<String> = if (mask & libc::IN_MOVED_TO) != 0 && cookie != 0 {
+            moved_from_cookies.remove(&cookie)
         } else {
-            "External".to_string()
+            None
         };
         let mut matched_temp: Option<PathBuf> = None;
         for (suffix, hint) in TEMP_SUFFIXES {
             let candidate = PathBuf::from(format!("{}{}", full_path.to_string_lossy(), suffix));
             if active_temps.contains_key(&candidate) {
-                inferred_hint = (*hint).to_string();
+                inferred_hint = Some((*hint).to_string());
                 matched_temp = Some(candidate);
                 break;
             }
@@ -401,11 +400,15 @@ fn handle_fs_event(
             let _ = tx.send(WatcherEvent::Removed { path: temp_path });
         }
 
+        let Some(hint) = inferred_hint else {
+            return;
+        };
+
         let _ = tx.send(WatcherEvent::Completed {
             path: full_path.to_path_buf(),
             filename: name.to_string(),
             size: meta.len(),
-            hint: inferred_hint,
+            hint,
         });
     }
 }
@@ -450,5 +453,36 @@ mod tests {
         handle.stop();
         let _ = fs::remove_dir_all(&dir);
         assert!(saw_completed, "expected WatcherEvent::Completed for ubuntu.iso");
+    }
+
+    #[test]
+    fn ignores_regular_copy_and_rename_without_temp_file() {
+        let dir = std::env::temp_dir().join(format!("paithosh-dl-ignore-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let managed = Arc::new(Mutex::new(HashSet::new()));
+        let handle = start_watcher(vec![dir.clone()], managed, tx).unwrap();
+
+        thread::sleep(Duration::from_millis(80));
+        // Simulate extracting or copying a normal file into Downloads
+        let copied = dir.join("extracted.txt");
+        fs::write(&copied, b"hello world").unwrap();
+        // Simulate renaming a normal file within Downloads
+        let renamed = dir.join("renamed.txt");
+        fs::rename(&copied, &renamed).unwrap();
+
+        thread::sleep(Duration::from_millis(250));
+        let mut saw_completed = false;
+        while let Ok(ev) = rx.try_recv() {
+            if matches!(ev, WatcherEvent::Completed { .. }) {
+                saw_completed = true;
+            }
+        }
+
+        handle.stop();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!saw_completed, "regular file copy/rename must not emit WatcherEvent::Completed");
     }
 }
