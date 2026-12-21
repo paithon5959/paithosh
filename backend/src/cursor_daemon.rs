@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::env;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -19,6 +20,24 @@ const STYLES: [&str; 3] = ["sharp", "soft", "wedge"];
 const OTD_DEFAULT_SOCKET: &str = "/tmp/CoreFxPipe_OpenTabletDriver.Daemon";
 const PEN_ACTIVE_WINDOW_SECS: f64 = 0.090;
 const OTD_RECONNECT_SECS: f64 = 2.0;
+const TOUCH_RESCAN_SECS: f64 = 2.0;
+const TOUCH_DEFAULT_PRESSURE: f64 = 0.65;
+const TOUCH_TAP_PULSE_SECS: f64 = 0.12;
+
+const EV_KEY: u16 = 0x01;
+const EV_ABS: u16 = 0x03;
+const BTN_LEFT: u16 = 0x110; // 272
+const BTN_TOUCH: u16 = 0x14a; // 330
+const BTN_TOOL_PEN: usize = 320;
+const INPUT_PROP_DIRECT: usize = 1;
+const ABS_X: u16 = 0x00;
+const ABS_Y: u16 = 0x01;
+const ABS_PRESSURE: u16 = 0x18; // 24
+const ABS_MT_SLOT: u16 = 0x2f; // 47
+const ABS_MT_POSITION_X: u16 = 0x35; // 53
+const ABS_MT_POSITION_Y: u16 = 0x36; // 54
+const ABS_MT_TRACKING_ID: u16 = 0x39; // 57
+const ABS_MT_PRESSURE: u16 = 0x3a; // 58
 
 const BLANK_CURSOR_THEME: &str = "paithosh-blank";
 const BLANK_OVERRIDES: [&str; 22] = [
@@ -506,6 +525,289 @@ impl Drop for OtdPenMonitor {
     }
 }
 
+fn bitmap_has_bit(hex_words: &str, bit: usize) -> bool {
+    let word_bits = std::mem::size_of::<usize>() * 8;
+    let word_from_right = bit / word_bits;
+    let bit_in_word = bit % word_bits;
+    let mut words = hex_words.split_whitespace().rev();
+    match words.nth(word_from_right) {
+        Some(w) => usize::from_str_radix(w, 16)
+            .map(|v| (v & (1usize << bit_in_word)) != 0)
+            .unwrap_or(false),
+        None => false,
+    }
+}
+
+fn parse_touchscreen_devices(proc_devices: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for block in proc_devices.split("\n\n") {
+        let mut prop = "";
+        let mut ev = "";
+        let mut key = "";
+        let mut abs = "";
+        let mut handlers = "";
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(v) = line.strip_prefix("B: PROP=") {
+                prop = v;
+            } else if let Some(v) = line.strip_prefix("B: EV=") {
+                ev = v;
+            } else if let Some(v) = line.strip_prefix("B: KEY=") {
+                key = v;
+            } else if let Some(v) = line.strip_prefix("B: ABS=") {
+                abs = v;
+            } else if let Some(v) = line.strip_prefix("H: Handlers=") {
+                handlers = v;
+            }
+        }
+        let is_direct = bitmap_has_bit(prop, INPUT_PROP_DIRECT);
+        let has_ev = bitmap_has_bit(ev, EV_KEY as usize) && bitmap_has_bit(ev, EV_ABS as usize);
+        let has_touch =
+            bitmap_has_bit(key, BTN_TOUCH as usize) || bitmap_has_bit(abs, ABS_MT_TRACKING_ID as usize);
+        let has_btn_left = bitmap_has_bit(key, BTN_LEFT as usize);
+        let has_mt_pos =
+            bitmap_has_bit(abs, ABS_MT_POSITION_X as usize) && bitmap_has_bit(abs, ABS_MT_POSITION_Y as usize);
+        let is_pen = bitmap_has_bit(key, BTN_TOOL_PEN);
+        let has_abs_xy = bitmap_has_bit(abs, ABS_X as usize) && bitmap_has_bit(abs, ABS_Y as usize);
+        let is_touchscreen = has_touch && (has_mt_pos || (!is_pen && has_abs_xy));
+        let is_direct_abs_pointer = !is_pen && has_btn_left && has_abs_xy;
+        if is_direct && has_ev && (is_touchscreen || is_direct_abs_pointer) {
+            for tok in handlers.split_whitespace() {
+                if tok.starts_with("event") && tok[5..].chars().all(|c| c.is_ascii_digit()) {
+                    out.push(PathBuf::from(format!("/dev/input/{tok}")));
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct InputAbsInfo {
+    value: i32,
+    minimum: i32,
+    maximum: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
+}
+
+fn query_abs_max(fd: std::os::unix::io::RawFd, code: u16) -> Option<i32> {
+    // _IOR('E', 0x40 + code, struct input_absinfo)
+    let size = std::mem::size_of::<InputAbsInfo>() as u64;
+    let req = (2u64 << 30) | (size << 16) | ((b'E' as u64) << 8) | (0x40u64 + code as u64);
+    let mut info = InputAbsInfo::default();
+    let rc = unsafe { libc::ioctl(fd, req as libc::Ioctl, &mut info as *mut InputAbsInfo) };
+    if rc == 0 && info.maximum > info.minimum {
+        Some(info.maximum)
+    } else {
+        None
+    }
+}
+
+struct TouchDevice {
+    path: PathBuf,
+    file: File,
+    pressure_max: f64,
+    mt_pressure_max: f64,
+    current_slot: i32,
+    active_slots: HashSet<i32>,
+    btn_touch: bool,
+    pressure: f64,
+    tap_pulse_until: Option<Instant>,
+}
+
+impl TouchDevice {
+    fn open(path: PathBuf) -> Option<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&path)
+            .ok()?;
+        let fd = std::os::unix::io::AsRawFd::as_raw_fd(&file);
+        let pressure_max = query_abs_max(fd, ABS_PRESSURE).unwrap_or(0) as f64;
+        let mt_pressure_max = query_abs_max(fd, ABS_MT_PRESSURE).unwrap_or(0) as f64;
+        Some(Self {
+            path,
+            file,
+            pressure_max,
+            mt_pressure_max,
+            current_slot: 0,
+            active_slots: HashSet::new(),
+            btn_touch: false,
+            pressure: 0.0,
+            tap_pulse_until: None,
+        })
+    }
+
+    fn is_touching(&self, now: Instant) -> bool {
+        self.btn_touch
+            || !self.active_slots.is_empty()
+            || self.tap_pulse_until.map(|t| now < t).unwrap_or(false)
+    }
+
+    fn effective_pressure(&self, now: Instant) -> f64 {
+        if self.pressure > 0.0 {
+            self.pressure
+        } else if self.is_touching(now) {
+            TOUCH_DEFAULT_PRESSURE
+        } else {
+            0.0
+        }
+    }
+
+    /// Reads all queued evdev events. Returns `(alive, got_activity)`.
+    fn poll(&mut self, now: Instant) -> (bool, bool) {
+        let ev_size = std::mem::size_of::<libc::input_event>();
+        let mut buf = [0u8; 4096];
+        let mut got_activity = false;
+        let mut alive = true;
+        loop {
+            match self.file.read(&mut buf) {
+                Ok(0) => {
+                    alive = false;
+                    break;
+                }
+                Ok(n) => {
+                    let count = n / ev_size;
+                    for i in 0..count {
+                        let ev: libc::input_event = unsafe {
+                            std::ptr::read_unaligned(buf.as_ptr().add(i * ev_size) as *const libc::input_event)
+                        };
+                        match ev.type_ {
+                            EV_KEY if ev.code == BTN_TOUCH || ev.code == BTN_LEFT => {
+                                got_activity = true;
+                                if ev.value != 0 {
+                                    self.btn_touch = true;
+                                    self.tap_pulse_until = Some(now + Duration::from_secs_f64(TOUCH_TAP_PULSE_SECS));
+                                    if self.pressure <= 0.0 {
+                                        self.pressure = TOUCH_DEFAULT_PRESSURE;
+                                    }
+                                } else {
+                                    self.btn_touch = false;
+                                    self.active_slots.clear();
+                                    self.pressure = 0.0;
+                                }
+                            }
+                            EV_ABS => match ev.code {
+                                ABS_MT_SLOT => {
+                                    self.current_slot = ev.value;
+                                }
+                                ABS_MT_TRACKING_ID => {
+                                    got_activity = true;
+                                    if ev.value >= 0 {
+                                        self.active_slots.insert(self.current_slot);
+                                        self.tap_pulse_until = Some(now + Duration::from_secs_f64(TOUCH_TAP_PULSE_SECS));
+                                        if self.pressure <= 0.0 {
+                                            self.pressure = TOUCH_DEFAULT_PRESSURE;
+                                        }
+                                    } else {
+                                        self.active_slots.remove(&self.current_slot);
+                                        if !self.btn_touch && self.active_slots.is_empty() {
+                                            self.pressure = 0.0;
+                                        }
+                                    }
+                                }
+                                ABS_MT_PRESSURE if self.mt_pressure_max > 0.0 => {
+                                    self.pressure = (ev.value as f64 / self.mt_pressure_max).clamp(0.0, 1.0);
+                                    if self.is_touching(now) {
+                                        got_activity = true;
+                                    }
+                                }
+                                ABS_PRESSURE if self.pressure_max > 0.0 => {
+                                    self.pressure = (ev.value as f64 / self.pressure_max).clamp(0.0, 1.0);
+                                    if self.is_touching(now) {
+                                        got_activity = true;
+                                    }
+                                }
+                                ABS_MT_POSITION_X | ABS_MT_POSITION_Y | ABS_X | ABS_Y => {
+                                    if self.is_touching(now) {
+                                        got_activity = true;
+                                    }
+                                }
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    alive = false;
+                    break;
+                }
+            }
+        }
+        (alive, got_activity)
+    }
+}
+
+struct TouchMonitor {
+    devices: Vec<TouchDevice>,
+    last_scan: Option<Instant>,
+}
+
+impl TouchMonitor {
+    fn new() -> Self {
+        Self {
+            devices: Vec::new(),
+            last_scan: None,
+        }
+    }
+
+    fn has_devices(&self) -> bool {
+        !self.devices.is_empty()
+    }
+
+    fn rescan(&mut self, now: Instant) {
+        let should_scan = match self.last_scan {
+            None => true,
+            Some(prev) => now.duration_since(prev).as_secs_f64() >= TOUCH_RESCAN_SECS,
+        };
+        if !should_scan {
+            return;
+        }
+        self.last_scan = Some(now);
+        let Ok(raw) = fs::read_to_string("/proc/bus/input/devices") else {
+            return;
+        };
+        let wanted = parse_touchscreen_devices(&raw);
+        self.devices.retain(|d| wanted.contains(&d.path));
+        for path in wanted {
+            if !self.devices.iter().any(|d| d.path == path)
+                && let Some(dev) = TouchDevice::open(path)
+            {
+                self.devices.push(dev);
+            }
+        }
+    }
+
+    /// Returns `(touching, pressure, got_activity)`.
+    fn poll(&mut self, now: Instant) -> (bool, f64, bool) {
+        self.rescan(now);
+        let mut touching = false;
+        let mut pressure = 0.0f64;
+        let mut got_activity = false;
+        self.devices.retain_mut(|dev| {
+            let (alive, act) = dev.poll(now);
+            if act {
+                got_activity = true;
+            }
+            if alive && dev.is_touching(now) {
+                touching = true;
+                let ep = dev.effective_pressure(now);
+                if ep > pressure {
+                    pressure = ep;
+                }
+            }
+            alive
+        });
+        (touching, pressure, got_activity)
+    }
+}
+
 fn sanitize_style(style: &str) -> &'static str {
     match style.trim().to_lowercase().as_str() {
         "soft" => "soft",
@@ -880,14 +1182,18 @@ pub fn run(args: &[String]) -> i32 {
         dark_theme.clone()
     };
     let mut otd_mon = OtdPenMonitor::new();
+    let mut touch_mon = TouchMonitor::new();
     let mut vis_guard = CursorVisibilityGuard::new(sock1.clone(), initial_restore_theme, size);
     let mut pen_active = false;
+    let mut touch_active = false;
+    let mut need_touch_pos_snap = false;
     let mut suppress_pen = if tablet_cursor {
         query_suppress_pen_cursor(&sock1)
     } else {
         false
     };
     let mut last_pen_ts: Option<Instant> = None;
+    let mut last_touch_ts: Option<Instant> = None;
     let mut last_pen_pressure = 0.0f64;
     let mut last_emitted_pressure = -1.0f64;
     let game_active_flag = runtime_dir().join("paithosh-game-active");
@@ -897,9 +1203,12 @@ pub fn run(args: &[String]) -> i32 {
         let game_active = game_active_flag.exists();
         if tablet_cursor {
             let (got_pen, pen_p, otd_connected) = otd_mon.poll(now);
+            let (touching, touch_p, got_touch) = touch_mon.poll(now);
             if suppress_pen {
-                if pen_active {
+                if pen_active || touch_active {
                     pen_active = false;
+                    touch_active = false;
+                    need_touch_pos_snap = false;
                     last_pen_pressure = 0.0;
                     last_emitted_pressure = -1.0;
                     vis_guard.set_invisible(false);
@@ -909,6 +1218,8 @@ pub fn run(args: &[String]) -> i32 {
             } else if got_pen {
                 last_pen_ts = Some(now);
                 last_pen_pressure = pen_p;
+                touch_active = false;
+                need_touch_pos_snap = false;
                 if !pen_active {
                     pen_active = true;
                     vis_guard.set_invisible(true);
@@ -920,6 +1231,31 @@ pub fn run(args: &[String]) -> i32 {
                     let _ = io::stdout().flush();
                     last_emitted_pressure = pen_p;
                 }
+            } else if !pen_active && touching {
+                if got_touch {
+                    last_touch_ts = Some(now);
+                }
+                last_pen_pressure = touch_p;
+                if !touch_active {
+                    touch_active = true;
+                    need_touch_pos_snap = true;
+                    vis_guard.set_invisible(true);
+                    println!("SOURCE pen {touch_p:.2}");
+                    let _ = io::stdout().flush();
+                    last_emitted_pressure = touch_p;
+                } else if (touch_p - last_emitted_pressure).abs() >= 0.02 {
+                    println!("SOURCE pen {touch_p:.2}");
+                    let _ = io::stdout().flush();
+                    last_emitted_pressure = touch_p;
+                }
+            } else if touch_active && !touching {
+                touch_active = false;
+                need_touch_pos_snap = false;
+                last_pen_pressure = 0.0;
+                last_emitted_pressure = -1.0;
+                vis_guard.set_invisible(false);
+                println!("SOURCE mouse");
+                let _ = io::stdout().flush();
             } else if !otd_connected && pen_active {
                 pen_active = false;
                 last_pen_pressure = 0.0;
@@ -960,8 +1296,10 @@ pub fn run(args: &[String]) -> i32 {
                         }
                         if tablet_cursor {
                             suppress_pen = query_suppress_pen_cursor(&sock1);
-                            if suppress_pen && pen_active {
+                            if suppress_pen && (pen_active || touch_active) {
                                 pen_active = false;
+                                touch_active = false;
+                                need_touch_pos_snap = false;
                                 last_pen_pressure = 0.0;
                                 last_emitted_pressure = -1.0;
                                 vis_guard.set_invisible(false);
@@ -1013,9 +1351,17 @@ pub fn run(args: &[String]) -> i32 {
         let dy = cy - ly;
         let dist = dx.hypot(dy);
 
-        let stream_pos = motion_blur || pen_active;
+        let mut custom_cursor_active = pen_active || touch_active;
+        let stream_pos = motion_blur || custom_cursor_active;
 
-        if dist >= 0.75 {
+        if need_touch_pos_snap {
+            need_touch_pos_snap = false;
+            last_x = Some(cx);
+            last_y = Some(cy);
+            last_move_ts = now;
+            println!("POS {cx:.1} {cy:.1} 0.00 0.00 0.00 0.00 0.00 {refresh_hz:.1}");
+            let _ = io::stdout().flush();
+        } else if dist >= 0.75 {
             if tablet_cursor && pen_active {
                 let pen_recent = last_pen_ts
                     .map(|t| now.duration_since(t).as_secs_f64() <= PEN_ACTIVE_WINDOW_SECS)
@@ -1028,7 +1374,20 @@ pub fn run(args: &[String]) -> i32 {
                     println!("SOURCE mouse");
                     let _ = io::stdout().flush();
                 }
+            } else if tablet_cursor && touch_active {
+                let touch_recent = last_touch_ts
+                    .map(|t| now.duration_since(t).as_secs_f64() <= PEN_ACTIVE_WINDOW_SECS)
+                    .unwrap_or(false);
+                if !touch_recent {
+                    touch_active = false;
+                    last_pen_pressure = 0.0;
+                    last_emitted_pressure = -1.0;
+                    vis_guard.set_invisible(false);
+                    println!("SOURCE mouse");
+                    let _ = io::stdout().flush();
+                }
             }
+            custom_cursor_active = pen_active || touch_active;
 
             let (inst_vx, inst_vy) = frame_velocity(dx, dy, dt, refresh_hz);
             prev_vx = vx;
@@ -1040,13 +1399,13 @@ pub fn run(args: &[String]) -> i32 {
             last_y = Some(cy);
             last_move_ts = now;
             is_moving = true;
-            if motion_blur || pen_active {
+            if motion_blur || custom_cursor_active {
                 println!(
                     "POS {cx:.1} {cy:.1} {vx:.2} {vy:.2} {prev_vx:.2} {prev_vy:.2} {speed:.2} {refresh_hz:.1}"
                 );
                 let _ = io::stdout().flush();
             }
-            if auto_contrast && !pen_active && !game_active {
+            if auto_contrast && !custom_cursor_active && !game_active {
                 let moved_far = match (last_sample_x, last_sample_y) {
                     (Some(sx), Some(sy)) => (cx - sx).hypot(cy - sy) >= 24.0,
                     _ => true,
@@ -1068,7 +1427,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
 
-        if auto_contrast && !pen_active && !game_active && !light_theme.is_empty() && !dark_theme.is_empty() {
+        if auto_contrast && !custom_cursor_active && !game_active && !light_theme.is_empty() && !dark_theme.is_empty() {
             let settled = now.duration_since(last_move_ts).as_secs_f64() >= 0.12;
             let cooldown_ok = match last_sample_ts {
                 None => true,
@@ -1104,7 +1463,7 @@ pub fn run(args: &[String]) -> i32 {
         }
 
         let idle_for = now.duration_since(last_move_ts).as_secs_f64();
-        let target_dt = if motion_blur || pen_active {
+        let target_dt = if motion_blur || custom_cursor_active {
             if is_moving || idle_for < 0.35 {
                 frame_dt
             } else if idle_for < 2.0 {
@@ -1112,7 +1471,7 @@ pub fn run(args: &[String]) -> i32 {
             } else {
                 0.050
             }
-        } else if tablet_cursor && !game_active && idle_for < 1.5 {
+        } else if tablet_cursor && !game_active && (idle_for < 1.5 || touch_mon.has_devices()) {
             0.032
         } else if game_active || idle_for >= 1.5 {
             0.120
@@ -1232,5 +1591,47 @@ mod tests {
             "params": []
         });
         assert!(!is_otd_debug_reset_message(&report));
+    }
+
+    #[test]
+    fn parses_libvirtualhid_touchscreen_and_abs_mouse_only() {
+        let sample = "\
+N: Name=\"libvirtualhid Touchscreen\"
+H: Handlers=mouse7 event31 
+B: PROP=2
+B: EV=b
+B: KEY=400 0 0 0 0 0
+B: ABS=670800001000003
+
+N: Name=\"libvirtualhid Pen Tablet\"
+H: Handlers=mouse8 event256 
+B: PROP=3
+B: EV=b
+B: KEY=1e1f 0 0 0 0 0
+B: ABS=f000003
+
+N: Name=\"libvirtualhid Mouse (Absolute)\"
+H: Handlers=mouse6 event25 js1 
+B: PROP=2
+B: EV=f
+B: KEY=1f0000 0 0 0 0
+B: REL=1940
+B: ABS=3
+
+N: Name=\"AlpsPS/2 ALPS DualPoint TouchPad\"
+H: Handlers=mouse2 event10 
+B: PROP=0
+B: EV=b
+B: KEY=e420 70000 0 0 0 0
+B: ABS=260800001000003
+";
+        let found = parse_touchscreen_devices(sample);
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/dev/input/event31"),
+                PathBuf::from("/dev/input/event25"),
+            ]
+        );
     }
 }
