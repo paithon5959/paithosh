@@ -366,6 +366,7 @@ PanelWindow {
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.title;
                         if (root.kind === "confirm") return "Reload " + CompositorService.compositorLabel + " Config?";
                         if (root.kind === "relogin") return "Re-login Required";
+                        if (root.kind === "labwc-deprecated") return "Labwc support is ending";
                         if (root.kind === "multi") return "Select Output Profile";
                         if (root.kind === "monitor") return "Display Arrangement";
                         if (root.kind === "progress") return "Updating System Packages";
@@ -386,6 +387,7 @@ PanelWindow {
                         if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.body;
                         if (root.kind === "confirm") return "Unsaved decoration tweaks will be applied immediately across all windows.";
                         if (root.kind === "relogin") return "The Paisho session supervisor was updated. Log out and sign back in to apply the new session binary.";
+                        if (root.kind === "labwc-deprecated") return "This is the final Paithosh release supporting Labwc. Floating window features are moving into Hyprland, and future releases will add Niri support. Updates while running Labwc are capped at 2026.12.21.1.";
                         if (root.kind === "multi") return "Choose a display & power preset for your current session:";
                         if (root.kind === "monitor") return "Configure connected monitors or pick a source to share (Discord / OBS):";
                         if (root.kind === "progress") return "Installing hyprland 0.45.2-1 (18.4 MB)...";
@@ -1173,7 +1175,7 @@ PanelWindow {
                         visible: root.isSudoAuth || root.isApiConfirm || root.kind !== "progress" || root.progressVal < 100
                         text: root.isApiConfirm && ModuleApi.confirmState
                             ? ModuleApi.confirmState.cancelText
-                            : (root.kind === "relogin" ? "Later" : "Cancel")
+                            : ((root.kind === "relogin" || root.kind === "labwc-deprecated") ? "Later" : "Cancel")
                         variant: "secondary"
                         onClicked: {
                             if (root.isSudoAuth && root.activeAuthService) root.activeAuthService.cancelAuthPrompt();
@@ -1183,11 +1185,12 @@ PanelWindow {
                     }
 
                     UI.Button {
-                        visible: root.isSudoAuth || root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "monitor" || root.kind === "new-display" || (root.kind === "progress" && root.progressVal >= 100)
+                        visible: root.isSudoAuth || root.isApiConfirm || root.kind === "confirm" || root.kind === "relogin" || root.kind === "labwc-deprecated" || root.kind === "monitor" || root.kind === "new-display" || (root.kind === "progress" && root.progressVal >= 100)
                         text: {
                             if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptActionLabel || "Authorize";
                             if (root.isApiConfirm && ModuleApi.confirmState) return ModuleApi.confirmState.confirmText;
                             if (root.kind === "relogin") return "Log Out Now";
+                            if (root.kind === "labwc-deprecated") return "Switch to Hyprland";
                             if (root.kind === "monitor" || root.kind === "new-display") return "Apply";
                             if (root.kind === "progress") return "Done";
                             return "Confirm";
@@ -1208,6 +1211,11 @@ PanelWindow {
                             if (root.kind === "relogin") {
                                 root.shellState.closeModal();
                                 root.shellState.requestSessionAction("logout", false);
+                                return;
+                            }
+                            if (root.kind === "labwc-deprecated") {
+                                CompositorService.setConfiguredCompositor("hyprland");
+                                root.shellState.closeModal();
                                 return;
                             }
                             if (root.kind === "confirm") {

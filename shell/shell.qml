@@ -11,6 +11,20 @@ ShellRoot {
     Component.onCompleted: {
         SoundService.recoverOrphanedDuck();
         ModuleApi.shellStateRef = stateObj;
+        if (CompositorService.isLabwc) {
+            labwcDeprecationTimer.restart();
+        }
+    }
+
+    Timer {
+        id: labwcDeprecationTimer
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (CompositorService.isLabwc && stateObj.modalKind === "") {
+                stateObj.openModal("labwc-deprecated");
+            }
+        }
     }
 
     PersistentProperties {

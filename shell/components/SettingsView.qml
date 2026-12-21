@@ -1542,7 +1542,7 @@ Item {
                                     model: [
                                         { id: "hyprland", name: "Hyprland", desc: "Dynamic tiling • Full visual effects & motion", experimental: false },
                                         { id: "mangowm",  name: "MangoWM",  desc: "Experimental • wlroots + SceneFX tiling • Tag workspaces", experimental: true },
-                                        { id: "labwc",    name: "Labwc",    desc: "Experimental • wlroots lightweight stacking • Openbox style", experimental: true }
+                                        { id: "labwc",    name: "Labwc",    desc: "Final release • Deprecating soon — switch to Hyprland", experimental: true, deprecated: true }
                                     ]
                                     delegate: PresetCard {
                                         required property var modelData
@@ -1551,7 +1551,7 @@ Item {
                                         readonly property bool isInstalled: Boolean(CompositorService.installedCompositors && CompositorService.installedCompositors[modelData.id])
                                         Layout.fillWidth: true
                                         active: isConfigured
-                                        badge: (!isConfigured && modelData.experimental) ? "Experimental" : ""
+                                        badge: modelData.deprecated ? "Deprecated" : ((!isConfigured && modelData.experimental) ? "Experimental" : "")
                                         iconName: "layers"
                                         title: modelData.name
                                         searchKeywords: "session compositor hyprland labwc mangowm mangowc wlroots experimental " + modelData.id

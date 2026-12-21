@@ -191,7 +191,26 @@ main() {
     fi
 
     local target="" target_branch="" target_commit=""
-    if [[ "$stream" == "release" ]]; then
+    local labwc_cap="2026.12.21.1"
+    local running_wm="${PAISHO_COMPOSITOR:-}"
+    running_wm="${running_wm,,}"
+    local xdg_desk="${XDG_CURRENT_DESKTOP:-}"
+    if [[ -z "$running_wm" && -n "${LABWC_PID:-}" ]]; then
+        running_wm="labwc"
+    elif [[ -z "$running_wm" && "${xdg_desk,,}" == *labwc* ]]; then
+        running_wm="labwc"
+    fi
+    if [[ "$running_wm" == "labwc" ]]; then
+        run_git_fetch --tags --force --prune --quiet || return 1
+        if ! git -C "$dir" rev-parse --verify "${labwc_cap}^{commit}" >/dev/null 2>&1; then
+            echo "error: Labwc final release tag ${labwc_cap} not found" >&2
+            return 1
+        fi
+        target="$labwc_cap"
+        target_commit="$(git -C "$dir" rev-parse "${labwc_cap}^{commit}")"
+        stream="release"
+        printf 'STAGE|30|Labwc capped at final release %s...\n' "$labwc_cap"
+    elif [[ "$stream" == "release" ]]; then
         run_git_fetch --tags --force --prune --quiet || return 1
         local latest_tag
         latest_tag="$(git -C "$dir" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"

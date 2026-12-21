@@ -1412,7 +1412,7 @@ Singleton {
 
         command: [
             "sh", "-c",
-            "dir=\"$1\"; stream=\"${2:-main}\"; " +
+            "dir=\"$1\"; stream=\"${2:-main}\"; active_wm=\"${3:-}\"; labwc_cap=\"2026.12.21.1\"; " +
             "git -C \"$dir\" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo 'ERR=Not a git repository'; exit 1; }; " +
             "branch=$(git -C \"$dir\" symbolic-ref --short HEAD 2>/dev/null || echo HEAD); " +
             "local_hash=$(git -C \"$dir\" rev-parse --short HEAD 2>/dev/null || echo ''); " +
@@ -1421,6 +1421,22 @@ Singleton {
             "git -C \"$dir\" remote get-url \"$remote\" >/dev/null 2>&1 || remote=origin; " +
             "if [ \"$(git -C \"$dir\" rev-parse --is-shallow-repository 2>/dev/null || echo false)\" = \"true\" ]; then " +
                 "GIT_TERMINAL_PROMPT=0 timeout 60 git -C \"$dir\" fetch --unshallow --tags --force --quiet \"$remote\" 2>/dev/null || true; " +
+            "fi; " +
+            "if [ \"$active_wm\" = \"labwc\" ]; then " +
+                "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
+                "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching releases from $remote\"; exit 1; }; " +
+                "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
+                "latest_tag=\"$labwc_cap\"; " +
+                "if git -C \"$dir\" rev-parse --verify \"${latest_tag}^{commit}\" >/dev/null 2>&1; then " +
+                    "head_full=$(git -C \"$dir\" rev-parse HEAD 2>/dev/null || echo ''); " +
+                    "tag_full=$(git -C \"$dir\" rev-parse \"${latest_tag}^{commit}\" 2>/dev/null || echo ''); " +
+                    "if [ \"$head_full\" = \"$tag_full\" ]; then behind=0; ahead=0; " +
+                    "else behind=$(git -C \"$dir\" rev-list --count \"HEAD..${latest_tag}\" 2>/dev/null || echo 0); " +
+                    "ahead=$(git -C \"$dir\" rev-list --count \"${latest_tag}..HEAD\" 2>/dev/null || echo 0); fi; " +
+                    "summary=''; [ \"$behind\" -gt 0 ] 2>/dev/null && summary=$(git -C \"$dir\" log -1 --pretty=%s \"$latest_tag\" 2>/dev/null || echo ''); " +
+                "else behind=0; ahead=0; summary=''; fi; " +
+                "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$latest_tag\" \"$behind\" \"$ahead\" \"$summary\"; " +
+                "exit 0; " +
             "fi; " +
             "if [ \"$stream\" = \"release\" ]; then " +
                 "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
@@ -1470,7 +1486,7 @@ Singleton {
                 "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$target\" \"$behind\" \"$ahead\" \"$summary\"; " +
                 "[ \"$behind\" -gt 0 ] 2>/dev/null && git -C \"$dir\" log --pretty=format:'COMMIT=%h %s' -n 30 \"HEAD..${target}\" 2>/dev/null || true; " +
             "fi",
-            "sh", root.shellProjectRoot, root.shellUpdateStream
+            "sh", root.shellProjectRoot, root.shellUpdateStream, CompositorService.isLabwc ? "labwc" : CompositorService.compositorId
         ]
         stdout: StdioCollector {
             onStreamFinished: {
