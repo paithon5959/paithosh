@@ -592,6 +592,10 @@
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             <span>Quick Start</span>
           </button>
+          <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="getting-started">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Getting Started</span>
+          </button>
           <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="api">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <span>ModuleApi</span>
@@ -679,6 +683,71 @@ Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
                   </div>
                   <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-magic" data-hl></pre></div>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- GETTING STARTED -->
+          <section class="docs-section" id="sec-getting-started">
+            <h1 class="docs-h1">Getting Started</h1>
+            <p class="docs-lead">How to set up a new Paithosh app folder, the files inside it, and your <code class="inline">module.json</code>.</p>
+
+            <div class="doc-card" data-filter="getting started folder structure files modules directory">
+              <div class="doc-card-head">
+                <span class="doc-name">Folder &amp; files</span>
+                <span class="doc-desc">Create one folder under <code class="inline">modules/&lt;id&gt;/</code>. Only <code class="inline">module.json</code> and the view file are required.</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre>modules/my-mod/
+├── module.json        # App name, icon, and entry files
+├── MyModView.qml      # Main UI (receives api + shellState)
+└── MyModService.qml   # Optional background service (use Scope)</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="getting started module.json manifest id name icon entryview entryservice island configfiles">
+              <div class="doc-card-head">
+                <span class="doc-name">module.json</span>
+                <span class="doc-desc">Tell Paithosh your app's id, label, icon, and entry files. Add <code class="inline">island</code> or <code class="inline">configFiles</code> only if you need them.</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>{
+  "id": "my-mod",
+  "name": "My Mod",
+  "version": "1.0.0",
+  "description": "Short line about what this app does.",
+  "category": "Utilities",
+  "icon": "widgets",
+  "entryView": "MyModView.qml",
+  "entryService": "MyModService.qml",
+  "allowBackground": false,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 720,
+    "preferredHeight": 500
+  },
+  "configFiles": [
+    "appconfig/my-mod/my-mod.json"
+  ]
+}</pre></div>
+            </div>
+
+            <div class="doc-card" data-filter="getting started service scope pragma singleton entryservice">
+              <div class="doc-card-head">
+                <span class="doc-name">Optional: MyModService.qml</span>
+                <span class="doc-desc">If your app runs in the background, wrap it in <code class="inline">Scope</code> — never use <code class="inline">pragma Singleton</code>.</span>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>import QtQuick
+import Quickshell
+
+Scope {
+    property var api: null
+    property var shellState: null
+
+    function ping() {
+        if (api) api.notify("My Mod", "Still running")
+    }
+}</pre></div>
+              <div class="doc-preview">
+                <button class="ui-btn primary" onclick="switchSection('start')">See Quick Start code</button>
               </div>
             </div>
           </section>
