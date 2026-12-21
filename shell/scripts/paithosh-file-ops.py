@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -171,8 +172,13 @@ def empty_trash():
     return 0
 
 
-def create_zip(out_zip, srcs):
-    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+def create_zip(out_zip, srcs, level="normal"):
+    level_map = {"store": (zipfile.ZIP_STORED, None), "fast": (zipfile.ZIP_DEFLATED, 1), "normal": (zipfile.ZIP_DEFLATED, 6), "max": (zipfile.ZIP_DEFLATED, 9)}
+    method, compresslevel = level_map.get(level, level_map["normal"])
+    kwargs = {"compression": method}
+    if compresslevel is not None:
+        kwargs["compresslevel"] = compresslevel
+    with zipfile.ZipFile(out_zip, "w", **kwargs) as zf:
         for raw in srcs:
             s = os.path.abspath(raw)
             if not os.path.lexists(s):
@@ -189,6 +195,77 @@ def create_zip(out_zip, srcs):
             else:
                 zf.write(s, os.path.basename(s))
     return 0
+
+
+def create_archive(out_path, fmt, level, password, srcs):
+    abs_srcs = [os.path.abspath(s) for s in srcs if os.path.lexists(os.path.abspath(s))]
+    if not abs_srcs:
+        sys.stderr.write("No valid items to compress\n")
+        return 1
+    out_path = os.path.abspath(out_path)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    if os.path.lexists(out_path):
+        os.unlink(out_path)
+
+    fmt = (fmt or "zip").lower().lstrip(".")
+    level = (level or "normal").lower()
+    password = password or ""
+    mx_map = {"store": "0", "fast": "1", "normal": "5", "max": "9"}
+    gz_map = {"store": "0", "fast": "1", "normal": "6", "max": "9"}
+
+    parents = {os.path.dirname(s) for s in abs_srcs}
+    common_parent = next(iter(parents)) if len(parents) == 1 else os.path.commonpath(abs_srcs)
+    rel_srcs = [os.path.relpath(s, common_parent) for s in abs_srcs]
+
+    if fmt == "zip":
+        if password and shutil.which("7z"):
+            cmd = ["7z", "a", "-tzip", f"-mx={mx_map.get(level, '5')}", "-mem=AES256", f"-p{password}", "--", out_path] + rel_srcs
+        elif password and shutil.which("zip"):
+            z_lvl = f"-{gz_map.get(level, '6')}"
+            cmd = ["zip", "-r", z_lvl, "-P", password, out_path] + rel_srcs
+        elif password:
+            sys.stderr.write("Password-protected zip requires 7z or zip\n")
+            return 1
+        else:
+            return create_zip(out_path, abs_srcs, level)
+        res = subprocess.run(cmd, cwd=common_parent, capture_output=True, text=True)
+        if res.returncode != 0:
+            sys.stderr.write((res.stderr or res.stdout or "Archive creation failed").strip() + "\n")
+        return res.returncode
+
+    if fmt == "7z":
+        if not shutil.which("7z"):
+            sys.stderr.write("7z is not installed\n")
+            return 1
+        cmd = ["7z", "a", "-t7z", f"-mx={mx_map.get(level, '5')}"]
+        if password:
+            cmd.extend(["-mhe=on", f"-p{password}"])
+        cmd.extend(["--", out_path] + rel_srcs)
+        res = subprocess.run(cmd, cwd=common_parent, capture_output=True, text=True)
+        if res.returncode != 0:
+            sys.stderr.write((res.stderr or res.stdout or "7z creation failed").strip() + "\n")
+        return res.returncode
+
+    if fmt in ("tar", "tar.gz", "tar.xz"):
+        if not shutil.which("tar"):
+            sys.stderr.write("tar is not installed\n")
+            return 1
+        env = os.environ.copy()
+        if fmt == "tar":
+            cmd = ["tar", "-cf", out_path] + rel_srcs
+        elif fmt == "tar.gz":
+            env["GZIP"] = f"-{gz_map.get(level, '6')}"
+            cmd = ["tar", "-czf", out_path] + rel_srcs
+        else:
+            env["XZ_OPT"] = f"-{gz_map.get(level, '6')}"
+            cmd = ["tar", "-cJf", out_path] + rel_srcs
+        res = subprocess.run(cmd, cwd=common_parent, env=env, capture_output=True, text=True)
+        if res.returncode != 0:
+            sys.stderr.write((res.stderr or res.stdout or "tar creation failed").strip() + "\n")
+        return res.returncode
+
+    sys.stderr.write(f"Unsupported archive format: {fmt}\n")
+    return 2
 
 
 def write_state(path, data):
@@ -217,6 +294,8 @@ def main():
         return empty_trash()
     if sub == "create-zip" and rest:
         return create_zip(rest[0], rest[1:])
+    if sub == "create-archive" and len(rest) >= 5:
+        return create_archive(rest[0], rest[1], rest[2], rest[3], rest[4:])
     if sub == "write-state" and len(rest) >= 2:
         return write_state(rest[0], rest[1])
     return 2

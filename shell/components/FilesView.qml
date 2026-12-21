@@ -187,6 +187,16 @@ FocusScope {
     property string confirmLabel: ""
     property string confirmSub: ""
 
+    // Compress modal state
+    property bool compressOpen: false
+    property var compressItemsList: []
+    property string compressFormat: "zip"
+    property string compressLevel: "normal"
+    property string compressError: ""
+    property bool compressPwdExpanded: false
+    readonly property bool compressSupportsPassword: compressFormat === "zip" || compressFormat === "7z"
+    readonly property bool compressSupportsLevel: compressFormat !== "tar"
+
     // Properties modal state
     property bool propsOpen: false
     property string propsName: ""
@@ -201,7 +211,7 @@ FocusScope {
     readonly property var viewerItem: (viewerIndex >= 0 && viewerIndex < viewerItems.length) ? viewerItems[viewerIndex] : null
 
     readonly property bool isInTrash: virtualMode === "" && (currentPath === FileService.trashDir || currentPath.startsWith(FileService.trashDir + "/"))
-    readonly property bool anyModalOpen: passwordOpen || inputModalOpen || confirmOpen || propsOpen || viewerOpen
+    readonly property bool anyModalOpen: passwordOpen || inputModalOpen || confirmOpen || compressOpen || propsOpen || viewerOpen
 
     readonly property var libraryItems: [
         { key: "recent", label: "Recent", icon: "clock" },
@@ -1619,16 +1629,61 @@ FocusScope {
     function compressItems(items) {
         const list = (items || []).filter(it => it && it.path);
         if (list.length === 0) return;
+        compressItemsList = list;
+        compressFormat = "zip";
+        compressLevel = "normal";
+        compressError = "";
+        compressPwdExpanded = false;
+        const baseName = list.length === 1 ? String(list[0].name || "Archive") : "Archive";
+        compressNameField.text = baseName;
+        compressPasswordField.text = "";
+        compressOpen = true;
+        Qt.callLater(() => {
+            if (!root || !root.compressOpen) return;
+            compressNameField.forceFocus();
+            compressNameField.selectAll();
+        });
+    }
+
+    function _resolvedCompressFilename(rawName, fmt) {
+        const ext = "." + fmt;
+        let name = String(rawName || "").trim();
+        const lower = name.toLowerCase();
+        if (lower.endsWith(ext)) name = name.slice(0, -ext.length);
+        return name + ext;
+    }
+
+    function submitCompressModal() {
+        const list = (compressItemsList || []).filter(it => it && it.path);
+        if (list.length === 0) {
+            compressOpen = false;
+            root.forceActiveFocus();
+            return;
+        }
+        const rawName = String(compressNameField.liveText || compressNameField.text || "").trim();
+        if (!rawName || rawName === "." || rawName === ".." || rawName.indexOf("/") !== -1) {
+            compressError = rawName.indexOf("/") !== -1 ? "Name cannot contain '/'" : "Please enter a valid archive name";
+            compressModal.shake();
+            compressNameField.forceFocus();
+            return;
+        }
+        const fmt = compressFormat || "zip";
+        const lvl = compressSupportsLevel ? (compressLevel || "normal") : "store";
+        const pwd = compressSupportsPassword ? String(compressPasswordField.liveText || compressPasswordField.text || "") : "";
+        const archiveName = _resolvedCompressFilename(rawName, fmt);
         const paths = list.map(it => it.path);
-        const zipName = list.length === 1 ? (list[0].name + ".zip") : "Archive.zip";
-        startTransfer("Compressing " + list.length + (list.length === 1 ? " item" : " items"), "Creating " + zipName, "", 0);
-        FileService.createArchive(paths, currentPath, zipName, (ok, err) => {
+
+        compressError = "";
+        compressOpen = false;
+        root.forceActiveFocus();
+        startTransfer("Compressing " + list.length + (list.length === 1 ? " item" : " items"), "Creating " + archiveName, "", 0);
+        FileService.createArchive(paths, currentPath, archiveName, fmt, lvl, pwd, (ok, err) => {
             if (!root) return;
             if (!ok) {
-                finishTransfer("Failed: " + (err || "zip error"));
+                finishTransfer("Failed: " + (err || "archive error"));
                 statusMessage = err || "Compress failed";
             } else {
-                finishTransfer("Created " + zipName);
+                finishTransfer("Created " + archiveName);
                 refreshCurrent();
             }
         });
@@ -1804,7 +1859,7 @@ FocusScope {
                 }
             }
             if (virtualMode === "") {
-                menu.push({ text: "Compress (.zip)", iconName: "archive", action: () => compressItems(targetItems) });
+                menu.push({ text: "Compress", iconName: "archive", action: () => compressItems(targetItems) });
                 if (single && sel.type === "archive") {
                     menu.push({ text: "Extract Here", iconName: "extract", action: () => beginExtract(sel.path, sel.name, "") });
                     if (sel.name.toLowerCase().endsWith(".pak")) {
@@ -2020,6 +2075,24 @@ FocusScope {
             FileService.addQuickAction(expandUserPath(arg || FileService.homeDir));
         } else if (action === "unpin-quick") {
             FileService.removeQuickAction(expandUserPath(arg || FileService.homeDir));
+        } else if (action === "compress-open") {
+            const sel = getSelectedItems();
+            if (sel.length > 0) compressItems(sel);
+            else if (viewModel.count > 0) compressItems([viewModel.get(0)]);
+        } else if (action === "compress-close") {
+            compressOpen = false;
+            compressPasswordField.text = "";
+            root.forceActiveFocus();
+        } else if (action === "compress-format") {
+            compressFormat = String(arg || "zip");
+            if (!compressSupportsLevel) compressLevel = "store";
+            else if (compressLevel === "store" && compressFormat !== "zip" && compressFormat !== "7z") compressLevel = "normal";
+            if (!compressSupportsPassword) compressPasswordField.text = "";
+        } else if (action === "compress-password-toggle") {
+            compressPwdExpanded = (arg === "on" || arg === "true");
+        } else if (action === "compress-shake") {
+            compressNameField.text = "";
+            submitCompressModal();
         }
     }
 
@@ -2033,7 +2106,9 @@ FocusScope {
             filesSelectedCount: selectedPaths.length,
             filesSelectedIdx: lastSelectedIdx,
             filesListView: isListView,
-            filesTabCount: tabsModel.count
+            filesTabCount: tabsModel.count,
+            filesCompressOpen: compressOpen,
+            filesCompressFormat: compressFormat
         };
     }
 
@@ -2126,6 +2201,7 @@ FocusScope {
                 passwordOpen = false;
                 inputModalOpen = false;
                 confirmOpen = false;
+                compressOpen = false;
                 propsOpen = false;
                 viewerOpen = false;
                 root.forceActiveFocus();
@@ -5222,6 +5298,202 @@ FocusScope {
             font.family: Theme.fontSans
             font.pixelSize: 11
             elide: Text.ElideRight
+        }
+    }
+
+    // 3b. Compress Archive Modal
+    UI.Modal {
+        id: compressModal
+        z: 84
+        open: root.compressOpen
+        cardWidth: 384
+        title: "Compress " + (root.compressItemsList.length === 1 ? "Item" : (root.compressItemsList.length + " Items"))
+        subtitle: root.compressItemsList.length === 1
+            ? String(root.compressItemsList[0].name || "")
+            : (root.compressItemsList.length + " selected items in " + root.displayPath(root.currentPath))
+        cancelText: "Cancel"
+        confirmText: "Compress"
+        errorText: root.compressError
+        onClosed: {
+            root.compressOpen = false;
+            compressPasswordField.text = "";
+            root.forceActiveFocus();
+        }
+        onConfirmed: root.submitCompressModal()
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: "File name"
+                color: Theme.textSub
+                font.family: Theme.fontSans
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                UI.InputField {
+                    id: compressNameField
+                    Layout.fillWidth: true
+                    clearable: false
+                    fieldHeight: 34
+                    fontFamily: Theme.fontMono
+                    placeholder: "Archive"
+                    onTextChanged: if (root.compressError !== "") root.compressError = ""
+                    onAccepted: root.submitCompressModal()
+                    onEscapePressed: {
+                        root.compressOpen = false;
+                        compressPasswordField.text = "";
+                        root.forceActiveFocus();
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredHeight: 34
+                    Layout.preferredWidth: Math.max(54, extLabel.implicitWidth + 18)
+                    radius: Theme.radiusInput
+                    color: Theme.cardBg
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    clip: true
+
+                    Text {
+                        id: extLabel
+                        anchors.centerIn: parent
+                        text: "." + root.compressFormat
+                        color: Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                spacing: 6
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Format"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+
+                UI.Dropdown {
+                    Layout.fillWidth: true
+                    menuHost: root
+                    minMenuWidth: 156
+                    currentValue: root.compressFormat
+                    options: [
+                        { value: "zip", label: "ZIP (.zip)" },
+                        { value: "7z", label: "7-Zip (.7z)" },
+                        { value: "tar.gz", label: "TAR.GZ (.tar.gz)" },
+                        { value: "tar.xz", label: "TAR.XZ (.tar.xz)" },
+                        { value: "tar", label: "TAR (.tar)" }
+                    ]
+                    onSelected: (val) => {
+                        root.compressFormat = String(val);
+                        if (!root.compressSupportsLevel) root.compressLevel = "store";
+                        else if (root.compressLevel === "store" && val !== "zip" && val !== "7z") root.compressLevel = "normal";
+                        if (!root.compressSupportsPassword) compressPasswordField.text = "";
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                spacing: 6
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Compression"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+
+                UI.Dropdown {
+                    Layout.fillWidth: true
+                    menuHost: root
+                    minMenuWidth: 156
+                    enabled: root.compressSupportsLevel
+                    currentValue: root.compressSupportsLevel ? root.compressLevel : "store"
+                    options: (root.compressFormat === "zip" || root.compressFormat === "7z" || root.compressFormat === "tar")
+                        ? [
+                            { value: "store", label: "Store" },
+                            { value: "fast", label: "Fast" },
+                            { value: "normal", label: "Normal" },
+                            { value: "max", label: "Maximum" }
+                        ]
+                        : [
+                            { value: "fast", label: "Fast" },
+                            { value: "normal", label: "Normal" },
+                            { value: "max", label: "Maximum" }
+                        ]
+                    onSelected: (val) => {
+                        root.compressLevel = String(val);
+                    }
+                }
+            }
+        }
+
+        UI.AdvancedSection {
+            id: compressPwdSection
+            expanded: root.compressPwdExpanded
+            title: "Password"
+            iconName: "lock"
+            subtitle: !root.compressSupportsPassword
+                ? "Available for .zip and .7z only"
+                : (compressPasswordField.text.length > 0 ? "Encryption enabled" : "Optional archive encryption")
+
+            onExpandedChanged: root.compressPwdExpanded = expanded
+
+            ColumnLayout {
+                width: parent.width
+                spacing: 8
+
+                Item { Layout.preferredHeight: 2 }
+
+                UI.InputField {
+                    id: compressPasswordField
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 12
+                    password: true
+                    enabled: root.compressSupportsPassword
+                    fieldHeight: 34
+                    placeholder: root.compressSupportsPassword ? "Leave blank for no password" : "Not supported for ." + root.compressFormat
+                    onAccepted: root.submitCompressModal()
+                    onEscapePressed: {
+                        root.compressOpen = false;
+                        compressPasswordField.text = "";
+                        root.forceActiveFocus();
+                    }
+                }
+
+                Item { Layout.preferredHeight: 10 }
+            }
         }
     }
 

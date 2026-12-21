@@ -1032,12 +1032,23 @@ Singleton {
         });
     }
 
-    function createArchive(paths, destDir, zipName, cb) {
+    function createArchive(paths, destDir, archiveName, format, level, password, cb) {
         if (!paths || paths.length === 0) return;
-        const cleanName = String(zipName || "Archive.zip").trim();
-        const finalName = cleanName.toLowerCase().endsWith(".zip") ? cleanName : (cleanName + ".zip");
+        // Support legacy signature: createArchive(paths, destDir, zipName, cb)
+        if (typeof format === "function") {
+            cb = format;
+            format = "zip";
+            level = "normal";
+            password = "";
+        }
+        const fmt = String(format || "zip").toLowerCase().replace(/^\.+/, "");
+        const ext = "." + fmt;
+        const cleanName = String(archiveName || ("Archive" + ext)).trim();
+        const finalName = cleanName.toLowerCase().endsWith(ext) ? cleanName : (cleanName + ext);
         const outPath = (destDir === "/" ? "" : destDir) + "/" + finalName;
-        runCmd(["python3", _opsScript, "create-zip", outPath].concat(paths), (ok, out, err) => {
+        const lvl = String(level || "normal").toLowerCase();
+        const pwd = (fmt === "zip" || fmt === "7z") ? String(password || "") : "";
+        runCmd(["python3", _opsScript, "create-archive", outPath, fmt, lvl, pwd].concat(paths), (ok, out, err) => {
             if (cb) cb(ok, (err || "").trim());
         });
     }

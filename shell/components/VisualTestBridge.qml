@@ -884,7 +884,9 @@ Scope {
                 filesSelectedCount: fv ? fv.filesSelectedCount : 0,
                 filesSelectedIdx: fv ? fv.filesSelectedIdx : -1,
                 filesListView: fv ? fv.filesListView : false,
-                filesTabCount: fv ? fv.filesTabCount : 0
+                filesTabCount: fv ? fv.filesTabCount : 0,
+                filesCompressOpen: fv ? fv.filesCompressOpen : false,
+                filesCompressFormat: fv ? fv.filesCompressFormat : ""
             });
         }
     }

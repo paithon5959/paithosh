@@ -95,15 +95,17 @@ Rectangle {
     radius: Theme.radiusControl
     clip: true
     opacity: enabled ? 1.0 : 0.38
-    color: (root.enabled && selMouse.containsMouse) ? Theme.cardHover : Theme.surfaceRaised
+    color: (root.enabled && selMouse.containsMouse)
+        ? Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08))
+        : Theme.surfaceRaised
     border.width: 1
     border.color: (root.enabled && selMouse.containsMouse)
         ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
         : Theme.borderSubtle
     scale: (root.enabled && selMouse.pressed) ? 0.96 : 1.0
 
-    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
     Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
     RowLayout {

@@ -123,6 +123,29 @@ var SUITE = {
             ]
         },
         {
+            id: "files.compress-modal",
+            title: "FilesView (Compress Archive Modal)",
+            source: "shell/components/FilesView.qml",
+            description: "Opens the Compress modal, switches formats (.zip/.7z/.tar.gz/.tar), expands optional password section, triggers validation shake, and closes cleanly.",
+            steps: [
+                { type: "setup", label: "Open FilesView in ~/Documents", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openIslandApp", args: ["files"] }], afterMs: 560 },
+                { type: "action", label: "Navigate → ~/Documents", cmds: [{ target: "visualtest", fn: "filesAction", args: ["navigate", "~/Documents"] }], afterMs: 380 },
+                { type: "action", label: "Select first item", cmds: [{ target: "visualtest", fn: "filesAction", args: ["arrow", "right"] }], afterMs: 260 },
+                { type: "action", label: "Open Compress Modal", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-open", ""] }], afterMs: 360 },
+                { type: "assert", label: "Verify modal open", prop: "filesCompressOpen", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "toggle", label: "Password Section", onCmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-password-toggle", "on"] }], offCmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-password-toggle", "off"] }] },
+                { type: "action", label: "Format → .7z", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-format", "7z"] }], afterMs: 240 },
+                { type: "assert", label: "Verify format === 7z", prop: "filesCompressFormat", expect: "7z", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Format → .tar.gz (pwd disabled)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-format", "tar.gz"] }], afterMs: 240 },
+                { type: "action", label: "Format → .tar (level disabled)", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-format", "tar"] }], afterMs: 240 },
+                { type: "action", label: "Format → .zip", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-format", "zip"] }], afterMs: 240 },
+                { type: "action", label: "Trigger empty name shake", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-shake", ""] }], afterMs: 320 },
+                { type: "action", label: "Close Compress Modal", cmds: [{ target: "visualtest", fn: "filesAction", args: ["compress-close", ""] }], afterMs: 300 },
+                { type: "assert", label: "Verify modal closed", prop: "filesCompressOpen", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "app.files-modals-and-shake",
             title: "FilesView (Detach & Resize)",
             source: "shell/components/FilesView.qml",
