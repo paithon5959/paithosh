@@ -5519,6 +5519,33 @@ FocusScope {
 
         property bool pathCopied: false
         property bool permBusy: false
+        property bool dirSizeLoading: false
+        property string dirSizeText: ""
+        property string dirSizePath: ""
+        property int dirSizeReqId: 0
+
+        Connections {
+            target: root
+            function onPropsPathChanged() {
+                propsOverlay.dirSizeReqId++;
+                propsOverlay.dirSizeLoading = false;
+                propsOverlay.dirSizeText = "";
+                propsOverlay.dirSizePath = "";
+            }
+        }
+
+        function calcDirSize() {
+            if (propsOverlay.dirSizeLoading || !root.propsPath || !root.propsData || !root.propsData.isDir) return;
+            const targetPath = root.propsPath;
+            const reqId = ++propsOverlay.dirSizeReqId;
+            propsOverlay.dirSizeLoading = true;
+            propsOverlay.dirSizePath = targetPath;
+            FileService.dirSize(targetPath, (bytes) => {
+                if (!propsOverlay || reqId !== propsOverlay.dirSizeReqId || targetPath !== root.propsPath) return;
+                propsOverlay.dirSizeLoading = false;
+                propsOverlay.dirSizeText = FileService.formatSize(bytes);
+            });
+        }
 
         Timer {
             id: propsCopyResetTimer
@@ -5686,12 +5713,32 @@ FocusScope {
                             elide: Text.ElideRight
                         }
 
-                        Text { text: "Size"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: root.propsData ? root.propsData.size : "..."
-                            color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 13
-                            elide: Text.ElideRight
+                        Text { text: "Size"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium; Layout.alignment: Qt.AlignVCenter }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: {
+                                    if (!root.propsData) return "...";
+                                    if (root.propsData.isDir && propsOverlay.dirSizePath === root.propsPath && propsOverlay.dirSizeText !== "")
+                                        return propsOverlay.dirSizeText + " (" + root.propsData.size + ")";
+                                    return root.propsData.size;
+                                }
+                                color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+
+                            UI.Button {
+                                visible: root.propsData !== null && root.propsData.isDir
+                                text: propsOverlay.dirSizeLoading ? "..." : (propsOverlay.dirSizeText !== "" && propsOverlay.dirSizePath === root.propsPath ? "Recalc" : "Calc")
+                                fontSize: 11; horizontalPadding: 8; verticalPadding: 2
+                                fixedHeight: 22; radius: 6
+                                enabled: !propsOverlay.dirSizeLoading
+                                onClicked: propsOverlay.calcDirSize()
+                            }
                         }
 
                         Text { text: "Owner"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
