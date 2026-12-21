@@ -12,12 +12,15 @@ Singleton {
     property bool previewWifiEnabled: true
     property string previewDevice: "wlp2s0"
     property var previewNetworks: []
+    property var previewSavedNetworks: []
 
     property bool _nmcliRadioKnown: false
     property bool _nmcliWifiEnabled: false
     property bool _deviceDetected: false
     property bool _pendingRefresh: false
     property bool _pendingRescan: false
+    property bool _queuedScan: false
+    property bool _queuedRescan: false
 
     readonly property bool wifiEnabled: previewActive
         ? previewWifiEnabled
@@ -25,11 +28,38 @@ Singleton {
     property string _detectedWifiDevice: "wlan0"
     readonly property string wifiDevice: previewActive ? previewDevice : _detectedWifiDevice
     property var _liveNetworks: []
-    readonly property var networks: previewActive ? previewNetworks : _liveNetworks
+    property var _liveSavedNetworks: []
+    readonly property var savedNetworks: previewActive ? previewSavedNetworks : _liveSavedNetworks
+    readonly property var networks: {
+        const src = previewActive ? previewNetworks : _liveNetworks;
+        const savedList = savedNetworks;
+        const savedMap = {};
+        for (let i = 0; i < savedList.length; ++i) {
+            const p = savedList[i];
+            if (p && p.name && !savedMap[p.name]) savedMap[p.name] = p;
+        }
+        const out = [];
+        for (let j = 0; j < src.length; ++j) {
+            const n = src[j];
+            const prof = savedMap[n.ssid] || null;
+            out.push({
+                ssid: n.ssid,
+                signal: n.signal,
+                security: n.security,
+                band: n.band,
+                inUse: !!n.inUse,
+                saved: !!prof || !!n.saved,
+                autoconnect: prof ? !!prof.autoconnect : !!n.autoconnect,
+                uuid: prof ? prof.uuid : (n.uuid || "")
+            });
+        }
+        return out;
+    }
     property bool scanning: false
     property bool connecting: false
     property string connectingSsid: ""
     property string lastError: ""
+    property string passwordPromptNeededSsid: ""
 
     readonly property string activeSsid: {
         if (!wifiEnabled) return "Off";
@@ -62,6 +92,25 @@ Singleton {
     Component.onCompleted: {
         if (!deviceProc.running) deviceProc.running = true;
         if (!radioStateProc.running) radioStateProc.running = true;
+        if (!savedProc.running) savedProc.running = true;
+    }
+
+    function savedProfileFor(ssid) {
+        if (!ssid) return null;
+        const list = savedNetworks;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].name === ssid) return list[i];
+        }
+        return null;
+    }
+
+    function isSaved(ssid) {
+        return savedProfileFor(ssid) !== null;
+    }
+
+    function clearError() {
+        lastError = "";
+        passwordPromptNeededSsid = "";
     }
 
     Connections {
@@ -124,6 +173,58 @@ Singleton {
     }
 
     Process {
+        id: savedProc
+        command: ["nmcli", "-t", "-f", "NAME,UUID,TYPE,AUTOCONNECT", "connection", "show"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                const byName = {};
+                for (let i = 0; i < lines.length; ++i) {
+                    const raw = lines[i];
+                    if (!raw) continue;
+                    const cols = root.splitNmcliLine(raw);
+                    if (cols.length < 4) continue;
+                    const name = cols[0];
+                    const uuid = cols[1].trim();
+                    const type = cols[2].trim();
+                    const autoconnect = cols[3].trim().toLowerCase() === "yes";
+                    if (type !== "802-11-wireless" || !name || !uuid) continue;
+                    // Prefer first entry; if duplicate exists with autoconnect enabled, keep that one
+                    const existing = byName[name];
+                    if (!existing || (!existing.autoconnect && autoconnect)) {
+                        byName[name] = { name: name, uuid: uuid, autoconnect: autoconnect };
+                    }
+                }
+                const list = Object.keys(byName).map((k) => byName[k]);
+                list.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+                root._liveSavedNetworks = list;
+            }
+        }
+    }
+
+    Timer {
+        id: postConnectTimer
+        interval: 600
+        repeat: false
+        onTriggered: {
+            root.refreshSavedNetworks();
+            root.refreshNetworks(false);
+        }
+    }
+
+    Timer {
+        id: scanRetryTimer
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (root.wifiEnabled && !root.previewActive) {
+                root.refreshNetworks(true);
+            }
+        }
+    }
+
+    Process {
         id: radioStateProc
         command: ["nmcli", "radio", "wifi"]
         running: false
@@ -147,8 +248,11 @@ Singleton {
     Process {
         id: scanProc
         property bool rescan: false
-        command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "device", "wifi", "list", "--rescan", rescan ? "yes" : "no"]
+        property string errOut: ""
         running: false
+        stderr: StdioCollector {
+            onStreamFinished: scanProc.errOut = text.trim()
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.trim().split("\n");
@@ -184,8 +288,22 @@ Singleton {
                 root._liveNetworks = list;
             }
         }
-        onExited: {
-            root.scanning = false;
+        onExited: (exitCode) => {
+            if (exitCode !== 0 && scanProc.errOut !== "") {
+                // Only surface real scan errors when not superseded by a queued scan
+                if (!root._queuedScan) {
+                    root.lastError = scanProc.errOut;
+                }
+            }
+            scanProc.errOut = "";
+            if (root._queuedScan) {
+                const nextRescan = root._queuedRescan;
+                root._queuedScan = false;
+                root._queuedRescan = false;
+                Qt.callLater(() => root._startScan(nextRescan));
+            } else {
+                root.scanning = false;
+            }
         }
     }
 
@@ -197,7 +315,10 @@ Singleton {
             if (!radioStateProc.running) radioStateProc.running = true;
             if (radioProc.targetEnabled) {
                 root.checkEthernetBeforeWifi();
+                scanRetryTimer.restart();
             } else {
+                scanRetryTimer.stop();
+                root._queuedScan = false;
                 root._liveNetworks = [];
                 root.checkDisconnectedWifi();
             }
@@ -207,6 +328,7 @@ Singleton {
     Process {
         id: connectProc
         property string targetSsid: ""
+        property bool usedSavedProfile: false
         property string errOut: ""
         stderr: StdioCollector {
             onStreamFinished: connectProc.errOut = text.trim()
@@ -215,24 +337,49 @@ Singleton {
             root.connecting = false;
             root.connectingSsid = "";
             if (exitCode !== 0) {
-                root.lastError = connectProc.errOut || ("Failed to connect to " + connectProc.targetSsid);
+                const msg = connectProc.errOut || ("Failed to connect to " + connectProc.targetSsid);
+                root.lastError = msg;
+                if (connectProc.usedSavedProfile) {
+                    const lower = msg.toLowerCase();
+                    if (lower.indexOf("secret") !== -1 || lower.indexOf("password") !== -1 || lower.indexOf("key") !== -1) {
+                        root.passwordPromptNeededSsid = connectProc.targetSsid;
+                    }
+                }
                 SoundService.playActionError();
             } else {
                 root.lastError = "";
+                root.passwordPromptNeededSsid = "";
                 SoundService.playNetworkConnect();
             }
-            root.refreshNetworks(false);
+            connectProc.usedSavedProfile = false;
+            postConnectTimer.restart();
         }
     }
 
     Process {
         id: disconnectProc
-        command: ["nmcli", "device", "disconnect", root.wifiDevice]
         onExited: {
             root.lastError = "";
             SoundService.playNetworkDisconnect();
-            root.refreshNetworks(false);
+            postConnectTimer.restart();
             root.checkDisconnectedWifi();
+        }
+    }
+
+    Process {
+        id: profileActionProc
+        property string errOut: ""
+        stderr: StdioCollector {
+            onStreamFinished: profileActionProc.errOut = text.trim()
+        }
+        onExited: (exitCode) => {
+            if (exitCode !== 0 && profileActionProc.errOut !== "") {
+                root.lastError = profileActionProc.errOut;
+                SoundService.playActionError();
+            }
+            profileActionProc.errOut = "";
+            root.refreshSavedNetworks();
+            root.refreshNetworks(false);
         }
     }
 
@@ -313,11 +460,33 @@ Singleton {
         radioProc.running = true;
     }
 
+    function _startScan(rescan) {
+        const args = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "device", "wifi", "list"];
+        if (_deviceDetected && _detectedWifiDevice !== "") {
+            args.push("ifname");
+            args.push(_detectedWifiDevice);
+        }
+        args.push("--rescan");
+        args.push(rescan ? "yes" : "no");
+        scanProc.rescan = !!rescan;
+        scanProc.errOut = "";
+        scanProc.command = args;
+        scanProc.running = true;
+    }
+
+    function refreshSavedNetworks() {
+        if (previewActive) return;
+        if (!savedProc.running) savedProc.running = true;
+    }
+
     function refreshNetworks(rescan) {
         if (previewActive) return;
         if (!_deviceDetected && !deviceProc.running) deviceProc.running = true;
+        refreshSavedNetworks();
         if (!wifiEnabled) {
             _liveNetworks = [];
+            scanning = false;
+            _queuedScan = false;
             if (!_nmcliRadioKnown) {
                 _pendingRefresh = true;
                 _pendingRescan = !!rescan;
@@ -325,36 +494,121 @@ Singleton {
             }
             return;
         }
+        if (scanProc.running) {
+            _queuedScan = true;
+            _queuedRescan = _queuedRescan || !!rescan;
+            return;
+        }
         scanning = true;
-        scanProc.rescan = !!rescan;
-        scanProc.running = false;
-        scanProc.running = true;
+        _startScan(!!rescan);
     }
 
     function connectToNetwork(ssid, password, isHidden) {
         if (!ssid || connecting) return;
-        lastError = "";
+        clearError();
+        if (previewActive) {
+            const out = [];
+            let found = false;
+            for (let i = 0; i < previewNetworks.length; ++i) {
+                const n = previewNetworks[i];
+                const isTarget = n.ssid === ssid;
+                if (isTarget) found = true;
+                out.push({
+                    ssid: n.ssid,
+                    signal: n.signal,
+                    security: n.security,
+                    band: n.band,
+                    inUse: isTarget
+                });
+            }
+            if (!found) {
+                out.unshift({ ssid: ssid, signal: 80, security: password ? "WPA2" : "", band: "5 GHz", inUse: true });
+            }
+            previewNetworks = out;
+            if (!isSaved(ssid)) {
+                previewSavedNetworks = previewSavedNetworks.concat([{ name: ssid, uuid: "preview-" + ssid, autoconnect: true }]);
+            }
+            return;
+        }
+
         connecting = true;
         connectingSsid = ssid;
         connectProc.targetSsid = ssid;
         connectProc.errOut = "";
 
-        const args = ["nmcli", "device", "wifi", "connect", ssid];
-        if (password && password.length > 0) {
-            args.push("password");
-            args.push(password);
+        const hasPassword = !!(password && password.length > 0);
+        const saved = (!isHidden && !hasPassword) ? savedProfileFor(ssid) : null;
+
+        if (saved && saved.uuid) {
+            connectProc.usedSavedProfile = true;
+            connectProc.command = ["nmcli", "connection", "up", "uuid", saved.uuid];
+        } else {
+            connectProc.usedSavedProfile = false;
+            const args = ["nmcli", "device", "wifi", "connect", ssid];
+            if (hasPassword) {
+                args.push("password");
+                args.push(password);
+            }
+            if (isHidden) {
+                args.push("hidden");
+                args.push("yes");
+            }
+            if (_deviceDetected && _detectedWifiDevice !== "") {
+                args.push("ifname");
+                args.push(_detectedWifiDevice);
+            }
+            connectProc.command = args;
         }
-        if (isHidden) {
-            args.push("hidden");
-            args.push("yes");
-        }
-        connectProc.command = args;
         connectProc.running = false;
         connectProc.running = true;
     }
 
+    function setAutoconnect(uuid, enabled) {
+        if (!uuid) return;
+        if (previewActive) {
+            const out = [];
+            for (let i = 0; i < previewSavedNetworks.length; ++i) {
+                const p = previewSavedNetworks[i];
+                out.push({
+                    name: p.name,
+                    uuid: p.uuid,
+                    autoconnect: p.uuid === uuid ? !!enabled : !!p.autoconnect
+                });
+            }
+            previewSavedNetworks = out;
+            return;
+        }
+        if (profileActionProc.running) return;
+        profileActionProc.errOut = "";
+        profileActionProc.command = ["nmcli", "connection", "modify", "uuid", uuid, "connection.autoconnect", enabled ? "yes" : "no"];
+        profileActionProc.running = true;
+    }
+
+    function forgetNetwork(uuid) {
+        if (!uuid) return;
+        if (previewActive) {
+            previewSavedNetworks = previewSavedNetworks.filter((p) => p.uuid !== uuid);
+            return;
+        }
+        if (profileActionProc.running) return;
+        profileActionProc.errOut = "";
+        profileActionProc.command = ["nmcli", "connection", "delete", "uuid", uuid];
+        profileActionProc.running = true;
+    }
+
     function disconnectActive() {
+        if (previewActive) {
+            const out = [];
+            for (let i = 0; i < previewNetworks.length; ++i) {
+                const n = previewNetworks[i];
+                out.push({ ssid: n.ssid, signal: n.signal, security: n.security, band: n.band, inUse: false });
+            }
+            previewNetworks = out;
+            return;
+        }
         if (disconnectProc.running) return;
+        const dev = (_deviceDetected && _detectedWifiDevice !== "") ? _detectedWifiDevice : root.wifiDevice;
+        disconnectProc.command = ["nmcli", "device", "disconnect", dev];
         disconnectProc.running = true;
     }
 

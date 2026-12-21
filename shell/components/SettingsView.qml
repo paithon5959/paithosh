@@ -427,8 +427,10 @@ Item {
     // Network / Wi-Fi
     property bool wifiShowPrompt: false
     property bool wifiPromptHidden: false
+    property bool wifiPromptShowPassword: false
     property string wifiPromptSsid: ""
     property string wifiPromptPassword: ""
+    property string wifiPromptError: ""
 
     // Personalization / Layout preview bindings
     property bool islandAutoHide: false
@@ -592,6 +594,10 @@ Item {
         if (resolved === "keybind") KeybindService.refresh();
         else if (keybindEditorLoader.item && keybindEditorLoader.item.open) keybindEditorLoader.item.close();
         if (resolved === "kde_connect") KdeConnectService.refresh(false);
+        if (resolved === "wifi") {
+            NetworkService.refreshSavedNetworks();
+            NetworkService.refreshNetworks(true);
+        }
         currentPage = resolved;
         if (resolved === "input" && root._requestedInputTab !== "" && inputPageLoader.item) {
             inputPageLoader.item.forceSetTab(root._requestedInputTab);
@@ -4261,180 +4267,351 @@ Item {
                             visible: root.currentPage === "wifi"
                             active: root.currentPage === "wifi"
                             sourceComponent: ColumnLayout {
-                            spacing: 10
-                            SettingGroup {
-                                SettingRow {
-                                    showDivider: false; iconName: "wifi"
-                                    title: "Wi-Fi Adapter (" + NetworkService.wifiDevice + ")"
-                                    subtitle: NetworkService.wifiEnabled
-                                        ? (NetworkService.activeSsid !== "Disconnected" ? ("Connected to " + NetworkService.activeSsid) : "Not connected")
-                                        : "Wi-Fi is turned off"
-                                    CtrlSwitch { checked: NetworkService.wifiEnabled; onToggled: (v) => NetworkService.setWifiEnabled(v) }
+                                id: wifiPage
+                                spacing: Theme.sectionSpacing
+
+                                function openPrompt(ssid, isHidden) {
+                                    root.wifiPromptHidden = !!isHidden;
+                                    root.wifiPromptSsid = ssid || "";
+                                    root.wifiPromptPassword = "";
+                                    root.wifiPromptShowPassword = false;
+                                    root.wifiPromptError = "";
+                                    root.wifiShowPrompt = true;
+                                    Qt.callLater(() => {
+                                        if (root.wifiPromptHidden) wifiSsidField.forceFocus();
+                                        else wifiPasswordField.forceFocus();
+                                    });
                                 }
-                            }
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                visible: NetworkService.wifiEnabled
-                                SectionLabel { text: "Available networks"; Layout.fillWidth: true }
-                                CtrlBtn {
-                                    text: NetworkService.scanning ? "Scanning..." : "Scan"
-                                    ghost: true
-                                    onClicked: NetworkService.refreshNetworks(true)
+                                function closePrompt() {
+                                    root.wifiShowPrompt = false;
+                                    root.wifiPromptPassword = "";
+                                    root.wifiPromptError = "";
+                                    root.wifiPromptShowPassword = false;
                                 }
-                            }
 
-                            Text {
-                                visible: NetworkService.lastError !== ""
-                                text: NetworkService.lastError
-                                color: "#ff6b6b"
-                                font.family: Theme.fontSans
-                                font.pixelSize: 12
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
+                                function submitPrompt() {
+                                    const ssid = root.wifiPromptSsid.trim();
+                                    if (ssid === "") {
+                                        root.wifiPromptError = "Enter a network name";
+                                        wifiSsidField.shake();
+                                        wifiSsidField.forceFocus();
+                                        return;
+                                    }
+                                    if (!root.wifiPromptHidden && root.wifiPromptPassword.length === 0) {
+                                        root.wifiPromptError = "Enter the network password";
+                                        wifiPasswordField.shake();
+                                        wifiPasswordField.forceFocus();
+                                        return;
+                                    }
+                                    root.wifiPromptError = "";
+                                    NetworkService.connectToNetwork(ssid, root.wifiPromptPassword, root.wifiPromptHidden);
+                                    closePrompt();
+                                }
 
-                            SettingGroup {
-                                visible: root.wifiShowPrompt && NetworkService.wifiEnabled
-                                Item {
+                                Connections {
+                                    target: NetworkService
+                                    function onPasswordPromptNeededSsidChanged() {
+                                        const needed = NetworkService.passwordPromptNeededSsid;
+                                        if (needed !== "" && NetworkService.wifiEnabled) {
+                                            wifiPage.openPrompt(needed, false);
+                                            root.wifiPromptError = "Password required or changed";
+                                        }
+                                    }
+                                }
+
+                                // 1. Radio & active connection status
+                                UI.SettingGroup {
+                                    UI.SettingRow {
+                                        showDivider: false
+                                        iconName: "wifi"
+                                        iconColor: NetworkService.wifiEnabled && NetworkService.activeSsid !== "Disconnected" && NetworkService.activeSsid !== "Off"
+                                            ? Theme.ok
+                                            : (NetworkService.wifiEnabled ? Theme.text : Theme.textMuted)
+                                        title: "Wi-Fi"
+                                        subtitle: !NetworkService.wifiEnabled
+                                            ? "Turned off"
+                                            : (NetworkService.activeSsid !== "Disconnected" && NetworkService.activeSsid !== "Off"
+                                                ? ("Connected to " + NetworkService.activeSsid)
+                                                : (NetworkService.scanning ? "Scanning nearby networks" : "Not connected"))
+                                        UI.Toggle {
+                                            checked: NetworkService.wifiEnabled
+                                            onToggled: (v) => {
+                                                if (!v) wifiPage.closePrompt();
+                                                NetworkService.setWifiEnabled(v);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. Error banner (animated fade + collapse)
+                                Rectangle {
+                                    id: wifiErrorBanner
+                                    readonly property bool shown: NetworkService.lastError !== ""
                                     Layout.fillWidth: true
-                                    implicitHeight: promptCol.implicitHeight + 24
+                                    Layout.preferredHeight: shown ? (wifiErrRow.implicitHeight + 20) : 0
+                                    opacity: shown ? 1.0 : 0.0
+                                    visible: opacity > 0.01 || Layout.preferredHeight > 1
+                                    radius: Theme.radiusCard
+                                    clip: true
+                                    color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
+                                    border.width: 1
+                                    border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.38)
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                                    RowLayout {
+                                        id: wifiErrRow
+                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 8 }
+                                        spacing: 10
+                                        SvgIcon { sourceName: "alert-triangle"; iconSize: 15; color: Theme.dangerText }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: NetworkService.lastError
+                                            color: Theme.dangerText
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 12
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        UI.Button {
+                                            text: "Dismiss"
+                                            variant: "subtle"
+                                            fixedHeight: 26
+                                            onClicked: NetworkService.clearError()
+                                        }
+                                    }
+                                }
+
+                                // 3. Inline expandable connect / hidden network card
+                                Rectangle {
+                                    id: wifiPromptCard
+                                    readonly property bool shown: root.wifiShowPrompt && NetworkService.wifiEnabled
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: shown ? (promptCol.implicitHeight + 28) : 0
+                                    opacity: shown ? 1.0 : 0.0
+                                    visible: opacity > 0.01 || Layout.preferredHeight > 1
+                                    radius: Theme.radiusCard
+                                    clip: true
+                                    color: Theme.cardBg
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.springMs; easing.type: Theme.motionEasing; easing.overshoot: 0.75 } }
+                                    Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
                                     ColumnLayout {
                                         id: promptCol
-                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                                        spacing: 8
-                                    Text {
-                                        text: root.wifiPromptHidden ? "Join hidden network" : ("Connect to " + root.wifiPromptSsid)
-                                        color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
-                                    }
-                                    Rectangle {
-                                        visible: root.wifiPromptHidden
-                                        Layout.fillWidth: true; height: 32; radius: 6
-                                        color: Qt.rgba(1, 1, 1, 0.06); border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-                                        AnimatedTextInput {
-                                            anchors.fill: parent; anchors.margins: 8
-                                            textColor: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12
-                                            verticalAlignment: TextInput.AlignVCenter
+                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                                        spacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            SvgIcon { sourceName: root.wifiPromptHidden ? "plus" : "lock"; iconSize: 15; color: Theme.textSub }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                elide: Text.ElideRight
+                                                text: root.wifiPromptHidden ? "Join hidden network" : ("Connect to " + root.wifiPromptSsid)
+                                                color: Theme.text
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
+
+                                        UI.InputField {
+                                            id: wifiSsidField
+                                            visible: root.wifiPromptHidden
+                                            Layout.fillWidth: true
+                                            surface: "pill"
+                                            placeholder: "Network name (SSID)"
                                             text: root.wifiPromptSsid
-                                            onTextChanged: root.wifiPromptSsid = text
-                                            Keys.onEscapePressed: (event) => {
-                                                focus = false;
-                                                event.accepted = true;
+                                            errorText: root.wifiPromptHidden && root.wifiPromptError !== "" && root.wifiPromptSsid.trim() === "" ? root.wifiPromptError : ""
+                                            onTextChanged: {
+                                                if (root.wifiPromptSsid !== text) root.wifiPromptSsid = text;
+                                                if (root.wifiPromptError !== "") root.wifiPromptError = "";
                                             }
-                                            Text {
-                                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                text: "Network SSID"; color: Theme.textSub; font: parent.font
-                                                visible: parent.text === ""
+                                            onAccepted: wifiPasswordField.forceFocus()
+                                            onEscapePressed: wifiPage.closePrompt()
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            UI.InputField {
+                                                id: wifiPasswordField
+                                                Layout.fillWidth: true
+                                                surface: "pill"
+                                                placeholder: root.wifiPromptHidden ? "Password (optional)" : "Password"
+                                                password: !root.wifiPromptShowPassword
+                                                clearable: false
+                                                text: root.wifiPromptPassword
+                                                errorText: (!root.wifiPromptHidden || root.wifiPromptSsid.trim() !== "") ? root.wifiPromptError : ""
+                                                onTextChanged: {
+                                                    if (root.wifiPromptPassword !== text) root.wifiPromptPassword = text;
+                                                    if (root.wifiPromptError !== "") root.wifiPromptError = "";
+                                                }
+                                                onAccepted: wifiPage.submitPrompt()
+                                                onEscapePressed: wifiPage.closePrompt()
+                                            }
+                                            UI.Button {
+                                                iconName: root.wifiPromptShowPassword ? "eye-off" : "eye"
+                                                variant: "secondary"
+                                                fixedWidth: 32
+                                                fixedHeight: Theme.inputHeight
+                                                onClicked: root.wifiPromptShowPassword = !root.wifiPromptShowPassword
                                             }
                                         }
-                                    }
-                                    Rectangle {
-                                        Layout.fillWidth: true; height: 32; radius: 6
-                                        color: Qt.rgba(1, 1, 1, 0.06); border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-                                        AnimatedTextInput {
-                                            anchors.fill: parent; anchors.margins: 8
-                                            textColor: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            echoMode: TextInput.Password
-                                            text: root.wifiPromptPassword
-                                            onTextChanged: root.wifiPromptPassword = text
-                                            Keys.onEscapePressed: (event) => {
-                                                focus = false;
-                                                event.accepted = true;
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Item { Layout.fillWidth: true }
+                                            UI.Button {
+                                                text: "Cancel"
+                                                variant: "secondary"
+                                                onClicked: wifiPage.closePrompt()
                                             }
-                                            onAccepted: {
-                                                NetworkService.connectToNetwork(root.wifiPromptSsid, root.wifiPromptPassword, root.wifiPromptHidden);
-                                                root.wifiShowPrompt = false;
-                                                root.wifiPromptPassword = "";
-                                            }
-                                            Text {
-                                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                text: root.wifiPromptHidden ? "Password (optional)" : "Password"
-                                                color: Theme.textSub; font: parent.font
-                                                visible: parent.text === ""
+                                            UI.Button {
+                                                text: "Connect"
+                                                variant: "primary"
+                                                onClicked: wifiPage.submitPrompt()
                                             }
                                         }
-                                    }
-                                    RowLayout {
-                                        Layout.fillWidth: true; spacing: 8
-                                        Item { Layout.fillWidth: true }
-                                        CtrlBtn {
-                                            text: "Cancel"; ghost: true
-                                            onClicked: { root.wifiShowPrompt = false; root.wifiPromptPassword = ""; }
-                                        }
-                                        CtrlBtn {
-                                            text: "Connect"
-                                            onClicked: {
-                                                NetworkService.connectToNetwork(root.wifiPromptSsid, root.wifiPromptPassword, root.wifiPromptHidden);
-                                                root.wifiShowPrompt = false;
-                                                root.wifiPromptPassword = "";
-                                            }
-                                        }
-                                    }
                                     }
                                 }
-                            }
 
-                            SettingGroup {
-                                visible: NetworkService.wifiEnabled
-                                Repeater {
-                                    model: NetworkService.networks
-                                    delegate: SettingRow {
-                                        required property var modelData
-                                        required property int index
-                                        showDivider: index > 0
-                                        iconName: {
-                                            const s = Number(modelData.signal || 0);
-                                            if (s >= 75) return "wifi-4";
-                                            if (s >= 50) return "wifi-3";
-                                            if (s >= 25) return "wifi-2";
-                                            return "wifi-1";
+                                // 4. Available networks header
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: NetworkService.wifiEnabled
+                                    spacing: 8
+                                    UI.SectionLabel {
+                                        Layout.fillWidth: false
+                                        Layout.topMargin: 0
+                                        text: "Available networks"
+                                    }
+                                    Text {
+                                        text: String(NetworkService.networks.length)
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    UI.Button {
+                                        iconName: "refresh"
+                                        text: NetworkService.scanning ? "Scanning" : "Scan"
+                                        variant: "secondary"
+                                        enabled: !NetworkService.scanning
+                                        onClicked: NetworkService.refreshNetworks(true)
+                                    }
+                                }
+
+                                // 5. Available networks list
+                                UI.SettingGroup {
+                                    visible: NetworkService.wifiEnabled
+                                    Repeater {
+                                        model: NetworkService.networks
+                                        delegate: UI.SettingRow {
+                                            required property var modelData
+                                            required property int index
+                                            readonly property bool isConnectingThis: NetworkService.connecting && NetworkService.connectingSsid === modelData.ssid
+                                            showDivider: index > 0
+                                            iconName: {
+                                                const s = Number(modelData.signal || 0);
+                                                if (s >= 75) return "wifi-4";
+                                                if (s >= 50) return "wifi-3";
+                                                if (s >= 25) return "wifi-2";
+                                                return "wifi-1";
+                                            }
+                                            iconColor: modelData.inUse ? Theme.ok : Theme.textSub
+                                            title: modelData.ssid
+                                            subtitle: {
+                                                const parts = [];
+                                                if (modelData.inUse) parts.push("Connected");
+                                                else if (modelData.saved) parts.push("Saved");
+                                                else parts.push(modelData.security ? "Secured" : "Open");
+                                                if (modelData.band) parts.push(modelData.band);
+                                                if (modelData.security) parts.push(modelData.security);
+                                                parts.push(modelData.signal + "%");
+                                                return parts.join(" • ");
+                                            }
+                                            UI.Button {
+                                                text: modelData.inUse
+                                                    ? "Disconnect"
+                                                    : (isConnectingThis ? "Connecting" : "Connect")
+                                                variant: modelData.inUse ? "danger" : "secondary"
+                                                enabled: !NetworkService.connecting || modelData.inUse
+                                                onClicked: {
+                                                    if (modelData.inUse) {
+                                                        NetworkService.disconnectActive();
+                                                    } else if (modelData.saved || !modelData.security) {
+                                                        wifiPage.closePrompt();
+                                                        NetworkService.connectToNetwork(modelData.ssid, "", false);
+                                                    } else {
+                                                        wifiPage.openPrompt(modelData.ssid, false);
+                                                    }
+                                                }
+                                            }
                                         }
-                                        iconColor: modelData.inUse ? Theme.accent : Theme.textSub
-                                        title: modelData.ssid
-                                        subtitle: {
-                                            const parts = [];
-                                            parts.push(modelData.inUse ? "Connected" : (modelData.security ? "Secured" : "Open"));
-                                            if (modelData.band) parts.push(modelData.band);
-                                            if (modelData.security) parts.push(modelData.security);
-                                            parts.push(modelData.signal + "%");
-                                            return parts.join(" • ");
+                                    }
+
+                                    UI.SettingRow {
+                                        visible: NetworkService.networks.length === 0
+                                        showDivider: false
+                                        iconName: "wifi"
+                                        iconColor: Theme.textMuted
+                                        title: NetworkService.scanning ? "Scanning for networks" : "No networks found"
+                                        subtitle: NetworkService.scanning ? "Looking for nearby access points" : "Try scanning again or join a hidden network"
+                                    }
+
+                                    UI.SettingRow {
+                                        showDivider: true
+                                        iconName: "plus"
+                                        title: "Hidden network"
+                                        subtitle: "Enter a network name manually"
+                                        UI.Button {
+                                            text: "Join"
+                                            variant: "secondary"
+                                            onClicked: wifiPage.openPrompt("", true)
                                         }
-                                        CtrlBtn {
-                                            text: modelData.inUse
-                                                ? "Disconnect"
-                                                : (NetworkService.connecting && NetworkService.connectingSsid === modelData.ssid ? "Connecting..." : "Connect")
-                                            ghost: true
-                                            onClicked: {
-                                                if (modelData.inUse) {
-                                                    NetworkService.disconnectActive();
-                                                } else if (modelData.security && modelData.security !== "") {
-                                                    root.wifiPromptHidden = false;
-                                                    root.wifiPromptSsid = modelData.ssid;
-                                                    root.wifiPromptPassword = "";
-                                                    root.wifiShowPrompt = true;
-                                                } else {
-                                                    NetworkService.connectToNetwork(modelData.ssid, "", false);
+                                    }
+                                }
+
+                                // 6. Saved networks & auto-connect (collapsible dropdown)
+                                UI.AdvancedSection {
+                                    visible: NetworkService.savedNetworks.length > 0
+                                    title: "Saved networks (" + NetworkService.savedNetworks.length + ")"
+                                    subtitle: NetworkService.wifiDevice + " • Manage auto-connect & forget profiles"
+                                    expanded: false
+
+                                    Repeater {
+                                        model: NetworkService.savedNetworks
+                                        delegate: UI.SettingRow {
+                                            required property var modelData
+                                            required property int index
+                                            showDivider: index > 0
+                                            iconName: modelData.autoconnect ? "lock" : "wifi"
+                                            iconColor: modelData.autoconnect ? Theme.text : Theme.textSub
+                                            title: modelData.name
+                                            subtitle: modelData.autoconnect ? "Auto-connect" : "Manual only"
+                                            RowLayout {
+                                                spacing: Theme.controlSpacing
+                                                UI.Toggle {
+                                                    checked: !!modelData.autoconnect
+                                                    onToggled: (v) => NetworkService.setAutoconnect(modelData.uuid, v)
+                                                }
+                                                UI.Button {
+                                                    text: "Forget"
+                                                    variant: "danger"
+                                                    onClicked: NetworkService.forgetNetwork(modelData.uuid)
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                SettingRow {
-                                    showDivider: NetworkService.networks.length > 0
-                                    iconName: "plus"; title: "Hidden network"; subtitle: "Enter SSID manually"
-                                    CtrlBtn {
-                                        text: "Join"
-                                        onClicked: {
-                                            root.wifiPromptHidden = true;
-                                            root.wifiPromptSsid = "";
-                                            root.wifiPromptPassword = "";
-                                            root.wifiShowPrompt = true;
-                                        }
-                                    }
-                                }
                             }
-                        }
                         }
 
                         // ==================== 9. VPN ====================

@@ -90,6 +90,7 @@ var SUITE = {
                 { type: "assert", label: "Verify Wi-Fi enabled", prop: "wifiEnabled", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
                 { type: "assert", label: "Verify adapter wlp2s0", prop: "wifiDevice", expect: "wlp2s0", cmds: [{ target: "visualtest", fn: "getState" }] },
                 { type: "assert", label: "Verify 3 networks listed", prop: "wifiNetworkCount", expect: 3, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "assert", label: "Verify 3 saved networks", prop: "wifiSavedCount", expect: 3, cmds: [{ target: "visualtest", fn: "getState" }] },
                 { type: "toggle", label: "Wi-Fi Radio Preview", initial: true, onCmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "true", "wlp2s0"] }], offCmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "false", "wlp2s0"] }] },
                 { type: "action", label: "Switch Wi-Fi OFF", cmds: [{ target: "visualtest", fn: "setWifiPreview", args: ["true", "false", "wlp2s0"] }], afterMs: 360 },
                 { type: "assert", label: "Verify Wi-Fi disabled", prop: "wifiEnabled", expect: false, cmds: [{ target: "visualtest", fn: "getState" }] },

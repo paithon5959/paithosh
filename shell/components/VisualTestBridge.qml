@@ -711,6 +711,11 @@ Scope {
                 { ssid: "Studio-Guest", signal: 68, security: "WPA2", band: "2.4 GHz", inUse: false },
                 { ssid: "Coffee-Open", signal: 44, security: "", band: "2.4 GHz", inUse: false }
             ] : [];
+            NetworkService.previewSavedNetworks = active ? [
+                { name: "Paithosh-5G", uuid: "prev-1", autoconnect: true },
+                { name: "Studio-Guest", uuid: "prev-2", autoconnect: true },
+                { name: "Home-Mesh", uuid: "prev-3", autoconnect: false }
+            ] : [];
         }
 
         function openDesignSystemTest(section: string): void {
@@ -837,6 +842,7 @@ Scope {
                 wifiEnabled: NetworkService.wifiEnabled,
                 wifiDevice: NetworkService.wifiDevice,
                 wifiNetworkCount: NetworkService.networks ? NetworkService.networks.length : 0,
+                wifiSavedCount: NetworkService.savedNetworks ? NetworkService.savedNetworks.length : 0,
                 tsConnected: VpnProxyService.tsConnected,
                 tsShieldsUp: VpnProxyService.tsShieldsUp,
                 tsSelfIp: VpnProxyService.tsSelfIp,
