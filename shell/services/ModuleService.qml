@@ -180,7 +180,7 @@ Singleton {
         loading = true;
         probeProc.outBuf = "";
         probeProc.errBuf = "";
-        probeProc.command = BackendService.cmd("software", ["modules", "--repo", BackendService.repoRoot]);
+        probeProc.command = BackendService.internalCmd("software", ["modules", "--repo", BackendService.repoRoot]);
         probeProc.running = false;
         probeProc.running = true;
     }
@@ -317,7 +317,7 @@ Singleton {
     Process {
         id: watchProc
         running: BackendService.ready && BackendService.available && BackendService.repoRoot !== "" && root.installedModules.length > 0
-        command: BackendService.cmd("module-watch", ["--repo", BackendService.repoRoot])
+        command: BackendService.internalCmd("module-watch", ["--repo", BackendService.repoRoot])
         stdout: SplitParser {
             onRead: function(line) {
                 const raw = String(line || "").trim();

@@ -1,0 +1,251 @@
+[
+  {
+    "name": "reload",
+    "alias": "r",
+    "argHint": "[qml-only|hard|restart]",
+    "desc": "Reload Paithosh shell",
+    "icon": "refresh",
+    "category": "System",
+    "argCompletions": ["qml-only", "hard", "restart"],
+    "examples": ["paithosh reload", "paithosh reload qml-only", "paithosh r hard"]
+  },
+  {
+    "name": "hypr",
+    "alias": "h",
+    "argHint": "",
+    "desc": "Reload compositor config",
+    "icon": "layers",
+    "category": "System",
+    "argCompletions": [],
+    "examples": ["paithosh hypr"]
+  },
+  {
+    "name": "vpn",
+    "alias": "v",
+    "argHint": "[on|off|<tunnel>]",
+    "desc": "Toggle or select VPN tunnel",
+    "icon": "shield",
+    "category": "System",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh vpn", "paithosh vpn on", "paithosh vpn off"]
+  },
+  {
+    "name": "dnd",
+    "alias": "d",
+    "argHint": "[on|off]",
+    "desc": "Toggle or set Do Not Disturb",
+    "icon": "bell-off",
+    "category": "System",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh dnd", "paithosh dnd on", "paithosh dnd off"]
+  },
+  {
+    "name": "lock",
+    "alias": "l",
+    "argHint": "",
+    "desc": "Lock screen now",
+    "icon": "lock",
+    "category": "System",
+    "argCompletions": [],
+    "examples": ["paithosh lock"]
+  },
+  {
+    "name": "rec",
+    "alias": "rec",
+    "argHint": "[on|off]",
+    "desc": "Toggle or set screen recording",
+    "icon": "video",
+    "category": "System",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh rec", "paithosh rec on", "paithosh rec off"]
+  },
+  {
+    "name": "remote",
+    "alias": "rem",
+    "argHint": "[on|off]",
+    "desc": "Toggle or set Remote Desktop",
+    "icon": "monitor",
+    "category": "System",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh remote", "paithosh remote on", "paithosh rem off"]
+  },
+  {
+    "name": "mute",
+    "alias": "m",
+    "argHint": "[on|off]",
+    "desc": "Toggle or set audio mute",
+    "icon": "volume-x",
+    "category": "Audio",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh mute", "paithosh mute on", "paithosh m off"]
+  },
+  {
+    "name": "vol",
+    "alias": "vol",
+    "argHint": "<0-100|+N|-N|mute>",
+    "desc": "Set or adjust output volume",
+    "icon": "volume",
+    "category": "Audio",
+    "argCompletions": ["mute", "unmute", "toggle"],
+    "examples": ["paithosh vol 50", "paithosh vol +10", "paithosh vol mute"]
+  },
+  {
+    "name": "bri",
+    "alias": "b",
+    "argHint": "<5-100|+N|-N>",
+    "desc": "Set or adjust screen brightness",
+    "icon": "sun",
+    "category": "Display",
+    "argCompletions": [],
+    "examples": ["paithosh bri 60", "paithosh bri +10", "paithosh b -15"]
+  },
+  {
+    "name": "night",
+    "alias": "n",
+    "argHint": "[on|off]",
+    "desc": "Toggle or set night brightness mode",
+    "icon": "moon",
+    "category": "Display",
+    "argCompletions": ["on", "off"],
+    "examples": ["paithosh night", "paithosh night on", "paithosh n off"]
+  },
+  {
+    "name": "theme",
+    "alias": "t",
+    "argHint": "[preset]",
+    "desc": "Switch or cycle theme preset",
+    "icon": "palette",
+    "category": "Display",
+    "argCompletions": ["oled", "nord", "mica", "adaptive"],
+    "examples": ["paithosh theme", "paithosh theme nord", "paithosh t oled"]
+  },
+  {
+    "name": "ws",
+    "alias": "w",
+    "argHint": "<1-9>",
+    "desc": "Switch to workspace",
+    "icon": "layers",
+    "category": "Window",
+    "argCompletions": ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    "examples": ["paithosh ws 2", "paithosh w 1"]
+  },
+  {
+    "name": "kill",
+    "alias": "k",
+    "argHint": "",
+    "desc": "Close active focused window",
+    "icon": "close",
+    "category": "Window",
+    "argCompletions": [],
+    "examples": ["paithosh kill"]
+  },
+  {
+    "name": "float",
+    "alias": "f",
+    "argHint": "",
+    "desc": "Toggle floating on active window",
+    "icon": "maximize",
+    "category": "Window",
+    "argCompletions": [],
+    "examples": ["paithosh float"]
+  },
+  {
+    "name": "pin",
+    "alias": "p",
+    "argHint": "",
+    "desc": "Toggle pin on active window",
+    "icon": "circle-dot",
+    "category": "Window",
+    "argCompletions": [],
+    "examples": ["paithosh pin"]
+  },
+  {
+    "name": "file",
+    "alias": "fm",
+    "argHint": "[--detach] [path]",
+    "desc": "Open folder or file in Paithosh Files",
+    "icon": "folder",
+    "category": "Tools",
+    "argCompletions": ["--detach"],
+    "examples": ["paithosh file", "paithosh file ~/Downloads", "paithosh fm --detach ."]
+  },
+  {
+    "name": "settings",
+    "alias": "set",
+    "argHint": "[page]",
+    "desc": "Open Paithosh Settings",
+    "icon": "settings",
+    "category": "Tools",
+    "argCompletions": [
+      "home",
+      "display",
+      "sound",
+      "input",
+      "performance",
+      "updates",
+      "backup",
+      "storage",
+      "accessibility",
+      "wifi",
+      "vpn",
+      "discord_rpc",
+      "kde_connect",
+      "appearance",
+      "keybind",
+      "layout",
+      "lockscreen",
+      "about"
+    ],
+    "examples": ["paithosh settings", "paithosh settings sound", "paithosh set appearance"]
+  },
+  {
+    "name": "software",
+    "alias": "sw",
+    "argHint": "[app]",
+    "desc": "Open Paithosh Software Manager",
+    "icon": "packages",
+    "category": "Tools",
+    "argCompletions": [],
+    "examples": ["paithosh software", "paithosh sw music"]
+  },
+  {
+    "name": "shot",
+    "alias": "s",
+    "argHint": "",
+    "desc": "Capture area screenshot to clipboard",
+    "icon": "scissors",
+    "category": "Tools",
+    "argCompletions": [],
+    "examples": ["paithosh shot"]
+  },
+  {
+    "name": "clean",
+    "alias": "c",
+    "argHint": "",
+    "desc": "Clear clipboard & notifications",
+    "icon": "trash",
+    "category": "Tools",
+    "argCompletions": [],
+    "examples": ["paithosh clean"]
+  },
+  {
+    "name": "backup",
+    "alias": "bak",
+    "argHint": "",
+    "desc": "Open Paithosh Backup settings",
+    "icon": "hard-drive",
+    "category": "Tools",
+    "argCompletions": [],
+    "examples": ["paithosh backup"]
+  },
+  {
+    "name": "cmd",
+    "alias": "?",
+    "argHint": "",
+    "desc": "Open Command Palette cheatsheet",
+    "icon": "terminal",
+    "category": "Help",
+    "argCompletions": [],
+    "examples": ["paithosh cmd"]
+  }
+]

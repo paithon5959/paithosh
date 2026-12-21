@@ -281,9 +281,9 @@ assert "sudo -S -k -p" in txt, "apply.sh must pass -k to sudo -S"
 assert "trap cleanup EXIT INT TERM" in txt, "apply.sh must trap INT and TERM to wipe askpass"
 assert "--sudoloop" in txt, "apply.sh must pass --sudoloop to AUR helpers"
 assert txt.index("wm_sync replace") < txt.index("paithosh-cursor-gen.py"), "cursor-gen must run after wm_sync"
-assert txt.index("wm_sync replace") < txt.index('paithosh" theme-sync'), "theme-sync must run after wm_sync"
+assert txt.index("wm_sync replace") < txt.index('paithosh" __internal theme-sync'), "theme-sync must run after wm_sync"
 assert txt.index("backend/Cargo.toml") < txt.index("wm_sync replace"), "paithosh backend must build before wm_sync"
-assert txt.index("backend/Cargo.toml") < txt.index('paithosh" theme-sync'), "paithosh backend must build before theme-sync"
+assert txt.index("backend/Cargo.toml") < txt.index('paithosh" __internal theme-sync'), "paithosh backend must build before theme-sync"
 PY
     local glob_out
     glob_out="$(HOME="$pkg_only_home" bash "$REPO_ROOT/installer/lib/apply.sh" --packages-only --dry-run --packages "*bad*,git" 2>&1)"

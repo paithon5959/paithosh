@@ -191,7 +191,7 @@ Singleton {
         if (!cleaning) activeOpText = "Scanning storage...";
         lastError = "";
         runCmd(
-            BackendService.cmd(
+            BackendService.internalCmd(
                 "storage",
                 ["scan", "--stale-days", String(staleDays), "--min-mb", String(minSizeMb), "--shell-dir", shellProjectRoot]
             ),
@@ -230,7 +230,7 @@ Singleton {
     function cleanCache(scope) {
         if (!BackendService.ready || cleaning) return;
         if (scope === "system") {
-            _pendingPrivCmd = BackendService.cmd("storage", ["clean-cache", "--scope", "system"]);
+            _pendingPrivCmd = BackendService.internalCmd("storage", ["clean-cache", "--scope", "system"]);
             _pendingPrivCallback = (ok, res, err) => {
                 cleaning = false;
                 activeOpText = "";
@@ -256,7 +256,7 @@ Singleton {
         cleaning = true;
         activeOpText = "Cleaning user cache...";
         lastError = "";
-        runCmd(BackendService.cmd("storage", ["clean-cache", "--scope", "user"]), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("storage", ["clean-cache", "--scope", "user"]), (ok, out, err) => {
             cleaning = false;
             activeOpText = "";
             const res = extractResultJson(out);
@@ -320,7 +320,7 @@ Singleton {
         const mode = permanent ? "permanent" : "trash";
         const payload = JSON.stringify(paths);
         runCmd(
-            BackendService.cmd(
+            BackendService.internalCmd(
                 "storage",
                 ["shred-files", "--mode", mode, "--shell-dir", shellProjectRoot]
             ),

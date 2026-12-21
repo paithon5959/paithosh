@@ -325,7 +325,7 @@ ShellRoot {
             if (stateObj.blatantOptimization) {
                 if (blatantOptStopProc.running) blatantOptStopProc.running = false;
                 blatantOptStopProc.restartAfterStop = true;
-                blatantOptStopProc.command = BackendService.cmd("blatant-opt", ["stop"]);
+                blatantOptStopProc.command = BackendService.internalCmd("blatant-opt", ["stop"]);
                 blatantOptStopProc.running = true;
             } else {
                 stateObj.syncBlatantOptWatcher();
@@ -458,14 +458,14 @@ ShellRoot {
 
     Process {
         id: sddmSyncProc
-        command: BackendService.cmd("sync-sddm", [])
+        command: BackendService.internalCmd("sync-sddm", [])
     }
 
     Process {
         id: paishEncoder
         property string jsonPayload: "{}"
         property bool copyOnFinish: false
-        command: BackendService.cmd("paish", ["encode", "--json", jsonPayload])
+        command: BackendService.internalCmd("paish", ["encode", "--json", jsonPayload])
         stdout: StdioCollector {
             onStreamFinished: {
                 const code = (this.text || "").trim();
@@ -488,7 +488,7 @@ ShellRoot {
         property string targetPath: ""
         property string profileName: "default"
         property string jsonPayload: "{}"
-        command: BackendService.cmd("paish", ["encode", "--json", jsonPayload, "--out", targetPath])
+        command: BackendService.internalCmd("paish", ["encode", "--json", jsonPayload, "--out", targetPath])
         stdout: StdioCollector {
             onStreamFinished: {
                 const code = (this.text || "").trim();
@@ -510,7 +510,7 @@ ShellRoot {
         property string targetPath: ""
         property bool silentOnMissing: false
         property string profileName: "default"
-        command: BackendService.cmd("paish", ["decode-file", targetPath])
+        command: BackendService.internalCmd("paish", ["decode-file", targetPath])
         stdout: StdioCollector {
             onStreamFinished: {
                 const raw = (this.text || "").trim();
@@ -566,7 +566,7 @@ ShellRoot {
     Process {
         id: paishImporter
         property string codeInput: ""
-        command: BackendService.cmd("paish", ["decode", codeInput])
+        command: BackendService.internalCmd("paish", ["decode", codeInput])
         stdout: StdioCollector {
             onStreamFinished: {
                 const raw = (this.text || "").trim();
@@ -624,7 +624,7 @@ ShellRoot {
         property int requestSeq: 0
         property bool animateOnApply: true
         property string errBuf: ""
-        command: BackendService.cmd("wallpaper-color", [analysisPath || requestedPath, "--mode", requestedMode.toLowerCase()])
+        command: BackendService.internalCmd("wallpaper-color", [analysisPath || requestedPath, "--mode", requestedMode.toLowerCase()])
         stdout: StdioCollector {
             onStreamFinished: {
                 const seq = wallpaperColorProc.requestSeq;
@@ -672,7 +672,7 @@ ShellRoot {
         id: adaptiveBorderProc
         property string activePath: ""
         property string activeMode: ""
-        command: BackendService.cmd("wallpaper-border", [activePath, "--mode", activeMode.toLowerCase()])
+        command: BackendService.internalCmd("wallpaper-border", [activePath, "--mode", activeMode.toLowerCase()])
     }
 
     Timer {
@@ -695,7 +695,7 @@ ShellRoot {
             }
             toolkitThemeSyncProc._inFlightJson = payload;
             toolkitThemeSyncProc.errBuf = "";
-            toolkitThemeSyncProc.command = BackendService.cmd("theme-sync", ["--json", payload]);
+            toolkitThemeSyncProc.command = BackendService.internalCmd("theme-sync", ["--json", payload]);
             toolkitThemeSyncProc.running = true;
         }
     }
@@ -1261,10 +1261,10 @@ ShellRoot {
                 const args = blatantOptKeepServices
                     ? ["watch", "--shell-dir", Quickshell.shellDir, "--keep-services"]
                     : ["watch", "--shell-dir", Quickshell.shellDir];
-                Quickshell.execDetached(["setsid", "-f"].concat(BackendService.cmd("blatant-opt", args)));
+                Quickshell.execDetached(["setsid", "-f"].concat(BackendService.internalCmd("blatant-opt", args)));
             } else {
                 if (blatantOptStopProc.running) blatantOptStopProc.running = false;
-                blatantOptStopProc.command = BackendService.cmd("blatant-opt", ["stop"]);
+                blatantOptStopProc.command = BackendService.internalCmd("blatant-opt", ["stop"]);
                 blatantOptStopProc.running = true;
             }
         }
@@ -3516,6 +3516,10 @@ ShellRoot {
 
         function moduleEmit(eventName: string, payload: string): void {
             ModuleApi.emit(eventName, payload);
+        }
+
+        function runCommand(name: string, argStr: string): string {
+            return CommandPaletteService.executeFromCli(name, argStr, stateObj);
         }
     }
 

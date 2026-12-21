@@ -605,7 +605,7 @@ Singleton {
             if (typeof callback === "function") callback(base, false);
             return;
         }
-        _runProcess(BackendService.cmd("module-config", ["get", id]), null, function(res) {
+        _runProcess(BackendService.internalCmd("module-config", ["get", id]), null, function(res) {
             let merged = Object.assign({}, base);
             let ok = res.ok;
             if (res.ok) {
@@ -635,7 +635,7 @@ Singleton {
             if (typeof callback === "function") callback(false);
             return;
         }
-        _runProcess(BackendService.cmd("module-config", ["set", id, jsonStr]), null, function(res) {
+        _runProcess(BackendService.internalCmd("module-config", ["set", id, jsonStr]), null, function(res) {
             if (typeof callback === "function") callback(Boolean(res.ok));
         });
     }
@@ -666,7 +666,7 @@ Singleton {
             return;
         }
         const argList = Array.isArray(args) ? args.map(function(a) { return String(a); }) : [];
-        _runProcess(BackendService.cmd(sub, argList), null, callback);
+        _runProcess(BackendService.internalCmd(sub, argList), null, callback);
     }
 
     function hasWindowTitle(substr) {

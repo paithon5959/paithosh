@@ -175,7 +175,7 @@ Singleton {
 
     function refreshDrives() {
         if (!BackendService.ready) return;
-        runCmd(BackendService.cmd("drives", ["list"]), (ok, out) => {
+        runCmd(BackendService.internalCmd("drives", ["list"]), (ok, out) => {
             if (!ok || !out) return;
             try {
                 const parsed = JSON.parse(out.trim());
@@ -201,7 +201,7 @@ Singleton {
         if (!drive || !drive.device || isDriveBusy(drive.device)) return;
         const dev = drive.device;
         _setDriveBusy(dev, "mounting");
-        runCmd(BackendService.cmd("drives", ["mount", dev]), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("drives", ["mount", dev]), (ok, out, err) => {
             _setDriveBusy(dev, "");
             let res = null;
             try { res = JSON.parse((out || "").trim()); } catch (e) {}
@@ -218,7 +218,7 @@ Singleton {
         const driveArgs = ["eject", dev];
         if (drive.parentDevice) driveArgs.push("--parent", drive.parentDevice);
         if (drive.removable) driveArgs.push("--removable");
-        runCmd(BackendService.cmd("drives", driveArgs), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("drives", driveArgs), (ok, out, err) => {
             _setDriveBusy(dev, "");
             let res = null;
             try { res = JSON.parse((out || "").trim()); } catch (e) {}
@@ -742,7 +742,7 @@ Singleton {
         }
         const args = ["files", target, q, "--max-depth", "4", "--limit", "150"];
         if (showHidden) args.push("--hidden");
-        runCmd(BackendService.cmd("search", args), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("search", args), (ok, out, err) => {
             if (!ok) {
                 if (cb) cb(false, [], (err || "").trim() || "Search failed");
                 return;

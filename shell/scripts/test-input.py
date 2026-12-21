@@ -54,7 +54,7 @@ class TestHyprInputDiff(unittest.TestCase):
             sp.write_text(src_text, encoding="utf-8")
             cp.write_text(cur_text, encoding="utf-8")
             out = subprocess.check_output(
-                [self.bin, "hypr-diff", "diff", str(sp), str(cp), rel], text=True
+                [self.bin, "__internal", "hypr-diff", "diff", str(sp), str(cp), rel], text=True
             )
             return json.loads(out)
 
@@ -66,7 +66,7 @@ class TestHyprInputDiff(unittest.TestCase):
             cp.write_text(old_cur, encoding="utf-8")
             sp.write_text(new_src, encoding="utf-8")
             subprocess.run(
-                [self.bin, "hypr-diff", "reapply", str(cp), str(sp), rel, str(op)],
+                [self.bin, "__internal", "hypr-diff", "reapply", str(cp), str(sp), rel, str(op)],
                 check=True,
             )
             return op.read_text(encoding="utf-8")

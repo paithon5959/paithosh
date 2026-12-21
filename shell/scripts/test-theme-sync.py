@@ -49,7 +49,7 @@ def _qt6ct_supports_kcolorscheme() -> bool:
 
 def _run_sync(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [_find_paithosh_bin(), "theme-sync", *args],
+        [_find_paithosh_bin(), "__internal", "theme-sync", *args],
         env=env,
         capture_output=True,
         text=True,
@@ -169,7 +169,7 @@ def main() -> int:
                 img.putpixel((x, y), (225, 110, 65))
         img.save(wp_png)
         wp_res = subprocess.run(
-            [_find_paithosh_bin(), "wallpaper-color", str(wp_png), "--mode", "gradient"],
+            [_find_paithosh_bin(), "__internal", "wallpaper-color", str(wp_png), "--mode", "gradient"],
             capture_output=True,
             text=True,
             check=True,

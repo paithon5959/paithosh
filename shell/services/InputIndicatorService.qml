@@ -46,7 +46,7 @@ Singleton {
     function syncWatcher() {
         if (shouldWatch && BackendService.ready) {
             if (!watchProc.running) {
-                watchProc.command = BackendService.cmd(
+                watchProc.command = BackendService.internalCmd(
                     "input-indicator",
                     [
                         "watch",
@@ -79,7 +79,7 @@ Singleton {
         repeat: false
         onTriggered: {
             if (!BackendService.ready) return;
-            Quickshell.execDetached(BackendService.cmd(
+            Quickshell.execDetached(BackendService.internalCmd(
                 "input-indicator",
                 ["set-fcitx-popup", root.suppressFcitxPopup ? "false" : "true"]
             ));

@@ -50,7 +50,7 @@ def _find_paithosh_bin() -> str:
 
 def _paish_encode(state: dict[str, Any]) -> str:
     res = subprocess.run(
-        [_find_paithosh_bin(), "paish", "encode", "--json", json.dumps(state)],
+        [_find_paithosh_bin(), "__internal", "paish", "encode", "--json", json.dumps(state)],
         capture_output=True, text=True, check=False,
     )
     if res.returncode != 0:
@@ -60,7 +60,7 @@ def _paish_encode(state: dict[str, Any]) -> str:
 
 def _paish_decode(code: str) -> dict[str, Any]:
     res = subprocess.run(
-        [_find_paithosh_bin(), "paish", "decode", code],
+        [_find_paithosh_bin(), "__internal", "paish", "decode", code],
         capture_output=True, text=True, check=False,
     )
     if res.returncode != 0:

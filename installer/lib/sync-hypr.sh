@@ -159,7 +159,7 @@ write_manifest() {
     local pbin
     pbin="$(resolve_paithosh_bin)"
     if [[ -n "$pbin" && -x "$pbin" ]]; then
-        "$pbin" hypr-diff norm-manifest "$SRC_DIR" "${target_dir}/.paithosh-norm-manifest"
+        "$pbin" __internal hypr-diff norm-manifest "$SRC_DIR" "${target_dir}/.paithosh-norm-manifest"
     fi
     printf '%s\n' "$defaults_hash" > "${target_dir}/.paithosh-sync-version"
 }
@@ -326,10 +326,10 @@ for rel in sorted(src_files.keys()):
             continue
         try:
             cur_norm = subprocess.check_output(
-                [pbin, "hypr-diff", "norm-sha256", rel, cur_path], text=True
+                [pbin, "__internal", "hypr-diff", "norm-sha256", rel, cur_path], text=True
             ).strip()
             src_norm = subprocess.check_output(
-                [pbin, "hypr-diff", "norm-sha256", rel, src_path], text=True
+                [pbin, "__internal", "hypr-diff", "norm-sha256", rel, src_path], text=True
             ).strip()
         except (OSError, subprocess.CalledProcessError):
             modified.append(rel)
@@ -496,7 +496,7 @@ for rel in ${PLAN_SETTINGS_UPDATED[@]+"${PLAN_SETTINGS_UPDATED[@]}"}; do
     mkdir -p "$(dirname -- "${STAGING_DIR}/${rel}")"
     PBIN_REAPPLY="$(resolve_paithosh_bin)"
     if [[ -n "$PBIN_REAPPLY" && -x "$PBIN_REAPPLY" ]]; then
-        "$PBIN_REAPPLY" hypr-diff reapply "${HYPR_DIR}/${rel}" "${SRC_DIR}/${rel}" "$rel" "${STAGING_DIR}/${rel}"
+        "$PBIN_REAPPLY" __internal hypr-diff reapply "${HYPR_DIR}/${rel}" "${SRC_DIR}/${rel}" "$rel" "${STAGING_DIR}/${rel}"
     else
         cp -a "${SRC_DIR}/${rel}" "${STAGING_DIR}/${rel}"
     fi

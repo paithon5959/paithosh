@@ -90,7 +90,7 @@ Singleton {
     function syncDaemon() {
         if (enabled && BackendService.ready) {
             if (!daemonProc.running) {
-                daemonProc.command = BackendService.cmd("drag-window", ["daemon"]);
+                daemonProc.command = BackendService.internalCmd("drag-window", ["daemon"]);
                 daemonProc.running = true;
             }
         } else {

@@ -101,7 +101,7 @@ def _hue_diff_deg(h1: float, h2: float) -> float:
 
 def _analyze_path(path: Path, mode: str) -> dict[str, Any]:
     out = subprocess.check_output(
-        [_PAITHOSH_BIN, "wallpaper-color", str(path), "--mode", mode],
+        [_PAITHOSH_BIN, "__internal", "wallpaper-color", str(path), "--mode", mode],
         text=True,
     )
     return json.loads(out)

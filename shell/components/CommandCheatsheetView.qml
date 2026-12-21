@@ -16,7 +16,7 @@ Item {
         { title: "SYSTEM",          cats: ["System"] },
         { title: "AUDIO & DISPLAY", cats: ["Audio", "Display"] },
         { title: "WINDOW",          cats: ["Window"] },
-        { title: "TOOLS & DEV",     cats: ["Tools", "Help"] }
+        { title: "TOOLS & APPS",    cats: ["Tools", "Help"] }
     ]
 
     function commandsFor(cats) {
@@ -92,7 +92,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: "Vim-style shortcuts • prefix . • .3000 for localhost"
+                text: "Prefix . in Search • Same commands in terminal: paithosh <cmd>"
                 color: Theme.textMuted
                 font.family: Theme.fontSans
                 font.pixelSize: 10
@@ -269,6 +269,11 @@ Item {
                                     onClicked: {
                                         if (cmdCard.modelData.name === "cmd") {
                                             root.shellState.closePopovers();
+                                            return;
+                                        }
+                                        if (cmdCard.modelData.argHint && cmdCard.modelData.argHint.startsWith("<")) {
+                                            root.shellState.togglePopover("search", CompositorService.focusedScreen());
+                                            root.shellState.searchQuery = "." + cmdCard.modelData.name + " ";
                                             return;
                                         }
                                         CommandPaletteService.execute({

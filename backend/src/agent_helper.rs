@@ -164,7 +164,7 @@ pub fn merge_hooks_json(existing_raw: Option<&str>, bin_path: &str, enable: bool
         .ok_or_else(|| "hooks.json root must be a JSON object".to_string())?;
 
     if enable {
-        let cmd = format!("{bin_path} agent-helper hook");
+        let cmd = format!("{bin_path} __internal agent-helper hook");
         obj.insert(
             HOOK_KEY.to_string(),
             json!({
@@ -678,9 +678,9 @@ fn run_hook() -> i32 {
 
 fn print_help() {
     println!(
-        "paithosh agent-helper — Antigravity Agent 2.0 <-> Paithosh Dynamic Island bridge\n\n\
+        "paithosh __internal agent-helper — Antigravity Agent 2.0 <-> Paithosh Dynamic Island bridge\n\n\
          USAGE:\n\
-           paithosh agent-helper <daemon|hook|install-hooks|uninstall-hooks>\n\n\
+           paithosh __internal agent-helper <daemon|hook|install-hooks|uninstall-hooks>\n\n\
          SUBCOMMANDS:\n\
            daemon            Run Unix-socket bridge daemon (NDJSON stdio for QML)\n\
            hook              Antigravity hooks.json handler (fail-open if daemon offline)\n\

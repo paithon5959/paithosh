@@ -150,7 +150,7 @@ Scope {
 
     Process {
         id: daemonProc
-        command: ["paithosh", "agent-helper", "daemon"]
+        command: ["paithosh", "__internal", "agent-helper", "daemon"]
         stdinEnabled: true
         running: false
         stdout: SplitParser {

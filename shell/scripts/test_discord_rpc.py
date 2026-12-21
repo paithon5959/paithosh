@@ -136,7 +136,7 @@ def test_daemon_yield_lifecycle() -> None:
         srv = MockDiscordServer(sock_path)
         env = dict(os.environ, PAITHOSH_DISCORD_IPC_DIR=tmp)
         proc = subprocess.Popen(
-            [PAITHOSH_BIN, "discord-rpc", "--config-file", cfg_path, "--poll-interval", "0.2"],
+            [PAITHOSH_BIN, "__internal", "discord-rpc", "--config-file", cfg_path, "--poll-interval", "0.2"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

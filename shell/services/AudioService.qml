@@ -178,6 +178,24 @@ Singleton {
         }
     }
 
+    function setMuted(muted) {
+        const target = Boolean(muted);
+        if (hasLiveSink) {
+            muteDelayTimer.stop();
+            sink.audio.muted = target;
+            if (target) {
+                osdTriggered("mute", 0);
+                SoundService.playAudioMuted();
+            }
+        } else {
+            Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", target ? "1" : "0"]);
+            if (target) {
+                osdTriggered("mute", 0);
+                SoundService.playAudioMuted();
+            }
+        }
+    }
+
     function toggleMute() {
         if (hasLiveSink) {
             if (!sink.audio.muted) {

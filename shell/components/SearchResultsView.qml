@@ -158,9 +158,11 @@ Item {
         property bool selected: false
         property string title: ""
         property string ghostHint: ""
+        property bool ghostIsArg: false
         property bool monoTitle: false
         property var highlightRanges: []
         property string subtitle: ""
+        property bool warnSubtitle: false
         property string tag: ""
         property string iconPath: ""
         property string fallbackSvg: "settings"
@@ -290,8 +292,8 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: rowRoot.ghostHint
-                        color: Theme.textMuted
-                        opacity: 0.65
+                        color: rowRoot.ghostIsArg ? Theme.accent : Theme.textMuted
+                        opacity: rowRoot.ghostIsArg ? 0.92 : 0.65
                         font.family: Theme.fontMono
                         font.pixelSize: 12
                         elide: Text.ElideRight
@@ -303,7 +305,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: rowRoot.subtitle
-                    color: Theme.textSub
+                    color: rowRoot.warnSubtitle ? Theme.warn : Theme.textSub
                     font.family: Theme.fontSans
                     font.pixelSize: 11
                     elide: Text.ElideRight
@@ -393,9 +395,11 @@ Item {
                     required property int index
                     selected: root.isCommandMode && index === root.shellState.searchSel
                     title: modelData.isPort ? ("localhost:" + modelData.name) : ("." + modelData.name)
-                    ghostHint: modelData.argHint || ""
+                    ghostHint: modelData.argStr ? modelData.argStr : (modelData.argHint || "")
+                    ghostIsArg: Boolean(modelData.argStr && modelData.argStr !== "")
                     monoTitle: true
-                    subtitle: modelData.desc || ""
+                    subtitle: modelData.previewDesc || modelData.desc || ""
+                    warnSubtitle: Boolean(modelData.argInvalid)
                     tag: modelData.tag || ""
                     fallbackSvg: modelData.icon || "terminal"
                     external: !!modelData.isPort
@@ -408,7 +412,7 @@ Item {
                 visible: root.isCommandMode && root.cmdHits.length === 0
                 selected: false
                 title: "No matching command"
-                subtitle: "Try .dnd, .vpn, .rec, .vol 50, .ws 2, .theme, or .3000"
+                subtitle: "Try .file ~, .vol 50, .bri +10, .dnd off, .theme nord, .settings sound, or .3000"
                 tag: "Prefix ."
                 fallbackSvg: "terminal"
             }

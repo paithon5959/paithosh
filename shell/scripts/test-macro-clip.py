@@ -79,7 +79,7 @@ if len(sys.argv) >= 3 and sys.argv[1] == "decode":
 
 def _run(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [PAITHOSH_BIN, "macro-clip", *args],
+        [PAITHOSH_BIN, "__internal", "macro-clip", *args],
         env=env, capture_output=True, text=True, check=False,
     )
 
@@ -204,7 +204,7 @@ else:
 
         env = dict(os.environ, PATH=f"{mock_bin}:{os.environ.get('PATH', '')}")
         proc = subprocess.Popen(
-            [PAITHOSH_BIN, "macro-clip", "watch", str(session)],
+            [PAITHOSH_BIN, "__internal", "macro-clip", "watch", str(session)],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

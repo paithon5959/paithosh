@@ -44,8 +44,9 @@ EXTRACTED_MUSIC_SHELL_FILES = (
 
 
 def run_rust(subcmd: str, args: list[str], env: dict[str, str] | None = None, stdin_data: str | None = None) -> subprocess.CompletedProcess[str]:
+    cmd = [str(RUST_BIN), subcmd, *args] if subcmd == "file" else [str(RUST_BIN), "__internal", subcmd, *args]
     return subprocess.run(
-        [str(RUST_BIN), subcmd, *args],
+        cmd,
         env=env,
         input=stdin_data,
         capture_output=True,
@@ -572,11 +573,11 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertIn("trap cleanup EXIT INT TERM", txt)
         self.assertIn("--sudoloop", txt)
         self.assertLess(txt.index("wm_sync replace"), txt.index("paithosh-cursor-gen.py"))
-        self.assertLess(txt.index("wm_sync replace"), txt.index('paithosh" theme-sync'))
+        self.assertLess(txt.index("wm_sync replace"), txt.index('paithosh" __internal theme-sync'))
         self.assertLess(txt.index("backend/Cargo.toml"), txt.index("wm_sync replace"))
         hypr_wm = (REPO_ROOT / "installer" / "lib" / "wm" / "hyprland.sh").read_text(encoding="utf-8")
         self.assertIn("sync-hypr.sh", hypr_wm)
-        self.assertLess(txt.index("backend/Cargo.toml"), txt.index('paithosh" theme-sync'))
+        self.assertLess(txt.index("backend/Cargo.toml"), txt.index('paithosh" __internal theme-sync'))
         self.assertLess(txt.index("Checked out release tag"), txt.index("backend/Cargo.toml"))
         self.assertIn("ln -sfn", txt)
         self.assertIn("TARGET_USER", txt)
@@ -912,7 +913,7 @@ class TestModuleWatch(unittest.TestCase):
             env["XDG_DATA_HOME"] = str(xdg_data)
 
             proc = subprocess.Popen(
-                [str(RUST_BIN), "module-watch", "--repo", str(repo)],
+                [str(RUST_BIN), "__internal", "module-watch", "--repo", str(repo)],
                 env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -1125,7 +1126,7 @@ class Test10AgentHelper(unittest.TestCase):
 
     def test_agent_helper_hooks_and_roundtrip(self) -> None:
         res = subprocess.run(
-            [self.bin_path, "agent-helper", "--help"],
+            [self.bin_path, "__internal", "agent-helper", "--help"],
             capture_output=True,
             text=True,
             check=False,
@@ -1141,7 +1142,7 @@ class Test10AgentHelper(unittest.TestCase):
 
             # Fail-open when daemon is offline
             hook_off = subprocess.run(
-                [self.bin_path, "agent-helper", "hook"],
+                [self.bin_path, "__internal", "agent-helper", "hook"],
                 input='{"hookEventName":"Stop","conversationId":"c1"}\n',
                 env=env,
                 capture_output=True,
@@ -1156,13 +1157,13 @@ class Test10AgentHelper(unittest.TestCase):
             hooks_file.parent.mkdir(parents=True, exist_ok=True)
             hooks_file.write_text('{"keep-me":{"Stop":[]}}\n', encoding="utf-8")
 
-            inst = subprocess.run([self.bin_path, "agent-helper", "install-hooks"], env=env, capture_output=True, text=True, check=False)
+            inst = subprocess.run([self.bin_path, "__internal", "agent-helper", "install-hooks"], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(inst.returncode, 0, inst.stderr)
             data = json.loads(hooks_file.read_text(encoding="utf-8"))
             self.assertIn("keep-me", data)
             self.assertIn("paithosh-agent-helper", data)
 
-            uninst = subprocess.run([self.bin_path, "agent-helper", "uninstall-hooks"], env=env, capture_output=True, text=True, check=False)
+            uninst = subprocess.run([self.bin_path, "__internal", "agent-helper", "uninstall-hooks"], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(uninst.returncode, 0, uninst.stderr)
             data2 = json.loads(hooks_file.read_text(encoding="utf-8"))
             self.assertIn("keep-me", data2)
@@ -1170,7 +1171,7 @@ class Test10AgentHelper(unittest.TestCase):
 
             # Live daemon roundtrip: ask_question + reply
             daemon = subprocess.Popen(
-                [self.bin_path, "agent-helper", "daemon"],
+                [self.bin_path, "__internal", "agent-helper", "daemon"],
                 env=env,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -1193,7 +1194,7 @@ class Test10AgentHelper(unittest.TestCase):
                     },
                 })
                 hook_proc = subprocess.Popen(
-                    [self.bin_path, "agent-helper", "hook"],
+                    [self.bin_path, "__internal", "agent-helper", "hook"],
                     env=env,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -1362,6 +1363,136 @@ class TestOpenFile(unittest.TestCase):
 
             self.assertEqual([c["bin"] for c in calls], ["qs", "dolphin"])
             self.assertEqual(calls[1]["args"], [str(target_dir.resolve())])
+
+
+class TestCommandPaletteCli(unittest.TestCase):
+    def test_help_hides_internal_daemons_and_version_and_respects_no_color(self) -> None:
+        cmds = json.loads((REPO_ROOT / "shell" / "commands.json").read_text(encoding="utf-8"))
+        env = dict(os.environ, NO_COLOR="1")
+        r = subprocess.run([str(RUST_BIN), "--help"], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("0.1.0", r.stdout)
+        self.assertNotIn("--version", r.stdout)
+        self.assertNotIn("\x1b[", r.stdout)
+        for hidden in ("drag-window", "cursor-daemon", "discord-rpc", "theme-sync", "hypr-diff", "module-watch", "blatant-opt"):
+            self.assertNotIn(hidden, r.stdout, f"hidden daemon leaked in --help: {hidden}")
+        for c in cmds:
+            self.assertIn(c["name"], r.stdout, f"missing command in --help: {c['name']}")
+
+        for flag in ("--version", "-V"):
+            rv = subprocess.run([str(RUST_BIN), flag], capture_output=True, text=True, check=False)
+            self.assertNotEqual(rv.returncode, 0, f"{flag} should be rejected")
+
+    def test_theme_sync_writes_cache_and_pty_help_uses_theme_ansi(self) -> None:
+        import pty
+        import select
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            env = dict(
+                os.environ,
+                HOME=str(home),
+                XDG_CONFIG_HOME=str(home / ".config"),
+                XDG_DATA_HOME=str(home / ".local" / "share"),
+                XDG_CACHE_HOME=str(home / ".cache"),
+                TERM="xterm-256color",
+            )
+            env.pop("NO_COLOR", None)
+            ts = run_rust("theme-sync", ["--preset", "Nord Frost", "--no-live"], env=env)
+            self.assertEqual(ts.returncode, 0, ts.stderr)
+
+            cache_file = home / ".cache" / "paithosh" / "theme-colors.json"
+            self.assertTrue(cache_file.is_file(), f"missing {cache_file}")
+            palette = json.loads(cache_file.read_text(encoding="utf-8"))
+            self.assertEqual(palette["accent"].lower(), "#88c0d0")
+
+            master, slave = pty.openpty()
+            proc = subprocess.Popen(
+                [str(RUST_BIN), "--help"],
+                env=env,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                close_fds=True,
+            )
+            os.close(slave)
+            chunks: list[bytes] = []
+            while True:
+                rlist, _, _ = select.select([master], [], [], 2.0)
+                if not rlist:
+                    break
+                try:
+                    data = os.read(master, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+            os.close(master)
+            proc.wait(timeout=5)
+            out = b"".join(chunks).decode("utf-8", errors="replace")
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("\x1b[1;38;2;136;192;208m", out)
+            self.assertNotIn("0.1.0", out)
+
+    def test_per_command_help_and_ipc_dispatch(self) -> None:
+        for tok in ("vol", "t", "fm"):
+            r = subprocess.run([str(RUST_BIN), tok, "--help"], capture_output=True, text=True, check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("paithosh", r.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            shell_dir = root / "shell"
+            bin_dir.mkdir()
+            shell_dir.mkdir()
+            (shell_dir / "shell.qml").write_text("// stub\n", encoding="utf-8")
+            log_path = root / "calls.jsonl"
+            qs_stub = bin_dir / "qs"
+            qs_stub.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys\n"
+                f"log = {str(log_path)!r}\n"
+                "with open(log, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                "if os.environ.get('STUB_FAIL') == '1':\n"
+                "    print(json.dumps({'ok': False, 'message': 'Invalid volume'}))\n"
+                "else:\n"
+                "    print(json.dumps({'ok': True, 'message': 'OK'}))\n",
+                encoding="utf-8",
+            )
+            os.chmod(qs_stub, 0o755)
+            env = dict(os.environ, PATH=str(bin_dir), PAITHOSH_SHELL_DIR=str(shell_dir))
+
+            for args, expected_name, expected_arg in [
+                (["vol", "50"], "vol", "50"),
+                (["t", "nord"], "theme", "nord"),
+                (["dnd", "off"], "dnd", "off"),
+            ]:
+                res = subprocess.run([str(RUST_BIN), *args], env=env, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn("OK", res.stdout)
+
+            calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(
+                calls,
+                [
+                    ["-p", str(shell_dir), "ipc", "call", "paithosh", "runCommand", "vol", "50"],
+                    ["-p", str(shell_dir), "ipc", "call", "paithosh", "runCommand", "theme", "nord"],
+                    ["-p", str(shell_dir), "ipc", "call", "paithosh", "runCommand", "dnd", "off"],
+                ],
+            )
+
+            fail_env = dict(env, STUB_FAIL="1")
+            rf = subprocess.run([str(RUST_BIN), "vol", "abc"], env=fail_env, capture_output=True, text=True, check=False)
+            self.assertEqual(rf.returncode, 1)
+            self.assertIn("Invalid volume", rf.stderr)
+
+            r_fm = subprocess.run([str(RUST_BIN), "fm", "/tmp"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(r_fm.returncode, 0, r_fm.stderr)
+            calls2 = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+            self.assertIn("openFilesAt", calls2[-1])
 
 
 if __name__ == "__main__":

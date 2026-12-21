@@ -64,13 +64,17 @@ Singleton {
         probeProc.running = true;
     }
 
-    function cmd(subcmd, args) {
+    function internalCmd(subcmd, args) {
         const extra = Array.isArray(args) ? args : [];
-        return [binPath !== "" ? binPath : "paithosh", subcmd].concat(extra);
+        return [binPath !== "" ? binPath : "paithosh", "__internal", subcmd].concat(extra);
+    }
+
+    function cmd(subcmd, args) {
+        return internalCmd(subcmd, args);
     }
 
     function cursorDaemonCmd(args) {
-        return cmd("cursor-daemon", args);
+        return internalCmd("cursor-daemon", args);
     }
 
     Process {
@@ -88,11 +92,11 @@ Singleton {
             "fi; " +
             "chosen=''; " +
             "for p in \"$1/backend/target/release/paithosh\" \"$2/.local/bin/paithosh\" \"/usr/local/bin/paithosh\"; do " +
-            "  if [ -x \"$p\" ] && \"$p\" --version >/dev/null 2>&1; then chosen=\"$p\"; break; fi; " +
+            "  if [ -x \"$p\" ] && \"$p\" --help >/dev/null 2>&1; then chosen=\"$p\"; break; fi; " +
             "done; " +
             "if [ -z \"$chosen\" ]; then " +
             "  w=\"$(command -v paithosh 2>/dev/null || true)\"; " +
-            "  if [ -n \"$w\" ] && [ -x \"$w\" ] && \"$w\" --version >/dev/null 2>&1; then chosen=\"$w\"; fi; " +
+            "  if [ -n \"$w\" ] && [ -x \"$w\" ] && \"$w\" --help >/dev/null 2>&1; then chosen=\"$w\"; fi; " +
             "fi; " +
             "printf '%s' \"$chosen\"",
             "sh", root.repoRoot, root.homeDir

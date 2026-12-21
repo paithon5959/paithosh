@@ -126,7 +126,7 @@ Singleton {
 
     function refreshStatus() {
         if (!BackendService.ready || statusProc.running) return;
-        statusProc.command = BackendService.cmd("remote-desktop", settingsPageOpen ? ["status"] : ["status", "--light"]);
+        statusProc.command = BackendService.internalCmd("remote-desktop", settingsPageOpen ? ["status"] : ["status", "--light"]);
         statusProc.running = true;
     }
 
@@ -135,7 +135,7 @@ Singleton {
         busy = true;
         lastError = "";
         const action = enable ? "start" : "stop";
-        actionProc.command = BackendService.cmd("remote-desktop", [action]);
+        actionProc.command = BackendService.internalCmd("remote-desktop", [action]);
         actionProc.running = true;
     }
 
@@ -155,28 +155,28 @@ Singleton {
         if (devName !== "") {
             args.push("--name", devName);
         }
-        pairProc.command = BackendService.cmd("remote-desktop", args);
+        pairProc.command = BackendService.internalCmd("remote-desktop", args);
         pairProc.running = true;
     }
 
     function unpairClient(uuid) {
         if (!BackendService.ready || busy || !uuid) return;
         busy = true;
-        actionProc.command = BackendService.cmd("remote-desktop", ["unpair", "--uuid", String(uuid)]);
+        actionProc.command = BackendService.internalCmd("remote-desktop", ["unpair", "--uuid", String(uuid)]);
         actionProc.running = true;
     }
 
     function unpairAll() {
         if (!BackendService.ready || busy) return;
         busy = true;
-        actionProc.command = BackendService.cmd("remote-desktop", ["unpair-all"]);
+        actionProc.command = BackendService.internalCmd("remote-desktop", ["unpair-all"]);
         actionProc.running = true;
     }
 
     function resetCredentials() {
         if (!BackendService.ready || busy) return;
         busy = true;
-        actionProc.command = BackendService.cmd("remote-desktop", ["reset-creds"]);
+        actionProc.command = BackendService.internalCmd("remote-desktop", ["reset-creds"]);
         actionProc.running = true;
     }
 
@@ -212,7 +212,7 @@ Singleton {
             const args = ["apply-config", JSON.stringify(root.exportConfig())];
             if (root._pendingRestartOnApply) args.push("--restart");
             root._pendingRestartOnApply = false;
-            applyProc.command = BackendService.cmd("remote-desktop", args);
+            applyProc.command = BackendService.internalCmd("remote-desktop", args);
             applyProc.running = true;
         }
     }

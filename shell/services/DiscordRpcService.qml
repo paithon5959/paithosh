@@ -116,7 +116,7 @@ Singleton {
         id: rpcProc
         running: false
         stdinEnabled: true
-        command: BackendService.cmd(
+        command: BackendService.internalCmd(
             "discord-rpc",
             root.themeName !== "" ? ["--theme", root.themeName] : []
         )

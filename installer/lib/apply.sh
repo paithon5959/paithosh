@@ -622,7 +622,7 @@ if [[ "$DRY_RUN" != "true" ]] && [[ -f "${REPO_ROOT}/shell/scripts/paithosh-curs
 fi
 
 if [[ "$DRY_RUN" != "true" ]] && [[ -x "${REPO_ROOT}/backend/target/release/paithosh" ]]; then
-    "${REPO_ROOT}/backend/target/release/paithosh" theme-sync --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
+    "${REPO_ROOT}/backend/target/release/paithosh" __internal theme-sync --preset "$THEME_PRESET" --no-live >/dev/null 2>&1 || true
 fi
 
 # 6. WM autostart integration & XDG Desktop Portals
@@ -676,7 +676,7 @@ else
 [Desktop Entry]
 Type=Application
 Name=Paithosh URL Handler
-Exec=paithosh open-url %u
+Exec=paithosh __internal open-url %u
 NoDisplay=true
 MimeType=x-scheme-handler/paithosh;
 EOF

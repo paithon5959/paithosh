@@ -188,7 +188,7 @@ Singleton {
     function syncDaemon() {
         if (enabled && BackendService.ready) {
             if (!daemonProc.running) {
-                daemonProc.command = BackendService.cmd("mouse-emu", ["daemon"]);
+                daemonProc.command = BackendService.internalCmd("mouse-emu", ["daemon"]);
                 daemonProc.running = true;
                 pushConfigTimer.restart();
             }

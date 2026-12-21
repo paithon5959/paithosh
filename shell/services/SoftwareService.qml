@@ -71,7 +71,7 @@ Singleton {
     function refreshInfo() {
         if (!BackendService.ready || infoProc.running) return;
         infoProc.outBuf = "";
-        infoProc.command = BackendService.cmd("software", ["info", "--repo", BackendService.repoRoot]);
+        infoProc.command = BackendService.internalCmd("software", ["info", "--repo", BackendService.repoRoot]);
         infoProc.running = true;
     }
 
@@ -91,7 +91,7 @@ Singleton {
         const p = jsonListProcComp.createObject(root, {
             kind: kind,
             seq: seq,
-            command: BackendService.cmd("software", args)
+            command: BackendService.internalCmd("software", args)
         });
         _listProcs[kind] = p;
         p.running = true;
@@ -149,7 +149,7 @@ Singleton {
         _localAddCallback = next.cb;
         localAddProc.outBuf = "";
         localAddProc.errBuf = "";
-        localAddProc.command = BackendService.cmd("software", ["local-add", next.path, "--repo", BackendService.repoRoot]);
+        localAddProc.command = BackendService.internalCmd("software", ["local-add", next.path, "--repo", BackendService.repoRoot]);
         localAddProc.running = false;
         localAddProc.running = true;
     }
@@ -287,7 +287,7 @@ Singleton {
         if (sudoPassword !== "") {
             args.push("--sudo-stdin");
         }
-        opProc.command = BackendService.cmd("software", args);
+        opProc.command = BackendService.internalCmd("software", args);
         opProc.stdinEnabled = sudoPassword !== "";
         opProc.pendingStdin = sudoPassword !== "" ? (sudoPassword + "\n") : "";
         if (action === "remove" && source === "modules") {

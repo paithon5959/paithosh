@@ -391,7 +391,7 @@ Singleton {
 
     function refreshDataBackups() {
         if (!BackendService.ready) return;
-        runCmd(BackendService.cmd("pak", ["list", "--store-dir", dataBackupDir]), (ok, out) => {
+        runCmd(BackendService.internalCmd("pak", ["list", "--store-dir", dataBackupDir]), (ok, out) => {
             const parsed = extractResultJson(out);
             if (!parsed || !parsed.ok) return;
             const list = Array.isArray(parsed.items) ? parsed.items : [];
@@ -488,7 +488,7 @@ Singleton {
         dataError = "";
         statusText = "Packing .pak... 0%";
 
-        const cmd = BackendService.cmd(
+        const cmd = BackendService.internalCmd(
             "pak",
             ["create", "--home", homeDir, "--store-dir", dataBackupDir, "--exclude-cache", excludeHeavyCache ? "1" : "0", "--folders"].concat(relPaths)
         );
@@ -548,7 +548,7 @@ Singleton {
         };
         inspectModalOpen = true;
 
-        runCmd(BackendService.cmd("pak", ["inspect", "--file", pakPath]), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("pak", ["inspect", "--file", pakPath]), (ok, out, err) => {
             root.inspectBusy = false;
             const parsed = extractResultJson(out);
             if (parsed) {
@@ -568,7 +568,7 @@ Singleton {
         inspectError = "";
         inspectModalOpen = true;
 
-        runCmd(BackendService.cmd("pak", ["verify", "--file", pakPath]), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("pak", ["verify", "--file", pakPath]), (ok, out, err) => {
             root.inspectBusy = false;
             const parsed = extractResultJson(out);
             if (parsed) {
@@ -590,7 +590,7 @@ Singleton {
         if (busy || !pakPath) return;
         importingPak = true;
         dataError = "";
-        runCmd(BackendService.cmd("pak", ["import", "--file", pakPath, "--store-dir", dataBackupDir, "--allow-zip"]), (ok, out, err) => {
+        runCmd(BackendService.internalCmd("pak", ["import", "--file", pakPath, "--store-dir", dataBackupDir, "--allow-zip"]), (ok, out, err) => {
             root.importingPak = false;
             const parsed = extractResultJson(out);
             if (ok && parsed && parsed.ok) {
@@ -631,7 +631,7 @@ Singleton {
         statusText = "Verifying & restoring " + String(pakPath).split("/").pop() + "...";
 
         runCmd(
-            BackendService.cmd(
+            BackendService.internalCmd(
                 "pak",
                 ["restore", "--file", pakPath, "--dest", destTarget, "--mode", restoreMode, "--home", homeDir]
             ),

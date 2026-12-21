@@ -438,7 +438,7 @@ Singleton {
 
     function refreshTailscale() {
         if (tsPreviewMode || !BackendService.ready || tsStatusProc.running) return;
-        tsStatusProc.command = BackendService.cmd("tailscale", ["status"]);
+        tsStatusProc.command = BackendService.internalCmd("tailscale", ["status"]);
         tsStatusProc.running = true;
     }
 
@@ -542,7 +542,7 @@ Singleton {
                 args.push("--auth-key", key);
             }
             tsActionProc.actionKind = "up";
-            tsActionProc.command = BackendService.cmd("tailscale", args);
+            tsActionProc.command = BackendService.internalCmd("tailscale", args);
             tsActionProc.running = true;
         });
     }
@@ -558,14 +558,14 @@ Singleton {
             _ensureWireGuardDownThen(() => {
                 root.tsBusy = true;
                 tsActionProc.actionKind = "up";
-                tsActionProc.command = BackendService.cmd("tailscale", ["up"]);
+                tsActionProc.command = BackendService.internalCmd("tailscale", ["up"]);
                 tsActionProc.running = true;
             });
             return;
         }
         tsBusy = true;
         tsActionProc.actionKind = "down";
-        tsActionProc.command = BackendService.cmd("tailscale", ["down"]);
+        tsActionProc.command = BackendService.internalCmd("tailscale", ["down"]);
         tsActionProc.running = true;
     }
 
@@ -574,7 +574,7 @@ Singleton {
         tsError = "";
         tsBusy = true;
         tsActionProc.actionKind = "shields";
-        tsActionProc.command = BackendService.cmd("tailscale", ["shields", enable ? "on" : "off"]);
+        tsActionProc.command = BackendService.internalCmd("tailscale", ["shields", enable ? "on" : "off"]);
         tsActionProc.running = true;
     }
 
@@ -586,7 +586,7 @@ Singleton {
         tsError = "";
         tsMethodsBusy = true;
         tsActionProc.actionKind = "methods";
-        tsActionProc.command = BackendService.cmd("tailscale", [
+        tsActionProc.command = BackendService.internalCmd("tailscale", [
             "methods",
             "--peer-relay=" + (m === "peer_relay" ? "true" : "false"),
             "--accept-routes=" + (m === "subnet_routes" ? "true" : "false"),
@@ -601,7 +601,7 @@ Singleton {
         tsBusy = true;
         tsWaitingLogin = false;
         tsActionProc.actionKind = "logout";
-        tsActionProc.command = BackendService.cmd("tailscale", ["logout"]);
+        tsActionProc.command = BackendService.internalCmd("tailscale", ["logout"]);
         tsActionProc.running = true;
     }
 

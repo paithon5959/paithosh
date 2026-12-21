@@ -77,6 +77,22 @@ var SUITE = {
             ]
         },
         {
+            id: "popover.command-palette-args",
+            title: "Command Palette (Args & Live Preview)",
+            source: "shell/components/SearchResultsView.qml",
+            description: "Verifies shared commands.json registry, argument live preview (.vol 65, .theme nord, .file ~), invalid arg hint, and clean dismissal.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Search in Command Mode (.)", cmds: [{ target: "visualtest", fn: "openPopover", args: ["search"] }, { target: "visualtest", fn: "setSearchQuery", args: ["."] }], afterMs: 420 },
+                { type: "assert", label: "Verify openPopover === search", prop: "openPopover", expect: "search", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Preview .vol 65", cmds: [{ target: "visualtest", fn: "setSearchQuery", args: [".vol 65"] }], afterMs: 280 },
+                { type: "action", label: "Preview .vol abc (invalid arg)", cmds: [{ target: "visualtest", fn: "setSearchQuery", args: [".vol abc"] }], afterMs: 280 },
+                { type: "action", label: "Preview .theme n (ghost + preset)", cmds: [{ target: "visualtest", fn: "setSearchQuery", args: [".theme n"] }], afterMs: 280 },
+                { type: "action", label: "Preview .file ~/Downloads", cmds: [{ target: "visualtest", fn: "setSearchQuery", args: [".file ~/Downloads"] }], afterMs: 280 },
+                { type: "reset", label: "Close Search", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "popover.dashboard-mission",
             title: "DashboardView (Mission Control)",
             source: "shell/components/tabs/MissionControlTab.qml",

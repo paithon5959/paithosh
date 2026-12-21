@@ -24,7 +24,7 @@ Singleton {
             restartTimer.stop();
             if (daemonProc.running) daemonProc.running = false;
             Qt.callLater(function() {
-                daemonProc.command = BackendService.cmd("search", ["daemon"]);
+                daemonProc.command = BackendService.internalCmd("search", ["daemon"]);
                 root._ensureDaemon();
             });
         }
@@ -33,7 +33,7 @@ Singleton {
     function _ensureDaemon() {
         if (!BackendService.ready || !BackendService.available) return;
         if (!daemonProc.running) {
-            daemonProc.command = BackendService.cmd("search", ["daemon"]);
+            daemonProc.command = BackendService.internalCmd("search", ["daemon"]);
             daemonProc.running = true;
         }
     }
@@ -68,7 +68,7 @@ Singleton {
         id: daemonProc
         running: false
         stdinEnabled: true
-        command: BackendService.cmd("search", ["daemon"])
+        command: BackendService.internalCmd("search", ["daemon"])
         onRunningChanged: {
             if (running) flushTimer.restart();
         }

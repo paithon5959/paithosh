@@ -1142,7 +1142,7 @@ Singleton {
         hyprDiffProc._stderrDone = false;
         hyprDiffProc._exited = false;
         const xdgCfg = (Quickshell.env("XDG_CONFIG_HOME") || "").trim() || ((Quickshell.env("HOME") || "/tmp") + "/.config");
-        hyprDiffProc.command = BackendService.cmd("hypr-diff", [
+        hyprDiffProc.command = BackendService.internalCmd("hypr-diff", [
             "diff",
             root.shellProjectRoot + "/defaults/hypr/" + relPath,
             xdgCfg + "/hypr/" + relPath,

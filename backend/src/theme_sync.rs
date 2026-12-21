@@ -1112,6 +1112,28 @@ fn qt6ct_supports_kcolorscheme() -> bool {
     candidates.iter().any(|p| file_contains_bytes(p, needle))
 }
 
+fn write_cli_theme_cache(t: &Tokens) {
+    let cache_dir = env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"))
+        .join("paithosh");
+    let payload = serde_json::json!({
+        "accent": t.accent_standalone,
+        "accent2": t.accent2_standalone,
+        "text": t.text,
+        "textSub": t.text_sub,
+        "textMuted": t.text_muted,
+        "border": t.border_solid,
+        "pillBg": t.pill_bg,
+        "surfaceBg": t.surface_bg,
+        "isDark": t.is_dark,
+    });
+    if let Ok(raw) = serde_json::to_string_pretty(&payload) {
+        let _ = atomic_write_text(&cache_dir.join("theme-colors.json"), &format!("{raw}\n"));
+    }
+}
+
 fn apply_theme(raw_palette: &serde_json::Map<String, Value>, live: bool) {
     let home = home_dir();
     let cfg_home = config_home();
@@ -1202,7 +1224,8 @@ fn apply_theme(raw_palette: &serde_json::Map<String, Value>, live: bool) {
         );
     }
 
-    // 5. Hyprland env.lua & live portals/gsettings
+    // 5. Hyprland env.lua, CLI theme cache & live portals/gsettings
+    write_cli_theme_cache(&t);
     sync_hypr_env_lua(&cfg_home);
     if live {
         sync_live_session(&t, &gtk3_theme);

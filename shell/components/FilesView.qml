@@ -909,7 +909,7 @@ FocusScope {
         repeat: false
         onTriggered: {
             if (!root._shouldWatchDir || root._watchedDirPath !== root.currentPath) return;
-            dirWatchProc.command = BackendService.cmd("dir-watch", [root._watchedDirPath]);
+            dirWatchProc.command = BackendService.internalCmd("dir-watch", [root._watchedDirPath]);
             dirWatchProc.running = true;
         }
     }

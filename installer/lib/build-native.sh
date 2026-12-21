@@ -217,7 +217,7 @@ def bin_runs_ok(path):
     if os.path.getsize(path) == 0:
         return False
     try:
-        r = subprocess.run([path, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        r = subprocess.run([path, "--help"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
         return r.returncode == 0
     except Exception:
         return False
@@ -314,10 +314,10 @@ c_has, c_ok, c_stale, c_reason, repo_cbin = inspect_crate("paisho/compositor", "
 
 local_bin = os.path.join(home_dir, ".local", "bin", "paithosh")
 sys_bin = "/usr/local/bin/paithosh"
-which_bin = shutil.which("paithosh") or ""
+path_cands = [os.path.join(d, "paithosh") for d in os.environ.get("PATH", "").split(os.pathsep) if d]
 
 chosen_bin = ""
-for cand in (repo_bbin, local_bin, sys_bin, which_bin):
+for cand in [repo_bbin, local_bin, sys_bin, *path_cands]:
     if cand and bin_runs_ok(cand):
         chosen_bin = cand
         break
@@ -604,7 +604,7 @@ build_one_crate() {
     cur_fp="$(compute_fingerprint "$crate_dir" "$RUSTC_VER")"
 
     local bin_valid="false"
-    if [[ -f "$bin_path" && -x "$bin_path" && -s "$bin_path" ]] && "$bin_path" --version >/dev/null 2>&1; then
+    if [[ -f "$bin_path" && -x "$bin_path" && -s "$bin_path" ]] && "$bin_path" --help >/dev/null 2>&1; then
         bin_valid="true"
     fi
 
@@ -666,8 +666,8 @@ build_one_crate() {
     fi
     rm -f "$log_file"
 
-    if [[ ! -f "$bin_path" || ! -x "$bin_path" ]] || ! "$bin_path" --version >/dev/null 2>&1; then
-        echo "error: Built ${bin_name} binary at ${bin_path} failed --version check" >&2
+    if [[ ! -f "$bin_path" || ! -x "$bin_path" ]] || ! "$bin_path" --help >/dev/null 2>&1; then
+        echo "error: Built ${bin_name} binary at ${bin_path} failed --help check" >&2
         return 1
     fi
 

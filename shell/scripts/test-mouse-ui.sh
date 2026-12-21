@@ -41,7 +41,7 @@ sleep 0.7
 RX=$((SW / 2 + 120))
 RY=260
 echo "Right-clicking FilesView at ($RX, $RY)..."
-"$PAITHOSH_BIN" mouse-ctl rightclick "$RX" "$RY" "$SW" "$SH"
+"$PAITHOSH_BIN" __internal mouse-ctl rightclick "$RX" "$RY" "$SW" "$SH"
 sleep 0.35
 spectacle -b -n -f -o /tmp/paithosh-mouse-files-ctx.png >/dev/null 2>&1
 
@@ -55,7 +55,7 @@ sleep 0.7
 SX=$((SW / 2 + 340))
 SY=276
 echo "Clicking Settings Display select at ($SX, $SY)..."
-"$PAITHOSH_BIN" mouse-ctl click "$SX" "$SY" "$SW" "$SH"
+"$PAITHOSH_BIN" __internal mouse-ctl click "$SX" "$SY" "$SW" "$SH"
 sleep 0.35
 spectacle -b -n -f -o /tmp/paithosh-mouse-settings-select.png >/dev/null 2>&1
 
