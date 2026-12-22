@@ -4053,7 +4053,7 @@ FocusScope {
                             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                             onWheel: (event) => {
                                 const maxY = Math.max(0, filesGrid.contentHeight - filesGrid.height);
-                                const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.45);
+                                const delta = event.pixelDelta.y !== 0 ? (event.pixelDelta.y * 2.0) : (event.angleDelta.y * 1.5);
                                 filesGrid.contentY = Math.max(0, Math.min(maxY, filesGrid.contentY - delta));
                             }
                         }
@@ -4312,23 +4312,39 @@ FocusScope {
                         }
                     }
 
-                    // Virtualized List View with Sortable Column Header
-                    ColumnLayout {
+                    // Virtualized List View with Sortable Column Header (A2: Ghost Icon Hairline Table)
+                    Rectangle {
                         opacity: (!root.archiverActive && root.virtualMode !== "home" && root.isListView) ? 1.0 : 0.0
                         visible: opacity > 0.01
                         anchors.fill: parent
-                        spacing: 4
-                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        clip: true
+                        color: "transparent"
+                        Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(150 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
 
                         // Column Header
                         Rectangle {
                             visible: root.visibleItems.length > 0
                             Layout.fillWidth: true
-                            height: 24; radius: 6
+                            height: 28
                             color: "transparent"
 
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
                             RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 20; spacing: 10
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14 + (filesList.contentHeight > filesList.height ? 10 : 0)
+                                spacing: 12
 
                                 MouseArea {
                                     id: hdrNameMouse
@@ -4340,26 +4356,26 @@ FocusScope {
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 4
                                         scale: hdrNameMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         Text {
                                             text: "Name"
                                             color: root.sortBy === "name" ? Theme.text : (hdrNameMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "name"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
 
                                 MouseArea {
                                     id: hdrModMouse
-                                    Layout.preferredWidth: 88; Layout.fillHeight: true
+                                    Layout.preferredWidth: 96; Layout.fillHeight: true
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.toggleSortColumn("mtime")
@@ -4367,19 +4383,19 @@ FocusScope {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         spacing: 3
                                         scale: hdrModMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "mtime"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                         Text {
                                             text: "Modified"
                                             color: root.sortBy === "mtime" ? Theme.text : (hdrModMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
@@ -4394,19 +4410,19 @@ FocusScope {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         spacing: 3
                                         scale: hdrSizeMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "size"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                         Text {
                                             text: "Size"
                                             color: root.sortBy === "size" ? Theme.text : (hdrSizeMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
@@ -4421,7 +4437,7 @@ FocusScope {
                             interactive: false
                             reuseItems: false
                             cacheBuffer: 240
-                            spacing: 3
+                            spacing: 0
                             model: root.isListView ? viewModel : emptyModel
 
                             WheelHandler {
@@ -4429,7 +4445,7 @@ FocusScope {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 onWheel: (event) => {
                                     const maxY = Math.max(0, filesList.contentHeight - filesList.height);
-                                    const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.45);
+                                    const delta = event.pixelDelta.y !== 0 ? (event.pixelDelta.y * 2.0) : (event.angleDelta.y * 1.5);
                                     filesList.contentY = Math.max(0, Math.min(maxY, filesList.contentY - delta));
                                 }
                             }
@@ -4437,20 +4453,20 @@ FocusScope {
                             Transition {
                                 id: listAddTrans
                                 ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
-                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 210; easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Math.max(80, Math.round(190 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: Math.max(80, Math.round(210 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
                                 }
                             }
                             Transition {
                                 id: listRemoveTrans
                                 ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; to: 0.0; duration: 160; easing.type: Easing.OutCubic }
-                                    NumberAnimation { property: "scale"; to: 0.94; duration: 160; easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "opacity"; to: 0.0; duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; to: 0.94; duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
                                 }
                             }
                             Transition {
                                 id: listMoveTrans
-                                NumberAnimation { properties: "x,y"; duration: 240; easing.type: Easing.OutCubic }
+                                NumberAnimation { properties: "x,y"; duration: Math.max(90, Math.round(240 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
                             }
 
                             add: (root._transitionsEnabled && !Theme.reduceMotion) ? listAddTrans : null
@@ -4492,7 +4508,7 @@ FocusScope {
                                 readonly property bool isStar: FileService.isStarred(path)
                                 readonly property color itemColor: root.iconColorFor(type)
 
-                                width: Math.max(0, filesList.width - 10)
+                                width: Math.max(0, filesList.width - (filesList.contentHeight > filesList.height ? 10 : 0))
                                 height: 36
 
                                 onPathChanged: listThumbBox.loadThumb()
@@ -4502,19 +4518,41 @@ FocusScope {
                                     id: listCard
                                     anchors.fill: parent
                                     radius: 8
+                                    clip: true
                                     opacity: isCut ? 0.46 : 1.0
                                     color: listFolderDrop.containsDrag
                                         ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
                                         : (isSel
-                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                            : (rowMouse.containsMouse ? Theme.cardHover : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.035)))
-                                    border.width: listFolderDrop.containsDrag ? 2 : 1
-                                    border.color: listFolderDrop.containsDrag
-                                        ? Theme.accent
-                                        : (isSel
-                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.52)
-                                            : (rowMouse.containsMouse ? Theme.borderSubtle : "transparent"))
-                                    scale: rowMouse.pressed ? 0.99 : 1.0
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                            : (rowMouse.containsMouse ? Theme.cardHover : "transparent"))
+                                    border.width: listFolderDrop.containsDrag ? 2 : 0
+                                    border.color: listFolderDrop.containsDrag ? Theme.accent : "transparent"
+                                    scale: rowMouse.pressed ? 0.992 : 1.0
+
+                                    // Left accent selection pill
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 3
+                                        height: 18
+                                        radius: 2
+                                        color: Theme.accent
+                                        opacity: listDelegate.isSel ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                    }
+
+                                    // Full-width bottom hairline separator
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        height: 1
+                                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.09)
+                                        opacity: (listDelegate.index < viewModel.count - 1 && !listDelegate.isSel && !rowMouse.containsMouse && !listFolderDrop.containsDrag) ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                    }
 
                                     Drag.active: listDragHandler.active
                                     Drag.dragType: Drag.Automatic
@@ -4534,7 +4572,7 @@ FocusScope {
                                     Item {
                                         id: listDragArea
                                         x: 0; y: 0; height: parent.height
-                                        width: listDelegate.isSel ? parent.width : Math.min(parent.width - 176, 46 + listNameText.implicitWidth + 16)
+                                        width: listDelegate.isSel ? parent.width : Math.min(parent.width - 196, 48 + listNameText.implicitWidth + 16)
                                         DragHandler {
                                             id: listDragHandler
                                             enabled: !root.anyModalOpen && !root.archiverActive
@@ -4549,13 +4587,13 @@ FocusScope {
                                         }
                                     }
 
-                                    Behavior on opacity { NumberAnimation { duration: 140 } }
-                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+                                    Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                    Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                     RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
 
                                         Item {
                                             id: listThumbBox
@@ -4589,8 +4627,19 @@ FocusScope {
                                                     sourceSize: Qt.size(40, 40)
                                                     opacity: status === Image.Ready ? 1 : 0
                                                     visible: opacity > 0.01
-                                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                    Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                                 }
+                                            }
+                                            // Quiet hairline border only for image/video thumbnails
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: 5
+                                                color: "transparent"
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+                                                opacity: listPreviewImg.status === Image.Ready ? 1.0 : 0.0
+                                                visible: opacity > 0.01
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                             }
                                             SvgIcon {
                                                 anchors.centerIn: parent
@@ -4599,7 +4648,7 @@ FocusScope {
                                                 color: itemColor
                                                 opacity: listPreviewImg.status === Image.Ready ? 0.0 : 1.0
                                                 visible: opacity > 0.01
-                                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                             }
                                         }
 
@@ -4629,10 +4678,10 @@ FocusScope {
                                         }
 
                                         Text {
-                                            Layout.preferredWidth: 88
+                                            Layout.preferredWidth: 96
                                             horizontalAlignment: Text.AlignRight
                                             text: listDelegate.modifiedText || ""
-                                            color: Theme.textMuted
+                                            color: Theme.textSub
                                             font.family: Theme.fontMono; font.pixelSize: 11
                                             elide: Text.ElideRight
                                         }
@@ -4640,8 +4689,9 @@ FocusScope {
                                         Text {
                                             Layout.preferredWidth: 72
                                             horizontalAlignment: Text.AlignRight
-                                            text: listDelegate.type === "folder" ? "Folder" : FileService.formatSize(listDelegate.size)
-                                            color: Theme.textSub
+                                            text: listDelegate.type === "folder" ? "—" : FileService.formatSize(listDelegate.size)
+                                            color: listDelegate.type === "folder" ? Theme.textSub : Theme.text
+                                            opacity: listDelegate.type === "folder" ? 0.6 : 0.85
                                             font.family: Theme.fontMono; font.pixelSize: 11
                                             elide: Text.ElideRight
                                         }
@@ -4701,6 +4751,7 @@ FocusScope {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
