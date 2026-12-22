@@ -604,6 +604,35 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
             d_json = json.loads(d_res.stdout)
             self.assertEqual(d_json["added"], 1)
 
+            rules_src = REPO_ROOT / "defaults" / "hypr" / "config" / "rules.lua"
+            rules_cur = td_p / "cur_rules.lua"
+            rules_text = rules_src.read_text(encoding="utf-8")
+            floating_block = (
+                "-- paithosh:spawn-mode:start\n"
+                "-- Mode: floating (new windows spawn floating & centered; existing windows stay unchanged)\n"
+                "hl.window_rule({\n"
+                '    name   = "paithosh-spawn-floating",\n'
+                '    match  = { class = ".*" },\n'
+                "    float  = true,\n"
+                "    center = true,\n"
+                "})\n"
+                "-- paithosh:spawn-mode:end"
+            )
+            tiling_block = (
+                "-- paithosh:spawn-mode:start\n"
+                "-- Mode: tiling (new windows tile automatically with dwindle)\n"
+                "-- paithosh:spawn-mode:end"
+            )
+            rules_cur.write_text(rules_text.replace(tiling_block, floating_block, 1), encoding="utf-8")
+            r_diff = json.loads(run_rust("hypr-diff", ["diff", str(rules_src), str(rules_cur), "config/rules.lua"]).stdout)
+            self.assertEqual(r_diff["lines"], [])
+            self.assertEqual(r_diff["added"], 0)
+            self.assertEqual(r_diff["deleted"], 0)
+
+            rules_cur.write_text(rules_text.replace(tiling_block, floating_block, 1).rstrip() + "\n-- custom rule\n", encoding="utf-8")
+            r_diff2 = json.loads(run_rust("hypr-diff", ["diff", str(rules_src), str(rules_cur), "config/rules.lua"]).stdout)
+            self.assertEqual(r_diff2["added"], 1)
+
             mc_res = run_rust("mouse-ctl", ["move"])
             self.assertEqual(mc_res.returncode, 1)
             self.assertIn("Usage:", mc_res.stdout)

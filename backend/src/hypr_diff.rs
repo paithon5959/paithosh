@@ -662,6 +662,38 @@ fn extract_binds_non_managed(lines: &[&str]) -> Vec<NormEntry> {
     kept
 }
 
+fn extract_rules_non_managed(lines: &[&str]) -> Vec<NormEntry> {
+    let mut kept: Vec<NormEntry> = Vec::new();
+    let mut in_spawn_mode = false;
+
+    for (i, &raw) in lines.iter().enumerate() {
+        let s = raw.trim();
+        if s == "-- paithosh:spawn-mode:start" {
+            while let Some(last) = kept.last() {
+                if last.norm.trim().is_empty() {
+                    kept.pop();
+                } else {
+                    break;
+                }
+            }
+            in_spawn_mode = true;
+            continue;
+        }
+        if in_spawn_mode {
+            if s == "-- paithosh:spawn-mode:end" {
+                in_spawn_mode = false;
+            }
+            continue;
+        }
+        kept.push(NormEntry {
+            line_num: i + 1,
+            norm: raw.to_string(),
+            raw: raw.to_string(),
+        });
+    }
+    kept
+}
+
 fn normalize_entries(rel: &str, text: &str) -> Vec<NormEntry> {
     let clean = text.replace("\r\n", "\n");
     let mut lines: Vec<&str> = clean.split('\n').collect();
@@ -673,6 +705,7 @@ fn normalize_entries(rel: &str, text: &str) -> Vec<NormEntry> {
         "config/monitors.lua" => return extract_monitors_non_managed(&lines),
         "config/input.lua" => return extract_input_non_managed(&lines),
         "config/binds.lua" => return extract_binds_non_managed(&lines),
+        "config/rules.lua" => return extract_rules_non_managed(&lines),
         _ => {}
     }
 
@@ -1195,6 +1228,27 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
         let re = Regex::new(r"(?m)^[ \t]*(--[ \t]*)?hl\.exec_cmd\(.*qs\s+-p.*$").unwrap();
         if let Some(m) = re.find(old_cur_text) {
             return re.replace(new_src_text, regex::NoExpand(m.as_str())).into_owned();
+        }
+        return new_src_text.to_string();
+    }
+
+    if rel == "config/rules.lua" {
+        let spawn_re = Regex::new(
+            r"(?s)-- paithosh:spawn-mode:start.*?-- paithosh:spawn-mode:end",
+        )
+        .unwrap();
+        if let Some(m) = spawn_re.find(old_cur_text) {
+            let blk = m.as_str();
+            if spawn_re.is_match(new_src_text) {
+                return spawn_re
+                    .replace(new_src_text, regex::NoExpand(blk))
+                    .into_owned();
+            }
+            let mut out = new_src_text.trim_end().to_string();
+            out.push_str("\n\n");
+            out.push_str(blk);
+            out.push('\n');
+            return out;
         }
         return new_src_text.to_string();
     }
