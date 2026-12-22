@@ -61,20 +61,21 @@ Item {
             }
             if (root._isPrimary && !root._isDanger) return Theme.accent;
             if (root.enabled && mouseArea.containsMouse) {
-                if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.18);
+                if (root._isDanger) return Qt.darker(Theme.danger, 1.16);
                 if (root._isSubtle) return Theme.cardBg;
                 return Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08));
             }
             if (root.bgOverride.a > 0) return root.bgOverride;
-            if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.10);
             if (root._isSubtle) return "transparent";
             return Theme.surfaceRaised;
         }
         border.width: (root._isSubtle && (!root.enabled || !mouseArea.containsMouse) && !root._isPrimary) ? 0 : ((root._isPrimary && !root._isDanger) ? 0 : 1)
         border.color: {
             if (root._isDanger && (root.active || root.variant === "primary")) return Theme.danger;
-            if (root._isDanger) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35);
-            if (root.enabled && mouseArea.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42);
+            if (root.enabled && mouseArea.containsMouse) {
+                if (root._isDanger) return Qt.darker(Theme.danger, 1.16);
+                return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42);
+            }
             return Theme.borderSubtle;
         }
 
@@ -119,10 +120,13 @@ Item {
                 font.weight: Font.DemiBold
                 color: {
                     if (root.textColorOverride.a > 0) return root.textColorOverride;
-                    if (root._isDanger && (root.active || root.variant === "primary")) return "#ffffff";
-                    if (root._isDanger) return Theme.dangerText;
+                    if (root._isDanger && (root.active || root.variant === "primary" || (root.enabled && mouseArea.containsMouse))) return "#ffffff";
                     if (root._isPrimary) return Theme.accentFg;
                     return Theme.text;
+                }
+                Behavior on color {
+                    enabled: !Theme.reduceMotion
+                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                 }
                 elide: Text.ElideRight
                 Layout.fillWidth: root.fillWidth
