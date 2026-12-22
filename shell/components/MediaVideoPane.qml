@@ -13,6 +13,7 @@ Item {
     property bool active: false
     property bool entered: false
     property real lastVolume: 0.85
+    property bool looping: false
 
     readonly property var speedSteps: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     property int speedIdx: 2
@@ -21,10 +22,16 @@ Item {
     property string pulseIcon: ""
     property bool _frameReady: false
 
+    readonly property bool isPlaying: player.playbackState === MediaPlayer.PlayingState
     readonly property bool _shouldDuckMusic: root.active
-        && player.playbackState === MediaPlayer.PlayingState
+        && isPlaying
         && !audioOut.muted
         && audioOut.volume > 0.01
+
+    readonly property int _enterMs: Math.max(60, Math.round((Theme.reduceMotion ? 105 : 280) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int _exitMs: Math.max(50, Math.round((Theme.reduceMotion ? 90 : 165) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int _fadeMs: Math.max(50, Math.round((Theme.reduceMotion ? 95 : 210) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property real _overshoot: Theme.reduceMotion ? 0.0 : 0.78
 
     on_ShouldDuckMusicChanged: ModuleApi.emit("audio.duck", {
         source: "files-video",
@@ -50,6 +57,7 @@ Item {
 
     function triggerPulse(iconName) {
         pulseIcon = iconName;
+        pulseAnim.stop();
         pulseAnim.restart();
     }
 
@@ -63,6 +71,10 @@ Item {
             player.play();
             triggerPulse("media-play");
         }
+    }
+
+    function toggleLoop() {
+        looping = !looping;
     }
 
     function seekRelative(deltaMs) {
@@ -140,6 +152,7 @@ Item {
         id: player
         audioOutput: audioOut
         videoOutput: videoOut
+        loops: root.looping ? MediaPlayer.Infinite : 1
         playbackRate: root.speedSteps[root.speedIdx]
         onMediaStatusChanged: {
             if (mediaStatus === MediaPlayer.LoadedMedia
@@ -156,37 +169,56 @@ Item {
     SequentialAnimation {
         id: pulseAnim
         ParallelAnimation {
-            NumberAnimation { target: pulseBadge; property: "opacity"; from: 0.0; to: 0.92; duration: 120; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pulseBadge; property: "scale"; from: 0.78; to: 1.0; duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+            NumberAnimation { target: pulseBadge; property: "opacity"; from: 0.0; to: 0.92; duration: Math.max(40, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
+            NumberAnimation { target: pulseBadge; property: "scale"; from: 0.78; to: 1.0; duration: Math.max(50, Math.round(190 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot }
         }
-        PauseAnimation { duration: 180 }
+        PauseAnimation { duration: Math.max(40, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))) }
         ParallelAnimation {
-            NumberAnimation { target: pulseBadge; property: "opacity"; to: 0.0; duration: 200; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pulseBadge; property: "scale"; to: 1.14; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: pulseBadge; property: "opacity"; to: 0.0; duration: Math.max(50, Math.round(200 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
+            NumberAnimation { target: pulseBadge; property: "scale"; to: 1.14; duration: Math.max(50, Math.round(200 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
         }
     }
 
-    // Video Surface
-    Item {
+    // FULL-BLEED VIDEO STAGE
+    Rectangle {
         id: videoStage
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: controlBar.top
-        anchors.bottomMargin: 10
+        anchors.fill: parent
+        anchors.margins: 8
+        radius: 12
+        color: Theme.pillBg
+        border.width: 1
+        border.color: Theme.borderSubtle
         clip: true
-        scale: root.entered ? 1.0 : 0.95
+        scale: root.entered ? 1.0 : 0.96
         opacity: root.entered ? 1.0 : 0.0
-        Behavior on scale { NumberAnimation { duration: root.entered ? 300 : 170; easing.type: root.entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
-        Behavior on opacity { NumberAnimation { duration: root.entered ? 220 : 160; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: root.entered ? root._enterMs : root._exitMs; easing.type: (root.entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
+        Behavior on opacity { NumberAnimation { duration: root.entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
 
         VideoOutput {
             id: videoOut
             anchors.fill: parent
             fillMode: VideoOutput.PreserveAspectFit
-            opacity: (player.error === MediaPlayer.NoError && (root._frameReady || player.playbackState === MediaPlayer.PlayingState)) ? 1.0 : 0.0
+            opacity: (player.error === MediaPlayer.NoError && (root._frameReady || root.isPlaying)) ? 1.0 : 0.0
             visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(200 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+        }
+
+        // Subtle neutral edge scrims strictly behind floating top/bottom capsules
+        Rectangle {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            height: 76
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.48) }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+        Rectangle {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            height: 112
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.68) }
+            }
         }
 
         MouseArea {
@@ -201,7 +233,7 @@ Item {
             id: pulseBadge
             width: 54; height: 54; radius: 27
             anchors.centerIn: parent
-            color: Theme.pillBg
+            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.88)
             border.width: 1; border.color: Theme.borderSubtle
             opacity: 0.0
             scale: 0.82
@@ -216,14 +248,14 @@ Item {
             }
         }
 
-        // Error state (monochrome, plain consumer copy, smooth fade)
+        // Error state
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 10
             opacity: player.error !== MediaPlayer.NoError ? 1.0 : 0.0
             visible: opacity > 0.01
             width: Math.min(320, parent.width - 32)
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
 
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
@@ -256,47 +288,38 @@ Item {
         }
     }
 
-    // Minimalist Floating Control Bar
+    // ZONE 4/5/6 — UNIFIED 3-COLUMN FLOATING DOCK (Left=Telemetry, Center=Primary, Right=Modifiers)
     Rectangle {
         id: controlBar
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        width: Math.min(620, Math.max(260, parent.width - 24))
-        height: 68
-        radius: 12
-        color: Theme.pillBg
+        anchors.bottomMargin: 14
+        width: Math.min(760, Math.max(260, parent.width - 28))
+        height: 66
+        radius: 18
+        color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.88)
         border.width: 1; border.color: Theme.borderSubtle
         clip: true
         opacity: root.entered ? 1.0 : 0.0
         scale: root.entered ? 1.0 : 0.96
         transform: Translate {
-            y: root.entered ? 0 : 14
-            Behavior on y { NumberAnimation { duration: root.entered ? 300 : 170; easing.type: root.entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
+            y: root.entered ? 0 : 12
+            Behavior on y { NumberAnimation { duration: root.entered ? root._enterMs : root._exitMs; easing.type: (root.entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
         }
-        Behavior on opacity { NumberAnimation { duration: root.entered ? 220 : 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: root.entered ? 300 : 170; easing.type: root.entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
-
-        ThemeGradientFill {
-            anchors.fill: parent
-            anchors.margins: 1
-            enabled: Theme.effectiveShellGradient
-            color1: Theme.pillBg
-            colorMid: Theme.pillBgMid
-            color2: Theme.pillBg2
-            cornerRadius: 11
-        }
+        Behavior on opacity { NumberAnimation { duration: root.entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: root.entered ? root._enterMs : root._exitMs; easing.type: (root.entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12; anchors.rightMargin: 12
-            anchors.topMargin: 8; anchors.bottomMargin: 8
-            spacing: 6
+            anchors.leftMargin: 14; anchors.rightMargin: 12
+            anchors.topMargin: 6; anchors.bottomMargin: 7
+            spacing: 4
 
-            // Seek Bar
+            // Slim integrated Seek Track
             Item {
                 id: seekTrackHit
                 Layout.fillWidth: true
-                Layout.preferredHeight: 16
+                Layout.preferredHeight: 14
 
                 readonly property real liveRatio: player.duration > 0 ? Math.max(0, Math.min(1, player.position / player.duration)) : 0
                 readonly property real displayRatio: root.scrubbing ? root.scrubRatio : liveRatio
@@ -305,28 +328,30 @@ Item {
                     id: seekTrack
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left; anchors.right: parent.right
-                    height: 6; radius: 3
-                    color: Theme.cardBg
+                    height: (seekMouse.containsMouse || seekMouse.pressed) ? 5 : 3
+                    radius: height / 2
+                    color: Theme.cardHover
                     clip: true
+                    Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
                     Rectangle {
                         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
                         width: Math.round(parent.width * seekTrackHit.displayRatio)
-                        radius: 3
+                        radius: parent.radius
                         color: Theme.accent
                     }
                 }
 
                 Rectangle {
                     id: seekHandle
-                    width: 14; height: 14; radius: 7
+                    width: 12; height: 12; radius: 6
                     anchors.verticalCenter: parent.verticalCenter
                     x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * seekTrackHit.displayRatio - width / 2)))
                     color: Theme.text
                     border.width: 1; border.color: Theme.borderSubtle
-                    scale: seekMouse.pressed ? 1.15 : (seekMouse.containsMouse ? 1.0 : 0.78)
+                    scale: seekMouse.pressed ? 1.16 : (seekMouse.containsMouse ? 1.0 : 0.72)
                     opacity: (seekMouse.containsMouse || seekMouse.pressed || player.duration > 0) ? 1.0 : 0.0
-                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
                     Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                 }
 
@@ -357,109 +382,145 @@ Item {
                 }
             }
 
-            // Bottom Controls Row
-            RowLayout {
+            // Spatial 3-Column Control Row
+            Item {
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.preferredHeight: 34
 
-                UI.Button {
-                    iconName: player.playbackState === MediaPlayer.PlayingState ? "media-pause" : "media-play"
-                    iconSize: 13
-                    fixedWidth: 32; fixedHeight: 28; radius: 8
-                    onClicked: root.togglePlay()
-                }
-
+                // Zone 4: Bottom-Left (Telemetry — Time)
                 Text {
+                    anchors.left: parent.left
+                    anchors.right: centerCluster.left
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
                     readonly property real shownMs: root.scrubbing ? (root.scrubRatio * player.duration) : player.position
                     text: root.formatTime(shownMs) + " / " + root.formatTime(player.duration)
                     color: Theme.textSub
                     font.family: Theme.fontMono; font.pixelSize: 11
                     elide: Text.ElideRight
-                    Layout.minimumWidth: 0
                 }
 
-                Item { Layout.fillWidth: true }
-
-                // Playback Speed Selector (click cycles, right-click resets to 1x)
-                Item {
-                    implicitWidth: speedBtn.implicitWidth
-                    implicitHeight: speedBtn.implicitHeight
+                // Zone 5: Bottom-Center (Primary Action — -5s / Play / +5s)
+                Row {
+                    id: centerCluster
+                    anchors.centerIn: parent
+                    spacing: 4
 
                     UI.Button {
-                        id: speedBtn
-                        text: root.formatSpeed(root.speedSteps[root.speedIdx])
-                        fontFamily: Theme.fontMono
-                        fontSize: 11
-                        fixedHeight: 28; horizontalPadding: 9; radius: 8
-                        active: root.speedIdx !== 2
-                        onClicked: root.cycleSpeed(1)
+                        iconName: "media-prev"; iconSize: 13
+                        fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                        enabled: player.duration > 0
+                        onClicked: root.seekRelative(-5000)
                     }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.RightButton
-                        onClicked: root.resetSpeed()
+                    UI.Button {
+                        iconName: root.isPlaying ? "media-pause" : "media-play"
+                        iconSize: 13
+                        fixedWidth: 32; fixedHeight: 32; radius: 16
+                        variant: "primary"
+                        onClicked: root.togglePlay()
+                    }
+
+                    UI.Button {
+                        iconName: "media-next"; iconSize: 13
+                        fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                        enabled: player.duration > 0
+                        onClicked: root.seekRelative(5000)
                     }
                 }
 
-                // Mute Toggle
-                UI.Button {
-                    iconName: (audioOut.muted || audioOut.volume <= 0.01)
-                        ? "media-vol-mute"
-                        : (audioOut.volume < 0.5 ? "media-vol-low" : "media-vol-high")
-                    iconSize: 14
-                    fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                    onClicked: root.toggleMute()
-                }
+                // Zone 6: Bottom-Right (Modifiers — Loop / Speed / Volume)
+                RowLayout {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
 
-                // Compact Volume Slider
-                Item {
-                    id: volHit
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 20
+                    UI.Button {
+                        iconName: "media-repeat"; iconSize: 13
+                        fixedWidth: 28; fixedHeight: 28; radius: 14
+                        variant: root.looping ? "primary" : "subtle"
+                        onClicked: root.toggleLoop()
+                    }
 
-                    readonly property real volRatio: audioOut.muted ? 0 : Math.max(0, Math.min(1, audioOut.volume))
+                    Item {
+                        implicitWidth: speedBtn.implicitWidth
+                        implicitHeight: speedBtn.implicitHeight
 
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left; anchors.right: parent.right
-                        height: 4; radius: 2
-                        color: Theme.cardBg
-                        clip: true
+                        UI.Button {
+                            id: speedBtn
+                            text: root.formatSpeed(root.speedSteps[root.speedIdx])
+                            fontFamily: Theme.fontMono
+                            fontSize: 11
+                            fixedHeight: 28; horizontalPadding: 8; radius: 14
+                            variant: root.speedIdx !== 2 ? "primary" : "subtle"
+                            onClicked: root.cycleSpeed(1)
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: root.resetSpeed()
+                        }
+                    }
+
+                    UI.Button {
+                        iconName: (audioOut.muted || audioOut.volume <= 0.01)
+                            ? "media-vol-mute"
+                            : (audioOut.volume < 0.5 ? "media-vol-low" : "media-vol-high")
+                        iconSize: 14
+                        fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                        onClicked: root.toggleMute()
+                    }
+
+                    Item {
+                        id: volHit
+                        Layout.preferredWidth: 56
+                        Layout.preferredHeight: 20
+                        visible: controlBar.width >= 520
+
+                        readonly property real volRatio: audioOut.muted ? 0 : Math.max(0, Math.min(1, audioOut.volume))
 
                         Rectangle {
-                            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-                            width: Math.round(parent.width * volHit.volRatio)
-                            radius: 2
-                            color: Theme.accent
-                        }
-                    }
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.right: parent.right
+                            height: 3; radius: 1.5
+                            color: Theme.cardHover
+                            clip: true
 
-                    Rectangle {
-                        width: 12; height: 12; radius: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * volHit.volRatio - width / 2)))
-                        color: Theme.text
-                        border.width: 1; border.color: Theme.borderSubtle
-                        scale: volMouse.pressed ? 1.15 : (volMouse.containsMouse ? 1.0 : 0.85)
-                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                    }
-
-                    MouseArea {
-                        id: volMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-
-                        function setVol(mx) {
-                            const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
-                            audioOut.muted = (r <= 0.01);
-                            audioOut.volume = r;
-                            if (r > 0.01) root.lastVolume = r;
+                            Rectangle {
+                                anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                width: Math.round(parent.width * volHit.volRatio)
+                                radius: 1.5
+                                color: Theme.accent
+                            }
                         }
 
-                        onPressed: (mouse) => setVol(mouse.x)
-                        onPositionChanged: (mouse) => { if (pressed) setVol(mouse.x); }
+                        Rectangle {
+                            width: 10; height: 10; radius: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * volHit.volRatio - width / 2)))
+                            color: Theme.text
+                            border.width: 1; border.color: Theme.borderSubtle
+                            scale: volMouse.pressed ? 1.2 : (volMouse.containsMouse ? 1.05 : 0.85)
+                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
+                        }
+
+                        MouseArea {
+                            id: volMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+
+                            function setVol(mx) {
+                                const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
+                                audioOut.muted = (r <= 0.01);
+                                audioOut.volume = r;
+                                if (r > 0.01) root.lastVolume = r;
+                            }
+
+                            onPressed: (mouse) => setVol(mouse.x)
+                            onPositionChanged: (mouse) => { if (pressed) setVol(mouse.x); }
+                        }
                     }
                 }
             }

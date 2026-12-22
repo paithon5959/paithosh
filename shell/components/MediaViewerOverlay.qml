@@ -24,6 +24,16 @@ FocusScope {
     readonly property bool isAudio: Boolean(item && item.type === "music")
     readonly property string mediaPath: item ? String(item.path || "") : ""
     readonly property string mediaUrl: mediaPath !== "" ? FileService.fileUrl(mediaPath) : ""
+    readonly property string posText: (root.totalCount > 1 && root.currentIndex >= 0)
+        ? ((root.currentIndex + 1) + "/" + root.totalCount)
+        : ""
+    readonly property string imageTelemetryText: {
+        const dimStr = (root.isImage && viewerImg.status === Image.Ready && viewerImg.implicitWidth > 0)
+            ? (viewerImg.implicitWidth + "×" + viewerImg.implicitHeight)
+            : "";
+        const sizeStr = root.item ? FileService.formatSize(root.item.size) : "";
+        return [dimStr, sizeStr].filter(Boolean).join(" • ");
+    }
     readonly property string audioMetaText: {
         if (!item) return "";
         const name = String(item.name || "");
@@ -32,6 +42,12 @@ FocusScope {
         const sizeStr = FileService.formatSize(item.size);
         return [ext, sizeStr].filter(Boolean).join(" • ");
     }
+
+    // Shared Theme-scaled motion timings
+    readonly property int _enterMs: Math.max(60, Math.round((Theme.reduceMotion ? 105 : 280) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int _exitMs: Math.max(50, Math.round((Theme.reduceMotion ? 90 : 165) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property int _fadeMs: Math.max(50, Math.round((Theme.reduceMotion ? 95 : 210) / Math.max(0.1, Theme.speedMultiplier)))
+    readonly property real _overshoot: Theme.reduceMotion ? 0.0 : 0.78
 
     // Image zoom & pan state
     readonly property real minZoom: 0.5
@@ -48,7 +64,7 @@ FocusScope {
 
     opacity: _entered ? 1.0 : 0.0
     visible: open || opacity > 0.01
-    Behavior on opacity { NumberAnimation { duration: root._entered ? 220 : 180; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: root._entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
 
     Component.onCompleted: {
         if (open) {
@@ -59,7 +75,7 @@ FocusScope {
     }
 
     function resetView(animate) {
-        transformDuration = 190;
+        transformDuration = Math.max(60, Math.round((Theme.reduceMotion ? 90 : 190) / Math.max(0.1, Theme.speedMultiplier)));
         smoothTransform = Boolean(animate);
         zoom = 1.0;
         panX = 0;
@@ -84,7 +100,8 @@ FocusScope {
         const prev = zoom;
         if (Math.abs(clamped - prev) < 0.001) return;
 
-        transformDuration = durationMs !== undefined ? durationMs : 180;
+        const baseDur = durationMs !== undefined ? durationMs : 180;
+        transformDuration = Math.max(50, Math.round((Theme.reduceMotion ? 90 : baseDur) / Math.max(0.1, Theme.speedMultiplier)));
         smoothTransform = Boolean(animate);
         let nextX = panX;
         let nextY = panY;
@@ -108,6 +125,7 @@ FocusScope {
     onItemChanged: {
         resetView(false);
         if (_entered && stepDir !== 0) {
+            stageSwitchAnim.stop();
             stageSwitchAnim.restart();
         }
     }
@@ -177,6 +195,9 @@ FocusScope {
             } else if (event.key === Qt.Key_M) {
                 mediaPane.toggleMute();
                 event.accepted = true;
+            } else if (event.key === Qt.Key_L && mediaPane.toggleLoop) {
+                mediaPane.toggleLoop();
+                event.accepted = true;
             } else if (event.key === Qt.Key_BracketLeft) {
                 mediaPane.cycleSpeed(-1);
                 event.accepted = true;
@@ -219,195 +240,120 @@ FocusScope {
             onWheel: (w) => { w.accepted = true; }
         }
 
-        ColumnLayout {
-            id: shellCol
+        // FULL-BLEED MEDIA STAGE
+        Item {
+            id: mediaStageHost
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 10
+            clip: true
 
-            // Minimal Top Header Bar (slides gently down on entrance)
-            Rectangle {
-                id: topBar
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                radius: 12
-                color: Theme.pillBg
-                border.width: 1; border.color: Theme.borderSubtle
-                clip: true
-                opacity: root._entered ? 1.0 : 0.0
-                transform: Translate {
-                    y: root._entered ? 0 : -10
-                    Behavior on y { NumberAnimation { duration: root._entered ? 260 : 160; easing.type: Easing.OutCubic } }
+            transform: Translate { id: stageSlide }
+
+            ParallelAnimation {
+                id: stageSwitchAnim
+                NumberAnimation {
+                    target: stageSlide
+                    property: "x"
+                    from: Theme.reduceMotion ? 0 : (root.stepDir * 22)
+                    to: 0
+                    duration: Math.max(60, Math.round((Theme.reduceMotion ? 95 : 220) / Math.max(0.1, Theme.speedMultiplier)))
+                    easing.type: Easing.OutCubic
                 }
-                Behavior on opacity { NumberAnimation { duration: root._entered ? 220 : 150; easing.type: Easing.OutCubic } }
-
-                ThemeGradientFill {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    enabled: Theme.effectiveShellGradient
-                    color1: Theme.pillBg
-                    colorMid: Theme.pillBgMid
-                    color2: Theme.pillBg2
-                    cornerRadius: 11
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12; anchors.rightMargin: 8
-                    spacing: 8
-
-                    SvgIcon {
-                        sourceName: root.isVideo ? "video" : (root.isAudio ? "music" : "image")
-                        iconSize: 16
-                        color: Theme.textSub
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: root.item ? String(root.item.name || "") : ""
-                        color: Theme.text
-                        font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        readonly property string dimStr: (root.isImage && viewerImg.status === Image.Ready && viewerImg.implicitWidth > 0)
-                            ? (viewerImg.implicitWidth + "×" + viewerImg.implicitHeight)
-                            : ""
-                        readonly property string sizeStr: root.item ? FileService.formatSize(root.item.size) : ""
-                        readonly property string posStr: (root.totalCount > 1 && root.currentIndex >= 0)
-                            ? ((root.currentIndex + 1) + "/" + root.totalCount)
-                            : ""
-                        text: [dimStr, sizeStr, posStr].filter(Boolean).join(" • ")
-                        visible: text !== ""
-                        color: Theme.textMuted
-                        font.family: Theme.fontMono; font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
-
-                    UI.Button {
-                        visible: root.totalCount > 1
-                        iconName: "arrow-left"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                        onClicked: root.stepRequested(-1)
-                    }
-
-                    UI.Button {
-                        visible: root.totalCount > 1
-                        iconName: "arrow-right"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                        onClicked: root.stepRequested(1)
-                    }
-
-                    UI.Button {
-                        iconName: "external-link"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                        onClicked: {
-                            if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
-                        }
-                    }
-
-                    UI.Button {
-                        iconName: "close"; iconSize: 13
-                        fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                        onClicked: root.closeRequested()
-                    }
+                NumberAnimation {
+                    target: mediaStageHost
+                    property: "opacity"
+                    from: 0.25
+                    to: 1.0
+                    duration: Math.max(60, Math.round((Theme.reduceMotion ? 95 : 200) / Math.max(0.1, Theme.speedMultiplier)))
+                    easing.type: Easing.OutCubic
                 }
             }
 
-            // Main Media Stage
+            // 1. IMAGE VIEWER MODE (Full-bleed canvas + bottom 3-column spatial dock)
             Item {
-                id: mediaStageHost
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                id: imageStage
+                anchors.fill: parent
+                visible: root.isImage
                 clip: true
 
-                transform: Translate { id: stageSlide }
-
-                ParallelAnimation {
-                    id: stageSwitchAnim
-                    NumberAnimation {
-                        target: stageSlide
-                        property: "x"
-                        from: root.stepDir * 22
-                        to: 0
-                        duration: 220
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: mediaStageHost
-                        property: "opacity"
-                        from: 0.25
-                        to: 1.0
-                        duration: 200
-                        easing.type: Easing.OutCubic
-                    }
+                onWidthChanged: {
+                    const b = root.clampPan(root.panX, root.panY);
+                    root.panX = b.x; root.panY = b.y;
+                }
+                onHeightChanged: {
+                    const b = root.clampPan(root.panX, root.panY);
+                    root.panX = b.x; root.panY = b.y;
                 }
 
-                // 1. IMAGE VIEWER MODE
-                Item {
-                    id: imageStage
+                Rectangle {
+                    id: imageFrame
                     anchors.fill: parent
-                    visible: root.isImage
+                    anchors.margins: 8
+                    radius: 12
+                    color: Theme.pillBg
+                    border.width: 1
+                    border.color: Theme.borderSubtle
                     clip: true
+                    scale: root._entered ? 1.0 : 0.96
+                    opacity: root._entered ? 1.0 : 0.0
+                    Behavior on scale { NumberAnimation { duration: root._entered ? root._enterMs : root._exitMs; easing.type: (root._entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
+                    Behavior on opacity { NumberAnimation { duration: root._entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
 
-                    onWidthChanged: {
-                        const b = root.clampPan(root.panX, root.panY);
-                        root.panX = b.x; root.panY = b.y;
+                    Image {
+                        id: viewerImg
+                        anchors.centerIn: parent
+                        width: imageFrame.width
+                        height: imageFrame.height
+                        source: (root.open && root.isImage) ? root.mediaUrl : ""
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                        opacity: status === Image.Ready ? 1.0 : 0.0
+                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+
+                        transform: [
+                            Scale {
+                                origin.x: viewerImg.width / 2
+                                origin.y: viewerImg.height / 2
+                                xScale: root.zoom
+                                yScale: root.zoom
+                                Behavior on xScale { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
+                                Behavior on yScale { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
+                            },
+                            Translate {
+                                x: root.panX
+                                y: root.panY
+                                Behavior on x { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
+                                Behavior on y { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
+                            }
+                        ]
                     }
-                    onHeightChanged: {
-                        const b = root.clampPan(root.panX, root.panY);
-                        root.panX = b.x; root.panY = b.y;
+
+                    // Subtle neutral edge scrims so floating capsules stay readable on bright photos
+                    Rectangle {
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        height: 76
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.42) }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
                     }
-
-                    Item {
-                        id: imageEntranceWrap
-                        anchors.fill: parent
-                        scale: root._entered ? 1.0 : 0.94
-                        opacity: root._entered ? 1.0 : 0.0
-                        Behavior on scale { NumberAnimation { duration: root._entered ? 320 : 170; easing.type: root._entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
-                        Behavior on opacity { NumberAnimation { duration: root._entered ? 220 : 150; easing.type: Easing.OutCubic } }
-
-                        Image {
-                            id: viewerImg
-                            anchors.centerIn: parent
-                            width: imageStage.width
-                            height: imageStage.height
-                            source: (root.open && root.isImage) ? root.mediaUrl : ""
-                            fillMode: Image.PreserveAspectFit
-                            asynchronous: true
-                            smooth: true
-                            mipmap: true
-                            opacity: status === Image.Ready ? 1.0 : 0.0
-                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                            transform: [
-                                Scale {
-                                    origin.x: viewerImg.width / 2
-                                    origin.y: viewerImg.height / 2
-                                    xScale: root.zoom
-                                    yScale: root.zoom
-                                    Behavior on xScale { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
-                                    Behavior on yScale { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
-                                },
-                                Translate {
-                                    x: root.panX
-                                    y: root.panY
-                                    Behavior on x { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
-                                    Behavior on y { enabled: root.smoothTransform; NumberAnimation { duration: root.transformDuration; easing.type: Easing.OutCubic } }
-                                }
-                            ]
+                    Rectangle {
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                        height: 92
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.48) }
                         }
                     }
 
-                    // Error / loading fallback for Image
+                    // Error fallback for Image
                     ColumnLayout {
                         anchors.centerIn: parent
                         spacing: 8
                         opacity: viewerImg.status === Image.Error ? 1.0 : 0.0
                         visible: opacity > 0.01
-                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
 
                         SvgIcon {
                             Layout.alignment: Qt.AlignHCenter
@@ -472,157 +418,353 @@ FocusScope {
                             wheel.accepted = true;
                         }
                     }
-
-                    // Minimal Floating Zoom Pill (slides up with spring on entrance)
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 4
-                        height: 36
-                        width: zoomRow.implicitWidth + 12
-                        radius: 12
-                        color: Theme.pillBg
-                        border.width: 1; border.color: Theme.borderSubtle
-                        clip: true
-                        opacity: root._entered ? 1.0 : 0.0
-                        scale: root._entered ? 1.0 : 0.95
-                        transform: Translate {
-                            y: root._entered ? 0 : 14
-                            Behavior on y { NumberAnimation { duration: root._entered ? 300 : 160; easing.type: root._entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
-                        }
-                        Behavior on opacity { NumberAnimation { duration: root._entered ? 220 : 150; easing.type: Easing.OutCubic } }
-                        Behavior on scale { NumberAnimation { duration: root._entered ? 300 : 160; easing.type: root._entered ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
-
-                        ThemeGradientFill {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            enabled: Theme.effectiveShellGradient
-                            color1: Theme.pillBg
-                            colorMid: Theme.pillBgMid
-                            color2: Theme.pillBg2
-                            cornerRadius: 11
-                        }
-
-                        RowLayout {
-                            id: zoomRow
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            UI.Button {
-                                iconName: "minus"; iconSize: 13
-                                fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                                enabled: root.zoom > root.minZoom + 0.01
-                                onClicked: root.zoomBy(1 / 1.25, undefined, undefined, true)
-                            }
-
-                            UI.Button {
-                                text: Math.round(root.zoom * 100) + "%"
-                                fontFamily: Theme.fontMono
-                                fontSize: 11
-                                fixedWidth: 54; fixedHeight: 28; radius: 8
-                                subtle: Math.abs(root.zoom - 1.0) <= 0.02
-                                active: Math.abs(root.zoom - 1.0) > 0.02
-                                onClicked: root.resetView(true)
-                            }
-
-                            UI.Button {
-                                iconName: "plus"; iconSize: 13
-                                fixedWidth: 28; fixedHeight: 28; radius: 8; variant: "subtle"
-                                enabled: root.zoom < root.maxZoom - 0.01
-                                onClicked: root.zoomBy(1.25, undefined, undefined, true)
-                            }
-                        }
-                    }
                 }
 
-                // 2. VIDEO WATCHER MODE (lazy-loaded so QtMultimedia only imports on demand)
-                Loader {
-                    id: videoLoader
-                    anchors.fill: parent
-                    active: root.open && root.isVideo
-                    visible: root.isVideo
-                    source: "MediaVideoPane.qml"
-                    onLoaded: {
-                        if (item) {
-                            item.active = Qt.binding(() => root.open && root.isVideo);
-                            item.entered = Qt.binding(() => root._entered && root.isVideo);
-                            item.source = Qt.binding(() => (root.open && root.isVideo) ? root.mediaUrl : "");
-                            item.openExternalRequested.connect(() => {
-                                if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
-                            });
-                        }
+                // ZONE 4/5/6 — IMAGE BOTTOM 3-COLUMN DOCK (Left=Telemetry, Center=Primary, Right=Modifiers)
+                Rectangle {
+                    id: imageDock
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 14
+                    width: Math.min(760, Math.max(260, parent.width - 28))
+                    height: 50
+                    radius: 18
+                    color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.88)
+                    border.width: 1; border.color: Theme.borderSubtle
+                    clip: true
+                    opacity: root._entered ? 1.0 : 0.0
+                    scale: root._entered ? 1.0 : 0.96
+                    transform: Translate {
+                        y: root._entered ? 0 : 12
+                        Behavior on y { NumberAnimation { duration: root._entered ? root._enterMs : root._exitMs; easing.type: (root._entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
                     }
-                }
+                    Behavior on opacity { NumberAnimation { duration: root._entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: root._entered ? root._enterMs : root._exitMs; easing.type: (root._entered && !Theme.reduceMotion) ? Easing.OutBack : Easing.OutCubic; easing.overshoot: root._overshoot } }
 
-                // 3. AUDIO PREVIEW MODE (lazy-loaded so QtMultimedia only imports on demand)
-                Loader {
-                    id: audioLoader
-                    anchors.fill: parent
-                    active: root.open && root.isAudio
-                    visible: root.isAudio
-                    source: "MediaAudioPane.qml"
-                    onLoaded: {
-                        if (item) {
-                            item.active = Qt.binding(() => root.open && root.isAudio);
-                            item.entered = Qt.binding(() => root._entered && root.isAudio);
-                            item.source = Qt.binding(() => (root.open && root.isAudio) ? root.mediaUrl : "");
-                            item.title = Qt.binding(() => root.item ? String(root.item.name || "") : "");
-                            item.metaText = Qt.binding(() => root.audioMetaText);
-                            item.openExternalRequested.connect(() => {
-                                if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
-                            });
-                        }
-                    }
-                }
-
-                // Graceful fallback if QtMultimedia plugin is missing
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 10
-                    visible: (root.isVideo && videoLoader.status === Loader.Error)
-                        || (root.isAudio && audioLoader.status === Loader.Error)
-                    width: Math.min(320, parent.width - 32)
-
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        width: 44; height: 44; radius: 12
-                        color: Theme.surfaceRaised
-                        border.width: 1; border.color: Theme.borderSubtle
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: root.isAudio ? "music" : "video"; iconSize: 20; color: Theme.warn
-                        }
-                    }
-
+                    // Zone 4: Bottom-Left (Telemetry)
                     Text {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.isAudio ? "Audio playback unavailable" : "Video playback unavailable"
-                        color: Theme.text
-                        font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.right: imgZoomCluster.left
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.imageTelemetryText
+                        visible: text !== ""
+                        color: Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 11
                         elide: Text.ElideRight
                     }
 
-                    Text {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.isAudio
-                            ? "Re-run the Paithosh installer to enable built-in audio playback."
-                            : "Re-run the Paithosh installer to enable built-in video playback."
-                        color: Theme.textSub
-                        font.family: Theme.fontSans; font.pixelSize: 11
-                        wrapMode: Text.WordWrap
+                    // Zone 5: Bottom-Center (Primary Action — Zoom)
+                    Row {
+                        id: imgZoomCluster
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        UI.Button {
+                            iconName: "minus"; iconSize: 12
+                            fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                            enabled: root.zoom > root.minZoom + 0.01
+                            onClicked: root.zoomBy(1 / 1.25, undefined, undefined, true)
+                        }
+
+                        UI.Button {
+                            text: Math.round(root.zoom * 100) + "%"
+                            fontFamily: Theme.fontMono
+                            fontSize: 11
+                            fixedWidth: 56; fixedHeight: 28; radius: 14
+                            variant: Math.abs(root.zoom - 1.0) > 0.02 ? "primary" : "subtle"
+                            onClicked: root.resetView(true)
+                        }
+
+                        UI.Button {
+                            iconName: "plus"; iconSize: 12
+                            fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                            enabled: root.zoom < root.maxZoom - 0.01
+                            onClicked: root.zoomBy(1.25, undefined, undefined, true)
+                        }
                     }
 
+                    // Zone 6: Bottom-Right (Modifiers — Fit / 100%)
                     UI.Button {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: "Open Externally"
-                        iconName: "external-link"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "maximize"; iconSize: 12
+                        text: Math.abs(root.zoom - 1.0) > 0.02 ? "Fit" : "100%"
+                        fontSize: 11
+                        fixedHeight: 28; horizontalPadding: 10; radius: 14
+                        variant: "subtle"
                         onClicked: {
-                            if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                            if (Math.abs(root.zoom - 1.0) > 0.02) root.resetView(true);
+                            else root.applyZoom(1.5, undefined, undefined, true);
                         }
                     }
                 }
+            }
+
+            // 2. VIDEO WATCHER MODE (lazy-loaded so QtMultimedia only imports on demand)
+            Loader {
+                id: videoLoader
+                anchors.fill: parent
+                active: root.open && root.isVideo
+                visible: root.isVideo
+                source: "MediaVideoPane.qml"
+                onLoaded: {
+                    if (item) {
+                        item.active = Qt.binding(() => root.open && root.isVideo);
+                        item.entered = Qt.binding(() => root._entered && root.isVideo);
+                        item.source = Qt.binding(() => (root.open && root.isVideo) ? root.mediaUrl : "");
+                        item.openExternalRequested.connect(() => {
+                            if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                        });
+                    }
+                }
+            }
+
+            // 3. AUDIO PREVIEW MODE (lazy-loaded so QtMultimedia only imports on demand)
+            Loader {
+                id: audioLoader
+                anchors.fill: parent
+                active: root.open && root.isAudio
+                visible: root.isAudio
+                source: "MediaAudioPane.qml"
+                onLoaded: {
+                    if (item) {
+                        item.active = Qt.binding(() => root.open && root.isAudio);
+                        item.entered = Qt.binding(() => root._entered && root.isAudio);
+                        item.source = Qt.binding(() => (root.open && root.isAudio) ? root.mediaUrl : "");
+                        item.title = Qt.binding(() => root.item ? String(root.item.name || "") : "");
+                        item.metaText = Qt.binding(() => root.audioMetaText);
+                        item.openExternalRequested.connect(() => {
+                            if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                        });
+                    }
+                }
+            }
+
+            // Graceful fallback if QtMultimedia plugin is missing
+            ColumnLayout {
+                anchors.centerIn: parent
+                spacing: 10
+                visible: (root.isVideo && videoLoader.status === Loader.Error)
+                    || (root.isAudio && audioLoader.status === Loader.Error)
+                width: Math.min(320, parent.width - 32)
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 44; height: 44; radius: 12
+                    color: Theme.surfaceRaised
+                    border.width: 1; border.color: Theme.borderSubtle
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        sourceName: root.isAudio ? "music" : "video"; iconSize: 20; color: Theme.warn
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.isAudio ? "Audio playback unavailable" : "Video playback unavailable"
+                    color: Theme.text
+                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.isAudio
+                        ? "Re-run the Paithosh installer to enable built-in audio playback."
+                        : "Re-run the Paithosh installer to enable built-in video playback."
+                    color: Theme.textSub
+                    font.family: Theme.fontSans; font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+
+                UI.Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Open Externally"
+                    iconName: "external-link"
+                    onClicked: {
+                        if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // INVARIANT SPATIAL CHROME (Locked pixel positions across all 3 modes)
+        // ============================================================
+
+        // ZONE 1: TOP-LEFT — IDENTITY (Icon + Filename + Index)
+        Rectangle {
+            id: identityPill
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.topMargin: 16
+            anchors.leftMargin: 16
+            height: 36
+            width: Math.min(identityRow.implicitWidth + 24, Math.max(120, parent.width - exitPill.width - 52))
+            radius: 18
+            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.86)
+            border.width: 1; border.color: Theme.borderSubtle
+            clip: true
+            opacity: root._entered ? 1.0 : 0.0
+            transform: Translate {
+                y: root._entered ? 0 : -10
+                Behavior on y { NumberAnimation { duration: root._entered ? root._enterMs : root._exitMs; easing.type: Easing.OutCubic } }
+            }
+            Behavior on opacity { NumberAnimation { duration: root._entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
+
+            RowLayout {
+                id: identityRow
+                anchors.fill: parent
+                anchors.leftMargin: 12; anchors.rightMargin: 12
+                spacing: 8
+
+                SvgIcon {
+                    sourceName: root.isVideo ? "video" : (root.isAudio ? "music" : "image")
+                    iconSize: 15
+                    color: Theme.textSub
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: root.item ? String(root.item.name || "") : ""
+                    color: Theme.text
+                    font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    visible: root.posText !== ""
+                    width: 1; height: 14
+                    color: Theme.borderSubtle
+                }
+
+                Text {
+                    visible: root.posText !== ""
+                    text: root.posText
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono; font.pixelSize: 11
+                }
+            }
+        }
+
+        // ZONE 2: TOP-RIGHT — EXIT / SYSTEM (Open Externally + Close)
+        Rectangle {
+            id: exitPill
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 16
+            anchors.rightMargin: 16
+            height: 36
+            width: exitRow.implicitWidth + 8
+            radius: 18
+            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.86)
+            border.width: 1; border.color: Theme.borderSubtle
+            clip: true
+            opacity: root._entered ? 1.0 : 0.0
+            transform: Translate {
+                y: root._entered ? 0 : -10
+                Behavior on y { NumberAnimation { duration: root._entered ? root._enterMs : root._exitMs; easing.type: Easing.OutCubic } }
+            }
+            Behavior on opacity { NumberAnimation { duration: root._entered ? root._fadeMs : root._exitMs; easing.type: Easing.OutCubic } }
+
+            RowLayout {
+                id: exitRow
+                anchors.centerIn: parent
+                spacing: 2
+
+                UI.Button {
+                    iconName: "external-link"; iconSize: 13
+                    fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                    onClicked: {
+                        if (root.mediaPath !== "") root.openExternalRequested(root.mediaPath);
+                    }
+                }
+
+                Rectangle {
+                    width: 1; height: 14
+                    color: Theme.borderSubtle
+                }
+
+                UI.Button {
+                    iconName: "close"; iconSize: 13
+                    fixedWidth: 28; fixedHeight: 28; radius: 14; variant: "subtle"
+                    onClicked: root.closeRequested()
+                }
+            }
+        }
+
+        // ZONE 3A: LEFT EDGE — PREVIOUS IN SEQUENCE
+        Rectangle {
+            id: prevEdgeBtn
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: 36; height: 36; radius: 18
+            color: prevEdgeMouse.containsMouse ? Theme.cardHover : Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.84)
+            border.width: 1
+            border.color: prevEdgeMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
+            clip: true
+            opacity: (root._entered && root.totalCount > 1) ? 1.0 : 0.0
+            visible: opacity > 0.01
+            scale: prevEdgeMouse.pressed ? 0.92 : 1.0
+            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: root._fadeMs; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
+
+            SvgIcon {
+                anchors.centerIn: parent
+                sourceName: "arrow-left"; iconSize: 15
+                color: prevEdgeMouse.containsMouse ? Theme.text : Theme.textSub
+            }
+
+            MouseArea {
+                id: prevEdgeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.stepRequested(-1)
+            }
+        }
+
+        // ZONE 3B: RIGHT EDGE — NEXT IN SEQUENCE
+        Rectangle {
+            id: nextEdgeBtn
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: 36; height: 36; radius: 18
+            color: nextEdgeMouse.containsMouse ? Theme.cardHover : Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.84)
+            border.width: 1
+            border.color: nextEdgeMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
+            clip: true
+            opacity: (root._entered && root.totalCount > 1) ? 1.0 : 0.0
+            visible: opacity > 0.01
+            scale: nextEdgeMouse.pressed ? 0.92 : 1.0
+            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: root._fadeMs; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Math.max(60, Math.round(180 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack; easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot } }
+
+            SvgIcon {
+                anchors.centerIn: parent
+                sourceName: "arrow-right"; iconSize: 15
+                color: nextEdgeMouse.containsMouse ? Theme.text : Theme.textSub
+            }
+
+            MouseArea {
+                id: nextEdgeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.stepRequested(1)
             }
         }
     }
