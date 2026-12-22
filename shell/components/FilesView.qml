@@ -3935,84 +3935,192 @@ FocusScope {
 
                     // Empty / Error State Overlay
                     ColumnLayout {
+                        id: emptyStateOverlay
+                        readonly property bool isNormalEmpty: root.loadError === "" && root.searchQuery.trim() === "" && root.virtualMode === "" && !root.isInTrash
+                        readonly property int clipCount: (FileService.clipboardPaths || []).length
                         anchors.centerIn: parent
-                        width: Math.min(320, parent.width - 40)
+                        width: Math.min(440, parent.width - 40)
                         spacing: 10
                         opacity: (!root.archiverActive && root.virtualMode !== "home" && !root.isLoading && root._hasLoadedOnce && root.visibleItems.length === 0) ? 1.0 : 0.0
                         visible: opacity > 0.01
                         z: 2
-                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
 
                         Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            width: 56; height: 56; radius: 16
+                            Layout.fillWidth: true
+                            implicitHeight: emptyCardRow.implicitHeight + 28
+                            radius: 14
+                            clip: true
                             color: Theme.cardBg
-                            border.width: 1; border.color: Theme.borderSubtle
-                            SvgIcon {
-                                anchors.centerIn: parent
-                                sourceName: root.loadError !== "" ? "info" : (root.searchQuery !== "" ? "search" : (root.virtualMode === "starred" ? "star" : (root.isInTrash ? "trash" : "folder")))
-                                iconSize: 24
-                                color: root.loadError !== "" ? Theme.dangerText : Theme.textMuted
-                            }
-                        }
+                            border.width: 1
+                            border.color: root.loadError !== "" ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.35) : Theme.borderSubtle
 
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.loadError !== ""
-                                ? root.loadError
-                                : (root.searchQuery.trim() !== ""
-                                    ? "No matching items"
-                                    : (root.virtualMode === "starred"
-                                        ? "No starred items yet"
-                                        : (root.isInTrash ? "Trash is empty" : "This folder is empty")))
-                            color: Theme.text
-                            font.family: Theme.fontSans; font.pixelSize: 14; font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
+                            RowLayout {
+                                id: emptyCardRow
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                spacing: 12
 
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: root.loadError !== ""
-                                ? "Check that the directory exists and you have read permissions."
-                                : (root.searchQuery.trim() !== ""
-                                    ? "Try a different keyword or press Enter in Search for a deep scan."
-                                    : (root.virtualMode === "starred"
-                                        ? "Right-click any file or folder and choose Star for quick access."
-                                        : (root.isInTrash ? "Items moved to Trash will appear here." : "Create a folder or paste items here.")))
-                            color: Theme.textSub
-                            font.family: Theme.fontSans; font.pixelSize: 11
-                        }
+                                Rectangle {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    width: 40; height: 40; radius: 10
+                                    color: Theme.surfaceRaised
+                                    border.width: 1; border.color: Theme.borderSubtle
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        sourceName: root.loadError !== "" ? "info" : (root.searchQuery !== "" ? "search" : (root.virtualMode === "starred" ? "star" : (root.isInTrash ? "trash" : "folder")))
+                                        iconSize: 18
+                                        color: root.loadError !== "" ? Theme.dangerText : Theme.textMuted
+                                    }
+                                }
 
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: 8
-                            UI.Button {
-                                visible: root.loadError !== ""
-                                text: "Go Home"
-                                iconName: "home"; iconSize: 13
-                                variant: "primary"
-                                onClicked: root.navigateTo(FileService.homeDir)
-                            }
-                            UI.Button {
-                                visible: root.loadError === "" && (root.searchQuery.trim() !== "" || root.isDeepSearch)
-                                text: "Clear Search"
-                                iconName: "close"; iconSize: 12
-                                onClicked: {
-                                    searchField.text = "";
-                                    root.searchQuery = "";
-                                    if (root.isDeepSearch) root.refreshCurrent();
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: root.loadError !== ""
+                                            ? root.loadError
+                                            : (root.searchQuery.trim() !== ""
+                                                ? "No matching items"
+                                                : (root.virtualMode === "starred"
+                                                    ? "No starred items yet"
+                                                    : (root.isInTrash ? "Trash is empty" : "Empty folder")))
+                                        color: Theme.text
+                                        font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        wrapMode: emptyStateOverlay.isNormalEmpty ? Text.NoWrap : Text.WordWrap
+                                        elide: emptyStateOverlay.isNormalEmpty ? Text.ElideMiddle : Text.ElideRight
+                                        text: root.loadError !== ""
+                                            ? "Check that the directory exists and you have read permissions"
+                                            : (root.searchQuery.trim() !== ""
+                                                ? "Try another keyword or press Enter for a deep scan"
+                                                : (root.virtualMode === "starred"
+                                                    ? "Right-click any item and choose Star for quick access"
+                                                    : (root.isInTrash
+                                                        ? "Items moved to Trash will appear here"
+                                                        : (root.displayPath(root.currentPath) + " • " + (root.showHidden ? "hidden on" : "hidden off")))))
+                                        color: Theme.textMuted
+                                        font.family: emptyStateOverlay.isNormalEmpty ? Theme.fontMono : Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 6
+
+                                    UI.Button {
+                                        visible: root.loadError !== ""
+                                        text: "Go Home"
+                                        iconName: "home"; iconSize: 13
+                                        variant: "primary"
+                                        fixedHeight: 30
+                                        onClicked: root.navigateTo(FileService.homeDir)
+                                    }
+                                    UI.Button {
+                                        visible: root.loadError === "" && (root.searchQuery.trim() !== "" || root.isDeepSearch)
+                                        text: "Clear"
+                                        iconName: "close"; iconSize: 12
+                                        fixedHeight: 30
+                                        onClicked: {
+                                            searchField.text = "";
+                                            root.searchQuery = "";
+                                            if (root.isDeepSearch) root.refreshCurrent();
+                                        }
+                                    }
+                                    UI.Button {
+                                        visible: emptyStateOverlay.isNormalEmpty && !root.isPicker && emptyStateOverlay.clipCount > 0
+                                        iconName: "clipboard"; iconSize: 13
+                                        fixedWidth: 30
+                                        fixedHeight: 30
+                                        horizontalPadding: 0
+                                        onClicked: root.performPaste()
+                                    }
+                                    UI.Button {
+                                        visible: emptyStateOverlay.isNormalEmpty
+                                        text: "New Folder"
+                                        variant: "primary"
+                                        fixedHeight: 30
+                                        onClicked: root.openInputModal("mkdir", "New Folder", "New Folder", "")
+                                    }
                                 }
                             }
-                            UI.Button {
-                                visible: root.loadError === "" && root.searchQuery.trim() === "" && root.virtualMode === "" && !root.isInTrash
-                                text: "New Folder"
-                                iconName: "folder-plus"; iconSize: 13
-                                onClicked: root.openInputModal("mkdir", "New Folder", "New Folder", "")
+                        }
+
+                        // Quiet clickable shortcut hints for normal empty folders
+                        Row {
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: emptyStateOverlay.isNormalEmpty
+                            spacing: 14
+
+                            Repeater {
+                                model: {
+                                    const hints = [
+                                        { key: "^⇧N", label: "Folder", id: "mkdir" },
+                                        { key: "^N", label: "File", id: "mkfile" }
+                                    ];
+                                    if (!root.showHidden) {
+                                        hints.push({ key: "^H", label: "Hidden", id: "hidden" });
+                                    }
+                                    if (!root.isPicker && emptyStateOverlay.clipCount > 0) {
+                                        hints.push({ key: "^V", label: "Paste " + emptyStateOverlay.clipCount, id: "paste" });
+                                    }
+                                    return hints;
+                                }
+
+                                Item {
+                                    id: hintItem
+                                    required property var modelData
+                                    implicitWidth: hintRow.implicitWidth
+                                    implicitHeight: hintRow.implicitHeight
+                                    scale: hintMouse.pressed ? 0.94 : 1.0
+                                    Behavior on scale {
+                                        enabled: !Theme.reduceMotion
+                                        NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+                                    }
+
+                                    Row {
+                                        id: hintRow
+                                        spacing: 4
+                                        Text {
+                                            text: hintItem.modelData.key
+                                            color: hintMouse.containsMouse ? Theme.text : Theme.textSub
+                                            font.family: Theme.fontMono; font.pixelSize: 10
+                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        }
+                                        Text {
+                                            text: hintItem.modelData.label
+                                            color: hintMouse.containsMouse ? Theme.textSub : Theme.textMuted
+                                            font.family: Theme.fontSans; font.pixelSize: 10
+                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: hintMouse
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            const id = hintItem.modelData.id;
+                                            if (id === "mkdir") root.openInputModal("mkdir", "New Folder", "New Folder", "");
+                                            else if (id === "mkfile") root.openInputModal("mkfile", "New File", "untitled.txt", "");
+                                            else if (id === "hidden") { root.showHidden = true; FileService.setHiddenPref(true); root.refreshCurrent(); }
+                                            else if (id === "paste") root.performPaste();
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
