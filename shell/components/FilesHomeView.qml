@@ -112,7 +112,7 @@ Item {
         id: homeFlick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: mainCol.implicitHeight + 20
+        contentHeight: mainCol.implicitHeight + 24
         boundsBehavior: Flickable.StopAtBounds
         clip: true
 
@@ -123,21 +123,34 @@ Item {
             anchors.top: parent.top
             anchors.leftMargin: 16
             anchors.rightMargin: 16
-            anchors.topMargin: 12
-            spacing: 10
+            anchors.topMargin: 16
+            spacing: 8
 
             // =================================================================
-            // 1A. QUICK ACTIONS — MOST VISITED (3 items, PresetCard style)
+            // 1A. MOST VISITED — Compact single-row quick-jump strip
             // =================================================================
-            Text {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: "Most visited"
-                font.family: Theme.fontSans
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-                color: Theme.textMuted
-                elide: Text.ElideRight
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: "Most visited"
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    color: Theme.textMuted
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    visible: homeRoot.mostVisited.length > 0
+                    text: "Top " + homeRoot.mostVisited.length
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                }
             }
 
             GridLayout {
@@ -152,8 +165,8 @@ Item {
                         id: visitCard
                         required property var modelData
                         Layout.fillWidth: true
-                        implicitHeight: 68
-                        radius: 11
+                        implicitHeight: 40
+                        radius: 10
                         clip: true
                         color: visitMouse.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -165,53 +178,36 @@ Item {
                         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                         Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
-                        ColumnLayout {
+                        RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 11
-                            anchors.rightMargin: 11
-                            anchors.topMargin: 8
-                            anchors.bottomMargin: 8
-                            spacing: 3
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 8
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 7
-
-                                SvgIcon {
-                                    sourceName: visitCard.modelData.icon || "folder"
-                                    iconSize: 15
-                                    color: visitMouse.containsMouse ? Theme.accent : Theme.textSub
-                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: visitCard.modelData.label
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    visible: visitCard.modelData.count > 0
-                                    text: visitCard.modelData.count + "×"
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
+                            SvgIcon {
+                                sourceName: visitCard.modelData.icon || "folder"
+                                iconSize: 15
+                                color: visitMouse.containsMouse ? Theme.accent : Theme.textSub
+                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: homeRoot.shortPath(visitCard.modelData.path)
-                                color: Theme.textSub
+                                text: visitCard.modelData.label
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: visitCard.modelData.count > 0
+                                text: visitCard.modelData.count + "×"
+                                color: Theme.textMuted
                                 font.family: Theme.fontMono
-                                font.pixelSize: 11
-                                elide: Text.ElideMiddle
+                                font.pixelSize: 10
                             }
                         }
 
@@ -231,11 +227,11 @@ Item {
             }
 
             // =================================================================
-            // 1B. QUICK ACTIONS — PINNED FOLDERS (3-6 user-chosen, PresetCard style)
+            // 1B. PINNED FOLDERS — 3x2 cards with larger standalone icons
             // =================================================================
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 2
+                Layout.topMargin: 8
                 spacing: 8
 
                 Text {
@@ -380,8 +376,8 @@ Item {
                         id: pinCard
                         required property var modelData
                         Layout.fillWidth: true
-                        implicitHeight: 68
-                        radius: 11
+                        implicitHeight: 62
+                        radius: 12
                         clip: true
                         color: pinMouse.containsMouse || unpinMouse.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -405,71 +401,75 @@ Item {
                             }
                         }
 
-                        ColumnLayout {
+                        RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 11
-                            anchors.rightMargin: 11
-                            anchors.topMargin: 8
-                            anchors.bottomMargin: 8
-                            spacing: 3
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 10
+                            spacing: 11
 
-                            RowLayout {
+                            SvgIcon {
+                                sourceName: pinCard.modelData.icon || "folder"
+                                iconSize: 22
+                                color: pinMouse.containsMouse ? Theme.accent : Theme.textSub
+                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            }
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 7
+                                Layout.minimumWidth: 0
+                                spacing: 2
 
-                                SvgIcon {
-                                    sourceName: pinCard.modelData.icon || "folder"
-                                    iconSize: 15
-                                    color: pinMouse.containsMouse ? Theme.accent : Theme.textSub
-                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: pinCard.modelData.label
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Rectangle {
+                                        width: 20; height: 20; radius: 6
+                                        color: unpinMouse.containsMouse ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16) : "transparent"
+                                        opacity: (pinMouse.containsMouse || unpinMouse.containsMouse || homeRoot.addDrawerOpen) ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        scale: unpinMouse.pressed ? 0.90 : 1.0
+                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                        Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                        SvgIcon {
+                                            anchors.centerIn: parent
+                                            sourceName: "close"
+                                            iconSize: 11
+                                            color: unpinMouse.containsMouse ? Theme.dangerText : Theme.textMuted
+                                        }
+
+                                        MouseArea {
+                                            id: unpinMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: FileService.removeQuickAction(pinCard.modelData.path)
+                                        }
+                                    }
                                 }
 
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: pinCard.modelData.label
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
+                                    text: homeRoot.shortPath(pinCard.modelData.path)
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
                                 }
-
-                                Rectangle {
-                                    width: 20; height: 20; radius: 6
-                                    color: unpinMouse.containsMouse ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16) : "transparent"
-                                    opacity: (pinMouse.containsMouse || unpinMouse.containsMouse || homeRoot.addDrawerOpen) ? 1.0 : 0.0
-                                    visible: opacity > 0.01
-                                    scale: unpinMouse.pressed ? 0.90 : 1.0
-                                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                    SvgIcon {
-                                        anchors.centerIn: parent
-                                        sourceName: "close"
-                                        iconSize: 11
-                                        color: unpinMouse.containsMouse ? Theme.dangerText : Theme.textMuted
-                                    }
-
-                                    MouseArea {
-                                        id: unpinMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: FileService.removeQuickAction(pinCard.modelData.path)
-                                    }
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: homeRoot.shortPath(pinCard.modelData.path)
-                                color: Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 11
-                                elide: Text.ElideMiddle
                             }
                         }
                     }
@@ -477,11 +477,11 @@ Item {
             }
 
             // =================================================================
-            // 2. STORAGE (SettingGroup + SettingRow style from Settings Home)
+            // 2. STORAGE — Full-width 2-row progress bar card
             // =================================================================
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 2
+                Layout.topMargin: 8
                 spacing: 8
 
                 Text {
@@ -525,7 +525,7 @@ Item {
                             required property int index
 
                             Layout.fillWidth: true
-                            implicitHeight: 66
+                            implicitHeight: volContent.implicitHeight + 28
                             color: volMouse.containsMouse ? Theme.cardHover : "transparent"
                             clip: true
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -540,89 +540,112 @@ Item {
                                 color: Theme.borderSubtle
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 14
+                            ColumnLayout {
+                                id: volContent
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 16
+                                anchors.rightMargin: 16
                                 spacing: 12
 
-                                // 32x32 icon well (matching SettingRow)
-                                Rectangle {
-                                    width: 32; height: 32; radius: 8
-                                    color: Theme.surfaceRaised
-                                    border.width: 1
-                                    border.color: Theme.borderSubtle
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
                                     SvgIcon {
-                                        anchors.centerIn: parent
                                         sourceName: volRow.modelData.icon || "hard-drive"
-                                        iconSize: 16
+                                        iconSize: 24
                                         color: volMouse.containsMouse ? Theme.accent : Theme.textSub
                                         Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                     }
-                                }
 
-                                // Label + capacity details
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    spacing: 2
-
-                                    RowLayout {
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 6
+                                        Layout.minimumWidth: 0
+                                        spacing: 2
 
-                                        Text {
-                                            text: volRow.modelData.label
-                                            color: Theme.text
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 13
-                                            font.weight: Font.DemiBold
-                                            elide: Text.ElideRight
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Text {
+                                                text: volRow.modelData.label
+                                                color: Theme.text
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: (volRow.modelData.fstype || "fs") + " • " + volRow.modelData.mountpoint
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 10
+                                                elide: Text.ElideMiddle
+                                            }
                                         }
 
                                         Text {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
-                                            text: (volRow.modelData.fstype || "fs") + " • " + volRow.modelData.mountpoint
-                                            color: Theme.textMuted
+                                            text: FileService.formatSize(volRow.modelData.used) + " used • " + FileService.formatSize(volRow.modelData.avail) + " free"
+                                            color: Theme.textSub
                                             font.family: Theme.fontMono
-                                            font.pixelSize: 10
-                                            elide: Text.ElideMiddle
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
                                         }
                                     }
 
                                     Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: FileService.formatSize(volRow.modelData.used) + " / " + FileService.formatSize(volRow.modelData.size) + " • " + FileService.formatSize(volRow.modelData.avail) + " free"
-                                        color: Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
-                                    }
-                                }
-
-                                // Right-aligned sleek progress bar + % (matching UI.ProgressBar)
-                                RowLayout {
-                                    spacing: 10
-
-                                    UI.ProgressBar {
-                                        Layout.fillWidth: false
-                                        Layout.preferredWidth: homeRoot.width >= 560 ? 150 : 90
-                                        value: (volRow.modelData.pcent || 0) / 100.0
-                                        tone: volRow.modelData.pcent >= 95 ? "danger" : (volRow.modelData.pcent >= 90 ? "warn" : "accent")
-                                        barHeight: 6
-                                    }
-
-                                    Text {
-                                        Layout.preferredWidth: 34
                                         horizontalAlignment: Text.AlignRight
                                         text: volRow.modelData.pcent + "%"
                                         color: volRow.modelData.pcent >= 95
                                             ? Theme.dangerText
-                                            : (volRow.modelData.pcent >= 90 ? Theme.warn : Theme.textSub)
+                                            : (volRow.modelData.pcent >= 90 ? Theme.warn : Theme.text)
                                         font.family: Theme.fontMono
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    UI.ProgressBar {
+                                        Layout.fillWidth: true
+                                        value: (volRow.modelData.pcent || 0) / 100.0
+                                        tone: volRow.modelData.pcent >= 95 ? "danger" : (volRow.modelData.pcent >= 90 ? "warn" : "accent")
+                                        barHeight: 8
+                                        trackColor: Theme.surfaceRaised
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: FileService.formatSize(volRow.modelData.used) + " / " + FileService.formatSize(volRow.modelData.size)
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            visible: volRow.modelData.pcent >= 90
+                                            text: volRow.modelData.pcent >= 95 ? "Critical" : "Low space"
+                                            color: volRow.modelData.pcent >= 95 ? Theme.dangerText : Theme.warn
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                        }
                                     }
                                 }
                             }
