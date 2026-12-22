@@ -116,7 +116,7 @@ Scope {
                 SvgIcon {
                     anchors.centerIn: parent
                     sourceName: LockService.unlockSuccess ? "unlock" : "lock"
-                    iconSize: 16
+                    iconSize: 18
                     color: LockService.unlockSuccess ? Theme.ok : Theme.textSub
                 }
 
@@ -492,9 +492,9 @@ Scope {
 
                     Behavior on width {
                         NumberAnimation {
-                            duration: Math.round(Theme.springMs * 0.65)
-                            easing.type: Easing.OutBack
-                            easing.overshoot: 1.25
+                            duration: Theme.reduceMotion ? 90 : Math.round(Theme.springMs * 0.65)
+                            easing.type: Theme.motionEasing
+                            easing.overshoot: Theme.reduceMotion ? 0.0 : 1.0
                         }
                     }
 
@@ -558,12 +558,12 @@ Scope {
                                 maxSlotWidth: 52
 
                                 Item {
-                                    width: 36
+                                    width: 38
                                     height: Theme.islandHeight
                                     SvgIcon {
                                         anchors.centerIn: parent
                                         sourceName: LockService.unlockSuccess ? "unlock" : "lock"
-                                        iconSize: 16
+                                        iconSize: 18
                                         color: LockService.unlockSuccess ? Theme.ok : Theme.textSub
                                     }
                                 }
@@ -751,137 +751,54 @@ Scope {
                                 Item { width: 10; height: 1 }
                             }
 
-                            // 3. Inline Volume / Brightness OSD Slot
-                            IslandSlot {
+                            // 3. Inline Volume / Brightness OSD Slot (shared with DynamicIsland)
+                            IslandOsdSlot {
                                 id: slotOsd
                                 open: surface.hasLockOsd
-                                maxSlotWidth: 280
-
-                                Item { width: 14; height: 1 }
-
-                                SvgIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    sourceName: {
-                                        const kind = lockRoot.shellState ? lockRoot.shellState.osdKind : "vol";
-                                        if (kind === "bri") return "sun";
-                                        if (kind === "mute") return "volume-x";
-                                        return "volume";
-                                    }
-                                    iconSize: 18
-                                    color: (lockRoot.shellState && lockRoot.shellState.osdKind === "mute") ? Theme.dangerText : Theme.text
-                                }
-
-                                Item { width: 10; height: 1 }
-
-                                Rectangle {
-                                    visible: !lockRoot.shellState || lockRoot.shellState.osdKind !== "mute"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 156
-                                    height: 6
-                                    radius: 3
-                                    clip: true
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.top: parent.top
-                                        anchors.bottom: parent.bottom
-                                        radius: 3
-                                        color: Theme.text
-                                        width: Math.max(0, Math.min(parent.width, parent.width * ((lockRoot.shellState ? lockRoot.shellState.osdValue : 0) / 100.0)))
-
-                                        Behavior on width {
-                                            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    visible: lockRoot.shellState && lockRoot.shellState.osdKind === "mute"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "Audio Muted"
-                                    color: Theme.dangerText
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                }
-
-                                Item { visible: !lockRoot.shellState || lockRoot.shellState.osdKind !== "mute"; width: 10; height: 1 }
-
-                                Text {
-                                    visible: !lockRoot.shellState || lockRoot.shellState.osdKind !== "mute"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 42
-                                    horizontalAlignment: Text.AlignRight
-                                    text: Math.round(surface.shownOsdVal) + "%"
-                                    color: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                }
-
-                                Item { width: 14; height: 1 }
+                                kind: lockRoot.shellState ? lockRoot.shellState.osdKind : "vol"
+                                value: lockRoot.shellState ? lockRoot.shellState.osdValue : 0
+                                shownValue: surface.shownOsdVal
                             }
 
-                            // 4. Inline Notification Bell Slot
+                            // 4. Inline Notification Bell Slot (1:1 parity with DynamicIsland)
                             IslandSlot {
                                 id: slotNotif
-                                open: surface.hasLockNotifBadge
-                                maxSlotWidth: 76
+                                open: surface.hasLockNotifBadge && !surface.hasLockOsd
+                                maxSlotWidth: 64
 
                                 Item {
                                     id: notifSlotBox
-                                    width: NotificationService.unreadCount > 1 ? 58 : 40
+                                    width: 44
                                     height: Theme.islandHeight
                                     scale: notifSlotMouse.pressed ? 0.92 : 1.0
 
-                                    Behavior on width {
-                                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-                                    }
                                     Behavior on scale {
-                                        NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+                                        NumberAnimation {
+                                            duration: Theme.reduceMotion ? 90 : 140
+                                            easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                                            easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+                                        }
                                     }
 
-                                    Row {
+                                    SvgIcon {
+                                        id: lockNotifBellIcon
                                         anchors.centerIn: parent
-                                        spacing: 5
+                                        sourceName: "bell"
+                                        iconSize: 22
+                                        color: surface.notifTrayOpen ? Theme.accent : Theme.text
+                                    }
 
-                                        Item {
-                                            width: 24
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-
-                                            SvgIcon {
-                                                id: lockNotifBellIcon
-                                                anchors.centerIn: parent
-                                                sourceName: "bell"
-                                                iconSize: 19
-                                                color: surface.notifTrayOpen ? Theme.accent : Theme.text
-                                            }
-
-                                            Rectangle {
-                                                width: 8
-                                                height: 8
-                                                radius: 4
-                                                color: Theme.accent
-                                                border.width: 1.5
-                                                border.color: Theme.pillBg
-                                                anchors.right: lockNotifBellIcon.right
-                                                anchors.top: lockNotifBellIcon.top
-                                                anchors.rightMargin: -1
-                                                anchors.topMargin: -1
-                                            }
-                                        }
-
-                                        Text {
-                                            visible: NotificationService.unreadCount > 1
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: String(Math.min(99, NotificationService.unreadCount))
-                                            color: Theme.textSub
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                        }
+                                    Rectangle {
+                                        width: 9
+                                        height: 9
+                                        radius: 4.5
+                                        color: Theme.accent
+                                        border.width: 2
+                                        border.color: Theme.pillBg
+                                        anchors.right: lockNotifBellIcon.right
+                                        anchors.top: lockNotifBellIcon.top
+                                        anchors.rightMargin: -1
+                                        anchors.topMargin: -1
                                     }
 
                                     MouseArea {
@@ -919,128 +836,21 @@ Scope {
                     }
                 }
 
-                // Liquid Split Pill 1: Media Player + Controls (auto-balanced left/right)
-                LiquidSplitSlot {
+                // Liquid Split Pill 1: Media Player (shared with DynamicIsland)
+                IslandMediaPill {
                     id: mediaSlotWrap
                     z: 1
                     side: lockPillRow.mediaSide
                     x: side === "left" ? (lockPillRow.leftWidth - width) : (mainPill.x + mainPill.width)
                     open: surface.hasLockMedia
                     gooeyActive: gooSource.layer.enabled
-                    targetWidth: Math.min(280, Math.max(168, Math.ceil(mediaRow.implicitWidth) + 28))
-
-                    Item {
-                        id: mediaPill
-                        anchors.fill: parent
-
-                        HoverHandler {
-                            onHoveredChanged: surface.pillHovered = hovered
-                        }
-
-                        Row {
-                            id: mediaRow
-                            anchors.centerIn: parent
-                            spacing: 8
-
-                            Row {
-                                id: eq
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2.5
-                                height: 15
-                                readonly property var maxH: [9, 15, 11, 14]
-                                readonly property var durs: [420, 340, 480, 380]
-                                Repeater {
-                                    model: 4
-                                    delegate: Rectangle {
-                                        required property int index
-                                        id: eqBar
-                                        width: 2.5
-                                        radius: 1.25
-                                        height: eq.maxH[index]
-                                        y: Math.round((eq.height - height) / 2)
-                                        color: MediaService.isPlaying ? Theme.accent : Theme.textMuted
-                                        Behavior on color { ColorAnimation { duration: 200 } }
-                                        transform: Scale { id: eqScale; origin.y: eqBar.height / 2; yScale: 0.3 }
-
-                                        SequentialAnimation {
-                                            running: MediaService.isPlaying && surface.hasLockMedia && !Theme.reduceMotion
-                                            loops: Animation.Infinite
-                                            onStopped: eqScale.yScale = 0.3
-                                            NumberAnimation { target: eqScale; property: "yScale"; to: 1.0; duration: eq.durs[index]; easing.type: Easing.InOutSine }
-                                            NumberAnimation { target: eqScale; property: "yScale"; to: 0.3; duration: eq.durs[index]; easing.type: Easing.InOutSine }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: MediaService.trackTitle
-                                color: Theme.text
-                                font.family: Theme.fontSans
-                                font.pixelSize: 13
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                width: Math.min(implicitWidth, 108)
-                            }
-
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
-
-                                Repeater {
-                                    model: [
-                                        { key: "prev", icon: "prev" },
-                                        { key: "play", icon: MediaService.isPlaying ? "pause" : "play" },
-                                        { key: "next", icon: "next" }
-                                    ]
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        width: 24
-                                        height: 24
-                                        radius: 12
-                                        color: ctrlMouse.containsMouse ? Theme.cardHover : "transparent"
-                                        scale: ctrlMouse.pressed ? 0.90 : 1.0
-                                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                        SvgIcon {
-                                            anchors.centerIn: parent
-                                            sourceName: modelData.icon
-                                            iconSize: 12
-                                            color: modelData.key === "play" ? Theme.text : Theme.textSub
-                                        }
-
-                                        MouseArea {
-                                            id: ctrlMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                LockService.activeScreenName = surface.screenName;
-                                                if (modelData.key === "prev") MediaService.previous();
-                                                else if (modelData.key === "play") {
-                                                    if (MediaService.isPlaying) {
-                                                        SoundService.fadeOutMediaAndRun(550, function() {
-                                                            if (MediaService.isPlaying) MediaService.togglePlay();
-                                                        });
-                                                    } else {
-                                                        MediaService.togglePlay();
-                                                    }
-                                                }
-                                                else MediaService.next();
-                                                if (!surface.inputOpen) keyCatcher.forceActiveFocus();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    animActive: LockService.sessionLocked && !LockService.exiting
+                    lockMode: true
+                    onHoveredChangedTo: function(isHovered) { surface.pillHovered = isHovered; }
                 }
 
-                // Liquid Split Pill 2: System Alerts (Overheat / Low Battery / Charger, auto-balanced left/right)
-                LiquidSplitSlot {
+                // Liquid Split Pill 2: System Alerts (shared with DynamicIsland)
+                IslandAlertPill {
                     id: alertSlotWrap
                     z: 0
                     side: lockPillRow.alertSide
@@ -1049,67 +859,11 @@ Scope {
                         : (mainPill.x + mainPill.width + (mediaSlotWrap.side === "right" ? mediaSlotWrap.width : 0))
                     open: surface.hasLockAlert
                     gooeyActive: gooSource.layer.enabled
-                    targetWidth: Math.min(248, Math.max(138, Math.ceil(alertRow.implicitWidth) + 34))
-                    fallbackBorderColor: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.45)
-
-                    Item {
-                        id: alertPill
-                        anchors.fill: parent
-
-                        HoverHandler {
-                            onHoveredChanged: surface.pillHovered = hovered
-                        }
-
-                        readonly property color alertTint: {
-                            if (surface.lockAlertKind === "overheat") return Theme.dangerText;
-                            if (surface.lockAlertKind === "charger") return (lockRoot.shellState && lockRoot.shellState.chargeIsCharging) ? Theme.ok : Theme.warn;
-                            return Theme.warn;
-                        }
-                        readonly property string alertIcon: {
-                            if (surface.lockAlertKind === "overheat") return "thermometer";
-                            if (surface.lockAlertKind === "charger") return "bolt";
-                            return "battery-low";
-                        }
-                        readonly property string alertMsg: {
-                            if (surface.lockAlertKind === "overheat") {
-                                return (TelemetryService.overheatAlert ? TelemetryService.cpuTempC : 92) + "℃ Overheat";
-                            }
-                            if (surface.lockAlertKind === "charger") {
-                                return lockRoot.shellState ? lockRoot.shellState.chargeText : "Charging";
-                            }
-                            return (PowerService.lowBatteryAlert ? PowerService.batteryPct : 7) + "% Low Battery";
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.islandRadius
-                            color: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.10)
-                        }
-
-                        Row {
-                            id: alertRow
-                            anchors.centerIn: parent
-                            spacing: 8
-
-                            SvgIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                sourceName: alertPill.alertIcon
-                                iconSize: 16
-                                color: alertPill.alertTint
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: alertPill.alertMsg
-                                color: alertPill.alertTint
-                                font.family: Theme.fontMono
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                                width: Math.min(implicitWidth, 178)
-                            }
-                        }
-                    }
+                    alertMode: surface.lockAlertKind === "overheat" ? 1 : (surface.lockAlertKind === "charger" ? 3 : 2)
+                    customText: lockRoot.shellState ? lockRoot.shellState.chargeText : "Charging"
+                    customPositive: Boolean(lockRoot.shellState && lockRoot.shellState.chargeIsCharging)
+                    interactive: false
+                    onHoveredChangedTo: function(isHovered) { surface.pillHovered = isHovered; }
                 }
                 }
                 }

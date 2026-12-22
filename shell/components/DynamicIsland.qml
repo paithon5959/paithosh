@@ -1244,70 +1244,12 @@ PanelWindow {
                     }
 
                     // 3. Inline Volume / Brightness OSD Slot
-                    IslandSlot {
+                    IslandOsdSlot {
                         id: slotOsd
                         open: shellState.osdOpen && !root.isSearchOnThisScreen
-                        maxSlotWidth: 290
-
-                        Item { width: 16; height: 1 }
-
-                        SvgIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            sourceName: shellState.osdKind === "bri" ? "sun" : "volume"
-                            iconSize: 20
-                            color: shellState.osdKind === "mute" ? Theme.danger : Theme.text
-                        }
-
-                        Item { width: 10; height: 1 }
-
-                        Rectangle {
-                            visible: shellState.osdKind !== "mute"
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 170
-                            height: 8
-                            radius: 4
-                            color: Qt.rgba(1, 1, 1, 0.18)
-                            clip: true
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                radius: 4
-                                color: Theme.text
-                                width: Math.max(0, Math.min(parent.width, parent.width * (shellState.osdValue / 100.0)))
-
-                                Behavior on width {
-                                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: shellState.osdKind === "mute"
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Audio Muted"
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                        }
-
-                        Item { visible: shellState.osdKind !== "mute"; width: 10; height: 1 }
-
-                        Text {
-                            visible: shellState.osdKind !== "mute"
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 44
-                            horizontalAlignment: Text.AlignRight
-                            text: Math.round(root.shownOsdVal) + "%"
-                            color: Theme.text
-                            font.family: Theme.fontMono
-                            font.pixelSize: 15
-                            font.weight: Font.DemiBold
-                        }
-
-                        Item { width: 14; height: 1 }
+                        kind: shellState.osdKind
+                        value: shellState.osdValue
+                        shownValue: root.shownOsdVal
                     }
 
                     // 3b. Inline Input Indicator Slot (Caps Lock & Fcitx5 IM)
@@ -2455,7 +2397,7 @@ PanelWindow {
             }
 
             // Liquid Split Pill 1: Media Player (auto-balanced left/right around mainPill)
-            LiquidSplitSlot {
+            IslandMediaPill {
                 id: mediaSlotWrap
                 z: 1
                 side: root.mediaSide
@@ -2463,345 +2405,19 @@ PanelWindow {
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasMedia
                 gooeyActive: gooSource.layer.enabled
-                targetWidth: Math.min(248, Math.max(176, Math.ceil(mediaTextCol.implicitWidth) + 104))
-
-                Item {
-                    id: mediaPill
-                    anchors.fill: parent
-                    clip: true
-                    scale: mediaMouse.pressed ? 0.96 : 1.0
-                    Behavior on scale {
-                        NumberAnimation {
-                            duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
-                            easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
-                            easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
-                        }
-                    }
-
-                    // Subtle hover wash inside clipped pill bounds
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.islandRadius
-                        color: Theme.cardHover
-                        opacity: mediaMouse.containsMouse ? 0.55 : 0.0
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Math.max(60, Math.round(160 / Math.max(0.1, Theme.speedMultiplier)))
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        id: mediaRow
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 14
-                        spacing: 10
-
-                        // 36x36 live progress ring wrapping 28x28 circular cover art
-                        Item {
-                            id: artRingWrap
-                            Layout.preferredWidth: 36
-                            Layout.preferredHeight: 36
-                            Layout.alignment: Qt.AlignVCenter
-
-                            Canvas {
-                                id: progressRing
-                                anchors.fill: parent
-                                property real pct: Math.max(0, Math.min(1, Number(MediaService.progress || 0)))
-                                property color ringColor: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
-                                property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                                onPctChanged: requestPaint()
-                                onRingColorChanged: requestPaint()
-                                onTrackColorChanged: requestPaint()
-                                onWidthChanged: requestPaint()
-                                SequentialAnimation {
-                                    id: mixRingPulse
-                                    running: MediaService.isMixing && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen) && root._animActive
-                                    loops: Animation.Infinite
-                                    onStopped: progressRing.opacity = 1.0
-                                    NumberAnimation {
-                                        target: progressRing
-                                        property: "opacity"
-                                        to: 0.25
-                                        duration: Math.max(80, Math.round(450 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.InOutSine
-                                    }
-                                    NumberAnimation {
-                                        target: progressRing
-                                        property: "opacity"
-                                        to: 1.0
-                                        duration: Math.max(80, Math.round(450 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.InOutSine
-                                    }
-                                }
-                                onPaint: {
-                                    const ctx = getContext("2d");
-                                    ctx.reset();
-                                    const cx = width / 2;
-                                    const cy = height / 2;
-                                    const r = Math.min(cx, cy) - 1.5;
-
-                                    ctx.lineWidth = 2;
-                                    ctx.lineCap = "round";
-
-                                    ctx.beginPath();
-                                    ctx.strokeStyle = trackColor;
-                                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-                                    ctx.stroke();
-
-                                    if (pct > 0.005) {
-                                        ctx.beginPath();
-                                        ctx.strokeStyle = ringColor;
-                                        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
-                                        ctx.stroke();
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                id: artCircle
-                                width: 28
-                                height: 28
-                                radius: 14
-                                anchors.centerIn: parent
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-                                clip: true
-
-                                Image {
-                                    id: artImg
-                                    anchors.fill: parent
-                                    source: MediaService.trackArtUrl
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    smooth: true
-                                    visible: false
-                                    layer.enabled: true
-                                }
-
-                                Rectangle {
-                                    id: artMask
-                                    anchors.fill: parent
-                                    radius: width / 2
-                                    color: "white"
-                                    visible: false
-                                    layer.enabled: true
-                                }
-
-                                MultiEffect {
-                                    anchors.fill: parent
-                                    source: artImg
-                                    maskEnabled: true
-                                    maskSource: artMask
-                                    maskThresholdMin: 0.5
-                                    maskSpreadAtMin: 1.0
-                                    visible: artImg.status === Image.Ready
-                                }
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "music"
-                                    iconSize: 13
-                                    color: Theme.textSub
-                                    visible: artImg.status !== Image.Ready
-                                }
-                            }
-                        }
-
-                        // Dual-line track info with strict containment & animated mix sequence
-                        // _displayMixPhase: 0 = current track, 1 = "Next to track..", 2 = next title & artist
-                        ColumnLayout {
-                            id: mediaTextCol
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 0
-                            clip: true
-
-                            readonly property bool mixActive: MediaService.isMixing && MediaService.nextTrackTitle !== ""
-                            property int _displayMixPhase: 0
-                            property int _targetMixPhase: 0
-
-                            transform: Translate { id: mediaTextSlide; y: 0 }
-
-                            function transitionToPhase(nextPhase) {
-                                if (nextPhase === _displayMixPhase && !_mixSwapAnim.running) return;
-                                _targetMixPhase = nextPhase;
-                                _mixSwapAnim.stop();
-                                _mixSwapAnim.restart();
-                            }
-
-                            onMixActiveChanged: {
-                                _mixRevealTimer.stop();
-                                if (mixActive) {
-                                    transitionToPhase(1);
-                                    _mixRevealTimer.restart();
-                                } else {
-                                    transitionToPhase(0);
-                                }
-                            }
-
-                            Timer {
-                                id: _mixRevealTimer
-                                repeat: false
-                                interval: Theme.reduceMotion ? 1000 : Math.max(250, Math.round(1350 / Math.max(0.1, Theme.speedMultiplier)))
-                                onTriggered: {
-                                    if (mediaTextCol.mixActive) {
-                                        mediaTextCol.transitionToPhase(2);
-                                    }
-                                }
-                            }
-
-                            SequentialAnimation {
-                                id: _mixSwapAnim
-                                ParallelAnimation {
-                                    NumberAnimation {
-                                        target: mediaTextCol
-                                        property: "opacity"
-                                        to: 0.0
-                                        duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(140 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                    NumberAnimation {
-                                        target: mediaTextSlide
-                                        property: "y"
-                                        to: Theme.reduceMotion ? 0 : -5
-                                        duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(140 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-                                ScriptAction {
-                                    script: {
-                                        mediaTextCol._displayMixPhase = mediaTextCol._targetMixPhase;
-                                        mediaTextSlide.y = Theme.reduceMotion ? 0 : 5;
-                                    }
-                                }
-                                ParallelAnimation {
-                                    NumberAnimation {
-                                        target: mediaTextCol
-                                        property: "opacity"
-                                        to: 1.0
-                                        duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(220 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                    NumberAnimation {
-                                        target: mediaTextSlide
-                                        property: "y"
-                                        to: 0
-                                        duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(220 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: mediaTextCol._displayMixPhase === 1
-                                    ? "Next to track..."
-                                    : (mediaTextCol._displayMixPhase === 2 && MediaService.nextTrackTitle !== ""
-                                        ? MediaService.nextTrackTitle
-                                        : MediaService.trackTitle)
-                                color: mediaTextCol._displayMixPhase > 0
-                                    ? Theme.accent
-                                    : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.94)
-                                font.family: Theme.fontSans
-                                font.pixelSize: 13
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                                Behavior on color {
-                                    ColorAnimation {
-                                        duration: Math.max(60, Math.round(200 / Math.max(0.1, Theme.speedMultiplier)))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: mediaTextCol._displayMixPhase === 1
-                                    ? ""
-                                    : (mediaTextCol._displayMixPhase === 2
-                                        ? MediaService.nextTrackArtist
-                                        : MediaService.trackArtist)
-                                visible: text !== ""
-                                color: Theme.textSub
-                                font.family: Theme.fontSans
-                                font.pixelSize: 11
-                                font.weight: Font.Normal
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                            }
-                        }
-
-                        // Compact 3-bar equalizer glyph on the right
-                        Row {
-                            id: eq
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 2.5
-                            height: 16
-                            readonly property var maxH: [10, 16, 12]
-                            readonly property var durs: [420, 340, 480]
-                            Repeater {
-                                model: 3
-                                delegate: Rectangle {
-                                    required property int index
-                                    width: 2.5
-                                    radius: 1.25
-                                    id: bar
-                                    height: eq.maxH[index]
-                                    y: Math.round((eq.height - height) / 2)
-                                    color: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40)
-                                    Behavior on color {
-                                        ColorAnimation {
-                                            duration: Math.max(60, Math.round(200 / Math.max(0.1, Theme.speedMultiplier)))
-                                            easing.type: Easing.OutCubic
-                                        }
-                                    }
-                                    transform: Scale { id: sc; origin.y: bar.height / 2; yScale: 0.3 }
-
-                                    SequentialAnimation {
-                                        running: MediaService.isPlaying && root.hasMedia && !Theme.reduceMotion && (root.isPrimaryScreen || root.isActiveScreen) && root._animActive
-                                        loops: Animation.Infinite
-                                        onStopped: sc.yScale = 0.3
-                                        NumberAnimation { target: sc; property: "yScale"; to: 1.0; duration: eq.durs[index]; easing.type: Easing.InOutSine }
-                                        NumberAnimation { target: sc; property: "yScale"; to: 0.3; duration: eq.durs[index]; easing.type: Easing.InOutSine }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        id: mediaMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: root.hovered = true
-                        onExited: root.hovered = false
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton) {
-                                if (MediaService.activeAppId !== "") {
-                                    root.shellState.openIslandApp(MediaService.activeAppId, root.modelData);
-                                } else {
-                                    root.shellState.togglePopover("dashboard", root.modelData);
-                                }
-                            } else {
-                                MediaService.togglePlay();
-                            }
-                        }
+                animActive: (root.isPrimaryScreen || root.isActiveScreen) && root._animActive
+                onHoveredChangedTo: function(isHovered) { root.hovered = isHovered; }
+                onRightClicked: {
+                    if (MediaService.activeAppId !== "") {
+                        root.shellState.openIslandApp(MediaService.activeAppId, root.modelData);
+                    } else {
+                        root.shellState.togglePopover("dashboard", root.modelData);
                     }
                 }
             }
 
             // Liquid Split Pill 2: Hardware / Thermal / Battery Alert (auto-balanced left/right around mainPill)
-            LiquidSplitSlot {
+            IslandAlertPill {
                 id: alertSlotWrap
                 z: 0
                 side: root.alertSide
@@ -2811,51 +2427,9 @@ PanelWindow {
                 y: root.isBottom ? (contentRow.height - height) : 0
                 open: root.hasAlert
                 gooeyActive: gooSource.layer.enabled
-                targetWidth: Math.min(240, Math.max(140, Math.ceil(alertRow.implicitWidth) + 38))
-                fallbackBorderColor: Qt.rgba(alertPill.alertTint.r, alertPill.alertTint.g, alertPill.alertTint.b, 0.45)
-
-                Item {
-                    id: alertPill
-                    anchors.fill: parent
-
-                    readonly property color alertTint: root.alertMode === 1 ? Theme.dangerText : Theme.warn
-                    readonly property string alertMsg: root.alertMode === 1
-                        ? (TelemetryService.overheatAlert ? TelemetryService.cpuTempC + "℃ Overheat" : "92℃ Overheat")
-                        : (PowerService.lowBatteryAlert ? PowerService.batteryPct + "% Low Battery" : "7% Low Battery")
-
-                    Row {
-                        id: alertRow
-                        anchors.centerIn: parent
-                        spacing: 9
-
-                        SvgIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            sourceName: root.alertMode === 1 ? "thermometer" : "battery-low"
-                            iconSize: 18
-                            color: alertPill.alertTint
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: alertPill.alertMsg
-                            color: alertPill.alertTint
-                            font.family: Theme.fontSans
-                            font.pixelSize: 16
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            width: Math.min(implicitWidth, 165)
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: root.hovered = true
-                        onExited: root.hovered = false
-                        onClicked: shellState.cycleAlert()
-                    }
-                }
+                alertMode: root.alertMode
+                onHoveredChangedTo: function(isHovered) { root.hovered = isHovered; }
+                onClicked: shellState.cycleAlert()
             }
 
             // Liquid Split Pill 3: Macro Clipboard Status (recording / ready / pasting, auto-balanced left/right)
