@@ -852,14 +852,8 @@ FocusScope {
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
-                ScrollBar.vertical: ScrollBar {
+                ScrollBar.vertical: StyledScrollBar {
                     policy: ScrollBar.AsNeeded
-                    width: 4
-                    contentItem: Rectangle {
-                        implicitWidth: 4
-                        radius: 2
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                    }
                 }
 
                 ColumnLayout {

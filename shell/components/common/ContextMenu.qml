@@ -228,14 +228,8 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: StyledScrollBar {
                 policy: menuFlick.contentHeight > menuFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                width: 4
-                contentItem: Rectangle {
-                    implicitWidth: 4
-                    radius: 2
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                }
             }
 
             ColumnLayout {

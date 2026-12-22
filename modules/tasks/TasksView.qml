@@ -652,9 +652,8 @@ FocusScope {
                     boundsBehavior: Flickable.StopAtBounds
                     model: root.filteredTasks
 
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: StyledScrollBar {
                         policy: ScrollBar.AsNeeded
-                        width: 4
                     }
 
                     delegate: Rectangle {

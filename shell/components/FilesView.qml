@@ -2564,14 +2564,9 @@ FocusScope {
                     boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: StyledScrollBar {
                         policy: sidebarFlick.contentHeight > sidebarFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                        width: 4
-                        contentItem: Rectangle {
-                            implicitWidth: 4
-                            radius: 2
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                        }
+                        baseOpacity: 0.22
                     }
 
                     ColumnLayout {
@@ -3831,14 +3826,9 @@ FocusScope {
                             cacheBuffer: 240
                             model: root.archiverActive ? root.filteredArchiveEntries : []
 
-                            ScrollBar.vertical: ScrollBar {
+                            ScrollBar.vertical: StyledScrollBar {
                                 policy: archiverList.contentHeight > archiverList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                                width: 8
-                                padding: 2
-                                contentItem: Rectangle {
-                                    implicitWidth: 4; radius: 2
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28)
-                                }
+                                baseOpacity: 0.28
                             }
 
                             delegate: Rectangle {
@@ -4190,15 +4180,9 @@ FocusScope {
                         displaced: (root._transitionsEnabled && !Theme.reduceMotion) ? gridMoveTrans : null
                         move: (root._transitionsEnabled && !Theme.reduceMotion) ? gridMoveTrans : null
 
-                        ScrollBar.vertical: ScrollBar {
+                        ScrollBar.vertical: StyledScrollBar {
                             policy: filesGrid.contentHeight > filesGrid.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                            width: 8
-                            padding: 2
-                            contentItem: Rectangle {
-                                implicitWidth: 4
-                                radius: 2
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28)
-                            }
+                            baseOpacity: 0.28
                         }
 
                         delegate: Item {
@@ -4582,15 +4566,9 @@ FocusScope {
                             displaced: (root._transitionsEnabled && !Theme.reduceMotion) ? listMoveTrans : null
                             move: (root._transitionsEnabled && !Theme.reduceMotion) ? listMoveTrans : null
 
-                            ScrollBar.vertical: ScrollBar {
+                            ScrollBar.vertical: StyledScrollBar {
                                 policy: filesList.contentHeight > filesList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                                width: 8
-                                padding: 2
-                                contentItem: Rectangle {
-                                    implicitWidth: 4
-                                    radius: 2
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28)
-                                }
+                                baseOpacity: 0.28
                             }
 
                             delegate: Item {

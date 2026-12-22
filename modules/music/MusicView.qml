@@ -776,14 +776,9 @@ FocusScope {
                     boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: StyledScrollBar {
                         policy: sidebarFlick.contentHeight > sidebarFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                        width: 4
-                        contentItem: Rectangle {
-                            implicitWidth: 4
-                            radius: 2
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                        }
+                        baseOpacity: 0.22
                     }
 
                     ColumnLayout {
@@ -1862,14 +1857,8 @@ FocusScope {
                     cellHeight: 204
                     model: root.activeListItems
 
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: StyledScrollBar {
                         policy: mixGrid.contentHeight > mixGrid.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                        width: 4
-                        contentItem: Rectangle {
-                            implicitWidth: 4
-                            radius: 2
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                        }
                     }
 
                     footer: Item {
@@ -2098,14 +2087,8 @@ FocusScope {
                     boundsBehavior: Flickable.StopAtBounds
                     model: root.activeListItems
 
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: StyledScrollBar {
                         policy: mixList.contentHeight > mixList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                        width: 4
-                        contentItem: Rectangle {
-                            implicitWidth: 4
-                            radius: 2
-                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                        }
                     }
 
                     footer: Item {
@@ -3144,14 +3127,8 @@ FocusScope {
                             boundsBehavior: Flickable.StopAtBounds
                             clip: true
 
-                            ScrollBar.vertical: ScrollBar {
+                            ScrollBar.vertical: StyledScrollBar {
                                 policy: descFlick.contentHeight > descFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                                width: 4
-                                contentItem: Rectangle {
-                                    implicitWidth: 4
-                                    radius: 2
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                                }
                             }
 
                             Text {

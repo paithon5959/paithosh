@@ -671,14 +671,8 @@ FocusScope {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
 
-                ScrollBar.vertical: ScrollBar {
+                ScrollBar.vertical: StyledScrollBar {
                     policy: bodyFlick.contentHeight > bodyFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                    width: 4
-                    contentItem: Rectangle {
-                        implicitWidth: 4
-                        radius: 2
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                    }
                 }
 
                 ColumnLayout {
@@ -923,14 +917,8 @@ FocusScope {
                                     boundsBehavior: Flickable.StopAtBounds
                                     model: root.filteredAppChoices
 
-                                    ScrollBar.vertical: ScrollBar {
+                                    ScrollBar.vertical: StyledScrollBar {
                                         policy: appListView.contentHeight > appListView.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                                        width: 4
-                                        contentItem: Rectangle {
-                                            implicitWidth: 4
-                                            radius: 2
-                                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.25)
-                                        }
                                     }
 
                                     delegate: Rectangle {
