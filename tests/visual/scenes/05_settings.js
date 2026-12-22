@@ -202,6 +202,19 @@ var SUITE = {
                 { type: "action", label: "Spotlight 'bloated'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["system", "bloated"] }], afterMs: 420 },
                 { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "settings.discord-rpc",
+            title: "Network: Discord RPC Redesign & Preview",
+            source: "shell/components/SettingsView.qml",
+            description: "Verifies the separate status + master toggle card, full-width Discord preview card with icon version tooltip, persona presets, and advanced asset settings.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Discord RPC", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["discord_rpc", ""] }], afterMs: 450 },
+                { type: "action", label: "Spotlight 'large icon'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["discord_rpc", "large icon"] }], afterMs: 420 },
+                { type: "action", label: "Spotlight 'version'", cmds: [{ target: "visualtest", fn: "openSettingsPage", args: ["discord_rpc", "version"] }], afterMs: 420 },
+                { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

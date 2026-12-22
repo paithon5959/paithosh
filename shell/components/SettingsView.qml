@@ -5207,22 +5207,188 @@ Item {
                                 id: rpcPage
                                 spacing: 12
 
-                                // Live Presence Preview Card (concentric r:12, semantic status border)
+                                property bool tooltipPinned: false
+                                property int previewElapsedSecs: 0
+
+                                readonly property string previewDetailsText: {
+                                    if (DiscordRpcService.connected && DiscordRpcService.currentDetails !== "") {
+                                        return DiscordRpcService.currentDetails;
+                                    }
+                                    switch (DiscordRpcService.preset) {
+                                    case "custom":
+                                        return DiscordRpcService.customDetails.trim() !== "" ? DiscordRpcService.customDetails.trim() : "Running Paithosh";
+                                    case "larper":
+                                        return "Compiling kernel with -O3 -funroll-loops";
+                                    case "satire":
+                                        return "Entirely vibecoded shell";
+                                    case "minimal":
+                                        return "Paithosh";
+                                    case "music":
+                                        return MediaService.trackTitle !== ""
+                                            ? ((MediaService.isPlaying ? "Listening to " : "Paused: ") + MediaService.trackTitle)
+                                            : "Paithosh Music";
+                                    case "dj":
+                                        return "Crate digging on Mixcloud";
+                                    default:
+                                        return "Afternoon flow";
+                                    }
+                                }
+
+                                readonly property string previewStateText: {
+                                    if (DiscordRpcService.connected && DiscordRpcService.currentState !== "") {
+                                        return DiscordRpcService.currentState;
+                                    }
+                                    let base = "";
+                                    switch (DiscordRpcService.preset) {
+                                    case "custom":
+                                        base = DiscordRpcService.customState.trim() !== "" ? DiscordRpcService.customState.trim() : "Wayland • Hyprland";
+                                        break;
+                                    case "larper":
+                                        base = "0.2ms bar latency verified";
+                                        break;
+                                    case "satire":
+                                        base = "Built purely to mess around";
+                                        break;
+                                    case "minimal":
+                                        base = "Wayland • Hyprland";
+                                        break;
+                                    case "music":
+                                        base = MediaService.trackArtist !== "" ? ("by " + MediaService.trackArtist) : "Idle • Ready to spin";
+                                        break;
+                                    case "dj":
+                                        base = "Sidechain RMS ducking active";
+                                        break;
+                                    default:
+                                        base = "Wayland • Quickshell";
+                                        break;
+                                    }
+                                    if (DiscordRpcService.showTheme && Theme.activePreset !== "" && base.indexOf(Theme.activePreset) === -1) {
+                                        return base + " • " + Theme.activePreset;
+                                    }
+                                    return base;
+                                }
+
+                                readonly property string previewTooltipText: (DiscordRpcService.showVersion && DiscordRpcService.appVersion !== "")
+                                    ? ("Paithosh " + DiscordRpcService.appVersion)
+                                    : "paithosh"
+
+                                readonly property string formattedElapsed: {
+                                    const s = Math.max(0, rpcPage.previewElapsedSecs);
+                                    const h = Math.floor(s / 3600);
+                                    const m = Math.floor((s % 3600) / 60);
+                                    const sec = s % 60;
+                                    const mm = (m < 10 ? "0" : "") + m;
+                                    const ss = (sec < 10 ? "0" : "") + sec;
+                                    return h > 0 ? (h + ":" + mm + ":" + ss) : (mm + ":" + ss);
+                                }
+
+                                Timer {
+                                    interval: 1000
+                                    running: root.currentPage === "discord_rpc" && DiscordRpcService.showElapsed
+                                    repeat: true
+                                    triggeredOnStart: true
+                                    onTriggered: {
+                                        if (DiscordRpcService.startTs > 0) {
+                                            rpcPage.previewElapsedSecs = Math.max(0, Math.floor(Date.now() / 1000 - DiscordRpcService.startTs));
+                                        } else {
+                                            rpcPage.previewElapsedSecs += 1;
+                                        }
+                                    }
+                                }
+
+                                // Card 1: Status + Master Toggle (separate ColumnLayout)
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    implicitHeight: rpcPreviewCol.implicitHeight + 28
+                                    implicitHeight: rpcStatusCol.implicitHeight + 28
                                     radius: 12
                                     clip: true
                                     color: Theme.cardBg
                                     border.width: 1
-                                    border.color: !DiscordRpcService.enabled
-                                        ? Theme.borderSubtle
-                                        : (DiscordRpcService.connected
-                                            ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.42)
-                                            : (DiscordRpcService.yielding
-                                                ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.42)
-                                                : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.42)))
-                                    Behavior on border.color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    border.color: Theme.borderSubtle
+
+                                    ColumnLayout {
+                                        id: rpcStatusCol
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 0
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 12
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                spacing: 3
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 7
+
+                                                    SvgIcon {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        sourceName: DiscordRpcService.connected
+                                                            ? "check"
+                                                            : (DiscordRpcService.yielding ? "clock" : "info")
+                                                        iconSize: 15
+                                                        color: DiscordRpcService.connected
+                                                            ? Theme.ok
+                                                            : (DiscordRpcService.yielding
+                                                                ? Theme.warn
+                                                                : Theme.textMuted)
+                                                        Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                    }
+
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: !DiscordRpcService.enabled
+                                                            ? "Presence paused"
+                                                            : (DiscordRpcService.connected
+                                                                ? "Broadcasting"
+                                                                : (DiscordRpcService.yielding ? "Yielding" : "Waiting for Discord"))
+                                                        color: Theme.text
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 14
+                                                        font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    text: !DiscordRpcService.enabled
+                                                        ? "Toggle on to broadcast your Paithosh status to Discord."
+                                                        : (DiscordRpcService.connected
+                                                            ? "Live activity updates automatically when your preset or track changes."
+                                                            : (DiscordRpcService.yielding
+                                                                ? "Another RPC app is active. Resumes automatically when it closes."
+                                                                : "Connects automatically once Discord opens on this session."))
+                                                    color: Theme.textSub
+                                                    font.family: Theme.fontSans
+                                                    font.pixelSize: 12
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            CtrlSwitch {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                checked: DiscordRpcService.enabled
+                                                onToggled: (v) => DiscordRpcService.enabled = v
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Card 2: Live Discord RPC Preview (separate ColumnLayout)
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: rpcPreviewCol.implicitHeight + 28
+                                    radius: 12
+                                    color: Theme.cardBg
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
 
                                     ColumnLayout {
                                         id: rpcPreviewCol
@@ -5234,91 +5400,39 @@ Item {
                                             Layout.fillWidth: true
                                             spacing: 10
 
-                                            Rectangle {
-                                                Layout.alignment: Qt.AlignVCenter
-                                                width: 34; height: 34; radius: 10; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                SvgIcon {
-                                                    anchors.centerIn: parent
-                                                    sourceName: "terminal"
-                                                    iconSize: 16
-                                                    color: DiscordRpcService.connected
-                                                        ? Theme.ok
-                                                        : (DiscordRpcService.yielding
-                                                            ? Theme.info
-                                                            : (DiscordRpcService.enabled ? Theme.warn : Theme.textMuted))
-                                                    Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                }
-                                            }
-
-                                            ColumnLayout {
+                                            Text {
                                                 Layout.fillWidth: true
                                                 Layout.minimumWidth: 0
-                                                Layout.alignment: Qt.AlignVCenter
-                                                spacing: 2
-
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    text: "Live Discord Presence"
-                                                    color: Theme.text
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 14
-                                                    font.weight: Font.DemiBold
-                                                    elide: Text.ElideRight
-                                                }
-
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    text: DiscordRpcService.connected
-                                                        ? ((DiscordRpcService.currentDetails || "Paithosh") + " • " + (DiscordRpcService.currentState || "Wayland"))
-                                                        : (!DiscordRpcService.enabled
-                                                            ? "Presence paused — toggle below to broadcast again"
-                                                            : (DiscordRpcService.yielding
-                                                                ? "Yielding to another app — resumes automatically when it disconnects"
-                                                                : "Waiting for Discord — connects automatically when Discord opens"))
-                                                    color: Theme.textSub
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: 12
-                                                    elide: Text.ElideRight
-                                                }
+                                                text: "Discord preview"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                                elide: Text.ElideRight
                                             }
 
-                                            Rectangle {
-                                                readonly property bool showStatusPill: !DiscordRpcService.connected
+                                            Item {
                                                 Layout.alignment: Qt.AlignVCenter
-                                                Layout.preferredWidth: showStatusPill ? (statusPillLbl.implicitWidth + 14) : 0
-                                                height: 22
-                                                radius: 11
-                                                clip: true
-                                                opacity: showStatusPill ? 1.0 : 0.0
-                                                color: !DiscordRpcService.enabled
-                                                    ? Theme.surfaceRaised
-                                                    : (DiscordRpcService.yielding
-                                                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.14)
-                                                        : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14))
-                                                border.width: showStatusPill ? 1 : 0
-                                                border.color: !DiscordRpcService.enabled
-                                                    ? Theme.borderSubtle
-                                                    : (DiscordRpcService.yielding
-                                                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.38)
-                                                        : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.38))
-                                                Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                implicitWidth: pinLbl.implicitWidth + 4
+                                                implicitHeight: 24
+
                                                 Text {
-                                                    id: statusPillLbl
+                                                    id: pinLbl
                                                     anchors.centerIn: parent
-                                                    text: !DiscordRpcService.enabled ? "DISABLED" : (DiscordRpcService.yielding ? "YIELDING" : "DISCORD OFFLINE")
-                                                    color: !DiscordRpcService.enabled ? Theme.textMuted : (DiscordRpcService.yielding ? Theme.info : Theme.warn)
-                                                    Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                    font.family: Theme.fontMono
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
+                                                    text: rpcPage.tooltipPinned ? "Unpin tooltip" : "Pin tooltip"
+                                                    color: pinMouse.containsMouse ? Theme.text : Theme.textSub
+                                                    font.family: Theme.fontSans
+                                                    font.pixelSize: 11
+                                                    font.underline: true
+                                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                }
+
+                                                MouseArea {
+                                                    id: pinMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: rpcPage.tooltipPinned = !rpcPage.tooltipPinned
                                                 }
                                             }
 
@@ -5331,11 +5445,199 @@ Item {
                                                 onClicked: DiscordRpcService.reroll()
                                             }
                                         }
+
+                                        // Miniature Discord Rich Presence Card (true Discord profile proportions)
+                                        Item {
+                                            Layout.fillWidth: true
+                                            implicitHeight: discordCard.implicitHeight + 16
+                                            z: 20
+
+                                            Rectangle {
+                                                id: discordCard
+                                                anchors.centerIn: parent
+                                                width: Math.min(parent.width, 320)
+                                                implicitHeight: discordCardCol.implicitHeight + 28
+                                                radius: 12
+                                                color: Theme.surfaceBg
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+                                                opacity: (!DiscordRpcService.enabled) ? 0.55 : (DiscordRpcService.connected ? 1.0 : 0.78)
+                                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                                ColumnLayout {
+                                                    id: discordCardCol
+                                                    anchors.fill: parent
+                                                    anchors.margins: 14
+                                                    spacing: 10
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        z: 1
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
+                                                            text: "Playing"
+                                                            color: Theme.text
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 12
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        Text {
+                                                            text: "•••"
+                                                            color: Theme.textMuted
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 11
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 12
+                                                        z: 50
+
+                                                        // Large icon with hover tooltip (z-lifted above card header)
+                                                        Item {
+                                                            id: iconWrap
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            width: 60
+                                                            height: 60
+                                                            z: 60
+
+                                                            Rectangle {
+                                                                anchors.fill: parent
+                                                                radius: 10
+                                                                color: Theme.cardBg
+                                                                border.width: 1
+                                                                border.color: iconMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle
+                                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                                                Image {
+                                                                    anchors.centerIn: parent
+                                                                    width: 44
+                                                                    height: 44
+                                                                    source: Qt.resolvedUrl("../assets/icons/paithosh.svg")
+                                                                    sourceSize.width: 96
+                                                                    sourceSize.height: 96
+                                                                    smooth: true
+                                                                }
+                                                            }
+
+                                                            MouseArea {
+                                                                id: iconMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                            }
+
+                                                            Rectangle {
+                                                                id: rpcVersionTooltip
+                                                                readonly property bool shown: iconMouse.containsMouse || rpcPage.tooltipPinned
+                                                                anchors.left: parent.left
+                                                                anchors.bottom: parent.top
+                                                                anchors.bottomMargin: shown ? 8 : 4
+                                                                width: tooltipLbl.implicitWidth + 16
+                                                                height: tooltipLbl.implicitHeight + 10
+                                                                radius: 7
+                                                                color: Theme.text
+                                                                border.width: 1
+                                                                border.color: Qt.rgba(0, 0, 0, 0.2)
+                                                                opacity: shown ? 1.0 : 0.0
+                                                                visible: opacity > 0.01
+                                                                z: 100
+                                                                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                                Behavior on anchors.bottomMargin { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                                                Text {
+                                                                    id: tooltipLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: rpcPage.previewTooltipText
+                                                                    color: Theme.surfaceBg
+                                                                    font.family: Theme.fontMono
+                                                                    font.pixelSize: 11
+                                                                }
+                                                            }
+                                                        }
+
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            spacing: 2
+
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: "paithosh"
+                                                                color: Theme.text
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 14
+                                                                font.weight: Font.DemiBold
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: rpcPage.previewDetailsText
+                                                                color: Theme.text
+                                                                opacity: 0.88
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 12
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: rpcPage.previewStateText
+                                                                color: Theme.textSub
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 12
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            RowLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.topMargin: 2
+                                                                spacing: 5
+                                                                opacity: DiscordRpcService.showElapsed ? 1.0 : 0.0
+                                                                visible: opacity > 0.01
+                                                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                                SvgIcon {
+                                                                    sourceName: "clock"
+                                                                    iconSize: 12
+                                                                    color: Theme.ok
+                                                                }
+
+                                                                Text {
+                                                                    text: rpcPage.formattedElapsed
+                                                                    color: Theme.ok
+                                                                    font.family: Theme.fontMono
+                                                                    font.pixelSize: 11
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "Hover the icon above to preview the version tooltip shown on Discord."
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
                                     }
                                 }
 
                                 // Presets-First Progressive Disclosure
-                                SectionLabel { text: "Larper Persona Presets" }
+                                SectionLabel { text: "Persona Presets" }
                                 GridLayout {
                                     Layout.fillWidth: true
                                     columns: 2
@@ -5344,7 +5646,7 @@ Item {
 
                                     PresetCard {
                                         title: "Time-of-Day Vibe"
-                                        subtitle: "Rotates chill status lines from morning coffee to 3AM debugging"
+                                        subtitle: "Rotates status lines from morning coffee to 3AM debugging"
                                         badge: "Auto"
                                         searchKeywords: "discord rpc auto time morning night"
                                         active: DiscordRpcService.preset === "auto"
@@ -5352,7 +5654,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Elite Linux Larper"
-                                        subtitle: "Compiling kernels with -O3 & benchmarking 0.2ms bar latency"
+                                        subtitle: "Kernel flags, 0.2ms bar latency, and peak Wayland ego"
                                         badge: "Flex"
                                         searchKeywords: "discord rpc larper linux rice hyprland kernel"
                                         active: DiscordRpcService.preset === "larper"
@@ -5360,7 +5662,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Honest Paithosh"
-                                        subtitle: "Entirely vibecoded satire — actually daily-driving KDE on Fedora"
+                                        subtitle: "Vibecoded satire — daily-driving KDE on Fedora"
                                         badge: "README"
                                         searchKeywords: "discord rpc satire honest readme kde fedora vibecoded"
                                         active: DiscordRpcService.preset === "satire"
@@ -5368,7 +5670,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Stealth Minimal"
-                                        subtitle: "Clean, understated Paithosh • Wayland status"
+                                        subtitle: "Quiet, understated Paithosh • Wayland status"
                                         badge: "Clean"
                                         searchKeywords: "discord rpc minimal clean stealth"
                                         active: DiscordRpcService.preset === "minimal"
@@ -5376,7 +5678,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Now Playing"
-                                        subtitle: "Live track & artist from Mixcloud or MPRIS media player"
+                                        subtitle: "Live track and artist from Mixcloud or MPRIS player"
                                         badge: "Music"
                                         searchKeywords: "discord rpc music now playing mixcloud mpris track"
                                         active: DiscordRpcService.preset === "music"
@@ -5384,7 +5686,7 @@ Item {
                                     }
                                     PresetCard {
                                         title: "Mixcloud & DJ Vibe"
-                                        subtitle: "Curated DJ set & sidechain RMS audio ducking status lines"
+                                        subtitle: "Curated DJ set and sidechain RMS ducking lines"
                                         badge: "DJ"
                                         searchKeywords: "discord rpc dj mixcloud music sidechain ducking"
                                         active: DiscordRpcService.preset === "dj"
@@ -5393,7 +5695,7 @@ Item {
                                     PresetCard {
                                         Layout.columnSpan: 2
                                         title: "Custom Flex"
-                                        subtitle: "Write your own two-line Discord presence with instant live sync"
+                                        subtitle: "Write your own two-line status with live {window}, {uptime}, {theme} tokens"
                                         badge: "Custom"
                                         searchKeywords: "discord rpc custom text details state"
                                         active: DiscordRpcService.preset === "custom"
@@ -5421,26 +5723,19 @@ Item {
                                             title: "Details (Line 1)"
                                             subtitle: "Primary activity line shown under app name"
                                             searchKeywords: "discord rpc custom details line 1"
-                                            Rectangle {
-                                                width: 240; height: 32; radius: 8; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: customDetailsInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                AnimatedTextInput {
-                                                    id: customDetailsInput
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    textColor: Theme.text
-                                                    font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                                                    text: DiscordRpcService.customDetails
-                                                    onTextEdited: DiscordRpcService.customDetails = text
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "Compiling kernel with -O3..."
-                                                        color: Theme.textMuted; font: customDetailsInput.font
-                                                        visible: customDetailsInput.text.length === 0; elide: Text.ElideRight
+                                            UI.InputField {
+                                                id: customDetailsInput
+                                                Layout.fillWidth: false
+                                                Layout.preferredWidth: 240
+                                                fieldHeight: 32
+                                                radius: 8
+                                                clearable: false
+                                                placeholder: "Compiling kernel with -O3..."
+                                                text: DiscordRpcService.customDetails
+                                                Connections {
+                                                    target: customDetailsInput.inputItem
+                                                    function onTextEdited() {
+                                                        DiscordRpcService.customDetails = customDetailsInput.text;
                                                     }
                                                 }
                                             }
@@ -5448,28 +5743,21 @@ Item {
 
                                         SettingRow {
                                             title: "State (Line 2)"
-                                            subtitle: "Secondary flex line shown below details"
+                                            subtitle: "Secondary line shown below details"
                                             searchKeywords: "discord rpc custom state line 2"
-                                            Rectangle {
-                                                width: 240; height: 32; radius: 8; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: customStateInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                AnimatedTextInput {
-                                                    id: customStateInput
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    textColor: Theme.text
-                                                    font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                                                    text: DiscordRpcService.customState
-                                                    onTextEdited: DiscordRpcService.customState = text
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "I use Fedora btw..."
-                                                        color: Theme.textMuted; font: customStateInput.font
-                                                        visible: customStateInput.text.length === 0; elide: Text.ElideRight
+                                            UI.InputField {
+                                                id: customStateInput
+                                                Layout.fillWidth: false
+                                                Layout.preferredWidth: 240
+                                                fieldHeight: 32
+                                                radius: 8
+                                                clearable: false
+                                                placeholder: "I use Fedora btw..."
+                                                text: DiscordRpcService.customState
+                                                Connections {
+                                                    target: customStateInput.inputItem
+                                                    function onTextEdited() {
+                                                        DiscordRpcService.customState = customStateInput.text;
                                                     }
                                                 }
                                             }
@@ -5488,7 +5776,7 @@ Item {
                                                         text: "+ " + modelData
                                                         onClicked: {
                                                             const tok = modelData;
-                                                            if (customDetailsInput.activeFocus) {
+                                                            if (customDetailsInput.inputFocused) {
                                                                 const cur = DiscordRpcService.customDetails.trim();
                                                                 DiscordRpcService.customDetails = cur !== "" ? (cur + " • " + tok) : tok;
                                                             } else {
@@ -5508,15 +5796,6 @@ Item {
                                 SettingGroup {
                                     SettingRow {
                                         showDivider: false
-                                        title: "Enable Discord RPC"
-                                        subtitle: "Automatically detect Discord and broadcast shell presence"
-                                        searchKeywords: "discord rpc enable toggle broadcast"
-                                        CtrlSwitch {
-                                            checked: DiscordRpcService.enabled
-                                            onToggled: (v) => DiscordRpcService.enabled = v
-                                        }
-                                    }
-                                    SettingRow {
                                         title: "Yield to Other RPC Apps"
                                         subtitle: "Disconnect shell presence automatically when another app uses Discord RPC"
                                         searchKeywords: "discord rpc yield pause game other app auto disconnect"
@@ -5543,13 +5822,22 @@ Item {
                                             onToggled: (v) => DiscordRpcService.showElapsed = v
                                         }
                                     }
+                                    SettingRow {
+                                        title: "Show Version on Icon Hover"
+                                        subtitle: "Show Paithosh CalVer and commit hash when others hover the icon"
+                                        searchKeywords: "discord rpc version calver commit hash tooltip large_text hover"
+                                        CtrlSwitch {
+                                            checked: DiscordRpcService.showVersion
+                                            onToggled: (v) => DiscordRpcService.showVersion = v
+                                        }
+                                    }
                                 }
 
                                 // Advanced tuning collapsed by default
                                 AdvancedSection {
                                     expanded: false
                                     title: "Advanced RPC Settings"
-                                    subtitle: "Rotation cadence & custom Discord Application ID"
+                                    subtitle: "Rotation cadence, large icon asset key, and Discord Application ID"
 
                                     SettingRow {
                                         showDivider: false
@@ -5565,31 +5853,50 @@ Item {
                                     }
 
                                     SettingRow {
+                                        title: "Large Icon Asset Key or URL"
+                                        subtitle: "Required by Discord to display the version hover tooltip"
+                                        searchKeywords: "discord rpc large image asset key url icon"
+                                        UI.InputField {
+                                            id: largeImageInput
+                                            Layout.fillWidth: false
+                                            Layout.preferredWidth: 190
+                                            fieldHeight: 30
+                                            radius: 8
+                                            clearable: false
+                                            fontFamily: Theme.fontMono
+                                            fontSize: 11
+                                            placeholder: DiscordRpcService.defaultLargeImage
+                                            text: DiscordRpcService.largeImage
+                                            Connections {
+                                                target: largeImageInput.inputItem
+                                                function onEditingFinished() {
+                                                    DiscordRpcService.largeImage = largeImageInput.text.trim();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    SettingRow {
                                         title: "Discord Application ID"
                                         subtitle: "Custom Developer Portal client ID (reconnects automatically)"
                                         searchKeywords: "discord rpc client id application developer"
                                         RowLayout {
                                             spacing: 8
-                                            Rectangle {
-                                                width: 190; height: 30; radius: 8; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: clientIdInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                AnimatedTextInput {
-                                                    id: clientIdInput
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    textColor: Theme.text
-                                                    font.family: Theme.fontMono; font.pixelSize: 11; clip: true
-                                                    text: DiscordRpcService.clientId
-                                                    onEditingFinished: DiscordRpcService.clientId = text.trim()
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: DiscordRpcService.defaultClientId
-                                                        color: Theme.textMuted; font: clientIdInput.font
-                                                        visible: clientIdInput.text.length === 0; elide: Text.ElideRight
+                                            UI.InputField {
+                                                id: clientIdInput
+                                                Layout.fillWidth: false
+                                                Layout.preferredWidth: 190
+                                                fieldHeight: 30
+                                                radius: 8
+                                                clearable: false
+                                                fontFamily: Theme.fontMono
+                                                fontSize: 11
+                                                placeholder: DiscordRpcService.defaultClientId
+                                                text: DiscordRpcService.clientId
+                                                Connections {
+                                                    target: clientIdInput.inputItem
+                                                    function onEditingFinished() {
+                                                        DiscordRpcService.clientId = clientIdInput.text.trim();
                                                     }
                                                 }
                                             }

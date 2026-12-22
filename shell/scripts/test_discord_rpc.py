@@ -51,6 +51,7 @@ class MockDiscordServer:
         self.sock.settimeout(0.2)
         self._stop = threading.Event()
         self._conns: list[socket.socket] = []
+        self.activities: list[dict] = []
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
@@ -86,6 +87,13 @@ class MockDiscordServer:
                     body += chunk
                 if op == OP_CLOSE:
                     break
+                try:
+                    msg = json.loads(body.decode("utf-8"))
+                    if msg.get("cmd") == "SET_ACTIVITY":
+                        with self._lock:
+                            self.activities.append(msg.get("args", {}).get("activity", {}))
+                except (ValueError, UnicodeDecodeError):
+                    pass
                 reply = json.dumps({"cmd": "DISPATCH", "evt": "READY"}).encode("utf-8")
                 conn.sendall(struct.pack("<II", OP_FRAME, len(reply)) + reply)
         except OSError:
@@ -149,7 +157,16 @@ def test_daemon_yield_lifecycle() -> None:
             # 1. Initial config defaults to yieldToOtherRpc=True and connects
             cfg_ev = wait_for_event(proc, lambda e: e.get("type") == "config")
             assert cfg_ev["config"]["yieldToOtherRpc"] is True
+            assert cfg_ev["config"]["showVersion"] is True
+            assert cfg_ev["config"]["largeImage"] == "paithosh"
+            assert isinstance(cfg_ev.get("version"), str) and cfg_ev["version"] != ""
+            ver = cfg_ev["version"]
             wait_for_event(proc, lambda e: e.get("connected") is True and e.get("yielding") is False)
+            with srv._lock:
+                assert srv.activities, "Expected at least one SET_ACTIVITY packet"
+                first_act = srv.activities[-1]
+            assert first_act.get("assets", {}).get("large_image") == "paithosh"
+            assert first_act.get("assets", {}).get("large_text") == f"Paithosh {ver}"
 
             # 2. External RPC connects -> shell yields automatically
             ext = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

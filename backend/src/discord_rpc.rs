@@ -16,16 +16,61 @@ use serde_json::{Map, Value, json};
 use crate::util::{atomic_write_text, home_dir, install_term_flag, runtime_dir};
 
 const DEFAULT_CLIENT_ID: &str = "920711890211053579";
+const DEFAULT_LARGE_IMAGE: &str = "paithosh";
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
 const OP_CLOSE: u32 = 2;
+
+fn find_repo_root() -> Option<PathBuf> {
+    let env_root = env::var("PAISHO_REPO_ROOT").unwrap_or_default();
+    let trimmed = env_root.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if p.join(".git").exists() {
+            return Some(p);
+        }
+    }
+    let exe = env::current_exe().ok()?;
+    let real = fs::canonicalize(&exe).unwrap_or(exe);
+    let mut cur = real.parent()?;
+    for _ in 0..6 {
+        if cur.join(".git").exists() {
+            return Some(cur.to_path_buf());
+        }
+        cur = cur.parent()?;
+    }
+    None
+}
+
+fn resolve_paithosh_version() -> String {
+    if let Some(root) = find_repo_root()
+        && let Ok(out) = Command::new("git")
+            .args(["-C", &root.to_string_lossy(), "describe", "--tags", "--always"])
+            .output()
+        && out.status.success()
+    {
+        let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !ver.is_empty() {
+            return ver;
+        }
+    }
+    env!("CARGO_PKG_VERSION").to_string()
+}
 
 fn emit(payload: &Value) {
     println!("{}", serde_json::to_string(payload).unwrap());
     let _ = io::stdout().flush();
 }
 
-fn emit_status(discord_running: bool, connected: bool, details: &str, state: &str, yielding: bool) {
+fn emit_status(
+    discord_running: bool,
+    connected: bool,
+    details: &str,
+    state: &str,
+    yielding: bool,
+    version: &str,
+    start_ts: u64,
+) {
     emit(&json!({
         "type": "status",
         "discord_running": discord_running,
@@ -33,6 +78,8 @@ fn emit_status(discord_running: bool, connected: bool, details: &str, state: &st
         "yielding": yielding,
         "details": details,
         "state": state,
+        "version": version,
+        "start_ts": start_ts,
     }));
 }
 
@@ -430,13 +477,14 @@ fn uuid_v4() -> String {
     )
 }
 
-fn set_activity(
-    sock: &mut UnixStream,
+fn build_activity(
     start_ts: u64,
     details: &str,
     state: &str,
     show_elapsed: bool,
-) -> io::Result<()> {
+    large_image: &str,
+    large_text: Option<&str>,
+) -> Value {
     let mut activity = json!({
         "details": details,
         "state": state,
@@ -445,6 +493,29 @@ fn set_activity(
     if show_elapsed {
         activity["timestamps"] = json!({"start": start_ts});
     }
+    let img = large_image.trim();
+    if !img.is_empty() {
+        let mut assets = json!({
+            "large_image": img,
+        });
+        if let Some(txt) = large_text.map(str::trim).filter(|s| !s.is_empty()) {
+            assets["large_text"] = json!(txt);
+        }
+        activity["assets"] = assets;
+    }
+    activity
+}
+
+fn set_activity(
+    sock: &mut UnixStream,
+    start_ts: u64,
+    details: &str,
+    state: &str,
+    show_elapsed: bool,
+    large_image: &str,
+    large_text: Option<&str>,
+) -> io::Result<()> {
+    let activity = build_activity(start_ts, details, state, show_elapsed, large_image, large_text);
     let payload = json!({
         "cmd": "SET_ACTIVITY",
         "args": {
@@ -557,12 +628,15 @@ pub fn run(args: &[String]) -> i32 {
     defaults.insert("customState".into(), Value::String("I use Fedora btw".into()));
     defaults.insert("showTheme".into(), Value::Bool(true));
     defaults.insert("showElapsed".into(), Value::Bool(true));
+    defaults.insert("showVersion".into(), Value::Bool(true));
+    defaults.insert("largeImage".into(), Value::String(DEFAULT_LARGE_IMAGE.into()));
     defaults.insert("showActiveWindow".into(), Value::Bool(false));
     defaults.insert("showUptime".into(), Value::Bool(false));
     defaults.insert("updateInterval".into(), json!(60));
     defaults.insert("clientId".into(), Value::String(env_cid));
     defaults.insert("theme".into(), Value::String(theme_arg.clone()));
 
+    let version = resolve_paithosh_version();
     let config_path = PathBuf::from(&config_file_arg);
     let mut cfg = load_config(&config_path, defaults);
     if !client_id_arg.is_empty() {
@@ -575,24 +649,23 @@ pub fn run(args: &[String]) -> i32 {
         cfg.insert("clientId".into(), Value::String(DEFAULT_CLIENT_ID.to_string()));
     }
 
-    emit(&json!({"type": "config", "config": Value::Object(cfg.clone())}));
-
     let start_ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
+    emit(&json!({"type": "config", "config": Value::Object(cfg.clone()), "version": &version, "start_ts": start_ts}));
     let mut last_state: Option<(bool, bool, bool)> = None;
     let mut last_pair: Option<(String, String)> = None;
     let mut stdin_reader = BufReader::new(io::stdin());
     let mut stdin_closed = false;
 
-    fn update_status(last_state: &mut Option<(bool, bool, bool)>, dr: bool, conn: bool, yld: bool) {
+    let update_status = |last_state: &mut Option<(bool, bool, bool)>, dr: bool, conn: bool, yld: bool| {
         let st = (dr, conn, yld);
         if *last_state != Some(st) {
-            emit_status(dr, conn, "", "", yld);
+            emit_status(dr, conn, "", "", yld, &version, start_ts);
             *last_state = Some(st);
         }
-    }
+    };
 
     let apply_stdin = |cfg: &mut Map<String, Value>,
                        sr: &mut BufReader<io::Stdin>,
@@ -705,11 +778,28 @@ pub fn run(args: &[String]) -> i32 {
                 let (details, state) = get_status_for_config(&cfg, last_pair.as_ref());
                 last_pair = Some((details.clone(), state.clone()));
                 let show_elapsed = cfg_bool(&cfg, "showElapsed", true);
-                if set_activity(&mut conn, start_ts, &details, &state, show_elapsed).is_err() {
+                let show_version = cfg_bool(&cfg, "showVersion", true);
+                let large_image = cfg_str(&cfg, "largeImage", DEFAULT_LARGE_IMAGE);
+                let large_text = if show_version {
+                    Some(format!("Paithosh {version}"))
+                } else {
+                    None
+                };
+                if set_activity(
+                    &mut conn,
+                    start_ts,
+                    &details,
+                    &state,
+                    show_elapsed,
+                    &large_image,
+                    large_text.as_deref(),
+                )
+                .is_err()
+                {
                     update_status(&mut last_state, false, false, false);
                     break;
                 }
-                emit_status(true, true, &details, &state, false);
+                emit_status(true, true, &details, &state, false, &version, start_ts);
                 last_state = Some((true, true, false));
                 last_update = Some(Instant::now());
                 force_update = false;
@@ -724,4 +814,35 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_includes_large_image_and_version_tooltip() {
+        let act = build_activity(
+            1000,
+            "Listening to track",
+            "by Artist",
+            true,
+            "paithosh",
+            Some("Paithosh 2026.12.22-7-gbc5f1e8"),
+        );
+        assert_eq!(act["assets"]["large_image"], "paithosh");
+        assert_eq!(act["assets"]["large_text"], "Paithosh 2026.12.22-7-gbc5f1e8");
+        assert_eq!(act["timestamps"]["start"], 1000);
+    }
+
+    #[test]
+    fn activity_omits_large_text_when_disabled_and_assets_when_empty() {
+        let no_txt = build_activity(1000, "d", "s", false, "paithosh", None);
+        assert_eq!(no_txt["assets"]["large_image"], "paithosh");
+        assert!(no_txt["assets"].get("large_text").is_none());
+        assert!(no_txt.get("timestamps").is_none());
+
+        let no_img = build_activity(1000, "d", "s", false, "   ", Some("Paithosh v1"));
+        assert!(no_img.get("assets").is_none());
+    }
 }

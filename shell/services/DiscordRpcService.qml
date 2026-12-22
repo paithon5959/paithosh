@@ -7,6 +7,7 @@ Singleton {
     id: root
 
     readonly property string defaultClientId: "920711890211053579"
+    readonly property string defaultLargeImage: "paithosh"
 
     property bool enabled: true
     property bool yieldToOtherRpc: true
@@ -15,6 +16,8 @@ Singleton {
     property string customState: "I use Fedora btw"
     property bool showTheme: true
     property bool showElapsed: true
+    property bool showVersion: true
+    property string largeImage: defaultLargeImage
     property int updateInterval: 60
     property string clientId: defaultClientId
     property string themeName: ""
@@ -23,6 +26,8 @@ Singleton {
     property bool yielding: false
     property string currentDetails: ""
     property string currentState: ""
+    property string appVersion: ""
+    property double startTs: 0
 
     property bool _hydrating: false
     property bool _bootReady: false
@@ -43,6 +48,8 @@ Singleton {
                 customState: root.customState,
                 showTheme: root.showTheme,
                 showElapsed: root.showElapsed,
+                showVersion: root.showVersion,
+                largeImage: root.largeImage.trim(),
                 updateInterval: root.updateInterval,
                 clientId: root.clientId.trim() !== "" ? root.clientId.trim() : root.defaultClientId,
                 theme: root.themeName,
@@ -79,6 +86,8 @@ Singleton {
     onCustomStateChanged: pushConfig()
     onShowThemeChanged: pushConfig()
     onShowElapsedChanged: pushConfig()
+    onShowVersionChanged: pushConfig()
+    onLargeImageChanged: pushConfig()
     onUpdateIntervalChanged: pushConfig()
     onClientIdChanged: pushConfig()
     onThemeNameChanged: pushConfig()
@@ -136,14 +145,20 @@ Singleton {
                         if (typeof c.customState === "string") root.customState = c.customState;
                         if (typeof c.showTheme === "boolean") root.showTheme = c.showTheme;
                         if (typeof c.showElapsed === "boolean") root.showElapsed = c.showElapsed;
+                        if (typeof c.showVersion === "boolean") root.showVersion = c.showVersion;
+                        if (typeof c.largeImage === "string") root.largeImage = c.largeImage;
                         if (typeof c.updateInterval === "number") root.updateInterval = Math.max(15, Math.min(300, Math.round(c.updateInterval)));
                         if (typeof c.clientId === "string" && c.clientId.trim() !== "") root.clientId = c.clientId.trim();
+                        if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
+                        if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
                         root._hydrating = false;
                     } else {
                         root.connected = !!data.connected;
                         root.yielding = !!data.yielding;
                         root.currentDetails = data.details || "";
                         root.currentState = data.state || "";
+                        if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
+                        if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
                     }
                 } catch (e) {
                     // Ignore non-JSON lines
