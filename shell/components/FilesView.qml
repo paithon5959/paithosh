@@ -4037,9 +4037,9 @@ FocusScope {
                         reuseItems: false
                         cacheBuffer: 240
                         readonly property real targetViewportWidth: Math.max(200, filesViewportRow.width - (root.showPreviewPanel ? previewPanelHost.targetWidth : 0))
-                        readonly property int cols: Math.max(2, Math.floor((targetViewportWidth - 10) / 154))
+                        readonly property int cols: Math.max(2, Math.floor((targetViewportWidth - 10) / 160))
                         cellWidth: Math.floor((width - 10) / cols)
-                        cellHeight: 118
+                        cellHeight: 138
                         model: !root.isListView ? viewModel : emptyModel
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         onColsChanged: {
@@ -4130,18 +4130,19 @@ FocusScope {
                                 anchors.rightMargin: 6
                                 anchors.bottomMargin: 8
                                 radius: 12
+                                clip: true
                                 opacity: isCut ? 0.46 : 1.0
                                 color: gridFolderDrop.containsDrag
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
                                     : (isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                                         : (gMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
-                                border.width: gridFolderDrop.containsDrag ? 2 : 1
+                                border.width: gridFolderDrop.containsDrag ? 2 : (isSel ? 1.5 : 1)
                                 border.color: gridFolderDrop.containsDrag
                                     ? Theme.accent
                                     : (isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.58)
-                                        : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle))
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
+                                        : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle))
                                 scale: gMouse.pressed ? 0.96 : 1.0
 
                                 Drag.active: gridDragHandler.active
@@ -4172,28 +4173,28 @@ FocusScope {
                                     }
                                 }
 
-                                Behavior on opacity { NumberAnimation { duration: 140 } }
-                                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
-
-                                SvgIcon {
-                                    visible: isStar
-                                    anchors.top: parent.top; anchors.right: parent.right
-                                    anchors.topMargin: 8; anchors.rightMargin: 8
-                                    sourceName: "star"; iconSize: 11; color: Theme.accent
-                                }
+                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                Behavior on color { ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                Behavior on border.color { ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                 ColumnLayout {
-                                    anchors.fill: parent; anchors.margins: 10; spacing: 6
+                                    anchors.fill: parent
+                                    anchors.topMargin: 4
+                                    anchors.leftMargin: 4
+                                    anchors.rightMargin: 4
+                                    anchors.bottomMargin: 8
+                                    spacing: 8
 
                                     Rectangle {
                                         id: gridThumbBox
-                                        Layout.alignment: Qt.AlignHCenter
-                                        Layout.preferredWidth: 42
-                                        Layout.preferredHeight: 42
-                                        radius: 11
-                                        color: Qt.rgba(itemColor.r, itemColor.g, itemColor.b, 0.13)
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 8
+                                        clip: true
+                                        color: Qt.rgba(itemColor.r, itemColor.g, itemColor.b, 0.06)
+                                        border.width: gridPreviewImg.status === Image.Ready ? 0 : 1
+                                        border.color: Theme.borderSubtle
                                         property string videoThumbUrl: ""
                                         readonly property string thumbUrl: gridDelegate.type === "image"
                                             ? FileService.fileUrl(gridDelegate.path)
@@ -4210,7 +4211,7 @@ FocusScope {
                                         Component.onCompleted: loadThumb()
                                         AdaptiveClipRect {
                                             anchors.fill: parent
-                                            radius: gridPreviewImg.opacity > 0.01 ? 11 : 0
+                                            radius: gridPreviewImg.opacity > 0.01 ? 8 : 0
                                             color: "transparent"
                                             visible: gridPreviewImg.opacity > 0.01
                                             Image {
@@ -4219,43 +4220,72 @@ FocusScope {
                                                 source: gridThumbBox.thumbUrl
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
-                                                sourceSize: Qt.size(84, 84)
+                                                sourceSize: Qt.size(320, 200)
                                                 opacity: status === Image.Ready ? 1 : 0
                                                 visible: opacity > 0.01
-                                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                             }
                                         }
                                         SvgIcon {
                                             anchors.centerIn: parent
                                             sourceName: root.iconFor(gridDelegate.type)
-                                            iconSize: 22
+                                            iconSize: gridDelegate.type === "folder" ? 50 : 42
                                             color: itemColor
                                             opacity: gridPreviewImg.status === Image.Ready ? 0.0 : 1.0
                                             visible: opacity > 0.01
-                                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                            Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                        }
+                                        Rectangle {
+                                            z: 2
+                                            visible: isStar
+                                            anchors.top: parent.top; anchors.right: parent.right
+                                            anchors.topMargin: 6; anchors.rightMargin: 6
+                                            width: 18; height: 18; radius: 5
+                                            color: gridPreviewImg.status === Image.Ready ? Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.72) : "transparent"
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                sourceName: "star"; iconSize: 11; color: Theme.accent
+                                            }
+                                        }
+                                        Rectangle {
+                                            z: 2
+                                            visible: gridDelegate.type === "video" && gridPreviewImg.status === Image.Ready
+                                            anchors.bottom: parent.bottom; anchors.right: parent.right
+                                            anchors.bottomMargin: 6; anchors.rightMargin: 6
+                                            width: 20; height: 16; radius: 4
+                                            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.76)
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                sourceName: "play"; iconSize: 9; color: Theme.text
+                                            }
                                         }
                                     }
 
-                                    Text {
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        horizontalAlignment: Text.AlignHCenter
-                                        textFormat: gridDelegate.displayHtml !== "" ? Text.RichText : Text.PlainText
-                                        text: gridDelegate.displayHtml !== "" ? gridDelegate.displayHtml : gridDelegate.name
-                                        color: Theme.text
-                                        font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold
-                                        elide: Text.ElideRight
-                                    }
+                                        Layout.leftMargin: 4
+                                        Layout.rightMargin: 4
+                                        spacing: 6
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: gridDelegate.meta
-                                        color: Theme.textSub
-                                        font.family: gridDelegate.type === "folder" ? Theme.fontSans : Theme.fontMono
-                                        font.pixelSize: 10
-                                        elide: Text.ElideRight
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            textFormat: gridDelegate.displayHtml !== "" ? Text.RichText : Text.PlainText
+                                            text: gridDelegate.displayHtml !== "" ? gridDelegate.displayHtml : gridDelegate.name
+                                            color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            readonly property string displayMeta: (gridDelegate.type === "folder" && gridDelegate.meta === "Folder") ? "" : gridDelegate.meta
+                                            visible: displayMeta !== ""
+                                            text: displayMeta
+                                            color: Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                            horizontalAlignment: Text.AlignRight
+                                        }
                                     }
                                 }
 
