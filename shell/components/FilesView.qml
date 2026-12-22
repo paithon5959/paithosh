@@ -113,6 +113,80 @@ FocusScope {
     property bool showHidden: false
     property string sortBy: "name" // "name" | "mtime" | "size" | "type"
     property bool sortAsc: true
+    property string revealFlashPath: ""
+    property real revealFlashStrength: 0.0
+
+    SequentialAnimation {
+        id: revealFlashAnim
+        alwaysRunToEnd: false
+        NumberAnimation {
+            target: root
+            property: "revealFlashStrength"
+            from: 0.0
+            to: 1.0
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 90 : 180) / Theme.speedMultiplier))
+            easing.type: Easing.OutCubic
+        }
+        PauseAnimation {
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 320 : 260) / Theme.speedMultiplier))
+        }
+        NumberAnimation {
+            target: root
+            property: "revealFlashStrength"
+            to: Theme.reduceMotion ? 0.55 : 0.42
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 100 : 200) / Theme.speedMultiplier))
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: root
+            property: "revealFlashStrength"
+            to: Theme.reduceMotion ? 0.55 : 1.0
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 10 : 190) / Theme.speedMultiplier))
+            easing.type: Easing.OutCubic
+        }
+        PauseAnimation {
+            duration: Math.max(120, Math.round((Theme.reduceMotion ? 260 : 520) / Theme.speedMultiplier))
+        }
+        NumberAnimation {
+            target: root
+            property: "revealFlashStrength"
+            to: 0.0
+            duration: Math.max(120, Math.round((Theme.reduceMotion ? 180 : 520) / Theme.speedMultiplier))
+            easing.type: Easing.OutCubic
+        }
+        onStopped: {
+            if (root.revealFlashStrength <= 0.01) root.revealFlashPath = "";
+        }
+    }
+
+    function revealAndHighlightPath(want) {
+        if (!want || want === "") return;
+        const list = root.visibleItems || [];
+        let foundIdx = -1;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].path === want) {
+                foundIdx = i;
+                break;
+            }
+        }
+        if (foundIdx < 0) return;
+        root.selectedPaths = [want];
+        root.lastSelectedIdx = foundIdx;
+        root.revealFlashPath = want;
+        revealFlashAnim.stop();
+        root.revealFlashStrength = 0.0;
+        revealFlashAnim.restart();
+        Qt.callLater(() => {
+            if (!root || root.revealFlashPath !== want) return;
+            if (root.isListView && filesList && foundIdx < viewModel.count) {
+                filesList.forceLayout();
+                filesList.positionViewAtIndex(foundIdx, ListView.Center);
+            } else if (!root.isListView && filesGrid && foundIdx < viewModel.count) {
+                filesGrid.forceLayout();
+                filesGrid.positionViewAtIndex(foundIdx, GridView.Center);
+            }
+        });
+    }
     property string searchQuery: ""
     property bool isDeepSearch: false
     property var _rankedLocalItems: null
@@ -863,13 +937,7 @@ FocusScope {
             if (!root.isPicker && FileService.pendingSelectPath !== "") {
                 const want = FileService.pendingSelectPath;
                 FileService.pendingSelectPath = "";
-                for (let i = 0; i < items.length; ++i) {
-                    if (items[i].path === want) {
-                        root.selectedPaths = [want];
-                        root.lastSelectedIdx = i;
-                        break;
-                    }
-                }
+                root.revealAndHighlightPath(want);
             }
             if (!root.isPicker) {
                 FileService.getDiskUsage(target, (info) => {
@@ -4207,6 +4275,7 @@ FocusScope {
                                 type: type, size: size, mtime: mtime, modifiedText: modifiedText, meta: meta
                             })
                             readonly property bool isSel: root.isPathSelected(path)
+                            readonly property bool isRevealFlash: root.revealFlashPath === path && root.revealFlashStrength > 0.01
                             readonly property bool isCut: FileService.clipboardMode === "cut" && FileService.clipboardPaths.indexOf(path) !== -1
                             readonly property bool isStar: FileService.isStarred(path)
                             readonly property color itemColor: root.iconColorFor(type)
@@ -4226,15 +4295,19 @@ FocusScope {
                                 opacity: isCut ? 0.46 : 1.0
                                 color: gridFolderDrop.containsDrag
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                                    : (isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                        : (gMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
-                                border.width: gridFolderDrop.containsDrag ? 2 : (isSel ? 1.5 : 1)
+                                    : (isRevealFlash
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14 + 0.16 * root.revealFlashStrength)
+                                        : (isSel
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                            : (gMouse.containsMouse ? Theme.cardHover : Theme.cardBg)))
+                                border.width: gridFolderDrop.containsDrag ? 2 : (isSel || isRevealFlash ? 1.5 : 1)
                                 border.color: gridFolderDrop.containsDrag
                                     ? Theme.accent
-                                    : (isSel
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
-                                        : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle))
+                                    : (isRevealFlash
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62 + 0.36 * root.revealFlashStrength)
+                                        : (isSel
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
+                                            : (gMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle)))
                                 scale: gMouse.pressed ? 0.96 : 1.0
 
                                 Drag.active: gridDragHandler.active
@@ -4266,8 +4339,8 @@ FocusScope {
                                 }
 
                                 Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                Behavior on color { ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                Behavior on color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                Behavior on border.color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
                                 Behavior on scale { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                 ColumnLayout {
@@ -4590,6 +4663,7 @@ FocusScope {
                                     type: type, size: size, mtime: mtime, modifiedText: modifiedText, meta: meta
                                 })
                                 readonly property bool isSel: root.isPathSelected(path)
+                                readonly property bool isRevealFlash: root.revealFlashPath === path && root.revealFlashStrength > 0.01
                                 readonly property bool isCut: FileService.clipboardMode === "cut" && FileService.clipboardPaths.indexOf(path) !== -1
                                 readonly property bool isStar: FileService.isStarred(path)
                                 readonly property color itemColor: root.iconColorFor(type)
@@ -4608,11 +4682,17 @@ FocusScope {
                                     opacity: isCut ? 0.46 : 1.0
                                     color: listFolderDrop.containsDrag
                                         ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                                        : (isSel
-                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                            : (rowMouse.containsMouse ? Theme.cardHover : "transparent"))
-                                    border.width: listFolderDrop.containsDrag ? 2 : 0
-                                    border.color: listFolderDrop.containsDrag ? Theme.accent : "transparent"
+                                        : (isRevealFlash
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14 + 0.18 * root.revealFlashStrength)
+                                            : (isSel
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                                : (rowMouse.containsMouse ? Theme.cardHover : "transparent")))
+                                    border.width: listFolderDrop.containsDrag ? 2 : (isRevealFlash ? 1.5 : 0)
+                                    border.color: listFolderDrop.containsDrag
+                                        ? Theme.accent
+                                        : (isRevealFlash
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.85 * root.revealFlashStrength)
+                                            : "transparent")
                                     scale: rowMouse.pressed ? 0.992 : 1.0
 
                                     // Left accent selection pill

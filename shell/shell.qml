@@ -2011,6 +2011,7 @@ ShellRoot {
             FileService.pendingSelectPath = (selectPath && selectPath !== "") ? selectPath : "";
             FileService.runCmd(["mkdir", "-p", target], () => {
                 FileService.lastPath = target;
+                FileService.pendingOpenPath = target;
                 showIslandApp("files", null);
             });
         }

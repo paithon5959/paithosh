@@ -18,13 +18,14 @@ var SUITE = {
         },
         {
             id: "files.open-folder-ipc",
-            title: "FilesView (External openFilesAt IPC)",
+            title: "FilesView (External openFilesAt IPC & Reveal Highlight)",
             source: "shell/shell.qml",
-            description: "Verifies `paithosh openFilesAt` opens FilesView directly at the requested directory (used by `paithosh file` and xdg-open).",
+            description: "Verifies `paithosh openFilesAt` opens FilesView directly at the requested directory and selects/scrolls/highlights a target file.",
             steps: [
                 { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
                 { type: "action", label: "Open ~/Downloads via IPC", cmds: [{ target: "paithosh", fn: "openFilesAt", args: ["~/Downloads", ""] }], afterMs: 540 },
                 { type: "assert", label: "Verify islandApp === files", prop: "islandApp", expect: "files", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Reveal & highlight seeded file", cmds: [{ target: "paithosh", fn: "openFilesAt", args: ["~/Documents", "~/Documents/notes.txt"] }], afterMs: 700 },
                 { type: "reset", label: "Collapse FilesView", cmds: [{ target: "visualtest", fn: "openIslandApp", args: [""] }] }
             ]
         },
