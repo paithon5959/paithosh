@@ -387,9 +387,9 @@ def cmd_read(args):
             for d in ("left", "right", "up", "down"):
                 if f'direction = "{d}"' in al or f"direction = '{d}'" in al:
                     return ("window", f"Focus {d.title()}", "")
-            if 'workspace = "e+1"' in al or "workspace = 'e+1'" in al:
+            if any(x in al for x in ('workspace = "r+1"', "workspace = 'r+1'", 'workspace = "e+1"', "workspace = 'e+1'")):
                 return ("window", "Next Workspace", "")
-            if 'workspace = "e-1"' in al or "workspace = 'e-1'" in al:
+            if any(x in al for x in ('workspace = "r-1"', "workspace = 'r-1'", 'workspace = "e-1"', "workspace = 'e-1'")):
                 return ("window", "Previous Workspace", "")
             if "hyprshutdown" in c:
                 return ("window", "Exit Hyprland", "hyprshutdown / exit")

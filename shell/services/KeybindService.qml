@@ -117,8 +117,8 @@ Singleton {
             { id: "moveRight",     label: "Move Window Right",   desc: "", lua: 'hl.dsp.window.move({ direction = "right" })', tilingOnly: true },
             { id: "moveUp",        label: "Move Window Up",      desc: "", lua: 'hl.dsp.window.move({ direction = "up" })', tilingOnly: true },
             { id: "moveDown",      label: "Move Window Down",    desc: "", lua: 'hl.dsp.window.move({ direction = "down" })', tilingOnly: true },
-            { id: "wsNext",        label: "Next Workspace",       desc: "", lua: 'hl.dsp.focus({ workspace = "e+1" })', opts: "" },
-            { id: "wsPrev",        label: "Previous Workspace",   desc: "", lua: 'hl.dsp.focus({ workspace = "e-1" })', opts: "" },
+            { id: "wsNext",        label: "Next Workspace",       desc: "", lua: 'hl.dsp.focus({ workspace = "r+1" })', opts: "" },
+            { id: "wsPrev",        label: "Previous Workspace",   desc: "", lua: 'hl.dsp.focus({ workspace = "r-1" })', opts: "" },
             { id: "winDragMouse",  label: "Drag Window (Mouse)",  desc: "Hold & drag mouse to move",   lua: "hl.dsp.window.drag()",   opts: "{ mouse = true }", hyprOnly: true },
             { id: "winResizeMouse",label: "Resize Window (Mouse)",desc: "Hold & drag mouse to resize", lua: "hl.dsp.window.resize()", opts: "{ mouse = true }", hyprOnly: true },
             { id: "exitHypr",      label: CompositorService.isHyprland ? "Exit Hyprland" : "Exit Session", desc: CompositorService.isHyprland ? "hyprshutdown / exit" : "Log out of compositor", lua: 'hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit")', opts: "" }

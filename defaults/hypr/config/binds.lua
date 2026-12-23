@@ -50,8 +50,8 @@ hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("g=\"$(slurp)\" && [ -n \"$g\
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(qsIpc .. "toggleScreenRecord"))
 
 -- Cycle workspaces
-hl.bind(mainMod .. " + F", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind(mainMod .. " + A", hl.dsp.focus({ workspace = "e-1" }))
+hl.bind(mainMod .. " + F", hl.dsp.focus({ workspace = "r+1" }))
+hl.bind(mainMod .. " + A", hl.dsp.focus({ workspace = "r-1" }))
 
 -- Mouse drag & resize
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })

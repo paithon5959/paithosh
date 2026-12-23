@@ -140,7 +140,7 @@ def _classify_wm_action(bind: dict) -> tuple[str, str]:
     if m_mdir:
         return ("move_dir", m_mdir.group(1))
 
-    m_ws = re.search(r'hl\.dsp\.focus\(\{\s*workspace\s*=\s*"?(e\+1|e-1|\d+)"?', action_lua)
+    m_ws = re.search(r'hl\.dsp\.focus\(\{\s*workspace\s*=\s*"?(r\+1|r-1|e\+1|e-1|\d+)"?', action_lua)
     if m_ws:
         return ("focus_ws", m_ws.group(1))
 
@@ -267,9 +267,9 @@ def render_mango_keybinds_conf(binds: list[dict], shell_dir: str) -> str:
         elif kind == "move_dir":
             rhs = f"exchange_client,{arg}"
         elif kind == "focus_ws":
-            if arg == "e+1":
+            if arg in ("r+1", "e+1"):
                 rhs = "viewtoright"
-            elif arg == "e-1":
+            elif arg in ("r-1", "e-1"):
                 rhs = "viewtoleft"
             elif arg.isdigit():
                 rhs = f"view,{arg}"
