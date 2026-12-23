@@ -143,6 +143,7 @@ Item {
     }
 
     onNodeChanged: syncDropRegistration()
+    onServiceChanged: syncDropRegistration()
     onPreviewModeChanged: syncDropRegistration()
     Component.onCompleted: syncDropRegistration()
     Component.onDestruction: {
@@ -153,6 +154,7 @@ Item {
     Item {
         id: contentHolder
         anchors.fill: parent
+        z: 1
         enabled: root.previewMode || root.isFrame
         implicitWidth: bodyLoader.item ? bodyLoader.item.implicitWidth : 0
         implicitHeight: bodyLoader.item ? bodyLoader.item.implicitHeight : (root.isFrame ? 44 : 24)
@@ -238,6 +240,7 @@ Item {
             onTargetNodeChanged: if (item) item.node = targetNode
             Connections {
                 target: root
+                function onServiceChanged() { if (item) item.service = root.service; }
                 function onPreviewModeChanged() { if (item) item.previewMode = root.previewMode; }
                 function onMenuHostChanged() { if (item) item.menuHost = root.menuHost; }
             }
@@ -677,7 +680,7 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
         preventStealing: didDrag
-        z: -1
+        z: 0
         property real startX: 0
         property real startY: 0
         property bool didDrag: false
@@ -686,6 +689,8 @@ Item {
             startX = mouse.x;
             startY = mouse.y;
             didDrag = false;
+            if (root.menuHost && typeof root.menuHost.forceActiveFocus === "function") root.menuHost.forceActiveFocus();
+            if (root.service && root.node) root.service.selectNode(root.node.id);
         }
         onPositionChanged: (mouse) => {
             if (!pressed || (mouse.buttons & Qt.LeftButton) === 0 || !root.service || !root.node || !root.menuHost) return;
