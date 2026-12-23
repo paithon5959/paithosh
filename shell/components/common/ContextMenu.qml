@@ -47,7 +47,7 @@ Item {
         const anchorH = o.anchorHeight > 0 ? o.anchorHeight : 0;
         const gap = o.gap !== undefined ? o.gap : 4;
 
-        const flipX = (px + menuWidth + 8) > width;
+        const flipX = !o.alignRight && ((px + menuWidth + 8) > width);
         openFlipX = Boolean(o.alignRight) || flipX;
 
         const maxX = Math.max(8, width - menuWidth - 8);

@@ -431,6 +431,22 @@ Singleton {
         shellStateRef.showIslandApp("software", null);
     }
 
+    function refreshModules(callback) {
+        ModuleService.refresh(callback);
+    }
+
+    function reloadModule(moduleId, openAfter, callback) {
+        const id = String(moduleId || "").trim();
+        if (id === "") {
+            if (typeof callback === "function") callback(false);
+            return;
+        }
+        ModuleService.reloadModule(id, function(ok) {
+            if (ok && openAfter) openModule(id);
+            if (typeof callback === "function") callback(Boolean(ok));
+        });
+    }
+
     function notify(appName, title, body) {
         NotificationService.pushPreviewNotification(
             String(appName || "Paithosh"),

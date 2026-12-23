@@ -880,18 +880,21 @@ api.notifyStatus("Saved!")</pre></div>
 api.writeConfig("my-mod", { volume: 90 }, (ok) => {})</pre></div>
             </div>
 
-            <div class="doc-card" data-filter="opensettings openfiles openmodule closemodule opensoftware navigation">
-              <div class="doc-card-head"><span class="doc-name">openSettings / openFiles / openModule / closeModule / openSoftware</span><span class="doc-desc">Jumps straight to a built-in page or module.</span></div>
+            <div class="doc-card" data-filter="opensettings openfiles openmodule closemodule opensoftware refreshmodules reloadmodule navigation">
+              <div class="doc-card-head"><span class="doc-name">openSettings / openFiles / openModule / closeModule / openSoftware / refreshModules / reloadModule</span><span class="doc-desc">Jumps straight to a built-in page or module, or refreshes and hot-reloads an installed module.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn" onclick="demoStatus('Settings: sound', 'info', 'info')">openSettings</button>
                 <button class="ui-btn" onclick="demoStatus('Files: ~/Downloads', 'info', 'info')">openFiles</button>
                 <button class="ui-btn" onclick="demoStatus('Software: music', 'info', 'info')">openSoftware</button>
+                <button class="ui-btn" onclick="demoStatus('Reloaded my-app', 'ok', 'refresh')">reloadModule</button>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.openSettings("sound")
 api.openFiles("/home/user/Downloads")
 api.openModule("music")
 api.closeModule("music")
-api.openSoftware("music")</pre></div>
+api.openSoftware("music")
+api.refreshModules((ok) => {})
+api.reloadModule("my-app", true, (ok) => {})</pre></div>
             </div>
 
             <div class="doc-card" data-filter="runbackend backend paithosh command">

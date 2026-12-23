@@ -1,0 +1,916 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import qs
+import qs.components
+import qs.components.common
+import qs.components.ui as UI
+import "PailabsSchema.js" as Schema
+
+// Non-attachable standalone FloatingWindow for designing Pailabs apps.
+// Intentionally has NO Attach button and NO dragAttachPollTimer.
+FloatingWindow {
+    id: win
+
+    required property var service
+    required property var api
+    required property string moduleDir
+
+    readonly property var project: {
+        if (service) void service.treeRevision;
+        return service ? service.activeProject : null;
+    }
+    readonly property string projectName: (project && project.meta && project.meta.name) ? project.meta.name : "Pailabs"
+    readonly property bool isPreview: Boolean(service && service.canvasMode === "preview")
+    readonly property var vpSpec: Schema.VIEWPORTS[service ? service.viewportPreset : "island"] || Schema.VIEWPORTS.island
+
+    readonly property var pageOptions: {
+        if (service) void service.treeRevision;
+        const ps = (project && Array.isArray(project.pages)) ? project.pages : [];
+        return ps.map(function(p) {
+            return { value: p.id, label: p.title || p.id, iconName: p.kind === "modal" ? "square-rounded" : (p.icon || "layout") };
+        });
+    }
+
+    readonly property var displayedPage: {
+        if (service) void service.treeRevision;
+        if (!project || !Array.isArray(project.pages)) return null;
+        const wantId = isPreview ? service.previewPageId : service.selectedPageId;
+        for (let i = 0; i < project.pages.length; ++i) {
+            if (project.pages[i] && project.pages[i].id === wantId) return project.pages[i];
+        }
+        return project.pages.length > 0 ? project.pages[0] : null;
+    }
+
+    readonly property var previewModalPage: {
+        if (!isPreview || !service || !service.previewModalId || !project || !Array.isArray(project.pages)) return null;
+        for (let i = 0; i < project.pages.length; ++i) {
+            if (project.pages[i] && project.pages[i].id === service.previewModalId) return project.pages[i];
+        }
+        return null;
+    }
+
+    title: "Pailabs Room — " + projectName
+    visible: Boolean(service && service.roomOpen)
+    implicitWidth: 1360
+    implicitHeight: 840
+    minimumSize: Qt.size(1024, 640)
+    color: "transparent"
+
+    property bool disclaimerOpen: true
+    property string _lastDisclaimerProjId: ""
+
+    onVisibleChanged: {
+        if (!visible && service && service.roomOpen) {
+            service.closeRoom();
+        } else if (visible) {
+            disclaimerOpen = true;
+            _lastDisclaimerProjId = service ? service.activeProjectId : "";
+        }
+    }
+
+    Connections {
+        target: win.service
+        function onActiveProjectIdChanged() {
+            const pid = win.service ? win.service.activeProjectId : "";
+            if (pid && pid !== win._lastDisclaimerProjId) {
+                win._lastDisclaimerProjId = pid;
+                win.disclaimerOpen = true;
+            }
+        }
+    }
+
+    AdaptiveClipRect {
+        id: roomContentRoot
+        anchors.fill: parent
+        radius: 14
+        color: Theme.surfaceBg
+        border.width: 1
+        border.color: Theme.borderSubtle
+
+        ThemeGradientFill {
+            anchors.fill: parent
+            anchors.margins: 1
+            enabled: Theme.effectiveSurfaceGradient
+            color1: Theme.surfaceBg
+            colorMid: Theme.surfaceBgMid
+            color2: Theme.surfaceBg2
+            cornerRadius: 13
+        }
+
+        FocusScope {
+            id: keyScope
+            anchors.fill: parent
+            focus: true
+
+            Keys.onPressed: (event) => {
+                const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+                const alt = (event.modifiers & Qt.AltModifier) !== 0;
+                const focusItem = win.activeFocusItem;
+                const typingInInput = Boolean(focusItem && (
+                    focusItem.hasOwnProperty("cursorPosition") ||
+                    focusItem.hasOwnProperty("inputMethodComposing")
+                ));
+
+                if (event.key === Qt.Key_Escape) {
+                    if (win.disclaimerOpen) { event.accepted = true; return; }
+                    if (nodeContextMenu.isOpen) { nodeContextMenu.close(); event.accepted = true; return; }
+                    if (modals.anyOpen) { modals.closeAll(); event.accepted = true; return; }
+                    if (win.service && win.service.dragging) { win.service.cancelDrag(); event.accepted = true; return; }
+                    if (win.isPreview && win.service && win.service.previewModalId) { win.service.previewModalId = ""; event.accepted = true; return; }
+                    if (!win.isPreview && win.service && win.service.drillScopeId) { win.service.exitDrillScope(); event.accepted = true; return; }
+                    if (typingInInput) { keyScope.forceActiveFocus(); event.accepted = true; return; }
+                }
+                if (modals.anyOpen) return;
+
+                // Always-on global editor shortcuts
+                if (ctrl && event.key === Qt.Key_S) {
+                    win.service.saveProject();
+                    event.accepted = true;
+                    return;
+                }
+                if (ctrl && event.key === Qt.Key_B) {
+                    win.service.buildAndRun();
+                    event.accepted = true;
+                    return;
+                }
+                if (typingInInput) return;
+
+                if (ctrl && event.key === Qt.Key_Z) {
+                    if (shift) win.service.redo();
+                    else win.service.undo();
+                    event.accepted = true;
+                } else if (ctrl && event.key === Qt.Key_Y) {
+                    win.service.redo();
+                    event.accepted = true;
+                } else if (ctrl && event.key === Qt.Key_P) {
+                    win.service.setCanvasMode(win.isPreview ? "design" : "preview");
+                    event.accepted = true;
+                } else if (!win.isPreview && ctrl && event.key === Qt.Key_D) {
+                    win.service.duplicateSelectedNode();
+                    event.accepted = true;
+                } else if (!win.isPreview && ctrl && event.key === Qt.Key_C) {
+                    win.service.copyNode();
+                    event.accepted = true;
+                } else if (!win.isPreview && ctrl && event.key === Qt.Key_X) {
+                    win.service.cutNode();
+                    event.accepted = true;
+                } else if (!win.isPreview && ctrl && event.key === Qt.Key_V) {
+                    win.service.pasteNode();
+                    event.accepted = true;
+                } else if (!win.isPreview && ctrl && shift && event.key === Qt.Key_H) {
+                    win.service.toggleNodeHidden();
+                    event.accepted = true;
+                } else if (!win.isPreview && alt && event.key === Qt.Key_Up) {
+                    win.service.moveSelectedSibling(-1);
+                    event.accepted = true;
+                } else if (!win.isPreview && alt && event.key === Qt.Key_Down) {
+                    win.service.moveSelectedSibling(1);
+                    event.accepted = true;
+                } else if (!win.isPreview && (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace)) {
+                    win.service.deleteSelectedNode();
+                    event.accepted = true;
+                }
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                // ----------------------------------------------------------
+                // TOP TOOLBAR (48px, native move on empty space, NO Attach)
+                // ----------------------------------------------------------
+                Rectangle {
+                    id: topToolbar
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 48
+                    color: Theme.surfaceRaised
+                    topLeftRadius: 13
+                    topRightRadius: 13
+                    clip: true
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onPressed: win.startSystemMove()
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 1
+                        color: Theme.borderSubtle
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        // Left: Brand + Project + Page Selector
+                        SvgIcon {
+                            sourceName: "flask"
+                            iconSize: 16
+                            color: Theme.text
+                        }
+
+                        Text {
+                            Layout.maximumWidth: 180
+                            Layout.minimumWidth: 0
+                            text: win.projectName + (win.service && win.service.dirty ? " *" : "")
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle { width: 1; height: 20; color: Theme.borderSubtle }
+
+                        UI.Dropdown {
+                            Layout.preferredWidth: 150
+                            options: win.pageOptions
+                            currentValue: win.service ? win.service.selectedPageId : ""
+                            menuHost: keyScope
+                            onSelected: (v) => { if (win.service) win.service.selectPage(String(v)); }
+                        }
+
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "plus"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            onClicked: modals.openNewPage()
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Center: Viewport Presets + Design/Preview + Undo/Redo
+                        Rectangle {
+                            height: 30
+                            radius: Theme.radiusControl
+                            color: Theme.cardBg
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+                            implicitWidth: vpRow.implicitWidth + 4
+
+                            RowLayout {
+                                id: vpRow
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "island", label: "Island" },
+                                        { id: "detached", label: "Detached" },
+                                        { id: "compact", label: "Compact" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: Boolean(win.service && win.service.viewportPreset === modelData.id)
+                                        implicitWidth: vpLbl.implicitWidth + 14
+                                        Layout.fillHeight: true
+                                        radius: Math.max(4, Theme.radiusControl - 2)
+                                        color: active ? Theme.surfaceRaised : "transparent"
+                                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                        Text {
+                                            id: vpLbl
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            color: active ? Theme.text : Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: if (win.service) win.service.viewportPreset = modelData.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        UI.Button {
+                            variant: win.isPreview ? "primary" : "secondary"
+                            text: win.isPreview ? "Preview" : "Design"
+                            iconName: win.isPreview ? "eye" : "edit"
+                            fixedHeight: 30
+                            onClicked: {
+                                if (!win.service) return;
+                                win.service.canvasMode = win.isPreview ? "design" : "preview";
+                                if (win.service.canvasMode === "preview") win.service.resetPreviewState();
+                            }
+                        }
+
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "undo"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            enabled: Boolean(win.service && win.service.canUndo)
+                            onClicked: if (win.service) win.service.undo()
+                        }
+
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "refresh"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            enabled: Boolean(win.service && win.service.canRedo)
+                            onClicked: if (win.service) win.service.redo()
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Right: State, Settings, Export, Run & Debug, Close
+                        UI.Button {
+                            variant: "secondary"
+                            text: "State"
+                            fixedHeight: 30
+                            onClicked: modals.openState()
+                        }
+                        UI.Button {
+                            variant: "secondary"
+                            iconName: "settings"
+                            fixedWidth: 30
+                            fixedHeight: 30
+                            horizontalPadding: 0
+                            onClicked: modals.openSettings()
+                        }
+                        UI.Button {
+                            variant: "secondary"
+                            text: "Export"
+                            iconName: "packages"
+                            fixedHeight: 30
+                            onClicked: modals.openExport()
+                        }
+                        UI.Button {
+                            variant: "primary"
+                            text: (win.service && win.service.busy) ? "Building..." : "Run & Debug"
+                            iconName: "play"
+                            fixedHeight: 30
+                            enabled: Boolean(win.service && !win.service.busy)
+                            onClicked: if (win.service) win.service.buildAndRun()
+                        }
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "close"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            onClicked: if (win.service) win.service.closeRoom()
+                        }
+                    }
+                }
+
+                // ----------------------------------------------------------
+                // MAIN 3-PANE WORKSPACE
+                // ----------------------------------------------------------
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
+
+                    PaletteAndTreePanel {
+                        service: win.service
+                        dragRoot: roomContentRoot
+                        onOpenCustomEditor: (cname) => modals.openCustomEditor(cname)
+                        onOpenImportCustom: () => modals.openImport()
+                    }
+
+                    // CENTER: Live Canvas Stage + Collapsible Build/Debug Drawer
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 0
+
+                        Item {
+                            id: canvasStage
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            readonly property real availW: Math.max(320, width - 48)
+                            readonly property real availH: Math.max(240, height - 48)
+                            readonly property real fitScale: Math.min(1.0, Math.min(availW / win.vpSpec.width, availH / win.vpSpec.height))
+
+                            // Dimension readout badge
+                            Text {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 10
+                                text: win.vpSpec.width + " × " + win.vpSpec.height + " • " + Math.round(canvasStage.fitScale * 100) + "%"
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                            }
+
+                            // Simulated Paithosh App Frame
+                            Rectangle {
+                                id: appFrame
+                                anchors.centerIn: parent
+                                width: win.vpSpec.width
+                                height: win.vpSpec.height
+                                scale: canvasStage.fitScale
+                                radius: 18
+                                color: Theme.surfaceBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+                                clip: true
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: 0
+
+                                    // Simulated Chrome Header Strip
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 34
+                                        color: Theme.pillBg
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 14
+                                            anchors.rightMargin: 14
+                                            spacing: 8
+                                            SvgIcon {
+                                                sourceName: (win.project && win.project.meta && win.project.meta.icon) ? win.project.meta.icon : "layers"
+                                                iconSize: 13
+                                                color: Theme.textSub
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight
+                                                text: win.projectName
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                            }
+                                            Text {
+                                                text: win.isPreview ? "Preview" : "Design"
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 10
+                                            }
+                                        }
+                                        Rectangle {
+                                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                                            height: 1; color: Theme.borderSubtle
+                                        }
+                                    }
+
+                                    // App Body (Optional Shared Sidebar + Page Content)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        spacing: 0
+
+                                        UI.Sidebar {
+                                            visible: Boolean(win.project && win.project.layout && win.project.layout.sharedSidebar)
+                                            compact: true
+                                            currentKey: win.displayedPage ? win.displayedPage.id : ""
+                                            navItems: {
+                                                const ps = (win.project && Array.isArray(win.project.pages)) ? win.project.pages : [];
+                                                return ps.filter(function(p) { return (p.kind || "screen") === "screen"; }).map(function(p) {
+                                                    return { key: p.id, label: p.title || p.id, iconName: p.icon || "" };
+                                                });
+                                            }
+                                            onItemClicked: (it) => {
+                                                if (!win.service || !it || !it.key) return;
+                                                if (win.isPreview) win.service.previewPageId = it.key;
+                                                else win.service.selectPage(it.key);
+                                            }
+                                        }
+
+                                        Flickable {
+                                            id: canvasFlick
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            Layout.margins: 18
+                                            clip: true
+                                            contentWidth: width
+                                            contentHeight: rootCanvasLoader.item ? Math.max(height, rootCanvasLoader.item.implicitHeight + 24) : height
+                                            boundsBehavior: Flickable.StopAtBounds
+
+                                            Loader {
+                                                id: rootCanvasLoader
+                                                width: parent.width
+                                                height: Math.max(canvasFlick.height, item ? item.implicitHeight : 0)
+                                                source: "CanvasNodeRenderer.qml"
+                                                onLoaded: {
+                                                    if (item) {
+                                                        item.node = win.displayedPage ? win.displayedPage.root : null;
+                                                        item.service = win.service;
+                                                        item.menuHost = keyScope;
+                                                        item.previewMode = win.isPreview;
+                                                    }
+                                                }
+                                                Connections {
+                                                    target: win
+                                                    function onDisplayedPageChanged() {
+                                                        if (rootCanvasLoader.item) {
+                                                            rootCanvasLoader.item.node = win.displayedPage ? win.displayedPage.root : null;
+                                                        }
+                                                    }
+                                                    function onIsPreviewChanged() {
+                                                        if (rootCanvasLoader.item) rootCanvasLoader.item.previewMode = win.isPreview;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Live Preview Modal overlay (when Preview mode triggers open_modal)
+                                UI.Modal {
+                                    open: Boolean(win.previewModalPage)
+                                    title: win.previewModalPage ? (win.previewModalPage.title || "Dialog") : ""
+                                    cardWidth: win.previewModalPage ? Number(win.previewModalPage.modalWidth || 420) : 420
+                                    cancelText: win.previewModalPage ? (win.previewModalPage.modalCancelText || "Close") : "Close"
+                                    confirmText: ""
+                                    onClosed: if (win.service) win.service.previewModalId = ""
+
+                                    Loader {
+                                        Layout.fillWidth: true
+                                        source: win.previewModalPage ? "CanvasNodeRenderer.qml" : ""
+                                        onLoaded: {
+                                            if (item && win.previewModalPage) {
+                                                item.node = win.previewModalPage.root;
+                                                item.service = win.service;
+                                                item.menuHost = keyScope;
+                                                item.previewMode = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Collapsible Build & Debug Drawer
+                        Rectangle {
+                            id: debugBar
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 30
+                            color: Theme.pillBg
+                            clip: true
+
+                            Rectangle {
+                                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                height: 1; color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 8
+                                spacing: 8
+
+                                SvgIcon {
+                                    sourceName: (win.service && win.service.buildLog && !win.service.buildLog.ok) ? "alert-triangle" : "terminal"
+                                    iconSize: 13
+                                    color: (win.service && win.service.buildLog && !win.service.buildLog.ok) ? Theme.dangerText : Theme.textSub
+                                }
+                                Text {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight
+                                    text: (win.service && win.service.buildLog) ? win.service.buildLog.summary : "Build output"
+                                    color: (win.service && win.service.buildLog && !win.service.buildLog.ok) ? Theme.dangerText : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                }
+                                Text {
+                                    visible: Boolean(win.service && win.service.buildLog && win.service.buildLog.timestamp)
+                                    text: win.service && win.service.buildLog ? win.service.buildLog.timestamp : ""
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                                SvgIcon {
+                                    sourceName: "chevron-right"
+                                    iconSize: 12
+                                    color: Theme.textMuted
+                                    rotation: (win.service && win.service.debugDrawerOpen) ? -90 : 90
+                                    Behavior on rotation { enabled: !Theme.reduceMotion; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: if (win.service) win.service.debugDrawerOpen = !win.service.debugDrawerOpen
+                            }
+                        }
+
+                        Rectangle {
+                            id: debugDrawer
+                            readonly property bool expanded: Boolean(win.service && win.service.debugDrawerOpen)
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: expanded ? 140 : 0
+                            opacity: expanded ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            color: Theme.pillBg
+                            clip: true
+
+                            Behavior on Layout.preferredHeight { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                            Flickable {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                clip: true
+                                contentWidth: width
+                                contentHeight: logCol.implicitHeight + 8
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                ColumnLayout {
+                                    id: logCol
+                                    width: parent.width
+                                    spacing: 4
+
+                                    Text {
+                                        visible: Boolean(win.service && win.service.buildLog && win.service.buildLog.error)
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: "Error: " + (win.service && win.service.buildLog ? win.service.buildLog.error : "")
+                                        color: Theme.dangerText
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    Text {
+                                        visible: Boolean(win.service && win.service.buildLog && win.service.buildLog.targetDir)
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
+                                        text: "Target: " + (win.service && win.service.buildLog ? win.service.buildLog.targetDir : "")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                    }
+
+                                    Repeater {
+                                        model: (win.service && win.service.buildLog && Array.isArray(win.service.buildLog.warnings))
+                                            ? win.service.buildLog.warnings : []
+                                        delegate: Text {
+                                            required property var modelData
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "warn: " + String(modelData)
+                                            color: Theme.warn
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                            wrapMode: Text.Wrap
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: Boolean(win.service && win.service.buildLog && Array.isArray(win.service.buildLog.files) && win.service.buildLog.files.length > 0)
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: "Files: " + (win.service && win.service.buildLog && Array.isArray(win.service.buildLog.files) ? win.service.buildLog.files.join(", ") : "")
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    RowLayout {
+                                        visible: Boolean(win.service && win.service.buildLog && win.service.buildLog.appId)
+                                        spacing: 6
+                                        UI.Button {
+                                            variant: "secondary"; text: "Rebuild"; iconName: "refresh"; fixedHeight: 26; fontSize: 11
+                                            onClicked: if (win.service) win.service.buildAndRun()
+                                        }
+                                        UI.Button {
+                                            variant: "secondary"; text: "Open App"; iconName: "play"; fixedHeight: 26; fontSize: 11
+                                            onClicked: if (win.api && win.service && win.service.buildLog.appId) win.api.openModule(win.service.buildLog.appId)
+                                        }
+                                        UI.Button {
+                                            variant: "danger"; text: "Remove Test Build"; iconName: "trash"; fixedHeight: 26; fontSize: 11
+                                            onClicked: if (win.service && win.service.buildLog.appId) win.service.uninstallTestBuild(win.service.buildLog.appId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    InspectorPanel {
+                        service: win.service
+                        menuHost: keyScope
+                    }
+                }
+            }
+
+            // Floating Drag Ghost
+            Rectangle {
+                readonly property bool isTrashHover: Boolean(win.service && win.service.dropSurface === "trash")
+                visible: Boolean(win.service && win.service.dragging)
+                x: win.service ? win.service.dragX + 12 : 0
+                y: win.service ? win.service.dragY - 14 : 0
+                z: 180
+                height: 28
+                implicitWidth: ghostRow.implicitWidth + 18
+                radius: 8
+                color: isTrashHover ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22) : Theme.surfaceRaised
+                border.width: 1
+                border.color: isTrashHover ? Theme.danger : Theme.accent
+                RowLayout {
+                    id: ghostRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    SvgIcon {
+                        sourceName: parent.parent.isTrashHover ? "trash" : ((win.service && win.service.dragIcon) ? win.service.dragIcon : "layers")
+                        iconSize: 13
+                        color: parent.parent.isTrashHover ? Theme.dangerText : Theme.accent
+                    }
+                    Text {
+                        text: parent.parent.isTrashHover ? ("Delete " + (win.service ? win.service.dragLabel : "")) : (win.service ? win.service.dragLabel : "")
+                        color: parent.parent.isTrashHover ? Theme.dangerText : Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+
+            // Root-hoisted Context Menu for Canvas & Layer Tree
+            ContextMenu {
+                id: nodeContextMenu
+                z: 300
+                menuWidth: 210
+            }
+
+            Connections {
+                target: win.service
+                function onNodeContextMenuRequested(nodeId, hostX, hostY) {
+                    if (!win.service || !win.service.activePage || !win.service.activePage.root) return;
+                    const pgRoot = win.service.activePage.root;
+                    const n = Schema.findNode(pgRoot, nodeId);
+                    if (!n) return;
+                    const isRootNode = (n.id === pgRoot.id);
+                    const isFrameNode = Schema.isFrameNode(n);
+                    const hasKids = isFrameNode && n.children && typeof n.children.length === "number" && n.children.length > 0;
+                    const items = [];
+                    if (hasKids) {
+                        items.push({
+                            text: "Enter frame",
+                            iconName: "chevron-right",
+                            action: function() { win.service.drillIntoFrame(nodeId, null, 0, 0); }
+                        });
+                        items.push({ separator: true });
+                    }
+                    items.push({
+                        text: "Duplicate",
+                        iconName: "copy",
+                        shortcut: "Ctrl+D",
+                        enabled: !isRootNode,
+                        action: function() { win.service.duplicateSelectedNode(nodeId); }
+                    });
+                    items.push({
+                        text: "Cut",
+                        iconName: "minus",
+                        shortcut: "Ctrl+X",
+                        enabled: !isRootNode,
+                        action: function() { win.service.cutNode(nodeId); }
+                    });
+                    items.push({
+                        text: "Copy",
+                        iconName: "copy",
+                        shortcut: "Ctrl+C",
+                        action: function() { win.service.copyNode(nodeId); }
+                    });
+                    items.push({
+                        text: isFrameNode ? "Paste inside" : "Paste after",
+                        iconName: "plus",
+                        shortcut: "Ctrl+V",
+                        enabled: win.service.hasClipboard,
+                        action: function() { win.service.pasteNode(nodeId); }
+                    });
+                    items.push({ separator: true });
+                    items.push({
+                        text: "Move up",
+                        iconName: "arrow-up",
+                        shortcut: "Alt+↑",
+                        enabled: !isRootNode,
+                        action: function() { win.service.moveSelectedSibling(-1); }
+                    });
+                    items.push({
+                        text: "Move down",
+                        iconName: "arrow-down",
+                        shortcut: "Alt+↓",
+                        enabled: !isRootNode,
+                        action: function() { win.service.moveSelectedSibling(1); }
+                    });
+                    items.push({
+                        text: n.hidden ? "Show" : "Hide",
+                        iconName: n.hidden ? "eye" : "eye-off",
+                        shortcut: "Ctrl+Shift+H",
+                        enabled: !isRootNode,
+                        action: function() { win.service.toggleNodeHidden(nodeId); }
+                    });
+                    items.push({ separator: true });
+                    items.push({
+                        text: "Delete",
+                        iconName: "trash",
+                        shortcut: "Del",
+                        danger: true,
+                        enabled: !isRootNode,
+                        action: function() { win.service.deleteSelectedNode(nodeId); }
+                    });
+                    nodeContextMenu.openAt(hostX, hostY, items);
+                }
+            }
+
+            // Root-hoisted Modals
+            RoomModals {
+                id: modals
+                service: win.service
+                api: win.api
+                menuHost: keyScope
+            }
+
+            // Large Experimental Disclaimer Modal (shown when entering a project)
+            UI.Modal {
+                id: disclaimerModal
+                open: win.disclaimerOpen
+                title: "Experimental Disclaimer — Pailabs v0.1"
+                cardWidth: 560
+                confirmText: "I Understand & Continue"
+                cancelText: "Back to Central"
+                onConfirmed: {
+                    win.disclaimerOpen = false;
+                    keyScope.forceActiveFocus();
+                }
+                onClosed: {
+                    if (win.disclaimerOpen) {
+                        win.disclaimerOpen = false;
+                        if (win.service) win.service.closeRoom();
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: warnHeaderRow.implicitHeight + 24
+                        radius: Theme.radiusCard
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.45)
+
+                        RowLayout {
+                            id: warnHeaderRow
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 12
+
+                            SvgIcon {
+                                sourceName: "alert-triangle"
+                                iconSize: 28
+                                color: Theme.warn
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: "Experimental Build (v0.1)"
+                                    color: Theme.warn
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    wrapMode: Text.Wrap
+                                    text: "Pailabs is highly experimental and intended strictly for testing UI layouts and module prototypes within the Paithosh ecosystem."
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.Wrap
+                        text: "• Rendering bugs, drag-and-drop glitches, or incompatibilities may occur between updates.\n• The project.json schema and generated QML code may change without prior notice.\n• Save frequently (Ctrl+S), export backups, and avoid using this build for critical work."
+                        color: Theme.textSub
+                        font.family: Theme.fontSans
+                        font.pixelSize: 12
+                        lineHeight: 1.45
+                    }
+                }
+            }
+        }
+    }
+}

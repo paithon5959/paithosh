@@ -191,6 +191,23 @@ var SUITE = {
                 { type: "action", label: "Detach Downloads → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["downloads"] }], afterMs: 520 },
                 { type: "reset", label: "Clear Preview & Reset", cmds: [{ target: "visualtest", fn: "downloadsPreview", args: ["false"] }, { target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "mod.pailabs-central-room",
+            title: "Pailabs Module (Central / Templates / Builds / Room)",
+            source: "modules/pailabs/PailabsView.qml",
+            description: "Opens Pailabs Central inside Dynamic Island, switches sections, detaches Central, opens non-attachable RoomWindow with a demo project, and resets cleanly.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Pailabs Central", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", ""] }], afterMs: 600 },
+                { type: "assert", label: "Verify islandApp === pailabs", prop: "islandApp", expect: "pailabs", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Switch → Templates", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", "{\"section\":\"templates\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Test Builds", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", "{\"section\":\"builds\"}"] }], afterMs: 420 },
+                { type: "action", label: "Switch → Projects", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", "{\"section\":\"projects\"}"] }], afterMs: 420 },
+                { type: "action", label: "Detach Central → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["pailabs"] }], afterMs: 520 },
+                { type: "action", label: "Open Demo Room", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", "{\"openDemoRoom\":true}"] }], afterMs: 850 },
+                { type: "reset", label: "Close Room & Reset", cmds: [{ target: "visualtest", fn: "openModule", args: ["pailabs", "{\"closeRoom\":true}"] }, { target: "visualtest", fn: "resetAll" }] }
+            ]
         }
     ]
 };

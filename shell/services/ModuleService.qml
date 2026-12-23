@@ -185,6 +185,26 @@ Singleton {
         probeProc.running = true;
     }
 
+    function reloadModule(id, onDone) {
+        const target = String(id || "").trim();
+        if (target === "") {
+            if (typeof onDone === "function") onDone(false);
+            return;
+        }
+        refresh(function(ok) {
+            if (!ok || !isInstalled(target)) {
+                if (typeof onDone === "function") onDone(false);
+                return;
+            }
+            const next = Object.assign({}, hotRevisions);
+            next[target] = Number(next[target] || 0) + 1;
+            hotRevisions = next;
+            _syncServiceModel(installedModules);
+            revision += 1;
+            if (typeof onDone === "function") onDone(true);
+        });
+    }
+
     function _findById(list, id) {
         const target = String(id || "").trim();
         if (target === "") return null;
