@@ -5762,7 +5762,10 @@ FocusScope {
             color: Qt.rgba(0, 0, 0, 0.58)
             opacity: 0.0
             Component.onCompleted: opacity = Qt.binding(() => root.propsOpen ? 1.0 : 0.0)
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on opacity {
+                enabled: !Theme.reduceMotion
+                NumberAnimation { duration: Math.max(60, Math.round(Theme.smoothMs * 0.6)); easing.type: Easing.OutCubic }
+            }
 
         property bool pathCopied: false
         property bool permBusy: false
@@ -5816,13 +5819,27 @@ FocusScope {
             });
         }
 
-        function ownerSummaryText() {
+        function typeOwnerText() {
             if (!root.propsData) return "Loading...";
+            const kind = root.propsData.kindLabel || "Item";
+            const u = root.propsData.ownerUser || (root.propsData.owner || "").split(":")[0] || "";
+            return u ? (kind + " • Owned by " + u) : kind;
+        }
+
+        function ownerGroupText() {
+            if (!root.propsData) return "...";
             const u = root.propsData.ownerUser || "";
             const g = root.propsData.ownerGroup || "";
             if (!u) return root.propsData.owner || "Unknown";
-            if (!g || g === u) return u;
-            return u + " (" + g + ")";
+            return g ? (u + ":" + g) : u;
+        }
+
+        function modeDisplayText() {
+            if (!root.propsData || !root.propsData.permissions) return "...";
+            const p = root.propsData.permissions;
+            if (p.length < 10) return p;
+            const digit = (i) => ((p[i] === "r" ? 4 : 0) + (p[i + 1] === "w" ? 2 : 0) + ((p[i + 2] === "x" || p[i + 2] === "s" || p[i + 2] === "t") ? 1 : 0));
+            return p + " (0" + digit(1) + digit(4) + digit(7) + ")";
         }
 
         function accessSummaryText() {
@@ -5837,11 +5854,22 @@ FocusScope {
             return parts[0] + ", " + parts[1] + " & " + parts[2];
         }
 
+        function othersShared() {
+            return Boolean(root.propsData && (root.propsData.othersRead || root.propsData.othersWrite));
+        }
+
         function othersSummaryText() {
             if (!root.propsData) return "Checking access...";
             if (root.propsData.othersWrite) return "Other users can read and edit";
-            if (root.propsData.othersRead) return "Other users can read";
+            if (root.propsData.othersRead) return "Visible to other local accounts";
             return "Private — only you can access";
+        }
+
+        function copyPath() {
+            FileService.copyToClipboard(root.propsPath);
+            root.statusMessage = "Path copied to clipboard";
+            propsOverlay.pathCopied = true;
+            propsCopyResetTimer.restart();
         }
 
         Keys.onPressed: (event) => {
@@ -5865,16 +5893,26 @@ FocusScope {
 
         Rectangle {
             id: propsCard
-            width: Math.min(460, parent.width - 32)
-            height: Math.min(propsCol.implicitHeight + 36, parent.height - 32)
-            radius: 14
+            width: Math.min(432, parent.width - 32)
+            height: Math.min(propsCol.implicitHeight + 32, parent.height - 32)
+            radius: 16
             anchors.centerIn: parent
             color: Theme.surfaceBg
             border.width: 1; border.color: Theme.borderSubtle
             clip: true
             scale: root.propsOpen ? 1.0 : 0.94
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
-            Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on scale {
+                enabled: !Theme.reduceMotion
+                NumberAnimation {
+                    duration: Math.max(80, Math.round(Theme.springMs * 0.52))
+                    easing.type: Easing.OutBack
+                    easing.overshoot: Theme.springOvershoot
+                }
+            }
+            Behavior on height {
+                enabled: !Theme.reduceMotion
+                NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.65)); easing.type: Easing.OutCubic }
+            }
 
             ThemeGradientFill {
                 anchors.fill: parent
@@ -5883,232 +5921,517 @@ FocusScope {
                 color1: Theme.surfaceBg
                 colorMid: Theme.surfaceBgMid
                 color2: Theme.surfaceBg2
-                cornerRadius: 13
+                cornerRadius: 15
             }
 
             MouseArea { anchors.fill: parent; onClicked: (m) => { m.accepted = true; } }
 
-            ColumnLayout {
-                id: propsCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 18
-                spacing: 12
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: 16
+                contentWidth: width
+                contentHeight: propsCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
 
-                // Header: Icon + Name + Path
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 12
-                    Rectangle {
-                        width: 40; height: 40; radius: 10
-                        color: Theme.surfaceRaised
-                        border.width: 1; border.color: Theme.borderSubtle
-                        clip: true
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            sourceName: {
-                                if (!root.propsData) return "file";
-                                if (root.propsData.isDir) return "folder";
-                                if (root.propsData.isSymlink) return "link";
-                                return "file";
+                ColumnLayout {
+                    id: propsCol
+                    width: parent.width
+                    spacing: 12
+
+                    // Header: 48x48 accent icon well + Name + Type • Owner + quiet close
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Rectangle {
+                            width: 48; height: 48; radius: 12
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                            clip: true
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: {
+                                    if (!root.propsData) return "file";
+                                    if (root.propsData.isDir) return "folder";
+                                    if (root.propsData.isSymlink) return "link";
+                                    return "file";
+                                }
+                                iconSize: 22
+                                color: Theme.accent
                             }
-                            iconSize: 18
-                            color: Theme.accent
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: root.propsName
-                            color: Theme.text
-                            font.family: Theme.fontSans; font.pixelSize: 16; font.weight: Font.Bold
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: root.displayPath(root.propsPath)
-                            color: Theme.textSub
-                            font.family: Theme.fontMono; font.pixelSize: 12
-                            elide: Text.ElideMiddle
-                        }
-                    }
-                }
-
-                // Details Card
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: detailsGrid.implicitHeight + 24
-                    radius: 10
-                    color: Theme.cardBg
-                    border.width: 1; border.color: Theme.borderSubtle
-                    clip: true
-
-                    GridLayout {
-                        id: detailsGrid
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        columns: 2
-                        columnSpacing: 16
-                        rowSpacing: 8
-
-                        Text { text: "Type"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: root.propsData ? root.propsData.kindLabel : "..."
-                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13
-                            elide: Text.ElideRight
                         }
 
-                        Text { text: "Size"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium; Layout.alignment: Qt.AlignVCenter }
-                        RowLayout {
+                        ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: root.propsName
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 17
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: propsOverlay.typeOwnerText()
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Rectangle {
+                            width: 28; height: 28; radius: 8
+                            Layout.alignment: Qt.AlignTop
+                            color: closeMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                            border.width: 1
+                            border.color: closeMouse.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                                : Theme.borderSubtle
+                            scale: closeMouse.pressed ? Theme.pressScaleBtn : 1.0
+                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                            Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: "close"
+                                iconSize: 14
+                                color: closeMouse.containsMouse ? Theme.text : Theme.textSub
+                            }
+
+                            MouseArea {
+                                id: closeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: { root.propsOpen = false; root.forceActiveFocus(); }
+                            }
+                        }
+                    }
+
+                    // Full-width inset Path Copy Bar
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 36
+                        radius: 10
+                        color: Theme.pillBg
+                        border.width: 1
+                        border.color: (propsOverlay.pathCopied || pathBarMouse.containsMouse)
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                            : Theme.borderSubtle
+                        scale: pathBarMouse.pressed ? 0.985 : 1.0
+                        clip: true
+                        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 6
                             spacing: 8
 
                             Text {
-                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                text: {
-                                    if (!root.propsData) return "...";
-                                    if (root.propsData.isDir && propsOverlay.dirSizePath === root.propsPath && propsOverlay.dirSizeText !== "")
-                                        return propsOverlay.dirSizeText + " (" + root.propsData.size + ")";
-                                    return root.propsData.size;
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: propsOverlay.pathCopied ? "Copied to clipboard" : root.displayPath(root.propsPath)
+                                color: propsOverlay.pathCopied ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            Rectangle {
+                                implicitWidth: copyPillRow.implicitWidth + 12
+                                implicitHeight: 24
+                                radius: 6
+                                color: propsOverlay.pathCopied ? Theme.accent : Theme.surfaceRaised
+                                border.width: propsOverlay.pathCopied ? 0 : 1
+                                border.color: Theme.borderSubtle
+                                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+
+                                RowLayout {
+                                    id: copyPillRow
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    SvgIcon {
+                                        sourceName: propsOverlay.pathCopied ? "check" : "copy"
+                                        iconSize: 11
+                                        color: propsOverlay.pathCopied ? Theme.accentFg : Theme.text
+                                    }
+
+                                    Text {
+                                        text: propsOverlay.pathCopied ? "Done" : "Copy"
+                                        color: propsOverlay.pathCopied ? Theme.accentFg : Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                    }
                                 }
-                                color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 13
-                                elide: Text.ElideRight
-                            }
-
-                            UI.Button {
-                                visible: root.propsData !== null && root.propsData.isDir
-                                text: propsOverlay.dirSizeLoading ? "..." : (propsOverlay.dirSizeText !== "" && propsOverlay.dirSizePath === root.propsPath ? "Recalc" : "Calc")
-                                fontSize: 11; horizontalPadding: 8; verticalPadding: 2
-                                fixedHeight: 22; radius: 6
-                                enabled: !propsOverlay.dirSizeLoading
-                                onClicked: propsOverlay.calcDirSize()
                             }
                         }
 
-                        Text { text: "Owner"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: propsOverlay.ownerSummaryText()
-                            color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13
-                            elide: Text.ElideRight
-                        }
-
-                        Text { text: "Modified"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: root.propsData ? root.propsData.modified : "..."
-                            color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 13
-                            elide: Text.ElideRight
+                        MouseArea {
+                            id: pathBarMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: propsOverlay.copyPath()
                         }
                     }
-                }
 
-                // Permissions Card (Human-readable, interactive buttons instead of symbols)
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: permsCol.implicitHeight + 24
-                    radius: 10
-                    color: Theme.cardBg
-                    border.width: 1; border.color: Theme.borderSubtle
-                    clip: true
+                    // Details Group (Size + Modified — zero duplication)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: detailsCol.implicitHeight
+                        radius: Theme.radiusCard
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+                        clip: true
 
-                    ColumnLayout {
-                        id: permsCol
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
+                        ColumnLayout {
+                            id: detailsCol
+                            width: parent.width
+                            spacing: 0
 
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            Text {
-                                text: "Permissions"
-                                color: Theme.text
-                                font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 10
+                                Layout.bottomMargin: 10
+                                spacing: 10
+
+                                Text {
+                                    text: "Size"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    Layout.maximumWidth: 220
+                                    text: {
+                                        if (!root.propsData) return "...";
+                                        if (propsOverlay.dirSizeLoading) return "Calculating...";
+                                        if (root.propsData.isDir && propsOverlay.dirSizePath === root.propsPath && propsOverlay.dirSizeText !== "")
+                                            return propsOverlay.dirSizeText + " • " + root.propsData.size;
+                                        return root.propsData.size;
+                                    }
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                UI.Button {
+                                    visible: root.propsData !== null && root.propsData.isDir
+                                    iconName: "refresh"
+                                    iconSize: 11
+                                    text: propsOverlay.dirSizeLoading ? "..." : (propsOverlay.dirSizeText !== "" && propsOverlay.dirSizePath === root.propsPath ? "Recalc" : "Calc")
+                                    fontSize: 11
+                                    horizontalPadding: 8
+                                    verticalPadding: 2
+                                    fixedHeight: 24
+                                    radius: 6
+                                    enabled: !propsOverlay.dirSizeLoading
+                                    onClicked: propsOverlay.calcDirSize()
+                                }
                             }
-                            Item { Layout.fillWidth: true }
-                            Text {
-                                Layout.maximumWidth: 240
-                                text: propsOverlay.accessSummaryText()
-                                color: Theme.textSub
-                                font.family: Theme.fontSans; font.pixelSize: 13
-                                elide: Text.ElideRight
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 10
+                                Layout.bottomMargin: 10
+                                spacing: 10
+
+                                Text {
+                                    text: "Modified"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    Layout.maximumWidth: 240
+                                    text: root.propsData ? root.propsData.modified : "..."
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
+                    }
 
-                        UI.Button {
-                            visible: root.propsData !== null && !root.propsData.isDir
-                            fillWidth: true
-                            text: (root.propsData && root.propsData.executable) ? "Disable Run as Program" : "Allow Run as Program"
-                            iconName: "play"; iconSize: 14
-                            fontSize: 12; horizontalPadding: 10; verticalPadding: 7; radius: 8
-                            active: root.propsData !== null && root.propsData.executable
-                            enabled: root.propsData !== null && !propsOverlay.permBusy
-                            onClicked: {
-                                if (propsOverlay.permBusy) return;
-                                propsOverlay.permBusy = true;
-                                const nextExec = !(root.propsData && root.propsData.executable);
-                                FileService.setExecutable(root.propsPath, nextExec, (ok, err) => {
-                                    if (!ok && err) root.statusMessage = err;
-                                    propsOverlay.refreshProps();
-                                });
+                    // Access & Permissions Group (no repeated owner name)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: permsCol.implicitHeight
+                        radius: Theme.radiusCard
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+                        clip: true
+
+                        ColumnLayout {
+                            id: permsCol
+                            width: parent.width
+                            spacing: 0
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 10
+                                Layout.bottomMargin: 10
+                                spacing: 10
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "Your access"
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "Full local control"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Rectangle {
+                                    implicitWidth: accessBadgeText.implicitWidth + 14
+                                    implicitHeight: 24
+                                    radius: 6
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+
+                                    Text {
+                                        id: accessBadgeText
+                                        anchors.centerIn: parent
+                                        text: propsOverlay.accessSummaryText()
+                                        color: Theme.text
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: root.propsData !== null && !root.propsData.isDir
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Theme.borderSubtle
+                            }
+
+                            RowLayout {
+                                visible: root.propsData !== null && !root.propsData.isDir
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 10
+                                Layout.bottomMargin: 10
+                                spacing: 10
+
+                                SvgIcon {
+                                    sourceName: "play"
+                                    iconSize: 14
+                                    color: Theme.textSub
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "Run as program"
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "Allow executing this file"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                UI.Toggle {
+                                    checked: root.propsData !== null && root.propsData.executable
+                                    enabled: root.propsData !== null && !propsOverlay.permBusy
+                                    onToggled: (nextVal) => {
+                                        if (propsOverlay.permBusy) return;
+                                        propsOverlay.permBusy = true;
+                                        FileService.setExecutable(root.propsPath, nextVal, (ok, err) => {
+                                            if (!ok && err) root.statusMessage = err;
+                                            propsOverlay.refreshProps();
+                                        });
+                                    }
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 10
+                                Layout.bottomMargin: 10
+                                spacing: 10
+
+                                SvgIcon {
+                                    sourceName: propsOverlay.othersShared() ? "unlock" : "lock"
+                                    iconSize: 14
+                                    color: Theme.textSub
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "Other users can read"
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: propsOverlay.othersSummaryText()
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                UI.Toggle {
+                                    checked: propsOverlay.othersShared()
+                                    enabled: root.propsData !== null && !propsOverlay.permBusy
+                                    onToggled: (nextVal) => {
+                                        propsOverlay.applyPermMode(nextVal ? (root.propsData.isDir ? "go+rx" : "go+r") : "go-rwx");
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    // Collapsed Advanced Details (POSIX mode & owner:group)
+                    UI.AdvancedSection {
+                        Layout.fillWidth: true
+                        title: "Advanced details"
+                        subtitle: root.propsData ? root.propsData.permissions : "..."
+                        monoSubtitle: true
+                        iconName: "info"
 
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            SvgIcon {
-                                sourceName: (root.propsData && (root.propsData.othersRead || root.propsData.othersWrite)) ? "unlock" : "lock"
-                                iconSize: 14
-                                color: Theme.textSub
-                            }
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 14
+                            Layout.rightMargin: 14
+                            Layout.topMargin: 9
+                            Layout.bottomMargin: 6
+                            spacing: 10
+
                             Text {
-                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                text: propsOverlay.othersSummaryText()
-                                color: Theme.textSub
-                                font.family: Theme.fontSans; font.pixelSize: 12
+                                text: "Mode"
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Text {
+                                text: propsOverlay.modeDisplayText()
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 14
+                            Layout.rightMargin: 14
+                            Layout.topMargin: 2
+                            Layout.bottomMargin: 10
+                            spacing: 10
+
+                            Text {
+                                text: "Owner : Group"
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Text {
+                                Layout.maximumWidth: 220
+                                text: propsOverlay.ownerGroupText()
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
                                 elide: Text.ElideRight
                             }
-                            UI.Button {
-                                visible: root.propsData !== null
-                                text: (root.propsData && (root.propsData.othersRead || root.propsData.othersWrite)) ? "Make Private" : "Allow Read"
-                                fontSize: 12; horizontalPadding: 10; verticalPadding: 5; radius: 8
-                                enabled: !propsOverlay.permBusy
-                                onClicked: {
-                                    const isShared = root.propsData && (root.propsData.othersRead || root.propsData.othersWrite);
-                                    propsOverlay.applyPermMode(isShared ? "go-rwx" : (root.propsData.isDir ? "go+rx" : "go+r"));
-                                }
-                            }
                         }
-                    }
-                }
-
-                // Footer Actions
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    UI.Button {
-                        text: propsOverlay.pathCopied ? "Copied" : "Copy Path"
-                        iconName: propsOverlay.pathCopied ? "check" : "copy"
-                        iconSize: 14
-                        fontSize: 12; horizontalPadding: 12; verticalPadding: 7; radius: 8
-                        active: propsOverlay.pathCopied
-                        onClicked: {
-                            FileService.copyToClipboard(root.propsPath);
-                            root.statusMessage = "Path copied to clipboard";
-                            propsOverlay.pathCopied = true;
-                            propsCopyResetTimer.restart();
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
-                    UI.Button {
-                        text: "Close"
-                        fontSize: 12; horizontalPadding: 16; verticalPadding: 7; radius: 8
-                        variant: "primary"
-                        onClicked: { root.propsOpen = false; root.forceActiveFocus(); }
                     }
                 }
             }
