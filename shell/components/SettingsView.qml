@@ -809,9 +809,9 @@ Item {
             width: parent.width
             implicitHeight: lockRow.implicitHeight + 20
             radius: 10
-            color: Qt.rgba(lockBanner.tone.r, lockBanner.tone.g, lockBanner.tone.b, 0.12)
+            color: Theme.cardBg
             border.width: 1
-            border.color: Qt.rgba(lockBanner.tone.r, lockBanner.tone.g, lockBanner.tone.b, 0.38)
+            border.color: Theme.borderSubtle
             clip: true
 
             RowLayout {
@@ -825,7 +825,7 @@ Item {
                 SvgIcon {
                     sourceName: lockBanner.iconName
                     iconSize: 14
-                    color: lockBanner.tone
+                    color: Theme.textSub
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 1
                 }

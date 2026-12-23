@@ -26,7 +26,7 @@ Singleton {
     readonly property color info: "#0a84ff"
     readonly property color danger: "#ff453a"
     readonly property color dangerText: "#ff6961"
-    readonly property color warn: "#ff9f0a"
+    readonly property color warn: "#e5a93c"
 
     // Typography
     property string fontSans: "Open Sans"
