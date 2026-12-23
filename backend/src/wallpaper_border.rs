@@ -409,8 +409,18 @@ fn is_relevant_event(line: &str) -> (bool, bool) {
 }
 
 pub fn run(args: &[String]) -> i32 {
-    unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    run_impl(args, None)
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    run_impl(args, Some(ctx.stop))
+}
+
+fn run_impl(args: &[String], stop_override: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> i32 {
+    if stop_override.is_none() {
+        unsafe {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+        }
     }
 
     let mut image_arg: Option<String> = None;
@@ -480,7 +490,10 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
 
-    let term = install_term_flag();
+    let term: &std::sync::atomic::AtomicBool = match stop_override.as_deref() {
+        Some(flag) => flag,
+        None => install_term_flag(),
+    };
     let game_active_flag = runtime_dir().join("paithosh-game-active");
     let mut ev_sock = if sock2.exists() {
         UnixStream::connect(&sock2)

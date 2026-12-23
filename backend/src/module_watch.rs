@@ -240,6 +240,14 @@ fn print_help() {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    run_impl(args, None)
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    run_impl(args, Some(ctx))
+}
+
+fn run_impl(args: &[String], ctx: Option<crate::daemon::WorkerCtx>) -> i32 {
     let mut repo_root: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
@@ -283,8 +291,10 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
-    unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    if ctx.is_none() {
+        unsafe {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+        }
     }
     let mut watcher = match InotifyWatcher::new() {
         Ok(w) => w,
@@ -301,7 +311,10 @@ pub fn run(args: &[String]) -> i32 {
     let stdout = io::stdout();
 
     loop {
-        let timeout_ms = if dirty.is_empty() { 1000 } else { 100 };
+        if ctx.as_ref().is_some_and(|c| c.is_stopped()) {
+            return 0;
+        }
+        let timeout_ms = if dirty.is_empty() { 250 } else { 100 };
         let mut pfd = libc::pollfd {
             fd: watcher.fd,
             events: libc::POLLIN,
@@ -338,7 +351,6 @@ pub fn run(args: &[String]) -> i32 {
                 let mut keys: Vec<String> = batch.keys().cloned().collect();
                 keys.sort();
 
-                let mut out = stdout.lock();
                 for id in keys {
                     let kind = batch[&id];
                     match sync_if_installed(&catalog_dir, &runtime_dir, &id) {
@@ -351,11 +363,18 @@ pub fn run(args: &[String]) -> i32 {
                                 kind: kind.as_str(),
                                 rev: *rev,
                             };
-                            if serde_json::to_writer(&mut out, &ev).is_err()
-                                || out.write_all(b"\n").is_err()
-                                || out.flush().is_err()
-                            {
-                                return 0;
+                            if let Some(ref c) = ctx {
+                                if let Ok(line) = serde_json::to_string(&ev) {
+                                    c.emit(&line);
+                                }
+                            } else {
+                                let mut out = stdout.lock();
+                                if serde_json::to_writer(&mut out, &ev).is_err()
+                                    || out.write_all(b"\n").is_err()
+                                    || out.flush().is_err()
+                                {
+                                    return 0;
+                                }
                             }
                         }
                         Ok(false) => {}

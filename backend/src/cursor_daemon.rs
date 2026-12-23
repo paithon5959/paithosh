@@ -1071,9 +1071,27 @@ fn query_suppress_pen_cursor(sock1: &PathBuf) -> bool {
 }
 
 pub fn run(args: &[String]) -> i32 {
-    unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    run_impl(args, None)
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    run_impl(args, Some(ctx))
+}
+
+fn run_impl(args: &[String], ctx: Option<crate::daemon::WorkerCtx>) -> i32 {
+    if ctx.is_none() {
+        unsafe {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+        }
     }
+    let emit_line = |line: &str| {
+        if let Some(ref c) = ctx {
+            c.emit(line);
+        } else {
+            println!("{line}");
+            let _ = io::stdout().flush();
+        }
+    };
     let mut style = "sharp".to_string();
     let mut auto_contrast = 0i32;
     let mut motion_blur = 0i32;
@@ -1141,7 +1159,10 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
-    let term = install_term_flag();
+    let term: &std::sync::atomic::AtomicBool = match ctx.as_ref() {
+        Some(c) => c.stop.as_ref(),
+        None => install_term_flag(),
+    };
     let style = sanitize_style(&style);
     let size = sanitize_size(size);
     let mut tone: &str = if initial_tone == "dark" { "dark" } else { "light" };
@@ -1212,8 +1233,7 @@ pub fn run(args: &[String]) -> i32 {
                     last_pen_pressure = 0.0;
                     last_emitted_pressure = -1.0;
                     vis_guard.set_invisible(false);
-                    println!("SOURCE mouse");
-                    let _ = io::stdout().flush();
+                    emit_line("SOURCE mouse");
                 }
             } else if got_pen {
                 last_pen_ts = Some(now);
@@ -1223,12 +1243,10 @@ pub fn run(args: &[String]) -> i32 {
                 if !pen_active {
                     pen_active = true;
                     vis_guard.set_invisible(true);
-                    println!("SOURCE pen {pen_p:.2}");
-                    let _ = io::stdout().flush();
+                    emit_line(&format!("SOURCE pen {pen_p:.2}"));
                     last_emitted_pressure = pen_p;
                 } else if (pen_p - last_emitted_pressure).abs() >= 0.02 {
-                    println!("SOURCE pen {pen_p:.2}");
-                    let _ = io::stdout().flush();
+                    emit_line(&format!("SOURCE pen {pen_p:.2}"));
                     last_emitted_pressure = pen_p;
                 }
             } else if !pen_active && touching {
@@ -1240,12 +1258,10 @@ pub fn run(args: &[String]) -> i32 {
                     touch_active = true;
                     need_touch_pos_snap = true;
                     vis_guard.set_invisible(true);
-                    println!("SOURCE pen {touch_p:.2}");
-                    let _ = io::stdout().flush();
+                    emit_line(&format!("SOURCE pen {touch_p:.2}"));
                     last_emitted_pressure = touch_p;
                 } else if (touch_p - last_emitted_pressure).abs() >= 0.02 {
-                    println!("SOURCE pen {touch_p:.2}");
-                    let _ = io::stdout().flush();
+                    emit_line(&format!("SOURCE pen {touch_p:.2}"));
                     last_emitted_pressure = touch_p;
                 }
             } else if touch_active && !touching {
@@ -1254,15 +1270,13 @@ pub fn run(args: &[String]) -> i32 {
                 last_pen_pressure = 0.0;
                 last_emitted_pressure = -1.0;
                 vis_guard.set_invisible(false);
-                println!("SOURCE mouse");
-                let _ = io::stdout().flush();
+                emit_line("SOURCE mouse");
             } else if !otd_connected && pen_active {
                 pen_active = false;
                 last_pen_pressure = 0.0;
                 last_emitted_pressure = -1.0;
                 vis_guard.set_invisible(false);
-                println!("SOURCE mouse");
-                let _ = io::stdout().flush();
+                emit_line("SOURCE mouse");
             }
         }
         let need_mon_refresh = match mon_refresh_ts {
@@ -1303,8 +1317,7 @@ pub fn run(args: &[String]) -> i32 {
                                 last_pen_pressure = 0.0;
                                 last_emitted_pressure = -1.0;
                                 vis_guard.set_invisible(false);
-                                println!("SOURCE mouse");
-                                let _ = io::stdout().flush();
+                                emit_line("SOURCE mouse");
                             }
                         }
                         if ev_data.contains("focusedmon>>") {
@@ -1359,8 +1372,7 @@ pub fn run(args: &[String]) -> i32 {
             last_x = Some(cx);
             last_y = Some(cy);
             last_move_ts = now;
-            println!("POS {cx:.1} {cy:.1} 0.00 0.00 0.00 0.00 0.00 {refresh_hz:.1}");
-            let _ = io::stdout().flush();
+            emit_line(&format!("POS {cx:.1} {cy:.1} 0.00 0.00 0.00 0.00 0.00 {refresh_hz:.1}"));
         } else if dist >= 0.75 {
             if tablet_cursor && pen_active {
                 let pen_recent = last_pen_ts
@@ -1371,8 +1383,7 @@ pub fn run(args: &[String]) -> i32 {
                     last_pen_pressure = 0.0;
                     last_emitted_pressure = -1.0;
                     vis_guard.set_invisible(false);
-                    println!("SOURCE mouse");
-                    let _ = io::stdout().flush();
+                    emit_line("SOURCE mouse");
                 }
             } else if tablet_cursor && touch_active {
                 let touch_recent = last_touch_ts
@@ -1383,8 +1394,7 @@ pub fn run(args: &[String]) -> i32 {
                     last_pen_pressure = 0.0;
                     last_emitted_pressure = -1.0;
                     vis_guard.set_invisible(false);
-                    println!("SOURCE mouse");
-                    let _ = io::stdout().flush();
+                    emit_line("SOURCE mouse");
                 }
             }
             custom_cursor_active = pen_active || touch_active;
@@ -1400,10 +1410,9 @@ pub fn run(args: &[String]) -> i32 {
             last_move_ts = now;
             is_moving = true;
             if motion_blur || custom_cursor_active {
-                println!(
+                emit_line(&format!(
                     "POS {cx:.1} {cy:.1} {vx:.2} {vy:.2} {prev_vx:.2} {prev_vy:.2} {speed:.2} {refresh_hz:.1}"
-                );
-                let _ = io::stdout().flush();
+                ));
             }
             if auto_contrast && !custom_cursor_active && !game_active {
                 let moved_far = match (last_sample_x, last_sample_y) {
@@ -1421,8 +1430,7 @@ pub fn run(args: &[String]) -> i32 {
                 vx = 0.0;
                 vy = 0.0;
                 if stream_pos {
-                    println!("IDLE {cx:.1} {cy:.1} {refresh_hz:.1}");
-                    let _ = io::stdout().flush();
+                    emit_line(&format!("IDLE {cx:.1} {cy:.1} {refresh_hz:.1}"));
                 }
             }
         }
@@ -1455,8 +1463,7 @@ pub fn run(args: &[String]) -> i32 {
                         let n_fill = if tone == "dark" { "#111113" } else { "#ffffff" };
                         let n_out = if tone == "dark" { "#ffffff" } else { "#0b0b0c" };
                         let (_, n_tag) = write_preview_svgs(style, n_fill, n_out);
-                        println!("CONTRAST {tone} {lum:.3} {n_tag}");
-                        let _ = io::stdout().flush();
+                        emit_line(&format!("CONTRAST {tone} {lum:.3} {n_tag}"));
                     }
                 }
             }

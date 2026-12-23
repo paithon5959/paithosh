@@ -582,6 +582,22 @@ fn handle_rank(req: RankRequest) -> RankResponse {
     }
 }
 
+fn process_daemon_line(trimmed: &str) -> Option<String> {
+    if trimmed.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<RankRequest>(trimmed) {
+        Ok(req) => {
+            if req.op == "quit" {
+                return Some(String::new());
+            }
+            let resp = handle_rank(req);
+            serde_json::to_string(&resp).ok()
+        }
+        Err(err) => Some(format!("{{\"id\":0,\"hits\":[],\"error\":{:?}}}", err.to_string())),
+    }
+}
+
 fn run_daemon() -> i32 {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -589,25 +605,29 @@ fn run_daemon() -> i32 {
 
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+        if let Some(resp) = process_daemon_line(line.trim()) {
+            if resp.is_empty() {
+                break;
+            }
+            let _ = out.write_all(resp.as_bytes());
+            let _ = out.write_all(b"\n");
+            let _ = out.flush();
         }
-        match serde_json::from_str::<RankRequest>(trimmed) {
-            Ok(req) => {
-                if req.op == "quit" {
-                    break;
-                }
-                let resp = handle_rank(req);
-                if serde_json::to_writer(&mut out, &resp).is_ok() {
-                    let _ = out.write_all(b"\n");
-                    let _ = out.flush();
-                }
+    }
+    0
+}
+
+pub fn run_worker(_args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    let Some(rx) = ctx.rx.as_ref() else {
+        return 0;
+    };
+    while !ctx.is_stopped() {
+        let Ok(line) = rx.recv() else { break };
+        if let Some(resp) = process_daemon_line(line.trim()) {
+            if resp.is_empty() {
+                break;
             }
-            Err(err) => {
-                let _ = writeln!(out, "{{\"id\":0,\"hits\":[],\"error\":{:?}}}", err.to_string());
-                let _ = out.flush();
-            }
+            ctx.emit(&resp);
         }
     }
     0

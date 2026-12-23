@@ -2,6 +2,7 @@ mod agent_helper;
 mod blatant_opt;
 mod commands;
 mod cursor_daemon;
+mod daemon;
 mod dbus_min;
 mod dir_watch;
 mod discord_rpc;
@@ -58,6 +59,7 @@ fn run_internal(args: &[String]) -> i32 {
         "module-watch" => module_watch::run(rest),
         "blatant-opt" => blatant_opt::run(rest),
         "cursor-daemon" => cursor_daemon::run(rest),
+        "daemon" => daemon::run(rest),
         "hypr-diff" => hypr_diff::run(rest),
         "mouse-ctl" => mouse_ctl::run(rest),
         "mouse-emu" => mouse_emu::run(rest),

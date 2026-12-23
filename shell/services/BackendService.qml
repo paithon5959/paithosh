@@ -26,8 +26,84 @@ Singleton {
     property string rustcVersion: ""
 
     signal backendUpdated()
+    signal daemonStarted()
+
+    property var _daemonWorkers: ({})
+    readonly property bool daemonRunning: daemonProc.running
 
     Component.onCompleted: refresh()
+
+    function _ensureDaemonProc() {
+        if (!ready || !available) return;
+        if (Object.keys(_daemonWorkers).length === 0) return;
+        if (!daemonProc.running) {
+            daemonProc.command = internalCmd("daemon", []);
+            daemonProc.running = true;
+        }
+    }
+
+    function _replayDaemonWorkers() {
+        if (!daemonProc.running) return;
+        const ids = Object.keys(_daemonWorkers);
+        for (let i = 0; i < ids.length; ++i) {
+            const id = ids[i];
+            const spec = _daemonWorkers[id];
+            if (!spec) continue;
+            daemonProc.write(JSON.stringify({ op: "start", id: id, args: spec.args || [] }) + "\n");
+        }
+        daemonStarted();
+    }
+
+    function startWorker(id, args, onLine, onExit) {
+        const key = String(id || "");
+        if (key === "") return;
+        const specArgs = Array.isArray(args) ? args : [];
+        _daemonWorkers[key] = {
+            args: specArgs,
+            onLine: typeof onLine === "function" ? onLine : null,
+            onExit: typeof onExit === "function" ? onExit : null
+        };
+        if (daemonProc.running) {
+            daemonProc.write(JSON.stringify({ op: "start", id: key, args: specArgs }) + "\n");
+        } else {
+            _ensureDaemonProc();
+        }
+    }
+
+    function stopWorker(id) {
+        const key = String(id || "");
+        if (key === "" || !_daemonWorkers[key]) return;
+        delete _daemonWorkers[key];
+        if (daemonProc.running) {
+            daemonProc.write(JSON.stringify({ op: "stop", id: key }) + "\n");
+        }
+    }
+
+    function sendWorker(id, line) {
+        const key = String(id || "");
+        if (key === "" || !daemonProc.running || !_daemonWorkers[key]) return false;
+        daemonProc.write(JSON.stringify({ op: "send", id: key, line: String(line) }) + "\n");
+        return true;
+    }
+
+    function isWorkerRunning(id) {
+        return Boolean(_daemonWorkers[String(id || "")]) && daemonProc.running;
+    }
+
+    onReadyChanged: {
+        if (ready && available) _ensureDaemonProc();
+    }
+
+    onBackendUpdated: {
+        if (!available) return;
+        daemonRestartTimer.stop();
+        if (daemonProc.running) {
+            daemonProc.running = false;
+        }
+        if (Object.keys(_daemonWorkers).length > 0) {
+            daemonRestartTimer.restart();
+        }
+    }
 
     function _resetStatus(bin, missing) {
         binPath = bin;
@@ -156,6 +232,46 @@ Singleton {
         onExited: {
             probeProc._exited = true;
             probeProc.tryFinish();
+        }
+    }
+
+    Timer {
+        id: daemonRestartTimer
+        interval: 250
+        repeat: false
+        onTriggered: root._ensureDaemonProc()
+    }
+
+    Process {
+        id: daemonProc
+        running: false
+        stdinEnabled: true
+        onStarted: root._replayDaemonWorkers()
+        stdout: SplitParser {
+            onRead: function(line) {
+                const raw = String(line || "");
+                const tab = raw.indexOf("\t");
+                if (tab <= 0) return;
+                const id = raw.slice(0, tab);
+                const payload = raw.slice(tab + 1);
+                const spec = root._daemonWorkers[id];
+                if (!spec) return;
+                if (payload === "__PANIC__") {
+                    if (spec.onExit) spec.onExit();
+                    return;
+                }
+                if (spec.onLine) spec.onLine(payload);
+            }
+        }
+        onExited: {
+            const ids = Object.keys(root._daemonWorkers);
+            for (let i = 0; i < ids.length; ++i) {
+                const spec = root._daemonWorkers[ids[i]];
+                if (spec && spec.onExit) spec.onExit();
+            }
+            if (root.ready && root.available && ids.length > 0) {
+                daemonRestartTimer.restart();
+            }
         }
     }
 }

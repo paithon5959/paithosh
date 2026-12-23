@@ -637,20 +637,22 @@ if [[ "$SETUP_PORTALS" == "true" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "[dry-run] Write ${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service"
         echo "[dry-run] Write ${DBUS_DIR}/org.freedesktop.FileManager1.service"
+        echo "[dry-run] Write ${DBUS_DIR}/org.kde.kuiserver.service"
+        echo "[dry-run] Write ${DBUS_DIR}/org.kde.JobViewServer.service"
         echo "[dry-run] Write ${PORTALS_DIR}/paithosh.portal"
     else
         mkdir -p "$DBUS_DIR" "$PORTALS_DIR"
-        cat > "${DBUS_DIR}/org.freedesktop.impl.portal.desktop.paithosh.service" <<EOF
+        for bus_name in \
+            org.freedesktop.impl.portal.desktop.paithosh \
+            org.freedesktop.FileManager1 \
+            org.kde.kuiserver \
+            org.kde.JobViewServer; do
+            cat > "${DBUS_DIR}/${bus_name}.service" <<EOF
 [D-BUS Service]
-Name=org.freedesktop.impl.portal.desktop.paithosh
+Name=${bus_name}
 Exec=${REPO_ROOT}/shell/scripts/paithosh-file-portal.py
 EOF
-
-        cat > "${DBUS_DIR}/org.freedesktop.FileManager1.service" <<EOF
-[D-BUS Service]
-Name=org.freedesktop.FileManager1
-Exec=${REPO_ROOT}/shell/scripts/paithosh-file-portal.py
-EOF
+        done
 
         cat > "${PORTALS_DIR}/paithosh.portal" <<'EOF'
 [portal]

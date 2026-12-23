@@ -187,13 +187,12 @@ Singleton {
 
     function syncDaemon() {
         if (enabled && BackendService.ready) {
-            if (!daemonProc.running) {
-                daemonProc.command = BackendService.internalCmd("mouse-emu", ["daemon"]);
-                daemonProc.running = true;
+            if (!BackendService.isWorkerRunning("mouse-emu")) {
+                BackendService.startWorker("mouse-emu", ["daemon"]);
                 pushConfigTimer.restart();
             }
         } else {
-            if (daemonProc.running) daemonProc.running = false;
+            BackendService.stopWorker("mouse-emu");
         }
     }
 
@@ -211,20 +210,9 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root.syncDaemon();
         }
-        function onBackendUpdated() {
-            if (!BackendService.available) return;
-            if (root.enabled) {
-                daemonProc.running = false;
-                restartTimer.restart();
-            }
+        function onDaemonStarted() {
+            if (root.enabled) pushConfigTimer.restart();
         }
-    }
-
-    Timer {
-        id: restartTimer
-        interval: 100
-        repeat: false
-        onTriggered: root.syncDaemon()
     }
 
     Timer {
@@ -232,16 +220,7 @@ Singleton {
         interval: 60
         repeat: false
         onTriggered: {
-            if (daemonProc.running) {
-                daemonProc.write(root._daemonPayload() + "\n");
-            }
+            BackendService.sendWorker("mouse-emu", root._daemonPayload());
         }
-    }
-
-    Process {
-        id: daemonProc
-        running: false
-        stdinEnabled: true
-        onStarted: pushConfigTimer.restart()
     }
 }

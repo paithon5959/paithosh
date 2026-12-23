@@ -32,10 +32,58 @@ Singleton {
     property bool _hydrating: false
     property bool _bootReady: false
 
+    function _ensureRpcWorker() {
+        if (!root._bootReady || !BackendService.ready || !BackendService.available) return;
+        if (!BackendService.isWorkerRunning("discord-rpc")) {
+            const args = root.themeName !== "" ? ["--theme", root.themeName] : [];
+            BackendService.startWorker("discord-rpc", args, root._handleRpcLine, root._handleRpcExit);
+        }
+    }
+
+    function _handleRpcLine(line) {
+        const trimmed = (line || "").trim();
+        if (!trimmed) return;
+        try {
+            const data = JSON.parse(trimmed);
+            if (data.type === "config" && data.config) {
+                root._hydrating = true;
+                const c = data.config;
+                if (typeof c.enabled === "boolean") root.enabled = c.enabled;
+                if (typeof c.yieldToOtherRpc === "boolean") root.yieldToOtherRpc = c.yieldToOtherRpc;
+                if (typeof c.preset === "string") root.preset = c.preset;
+                if (typeof c.customDetails === "string") root.customDetails = c.customDetails;
+                if (typeof c.customState === "string") root.customState = c.customState;
+                if (typeof c.showTheme === "boolean") root.showTheme = c.showTheme;
+                if (typeof c.showElapsed === "boolean") root.showElapsed = c.showElapsed;
+                if (typeof c.showVersion === "boolean") root.showVersion = c.showVersion;
+                if (typeof c.largeImage === "string") root.largeImage = c.largeImage;
+                if (typeof c.updateInterval === "number") root.updateInterval = Math.max(15, Math.min(300, Math.round(c.updateInterval)));
+                if (typeof c.clientId === "string" && c.clientId.trim() !== "") root.clientId = c.clientId.trim();
+                if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
+                if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
+                root._hydrating = false;
+            } else {
+                root.connected = !!data.connected;
+                root.yielding = !!data.yielding;
+                root.currentDetails = data.details || "";
+                root.currentState = data.state || "";
+                if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
+                if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
+            }
+        } catch (e) {
+            // Ignore non-JSON lines
+        }
+    }
+
+    function _handleRpcExit() {
+        root.connected = false;
+        root.yielding = false;
+    }
+
     function pushConfig() {
         if (root._hydrating) return;
-        if (!rpcProc.running) {
-            if (root._bootReady && BackendService.ready && BackendService.available) rpcProc.running = true;
+        if (!BackendService.isWorkerRunning("discord-rpc")) {
+            _ensureRpcWorker();
             return;
         }
         const payload = {
@@ -59,7 +107,7 @@ Singleton {
                 musicSource: MediaService.activeSourceName
             }
         };
-        rpcProc.write(JSON.stringify(payload) + "\n");
+        BackendService.sendWorker("discord-rpc", JSON.stringify(payload));
     }
 
     Connections {
@@ -70,8 +118,8 @@ Singleton {
     }
 
     function reroll() {
-        if (!rpcProc.running || !root.enabled) return;
-        rpcProc.write(JSON.stringify({ cmd: "reroll" }) + "\n");
+        if (!BackendService.isWorkerRunning("discord-rpc") || !root.enabled) return;
+        BackendService.sendWorker("discord-rpc", JSON.stringify({ cmd: "reroll" }));
     }
 
     function resetClientId() {
@@ -98,88 +146,14 @@ Singleton {
         repeat: false
         onTriggered: {
             root._bootReady = true;
-            if (BackendService.ready && BackendService.available) rpcProc.running = true;
+            root._ensureRpcWorker();
         }
     }
 
     Connections {
         target: BackendService
         function onReadyChanged() {
-            if (BackendService.ready && BackendService.available && root._bootReady && !rpcProc.running) {
-                rpcProc.running = true;
-            }
-        }
-        function onBackendUpdated() {
-            if (!BackendService.available || !root._bootReady) return;
-            restartTimer.stop();
-            if (rpcProc.running) rpcProc.running = false;
-            Qt.callLater(function() {
-                if (BackendService.available && root._bootReady && !rpcProc.running) {
-                    rpcProc.running = true;
-                }
-            });
-        }
-    }
-
-    Process {
-        id: rpcProc
-        running: false
-        stdinEnabled: true
-        command: BackendService.internalCmd(
-            "discord-rpc",
-            root.themeName !== "" ? ["--theme", root.themeName] : []
-        )
-        stdout: SplitParser {
-            onRead: function(line) {
-                const trimmed = line.trim();
-                if (!trimmed) return;
-                try {
-                    const data = JSON.parse(trimmed);
-                    if (data.type === "config" && data.config) {
-                        root._hydrating = true;
-                        const c = data.config;
-                        if (typeof c.enabled === "boolean") root.enabled = c.enabled;
-                        if (typeof c.yieldToOtherRpc === "boolean") root.yieldToOtherRpc = c.yieldToOtherRpc;
-                        if (typeof c.preset === "string") root.preset = c.preset;
-                        if (typeof c.customDetails === "string") root.customDetails = c.customDetails;
-                        if (typeof c.customState === "string") root.customState = c.customState;
-                        if (typeof c.showTheme === "boolean") root.showTheme = c.showTheme;
-                        if (typeof c.showElapsed === "boolean") root.showElapsed = c.showElapsed;
-                        if (typeof c.showVersion === "boolean") root.showVersion = c.showVersion;
-                        if (typeof c.largeImage === "string") root.largeImage = c.largeImage;
-                        if (typeof c.updateInterval === "number") root.updateInterval = Math.max(15, Math.min(300, Math.round(c.updateInterval)));
-                        if (typeof c.clientId === "string" && c.clientId.trim() !== "") root.clientId = c.clientId.trim();
-                        if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
-                        if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
-                        root._hydrating = false;
-                    } else {
-                        root.connected = !!data.connected;
-                        root.yielding = !!data.yielding;
-                        root.currentDetails = data.details || "";
-                        root.currentState = data.state || "";
-                        if (typeof data.version === "string" && data.version.trim() !== "") root.appVersion = data.version.trim();
-                        if (typeof data.start_ts === "number" && data.start_ts > 0) root.startTs = data.start_ts;
-                    }
-                } catch (e) {
-                    // Ignore non-JSON lines
-                }
-            }
-        }
-        onExited: function(_code, _status) {
-            root.connected = false;
-            root.yielding = false;
-            if (BackendService.ready && BackendService.available) restartTimer.restart();
-        }
-    }
-
-    Timer {
-        id: restartTimer
-        interval: 5000
-        repeat: false
-        onTriggered: {
-            if (BackendService.ready && BackendService.available && !rpcProc.running) {
-                rpcProc.running = true;
-            }
+            root._ensureRpcWorker();
         }
     }
 }

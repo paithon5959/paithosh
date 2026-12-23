@@ -1374,14 +1374,16 @@ def ensure_file_manager_integration() -> None:
     home = Path.home()
     script_path = Path(__file__).resolve()
 
-    dbus_service = home / ".local/share/dbus-1/services/org.freedesktop.FileManager1.service"
-    dbus_content = (
-        "[D-BUS Service]\n"
-        f"Name={FILE_MANAGER_BUS_NAME}\n"
-        f"Exec={script_path}\n"
-    )
-    if _write_if_changed(dbus_service, dbus_content):
-        log(f"Synced {dbus_service}")
+    dbus_dir = home / ".local/share/dbus-1/services"
+    for bus_name in (FILE_MANAGER_BUS_NAME, "org.kde.kuiserver", "org.kde.JobViewServer"):
+        dbus_service = dbus_dir / f"{bus_name}.service"
+        dbus_content = (
+            "[D-BUS Service]\n"
+            f"Name={bus_name}\n"
+            f"Exec={script_path}\n"
+        )
+        if _write_if_changed(dbus_service, dbus_content):
+            log(f"Synced {dbus_service}")
 
     apps_dir = home / ".local/share/applications"
     desktop_file = apps_dir / "paithosh-files.desktop"
@@ -1449,10 +1451,13 @@ def _resolve_paithosh_bin() -> str:
 class FileManager1Service(dbus.service.Object):
     """Implements org.freedesktop.FileManager1 so browsers/apps open Paithosh Files."""
 
-    def __init__(self, bus):
+    def __init__(self, bus, on_activity=None):
         super().__init__(bus, FILE_MANAGER_OBJECT_PATH)
+        self._on_activity = on_activity
 
     def _open_uris(self, method: str, uris, startup_id):
+        if self._on_activity:
+            self._on_activity()
         bin_path = _resolve_paithosh_bin()
         items = [str(u).strip() for u in (uris or []) if str(u).strip()]
         log(f"FileManager1.{method} startup_id={str(startup_id)!r} uris={items!r}")
@@ -1486,6 +1491,13 @@ def main():
         ensure_file_manager_integration()
         return 0
 
+    no_idle_exit = "--no-idle-exit" in sys.argv[1:]
+    idle_timeout_sec = max(5, int(os.environ.get("PAITHOSH_PORTAL_IDLE_SEC", "30") or "30"))
+    last_activity = [time.monotonic()]
+
+    def bump_activity():
+        last_activity[0] = time.monotonic()
+
     ensure_file_manager_integration()
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
@@ -1501,12 +1513,26 @@ def main():
     _fm_name = None
     try:
         _fm_name = dbus.service.BusName(FILE_MANAGER_BUS_NAME, bus, do_not_queue=True)
-        _fm_service = FileManager1Service(bus)
+        _fm_service = FileManager1Service(bus, on_activity=bump_activity)
         log(f"Claimed {FILE_MANAGER_BUS_NAME} at {FILE_MANAGER_OBJECT_PATH}")
     except Exception as exc:
         log(f"Could not claim {FILE_MANAGER_BUS_NAME}: {exc}")
-    log(f"Started {BUS_NAME} at {OBJECT_PATH} (+ JobViewServer)")
+    log(f"Started {BUS_NAME} at {OBJECT_PATH} (+ JobViewServer, idle_exit={not no_idle_exit}@{idle_timeout_sec}s)")
     loop = GLib.MainLoop()
+
+    if not no_idle_exit:
+        def _check_idle():
+            if _portal._active or _portal._active_app or _portal._rd_sessions or _job_server._views:
+                last_activity[0] = time.monotonic()
+                return True
+            if time.monotonic() - last_activity[0] >= idle_timeout_sec:
+                log(f"Idle for {idle_timeout_sec}s with no active dialogs/sessions/jobs; exiting cleanly")
+                loop.quit()
+                return False
+            return True
+
+        GLib.timeout_add_seconds(min(10, idle_timeout_sec), _check_idle)
+
     loop.run()
 
 

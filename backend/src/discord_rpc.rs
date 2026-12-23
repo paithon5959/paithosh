@@ -57,12 +57,18 @@ fn resolve_paithosh_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-fn emit(payload: &Value) {
-    println!("{}", serde_json::to_string(payload).unwrap());
-    let _ = io::stdout().flush();
+fn emit(ctx: Option<&crate::daemon::WorkerCtx>, payload: &Value) {
+    let line = serde_json::to_string(payload).unwrap();
+    if let Some(c) = ctx {
+        c.emit(&line);
+    } else {
+        println!("{line}");
+        let _ = io::stdout().flush();
+    }
 }
 
 fn emit_status(
+    ctx: Option<&crate::daemon::WorkerCtx>,
     discord_running: bool,
     connected: bool,
     details: &str,
@@ -71,7 +77,7 @@ fn emit_status(
     version: &str,
     start_ts: u64,
 ) {
-    emit(&json!({
+    emit(ctx, &json!({
         "type": "status",
         "discord_running": discord_running,
         "connected": connected,
@@ -584,7 +590,51 @@ fn poll_stdin_commands(
     cmds
 }
 
+fn poll_channel_commands(
+    rx: &std::sync::mpsc::Receiver<String>,
+    closed: &mut bool,
+    timeout_sec: f64,
+) -> Vec<Map<String, Value>> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut cmds = Vec::new();
+    if *closed {
+        return cmds;
+    }
+    let dur = Duration::from_secs_f64(timeout_sec.max(0.0));
+    match rx.recv_timeout(dur) {
+        Ok(line) => {
+            let trimmed = line.trim();
+            if !trimmed.is_empty()
+                && let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(trimmed)
+            {
+                cmds.push(obj);
+            }
+            while let Ok(more) = rx.try_recv() {
+                let t = more.trim();
+                if !t.is_empty()
+                    && let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(t)
+                {
+                    cmds.push(obj);
+                }
+            }
+        }
+        Err(RecvTimeoutError::Timeout) => {}
+        Err(RecvTimeoutError::Disconnected) => {
+            *closed = true;
+        }
+    }
+    cmds
+}
+
 pub fn run(args: &[String]) -> i32 {
+    run_impl(args, None)
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    run_impl(args, Some(ctx))
+}
+
+fn run_impl(args: &[String], mut ctx: Option<crate::daemon::WorkerCtx>) -> i32 {
     let mut client_id_arg = String::new();
     let mut theme_arg = String::new();
     let mut config_file_arg = home_dir()
@@ -618,7 +668,11 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
-    let term = install_term_flag();
+    let rx_chan = ctx.as_mut().and_then(|c| c.rx.take());
+    let term: &std::sync::atomic::AtomicBool = match ctx.as_ref() {
+        Some(c) => c.stop.as_ref(),
+        None => install_term_flag(),
+    };
     let env_cid = env::var("PAITHOSH_DISCORD_CLIENT_ID").unwrap_or_else(|_| DEFAULT_CLIENT_ID.to_string());
     let mut defaults = Map::new();
     defaults.insert("enabled".into(), Value::Bool(true));
@@ -653,27 +707,41 @@ pub fn run(args: &[String]) -> i32 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    emit(&json!({"type": "config", "config": Value::Object(cfg.clone()), "version": &version, "start_ts": start_ts}));
+    emit(
+        ctx.as_ref(),
+        &json!({"type": "config", "config": Value::Object(cfg.clone()), "version": &version, "start_ts": start_ts}),
+    );
     let mut last_state: Option<(bool, bool, bool)> = None;
     let mut last_pair: Option<(String, String)> = None;
-    let mut stdin_reader = BufReader::new(io::stdin());
+    let mut stdin_reader = if rx_chan.is_none() {
+        Some(BufReader::new(io::stdin()))
+    } else {
+        None
+    };
     let mut stdin_closed = false;
 
     let update_status = |last_state: &mut Option<(bool, bool, bool)>, dr: bool, conn: bool, yld: bool| {
         let st = (dr, conn, yld);
         if *last_state != Some(st) {
-            emit_status(dr, conn, "", "", yld, &version, start_ts);
+            emit_status(ctx.as_ref(), dr, conn, "", "", yld, &version, start_ts);
             *last_state = Some(st);
         }
     };
 
     let apply_stdin = |cfg: &mut Map<String, Value>,
-                       sr: &mut BufReader<io::Stdin>,
+                       sr: &mut Option<BufReader<io::Stdin>>,
                        sc: &mut bool,
                        timeout: f64|
      -> bool {
         let mut changed = false;
-        for cmd in poll_stdin_commands(sr, sc, timeout) {
+        let cmds = if let Some(ref rx) = rx_chan {
+            poll_channel_commands(rx, sc, timeout)
+        } else if let Some(reader) = sr.as_mut() {
+            poll_stdin_commands(reader, sc, timeout)
+        } else {
+            Vec::new()
+        };
+        for cmd in cmds {
             let c = cmd.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
             if c == "config"
                 && let Some(Value::Object(new_cfg)) = cmd.get("config")
@@ -799,7 +867,7 @@ pub fn run(args: &[String]) -> i32 {
                     update_status(&mut last_state, false, false, false);
                     break;
                 }
-                emit_status(true, true, &details, &state, false, &version, start_ts);
+                emit_status(ctx.as_ref(), true, true, &details, &state, false, &version, start_ts);
                 last_state = Some((true, true, false));
                 last_update = Some(Instant::now());
                 force_update = false;

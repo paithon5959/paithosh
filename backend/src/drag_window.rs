@@ -419,7 +419,7 @@ end
     )
 }
 
-fn run_daemon(cfg_path: PathBuf) -> i32 {
+fn run_daemon(cfg_path: PathBuf, stop_override: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> i32 {
     let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
     if sig.is_empty() {
         eprintln!("drag-window: HYPRLAND_INSTANCE_SIGNATURE is not set");
@@ -431,7 +431,10 @@ fn run_daemon(cfg_path: PathBuf) -> i32 {
         return 1;
     }
 
-    let term = install_term_flag();
+    let term: &std::sync::atomic::AtomicBool = match stop_override.as_deref() {
+        Some(flag) => flag,
+        None => install_term_flag(),
+    };
     let owner_pid = process::id();
     let mut cfg = load_config(&cfg_path);
     let mut cfg_mtime: Option<SystemTime> = fs::metadata(&cfg_path).and_then(|m| m.modified()).ok();
@@ -485,6 +488,14 @@ fn run_daemon(cfg_path: PathBuf) -> i32 {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    run_impl(args, None)
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    run_impl(args, Some(ctx.stop))
+}
+
+fn run_impl(args: &[String], stop_override: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> i32 {
     let mut cfg_path = default_config_path();
     let mut i = 0;
     let mut subcmd = "daemon";
@@ -516,7 +527,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     match subcmd {
-        "daemon" => run_daemon(cfg_path),
+        "daemon" => run_daemon(cfg_path, stop_override),
         other => {
             eprintln!("drag-window: unknown subcommand '{other}'");
             1

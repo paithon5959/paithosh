@@ -466,11 +466,15 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertIn("backendUpdated", back_txt)
         self.assertIn("!_stdoutDone || !_exited", back_txt)
 
-        # Verify all core daemon services subscribe to onBackendUpdated
+        # Verify BackendService centrally restarts multiplexed workers on backendUpdated
+        self.assertIn("onBackendUpdated", back_txt)
+        self.assertIn("_replayDaemonWorkers", back_txt)
+        for svc in ("SearchService.qml", "DiscordRpcService.qml", "DragWindowService.qml", "MouseEmuService.qml"):
+            self.assertIn("startWorker", (REPO_ROOT / "shell" / "services" / svc).read_text(encoding="utf-8"), svc)
+        # Verify non-multiplexed core services still subscribe to onBackendUpdated
         for svc in (
-            "SearchService.qml", "DiscordRpcService.qml", "InputIndicatorService.qml",
-            "CursorService.qml", "ModuleService.qml", "SoftwareService.qml",
-            "ClipboardService.qml", "FileService.qml",
+            "InputIndicatorService.qml", "CursorService.qml", "ModuleService.qml",
+            "SoftwareService.qml", "ClipboardService.qml", "FileService.qml",
         ):
             self.assertIn("onBackendUpdated", (REPO_ROOT / "shell" / "services" / svc).read_text(encoding="utf-8"), svc)
 

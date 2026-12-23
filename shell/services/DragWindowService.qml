@@ -89,12 +89,11 @@ Singleton {
 
     function syncDaemon() {
         if (enabled && BackendService.ready) {
-            if (!daemonProc.running) {
-                daemonProc.command = BackendService.internalCmd("drag-window", ["daemon"]);
-                daemonProc.running = true;
+            if (!BackendService.isWorkerRunning("drag-window")) {
+                BackendService.startWorker("drag-window", ["daemon"]);
             }
         } else {
-            if (daemonProc.running) daemonProc.running = false;
+            BackendService.stopWorker("drag-window");
         }
     }
 
@@ -113,20 +112,6 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root.syncDaemon();
         }
-        function onBackendUpdated() {
-            if (!BackendService.available) return;
-            if (root.enabled) {
-                daemonProc.running = false;
-                restartTimer.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: restartTimer
-        interval: 100
-        repeat: false
-        onTriggered: root.syncDaemon()
     }
 
     Timer {
@@ -147,16 +132,5 @@ Singleton {
     Process {
         id: writeCfgProc
         running: false
-    }
-
-    Process {
-        id: daemonProc
-        running: false
-        onExited: function() {
-            if (root.enabled && BackendService.ready) {
-                restartTimer.interval = 1000;
-                restartTimer.restart();
-            }
-        }
     }
 }

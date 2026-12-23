@@ -241,21 +241,75 @@ Singleton {
         applyProc.running = true;
     }
 
+    property string _activeDaemonSig: ""
+
+    function _handleDaemonLine(line) {
+        const s = (line || "").trim();
+        if (!s) return;
+        if (s.startsWith("POS ")) {
+            const parts = s.split(" ");
+            if (parts.length >= 9) {
+                root.cursorX = parseFloat(parts[1]) || 0;
+                root.cursorY = parseFloat(parts[2]) || 0;
+                root.cursorVx = parseFloat(parts[3]) || 0;
+                root.cursorVy = parseFloat(parts[4]) || 0;
+                root.cursorPrevVx = parseFloat(parts[5]) || 0;
+                root.cursorPrevVy = parseFloat(parts[6]) || 0;
+                const hz = parseFloat(parts[8]) || 60.0;
+                root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
+                root.cursorMoving = true;
+                root.cursorSampleSeq += 1;
+            }
+        } else if (s.startsWith("IDLE")) {
+            const parts = s.split(" ");
+            if (parts.length >= 4) {
+                root.cursorX = parseFloat(parts[1]) || root.cursorX;
+                root.cursorY = parseFloat(parts[2]) || root.cursorY;
+                const hz = parseFloat(parts[3]) || root.cursorRefreshHz;
+                root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
+            }
+            root._resetMotion();
+        } else if (s.startsWith("SOURCE ")) {
+            const parts = s.split(" ");
+            if (parts[1] === "pen") {
+                root.penCursorActive = true;
+                root.penPressure = parts.length >= 3 ? Math.max(0.0, Math.min(1.0, parseFloat(parts[2]) || 0.0)) : 0.0;
+            } else {
+                root.penCursorActive = false;
+                root.penPressure = 0.0;
+            }
+        } else if (s.startsWith("CONTRAST ")) {
+            const parts = s.split(" ");
+            if (parts.length >= 3) {
+                const tone = parts[1] === "dark" ? "dark" : "light";
+                root.activeContrastTone = tone;
+                root.activeThemeId = (tone === "dark") ? root.darkThemeId : root.lightThemeId;
+                if (parts.length >= 4 && parts[3]) root.previewTag = parts[3];
+            }
+        }
+    }
+
+    function _handleDaemonExit() {
+        root.cursorMoving = false;
+        root.penCursorActive = false;
+        root.penPressure = 0.0;
+    }
+
     function _syncDaemon() {
         if (!daemonShouldRun) {
-            if (daemonProc.running) daemonProc.running = false;
+            BackendService.stopWorker("cursor-daemon");
+            _activeDaemonSig = "";
             cursorMoving = false;
             return;
         }
-        if (daemonProc.running && daemonProc._activeSig === daemonSignature) return;
-        daemonProc.running = false;
-        daemonProc._activeSig = daemonSignature;
+        if (BackendService.isWorkerRunning("cursor-daemon") && _activeDaemonSig === daemonSignature) return;
+        _activeDaemonSig = daemonSignature;
         const enableAutoContrast = root.depsReady
             && root.colorMode === "auto"
             && root.activeThemeId !== ""
             && root.lightThemeId !== ""
             && root.darkThemeId !== "";
-        daemonProc.command = BackendService.cursorDaemonCmd([
+        BackendService.startWorker("cursor-daemon", [
             "--style", root.style,
             "--auto-contrast", enableAutoContrast ? "1" : "0",
             "--motion-blur", root.motionBlur ? "1" : "0",
@@ -264,8 +318,7 @@ Singleton {
             "--light-theme", root.lightThemeId,
             "--dark-theme", root.darkThemeId,
             "--initial-tone", root.activeContrastTone
-        ]);
-        daemonProc.running = true;
+        ], root._handleDaemonLine, root._handleDaemonExit);
     }
 
     onDaemonShouldRunChanged: _syncDaemon()
@@ -368,63 +421,6 @@ Singleton {
             } else {
                 root._syncDaemon();
             }
-        }
-    }
-
-    Process {
-        id: daemonProc
-        property string _activeSig: ""
-        stdout: SplitParser {
-            onRead: (line) => {
-                const s = (line || "").trim();
-                if (!s) return;
-                if (s.startsWith("POS ")) {
-                    const parts = s.split(" ");
-                    if (parts.length >= 9) {
-                        root.cursorX = parseFloat(parts[1]) || 0;
-                        root.cursorY = parseFloat(parts[2]) || 0;
-                        root.cursorVx = parseFloat(parts[3]) || 0;
-                        root.cursorVy = parseFloat(parts[4]) || 0;
-                        root.cursorPrevVx = parseFloat(parts[5]) || 0;
-                        root.cursorPrevVy = parseFloat(parts[6]) || 0;
-                        const hz = parseFloat(parts[8]) || 60.0;
-                        root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
-                        root.cursorMoving = true;
-                        root.cursorSampleSeq += 1;
-                    }
-                } else if (s.startsWith("IDLE")) {
-                    const parts = s.split(" ");
-                    if (parts.length >= 4) {
-                        root.cursorX = parseFloat(parts[1]) || root.cursorX;
-                        root.cursorY = parseFloat(parts[2]) || root.cursorY;
-                        const hz = parseFloat(parts[3]) || root.cursorRefreshHz;
-                        root.cursorRefreshHz = Math.max(30.0, Math.min(360.0, hz));
-                    }
-                    root._resetMotion();
-                } else if (s.startsWith("SOURCE ")) {
-                    const parts = s.split(" ");
-                    if (parts[1] === "pen") {
-                        root.penCursorActive = true;
-                        root.penPressure = parts.length >= 3 ? Math.max(0.0, Math.min(1.0, parseFloat(parts[2]) || 0.0)) : 0.0;
-                    } else {
-                        root.penCursorActive = false;
-                        root.penPressure = 0.0;
-                    }
-                } else if (s.startsWith("CONTRAST ")) {
-                    const parts = s.split(" ");
-                    if (parts.length >= 3) {
-                        const tone = parts[1] === "dark" ? "dark" : "light";
-                        root.activeContrastTone = tone;
-                        root.activeThemeId = (tone === "dark") ? root.darkThemeId : root.lightThemeId;
-                        if (parts.length >= 4 && parts[3]) root.previewTag = parts[3];
-                    }
-                }
-            }
-        }
-        onExited: {
-            root.cursorMoving = false;
-            root.penCursorActive = false;
-            root.penPressure = 0.0;
         }
     }
 }

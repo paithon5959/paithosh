@@ -314,18 +314,23 @@ Singleton {
         }
     }
 
-    Process {
-        id: watchProc
-        running: BackendService.ready && BackendService.available && BackendService.repoRoot !== "" && root.installedModules.length > 0
-        command: BackendService.internalCmd("module-watch", ["--repo", BackendService.repoRoot])
-        stdout: SplitParser {
-            onRead: function(line) {
-                const raw = String(line || "").trim();
-                if (raw === "") return;
-                try {
-                    root.handleHotReloadEvent(JSON.parse(raw));
-                } catch (e) {}
+    readonly property bool watchShouldRun: BackendService.ready && BackendService.available && BackendService.repoRoot !== "" && root.installedModules.length > 0
+
+    function _syncWatchWorker() {
+        if (watchShouldRun) {
+            if (!BackendService.isWorkerRunning("module-watch")) {
+                BackendService.startWorker("module-watch", ["--repo", BackendService.repoRoot], function(line) {
+                    const raw = String(line || "").trim();
+                    if (raw === "") return;
+                    try {
+                        root.handleHotReloadEvent(JSON.parse(raw));
+                    } catch (e) {}
+                });
             }
+        } else {
+            BackendService.stopWorker("module-watch");
         }
     }
+
+    onWatchShouldRunChanged: _syncWatchWorker()
 }

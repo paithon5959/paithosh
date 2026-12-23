@@ -863,8 +863,14 @@ impl Drop for InotifyWatch {
     }
 }
 
-fn run_daemon() -> i32 {
-    let term = install_term_flag();
+fn run_daemon(
+    stop_override: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    rx_override: Option<std::sync::mpsc::Receiver<String>>,
+) -> i32 {
+    let term: &std::sync::atomic::AtomicBool = match stop_override.as_deref() {
+        Some(flag) => flag,
+        None => install_term_flag(),
+    };
     let vmouse = match VirtualMouse::open() {
         Ok(v) => v,
         Err(err) => {
@@ -899,31 +905,51 @@ fn run_daemon() -> i32 {
         stdin_eof: false,
     }));
 
-    // Stdin config reader thread (JSON lines from MouseEmuService.qml)
+    // Stdin/channel config reader thread (JSON lines from MouseEmuService.qml)
     let shared_stdin = Arc::clone(&shared);
-    thread::spawn(move || {
-        let stdin = io::stdin();
-        for line in stdin.lock().lines() {
-            match line {
-                Ok(txt) => {
-                    let trimmed = txt.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    if let Ok(new_cfg) = serde_json::from_str::<MouseEmuConfig>(trimmed)
-                        && let Ok(mut st) = shared_stdin.lock()
-                    {
-                        st.cfg = new_cfg;
-                        st.cfg_dirty = true;
-                    }
+    if let Some(rx) = rx_override {
+        thread::spawn(move || {
+            for txt in rx {
+                let trimmed = txt.trim();
+                if trimmed.is_empty() {
+                    continue;
                 }
-                Err(_) => break,
+                if let Ok(new_cfg) = serde_json::from_str::<MouseEmuConfig>(trimmed)
+                    && let Ok(mut st) = shared_stdin.lock()
+                {
+                    st.cfg = new_cfg;
+                    st.cfg_dirty = true;
+                }
             }
-        }
-        if let Ok(mut st) = shared_stdin.lock() {
-            st.stdin_eof = true;
-        }
-    });
+            if let Ok(mut st) = shared_stdin.lock() {
+                st.stdin_eof = true;
+            }
+        });
+    } else {
+        thread::spawn(move || {
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                match line {
+                    Ok(txt) => {
+                        let trimmed = txt.trim();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        if let Ok(new_cfg) = serde_json::from_str::<MouseEmuConfig>(trimmed)
+                            && let Ok(mut st) = shared_stdin.lock()
+                        {
+                            st.cfg = new_cfg;
+                            st.cfg_dirty = true;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            if let Ok(mut st) = shared_stdin.lock() {
+                st.stdin_eof = true;
+            }
+        });
+    }
 
     let mut bind_guard = HyprBindGuard::new(ev_path.clone(), pid);
     let ev_watch = InotifyWatch::new(&ev_path);
@@ -1044,7 +1070,7 @@ fn run_daemon() -> i32 {
                     });
                 }
                 unsafe {
-                    libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 500);
+                    libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 250);
                 }
                 w.drain();
             } else {
@@ -1065,7 +1091,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     };
     match sub {
-        "daemon" => run_daemon(),
+        "daemon" => run_daemon(None, None),
         "send" => run_send(&args[1..]),
         "-h" | "--help" => {
             println!("Usage: paithosh mouse-emu <daemon|send ...>");
@@ -1076,6 +1102,11 @@ pub fn run(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+pub fn run_worker(_args: &[String], mut ctx: crate::daemon::WorkerCtx) -> i32 {
+    let rx = ctx.rx.take();
+    run_daemon(Some(ctx.stop), rx)
 }
 
 #[cfg(test)]

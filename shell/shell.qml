@@ -672,11 +672,10 @@ ShellRoot {
         }
     }
 
-    Process {
-        id: adaptiveBorderProc
+    QtObject {
+        id: adaptiveBorderState
         property string activePath: ""
         property string activeMode: ""
-        command: BackendService.internalCmd("wallpaper-border", [activePath, "--mode", activeMode.toLowerCase()])
     }
 
     Timer {
@@ -885,10 +884,10 @@ ShellRoot {
                 && !Theme.wallpapersDisabled
                 && CompositorService.isHyprland;
             if (!shouldRun) {
-                if (adaptiveBorderProc.running) {
-                    adaptiveBorderProc.running = false;
-                    adaptiveBorderProc.activePath = "";
-                    adaptiveBorderProc.activeMode = "";
+                if (adaptiveBorderState.activePath !== "" || BackendService.isWorkerRunning("wallpaper-border")) {
+                    BackendService.stopWorker("wallpaper-border");
+                    adaptiveBorderState.activePath = "";
+                    adaptiveBorderState.activeMode = "";
                     syncHyprThemeColors();
                 }
                 return;
@@ -902,13 +901,12 @@ ShellRoot {
                 analysisPath = thumbLocal;
             }
             const mode = (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion) ? "Gradient" : "Solid";
-            if (adaptiveBorderProc.running && adaptiveBorderProc.activePath === analysisPath && adaptiveBorderProc.activeMode === mode) {
+            if (BackendService.isWorkerRunning("wallpaper-border") && adaptiveBorderState.activePath === analysisPath && adaptiveBorderState.activeMode === mode) {
                 return;
             }
-            adaptiveBorderProc.running = false;
-            adaptiveBorderProc.activePath = analysisPath;
-            adaptiveBorderProc.activeMode = mode;
-            adaptiveBorderProc.running = true;
+            adaptiveBorderState.activePath = analysisPath;
+            adaptiveBorderState.activeMode = mode;
+            BackendService.startWorker("wallpaper-border", [analysisPath, "--mode", mode.toLowerCase()]);
         }
 
         function setAdaptiveWindowBorder(enabled) {

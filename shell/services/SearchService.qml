@@ -19,42 +19,47 @@ Singleton {
         function onReadyChanged() {
             root._ensureDaemon();
         }
-        function onBackendUpdated() {
-            if (!BackendService.available) return;
-            restartTimer.stop();
-            if (daemonProc.running) daemonProc.running = false;
-            Qt.callLater(function() {
-                daemonProc.command = BackendService.internalCmd("search", ["daemon"]);
-                root._ensureDaemon();
-            });
+        function onDaemonStarted() {
+            flushTimer.restart();
         }
+    }
+
+    function _handleLine(line) {
+        const trimmed = (line || "").trim();
+        if (!trimmed) return;
+        let data = null;
+        try {
+            data = JSON.parse(trimmed);
+        } catch (e) {
+            return;
+        }
+        const id = data && typeof data.id === "number" ? data.id : 0;
+        const entry = root._pending[id];
+        if (!entry) return;
+        delete root._pending[id];
+        // Drop stale responses if a newer query was already issued on this channel
+        if (root._channelLatest[entry.channel] !== id) return;
+        if (entry.cb) entry.cb(Array.isArray(data.hits) ? data.hits : []);
     }
 
     function _ensureDaemon() {
         if (!BackendService.ready || !BackendService.available) return;
-        if (!daemonProc.running) {
-            daemonProc.command = BackendService.internalCmd("search", ["daemon"]);
-            daemonProc.running = true;
+        if (!BackendService.isWorkerRunning("search")) {
+            BackendService.startWorker("search", ["daemon"], root._handleLine);
+            flushTimer.restart();
         }
     }
 
     function _flushBootQueue() {
-        if (!daemonProc.running) return;
+        if (!BackendService.isWorkerRunning("search")) return;
         const keys = Object.keys(_bootQueue);
         if (keys.length === 0) return;
         const queued = _bootQueue;
         _bootQueue = {};
         for (let i = 0; i < keys.length; ++i) {
             const payload = queued[keys[i]];
-            if (payload) daemonProc.write(payload + "\n");
+            if (payload) BackendService.sendWorker("search", payload);
         }
-    }
-
-    Timer {
-        id: restartTimer
-        interval: 250
-        repeat: false
-        onTriggered: root._ensureDaemon()
     }
 
     Timer {
@@ -62,40 +67,6 @@ Singleton {
         interval: 15
         repeat: false
         onTriggered: root._flushBootQueue()
-    }
-
-    Process {
-        id: daemonProc
-        running: false
-        stdinEnabled: true
-        command: BackendService.internalCmd("search", ["daemon"])
-        onRunningChanged: {
-            if (running) flushTimer.restart();
-        }
-        stdout: SplitParser {
-            onRead: function(line) {
-                const trimmed = (line || "").trim();
-                if (!trimmed) return;
-                let data = null;
-                try {
-                    data = JSON.parse(trimmed);
-                } catch (e) {
-                    return;
-                }
-                const id = data && typeof data.id === "number" ? data.id : 0;
-                const entry = root._pending[id];
-                if (!entry) return;
-                delete root._pending[id];
-                // Drop stale responses if a newer query was already issued on this channel
-                if (root._channelLatest[entry.channel] !== id) return;
-                if (entry.cb) entry.cb(Array.isArray(data.hits) ? data.hits : []);
-            }
-        }
-        onExited: {
-            if (BackendService.ready && BackendService.available) {
-                restartTimer.restart();
-            }
-        }
     }
 
     function cancel(channel) {
@@ -131,9 +102,7 @@ Singleton {
         _pending[id] = { channel: ch, cb: cb };
 
         _ensureDaemon();
-        if (daemonProc.running) {
-            daemonProc.write(payload + "\n");
-        } else {
+        if (!BackendService.sendWorker("search", payload)) {
             _bootQueue[ch] = payload;
         }
         return id;
