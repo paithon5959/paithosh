@@ -616,7 +616,7 @@ FocusScope {
                                     id: srcSegMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.mixcloud.setSourceMode(modelData.key)
                                 }
                             }
@@ -747,7 +747,7 @@ FocusScope {
                                 id: clrMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     searchField.text = "";
                                     root.forceActiveFocus();
@@ -827,7 +827,7 @@ FocusScope {
                                 id: libHeadMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.libraryOpen = !root.libraryOpen
                             }
                         }
@@ -924,7 +924,7 @@ FocusScope {
                                             id: libRowMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: {
                                                 if (modelData.key === "discover") {
                                                     root.mixcloud.loadDiscover(root.mixcloud.activeGenre, root.mixcloud.sortMode, false);
@@ -980,7 +980,7 @@ FocusScope {
                                 id: genHeadMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.genresOpen = !root.genresOpen
                             }
                         }
@@ -1066,7 +1066,7 @@ FocusScope {
                                             id: gRowMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.mixcloud.loadDiscover(modelData.slug, root.mixcloud.sortMode, false)
                                         }
                                     }
@@ -1146,7 +1146,7 @@ FocusScope {
                         id: settingsNavMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: root.openSettingsSection("")
                     }
                 }
@@ -1353,7 +1353,7 @@ FocusScope {
                                         id: ytSegMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: root.mixcloud.setYtMode(modelData.key)
                                     }
                                 }
@@ -1416,7 +1416,7 @@ FocusScope {
                                         id: segMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             if (root.mixcloud.sortMode !== modelData.key) {
                                                 root.mixcloud.loadDiscover(root.mixcloud.activeGenre, modelData.key, false);
@@ -1908,7 +1908,7 @@ FocusScope {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: (mouse) => {
                                     if (mouse.button === Qt.RightButton) {
                                         root.openTrackContextMenu(gridCell, mouse, modelData, index);
@@ -2056,7 +2056,7 @@ FocusScope {
                                             id: djLinkMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.openCreatorSection(modelData.username, modelData.artist, root.mixcloud.trackSource(modelData))
                                         }
                                     }
@@ -2135,7 +2135,7 @@ FocusScope {
                             anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.RightButton) {
                                     root.openTrackContextMenu(listRow, mouse, modelData, index);
@@ -2398,7 +2398,7 @@ FocusScope {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 enabled: scrubWrap.interactive
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onPressed: (mouse) => {
                                     scrubWrap.dragging = true;
                                     scrubWrap.dragRatio = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
@@ -2550,7 +2550,7 @@ FocusScope {
                                                 id: mixBadgeMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: root.openSettingsSection("mix")
                                             }
                                         }
@@ -2584,7 +2584,7 @@ FocusScope {
                                     anchors.fill: parent
                                     enabled: root.mixcloud.hasTrack
                                     hoverEnabled: true
-                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.openDetailModal(root.mixcloud.currentTrack)
                                 }
                             }
@@ -2729,7 +2729,7 @@ FocusScope {
                                     anchors.fill: parent
                                     enabled: mixBtn.canMix
                                     hoverEnabled: mixBtn.canMix
-                                    cursorShape: mixBtn.canMix ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         if (root.mixcloud.isMixing) root.mixcloud.cancelMix();
                                         else root.mixcloud.mixNow();
@@ -2773,7 +2773,7 @@ FocusScope {
                                     id: duckBtnMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.mixcloud.toggleAutoDuck()
                                 }
                             }
@@ -2848,7 +2848,7 @@ FocusScope {
                                     id: volMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     function applyX(mx) {
                                         const pct = Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100);
                                         root.mixcloud.setVolume(pct);
@@ -3032,7 +3032,7 @@ FocusScope {
                                     id: detailDjMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         const tr = root.detailTrack;
                                         root.closeDetailModal();
@@ -3262,7 +3262,7 @@ FocusScope {
                             id: sItemMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.executeSuggestEntry(modelData)
                         }
 
@@ -3327,7 +3327,7 @@ FocusScope {
                                     id: delHistMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: (m) => {
                                         m.accepted = true;
                                         root.mixcloud.removeSearchHistory(modelData.query);

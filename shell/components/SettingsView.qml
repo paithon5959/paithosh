@@ -734,7 +734,7 @@ Item {
         padding: 0
 
         HoverHandler {
-            cursorShape: hsl.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
         }
 
         background: Rectangle {
@@ -987,7 +987,7 @@ Item {
                                         id: wpSolidMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             if (root.shellState) root.shellState.setWallpaperColorMode("Solid");
                                             else Theme.setWallpaperColorMode("Solid");
@@ -1016,7 +1016,7 @@ Item {
                                         anchors.fill: parent
                                         enabled: !Theme.reduceMotion
                                         hoverEnabled: !Theme.reduceMotion
-                                        cursorShape: !Theme.reduceMotion ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                                        cursorShape: !Theme.reduceMotion ? Qt.ArrowCursor : Qt.ForbiddenCursor
                                         onClicked: {
                                             if (Theme.reduceMotion) return;
                                             if (root.shellState) root.shellState.setWallpaperColorMode("Gradient");
@@ -1462,7 +1462,7 @@ Item {
                                             anchors.fill: parent
                                             enabled: !Theme.wallpaperColorEnabled
                                             hoverEnabled: !Theme.wallpaperColorEnabled
-                                            cursorShape: !Theme.wallpaperColorEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: {
                                                 root.selectThemePreset(modelData.name);
                                             }
@@ -1939,7 +1939,7 @@ Item {
                                             MouseArea {
                                                 id: priMouse
                                                 anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: root.selectDisplay(displayPage.primaryName)
                                             }
                                         }
@@ -2015,7 +2015,7 @@ Item {
                                             MouseArea {
                                                 id: secMouse
                                                 anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: {
                                                     if (displayPage.hasExternalPhysical && displayPage.secondaryPhysical) {
                                                         root.selectDisplay(displayPage.secondaryPhysical.name);
@@ -3319,7 +3319,7 @@ Item {
                                                     id: modFileMouse
                                                     anchors.fill: parent
                                                     hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
+                                                    cursorShape: Qt.ArrowCursor
                                                     onClicked: PackageService.loadHyprFileDiff(modelData)
                                                 }
                                             }
@@ -5431,7 +5431,7 @@ Item {
                                                     id: pinMouse
                                                     anchors.fill: parent
                                                     hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
+                                                    cursorShape: Qt.ArrowCursor
                                                     onClicked: rpcPage.tooltipPinned = !rpcPage.tooltipPinned
                                                 }
                                             }
@@ -5527,7 +5527,7 @@ Item {
                                                                 id: iconMouse
                                                                 anchors.fill: parent
                                                                 hoverEnabled: true
-                                                                cursorShape: Qt.PointingHandCursor
+                                                                cursorShape: Qt.ArrowCursor
                                                             }
 
                                                             Rectangle {
@@ -7299,7 +7299,7 @@ Item {
                                                     anchors.fill: parent
                                                     enabled: !Theme.wallpaperColorEnabled
                                                     hoverEnabled: !Theme.wallpaperColorEnabled
-                                                    cursorShape: !Theme.wallpaperColorEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                    cursorShape: Qt.ArrowCursor
                                                     onClicked: {
                                                         root.loadStudioSlot(quickSwatch.modelData.slot);
                                                         root.studioExpanded = true;
@@ -7421,7 +7421,7 @@ Item {
                                                         }
                                                         MouseArea {
                                                             id: stop1Mouse
-                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                                             onClicked: root.loadStudioSlot(hsvStudioCol.curGroup.slot1)
                                                         }
                                                     }
@@ -7446,7 +7446,7 @@ Item {
                                                         }
                                                         MouseArea {
                                                             id: stop2Mouse
-                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                                             onClicked: if (hsvStudioCol.hasStop2) root.loadStudioSlot(hsvStudioCol.curGroup.slot2)
                                                         }
                                                     }
@@ -7659,7 +7659,7 @@ Item {
                                                             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                                             MouseArea {
                                                                 id: psMouse
-                                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                                                 onClicked: root.applyStudioHex(pickSwatch.modelData, null)
                                                             }
                                                         }
@@ -8123,7 +8123,7 @@ Item {
                                                 id: wpMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: {
                                                     bgLayer.selectWallpaper(wpCard.modelData);
                                                 }
@@ -8473,7 +8473,7 @@ Item {
                                                 id: curMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: {
                                                     CursorService.setStyle(curCard.modelData.id);
                                                     root.markAppearanceChanged();
@@ -8531,7 +8531,7 @@ Item {
                                                         id: szMouse
                                                         anchors.fill: parent
                                                         hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
+                                                        cursorShape: Qt.ArrowCursor
                                                         onClicked: {
                                                             CursorService.setSize(szChip.modelData);
                                                             root.markAppearanceChanged();
@@ -8593,7 +8593,7 @@ Item {
                                                         id: cmMouse
                                                         anchors.fill: parent
                                                         hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
+                                                        cursorShape: Qt.ArrowCursor
                                                         onClicked: {
                                                             CursorService.setColorMode(cmChip.modelData.id);
                                                             root.markAppearanceChanged();
@@ -8739,7 +8739,7 @@ Item {
                                                             id: swDotMouse
                                                             anchors.fill: parent
                                                             hoverEnabled: true
-                                                            cursorShape: Qt.PointingHandCursor
+                                                            cursorShape: Qt.ArrowCursor
                                                             onClicked: {
                                                                 CursorService.setFixedColor(swDot.modelData);
                                                                 root.markAppearanceChanged();
@@ -10141,7 +10141,7 @@ Item {
                 elide: Text.ElideRight
                 MouseArea {
                     anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: storageConfirmOverlay.permanentDelete = !storageConfirmOverlay.permanentDelete
                 }
             }

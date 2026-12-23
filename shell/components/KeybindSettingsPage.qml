@@ -162,7 +162,7 @@ ColumnLayout {
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: !rowItem.isRo
-                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.editRequested(rowItem.bindData, -1, "")
             }
         }
@@ -307,7 +307,7 @@ ColumnLayout {
                             anchors.fill: parent
                             hoverEnabled: true
                             enabled: !rowItem.isRo
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: (mouse) => {
                                 mouse.accepted = true;
                                 root.editRequested(rowItem.bindData, index, "");
@@ -371,7 +371,7 @@ ColumnLayout {
                 id: relM
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: {
                     KeybindService.refresh();
                     KeybindService.reloadHyprland();
@@ -405,7 +405,7 @@ ColumnLayout {
                 id: addM
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.editRequested(null, -1, root.selectedCategory === "all" ? "island" : root.selectedCategory)
             }
         }
@@ -520,7 +520,7 @@ ColumnLayout {
                     id: catM
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.selectedCategory = modelData.key
                 }
             }
@@ -705,7 +705,7 @@ ColumnLayout {
                                         font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
                                     }
                                     MouseArea {
-                                        id: modM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        id: modM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             MouseEmuService.modifier = modelData;
                                             MouseEmuService.notifyConfigChanged();
@@ -727,7 +727,7 @@ ColumnLayout {
                                 color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Medium
                             }
                             MouseArea {
-                                id: mouseRstM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                id: mouseRstM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     root.capturingMouseField = "";
                                     MouseEmuService.resetKeybinds();
@@ -757,7 +757,7 @@ ColumnLayout {
                                 id: mRowMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     root.capturingMouseField = isCap ? "" : modelData.field;
                                     if (root.capturingMouseField !== "") mouseKeyCatcher.forceActiveFocus();
@@ -916,7 +916,7 @@ ColumnLayout {
                 id: sysHeadM
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.systemExpanded = !root.systemExpanded
             }
         }

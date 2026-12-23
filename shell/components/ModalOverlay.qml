@@ -474,7 +474,7 @@ PanelWindow {
                                 id: optMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     CompositorService.applyMonitorLayout(modelData.mode);
                                     root.shellState.closeModal();
@@ -1010,7 +1010,7 @@ PanelWindow {
                                         id: modeMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: root.ndLayout = modeCard.modelData.key
                                     }
                                 }
@@ -1110,7 +1110,7 @@ PanelWindow {
                             id: keepRowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.ndKeepSettings = !root.ndKeepSettings
                         }
                     }

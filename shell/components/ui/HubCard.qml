@@ -151,7 +151,7 @@ Rectangle {
         z: 1
         enabled: root.enabled
         hoverEnabled: root.enabled
-        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: {
             root.clicked();
             root.triggered();

@@ -142,7 +142,7 @@ Item {
         anchors.fill: parent
         enabled: root.enabled
         hoverEnabled: true
-        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.clicked()
     }
 }

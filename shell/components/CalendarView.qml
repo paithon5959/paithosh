@@ -229,7 +229,7 @@ Item {
                         id: cellMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: modelData.inMonth ? Qt.ArrowCursor : Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             if (!modelData.inMonth) {
                                 root.displayYear = modelData.year;

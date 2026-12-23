@@ -306,7 +306,7 @@ Item {
                             id: rowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onEntered: root.sel = rowWrapper.index
                             onClicked: mouse => {
                                 if (ClipboardService.macroEnabled && (mouse.modifiers & Qt.ControlModifier)) {

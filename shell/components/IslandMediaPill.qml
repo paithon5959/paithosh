@@ -334,7 +334,7 @@ LiquidSplitSlot {
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: mediaSlot.lockMode ? Qt.LeftButton : (Qt.LeftButton | Qt.RightButton)
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onEntered: mediaSlot.hoveredChangedTo(true)
             onExited: mediaSlot.hoveredChangedTo(false)
             onClicked: function(mouse) {

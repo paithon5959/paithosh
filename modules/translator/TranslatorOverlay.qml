@@ -182,7 +182,7 @@ PanelWindow {
                     anchors.fill: parent
                     enabled: !overlay.isPinned
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: {
                         if (overlay.service) {
                             overlay.service.copyText(modelData.trans || modelData.orig, "Copied block");

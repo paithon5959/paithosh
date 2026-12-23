@@ -439,7 +439,7 @@ Item {
                             id: tileMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onEntered: root.sel = tileWrap.index
                             onClicked: {
                                 const act = modelData.action;

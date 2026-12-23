@@ -177,7 +177,7 @@ FocusScope {
             id: tileMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             enabled: !root.isBusy
             onClicked: tile.triggered()
         }
@@ -511,7 +511,7 @@ FocusScope {
                             anchors.fill: parent
                             z: -1
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: if (root.moduleService) root.moduleService.reopenHistoryItem(histRow.index)
                         }
                     }

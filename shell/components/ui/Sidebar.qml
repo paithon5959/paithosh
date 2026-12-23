@@ -248,7 +248,7 @@ Rectangle {
                         id: navMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             if (modelData.hasChildren) root.groupToggled(modelData.group || "");
                             root.itemClicked(modelData);

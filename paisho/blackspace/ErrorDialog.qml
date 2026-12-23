@@ -127,7 +127,7 @@ Rectangle {
             id: pillMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: pillRoot.triggered()
         }
     }
@@ -218,7 +218,7 @@ Rectangle {
                     id: closeMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.closeRequested()
                 }
             }

@@ -224,7 +224,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             enabled: player.error === MediaPlayer.NoError
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.togglePlay()
         }
 
@@ -359,7 +359,7 @@ Item {
                     id: seekMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     enabled: player.duration > 0
 
                     function ratioForX(mx) {
@@ -509,7 +509,7 @@ Item {
                             id: volMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
 
                             function setVol(mx) {
                                 const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));

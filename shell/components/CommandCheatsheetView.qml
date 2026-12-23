@@ -265,7 +265,7 @@ Item {
                                     id: cmdMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         if (cmdCard.modelData.name === "cmd") {
                                             root.shellState.closePopovers();

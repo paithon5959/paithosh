@@ -159,7 +159,7 @@ FocusScope {
             id: navMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: navItem.clicked()
         }
     }
@@ -323,7 +323,7 @@ FocusScope {
                             id: schedHdrMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.scheduleExpanded = !root.scheduleExpanded
                         }
                     }
@@ -411,7 +411,7 @@ FocusScope {
                         anchors.fill: parent
                         enabled: root.completedCount > 0
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             if (root.moduleService) root.moduleService.clearCompleted();
                         }
@@ -539,7 +539,7 @@ FocusScope {
                                 id: closeBannerMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: if (root.moduleService) root.moduleService.clearBanner()
                             }
                         }
@@ -629,7 +629,7 @@ FocusScope {
                                 id: addBellMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.addRemind = !root.addRemind
                             }
                         }
@@ -716,7 +716,7 @@ FocusScope {
                                     id: chkMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: if (root.moduleService) root.moduleService.toggleDone(modelData.id)
                                 }
                             }
@@ -793,7 +793,7 @@ FocusScope {
                                     id: bellMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: if (root.moduleService) root.moduleService.toggleRemind(modelData.id)
                                 }
                             }

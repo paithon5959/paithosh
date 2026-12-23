@@ -138,7 +138,7 @@ ColumnLayout {
         }
         MouseArea {
             id: scMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
             onClicked: sc.clicked()
         }
     }
@@ -224,7 +224,7 @@ ColumnLayout {
 
                     MouseArea {
                         id: tabMouse
-                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                         onClicked: root.selectTab(modelData.id)
                     }
                 }
@@ -789,7 +789,7 @@ ColumnLayout {
 
                             MouseArea {
                                 id: tgtMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     tgtCircle.pulsed = true;
                                     tgtPulseTimer.restart();

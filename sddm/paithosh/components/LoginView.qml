@@ -479,7 +479,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         propagateComposedEvents: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: root.pillHovered = true
                         onExited: root.pillHovered = false
                         onClicked: function(mouse) {
@@ -549,7 +549,7 @@ Item {
                                 anchors.fill: parent
                                 enabled: userListRepeater.count > 1 && !root.loginSuccess
                                 hoverEnabled: true
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: function(mouse) {
                                     root.toggleUserPopover();
                                     mouse.accepted = true;
@@ -763,7 +763,7 @@ Item {
                                                 anchors.fill: parent
                                                 enabled: parent.canSubmit
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: root.submitCurrentPassword()
                                             }
                                         }
@@ -862,7 +862,7 @@ Item {
                         anchors.fill: parent
                         enabled: !root.loginSuccess
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: root.pillHovered = true
                         onExited: root.pillHovered = false
                         onClicked: root.toggleSessionPopover()
@@ -907,7 +907,7 @@ Item {
                         anchors.fill: parent
                         enabled: !root.loginSuccess
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: root.pillHovered = true
                         onExited: root.pillHovered = false
                         onClicked: root.togglePowerPopover()
@@ -1098,7 +1098,7 @@ Item {
                                     id: sessionRowMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.selectSession(sessionRow.index)
                                 }
                             }
@@ -1350,7 +1350,7 @@ Item {
                             id: userRowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.selectUser(userRow.userName)
                         }
                     }

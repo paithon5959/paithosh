@@ -655,7 +655,7 @@ FocusScope {
                         id: closeM
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: root.close()
                     }
                 }
@@ -735,7 +735,7 @@ FocusScope {
                                         id: tabM
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             if (root.editorTab === modelData.key) return;
                                             root.editorTab = modelData.key;
@@ -796,7 +796,7 @@ FocusScope {
                                 id: actM
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     let opts = [];
                                     if (root.editorTab === "island") {
@@ -892,7 +892,7 @@ FocusScope {
                                             id: clrAppM
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: appSearchInput.text = ""
                                         }
                                     }
@@ -976,7 +976,7 @@ FocusScope {
                                             id: appItemM
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.selectAppChoice(modelData)
                                         }
                                     }
@@ -1139,7 +1139,7 @@ FocusScope {
                                                 id: rmSlotM
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: (m) => {
                                                     m.accepted = true;
                                                     root.removeSlotAt(index);
@@ -1153,7 +1153,7 @@ FocusScope {
                                         anchors.fill: parent
                                         z: -1
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             root.activeComboIdx = index;
                                             root.loadSlotIntoControls(index);
@@ -1186,7 +1186,7 @@ FocusScope {
                                 id: capM
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     root.listeningKey = true;
                                     root.forceActiveFocus();
@@ -1300,7 +1300,7 @@ FocusScope {
                                         id: spM
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             const makeOpt = (k) => ({
                                                 text: KeybindService.prettyKeyLabel(k),
@@ -1381,7 +1381,7 @@ FocusScope {
                                         id: modPM
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             root._modsManuallyEdited = true;
                                             if (modelData.key === "super") root.modSuper = !root.modSuper;
@@ -1423,7 +1423,7 @@ FocusScope {
                                     id: altM
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.addAlternateSlot()
                                 }
                             }
@@ -1476,7 +1476,7 @@ FocusScope {
                                         id: flM
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: root.toggleSlotOption(modelData.key)
                                     }
                                 }

@@ -532,7 +532,7 @@ Item {
                     id: wsMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onEntered: if (!root.isDragging) root.selectedIdx = wsCard.index
                     onClicked: if (!root.isDragging) root.activateWorkspace(wsCard.modelData.id)
                 }
@@ -688,7 +688,7 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                    cursorShape: root.isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    cursorShape: root.isDragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
 
                                     property real pressX: 0
                                     property real pressY: 0
@@ -815,7 +815,7 @@ Item {
                                         id: closeMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             CompositorService.closeWindow(winTile.modelData.address);
                                             root.scheduleDynamicSync(true);

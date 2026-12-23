@@ -2608,7 +2608,7 @@ FocusScope {
                                 anchors.fill: parent
                                 enabled: searchField.composedText !== ""
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     searchField.clearWithIme();
                                     root.searchQuery = "";
@@ -2683,7 +2683,7 @@ FocusScope {
 
                             MouseArea {
                                 id: overviewMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                 onClicked: (mouse) => {
                                     if (mouse.button === Qt.MiddleButton) root.openTab(FileService.homeDir, "home", true);
@@ -2714,7 +2714,7 @@ FocusScope {
                             }
                             MouseArea {
                                 id: placesHeadMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 onClicked: root.placesOpen = !root.placesOpen
                             }
                         }
@@ -2785,7 +2785,7 @@ FocusScope {
 
                                         MouseArea {
                                             id: pMouse
-                                            anchors.fill: parent; enabled: root.placesOpen; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            anchors.fill: parent; enabled: root.placesOpen; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                             onClicked: (mouse) => {
                                                 if (!root.isPicker && mouse.button === Qt.MiddleButton) root.openTab(modelData.path, "", true);
@@ -2853,7 +2853,7 @@ FocusScope {
                                     }
                                     MouseArea {
                                         id: devHeadMouse
-                                        anchors.fill: parent; enabled: devicesSection.hasDrives; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        anchors.fill: parent; enabled: devicesSection.hasDrives; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                         onClicked: root.devicesOpen = !root.devicesOpen
                                     }
                                 }
@@ -2898,7 +2898,7 @@ FocusScope {
                                                     anchors.fill: parent
                                                     enabled: root.devicesOpen && !driveRow.isBusy
                                                     hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
+                                                    cursorShape: Qt.ArrowCursor
                                                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                                     onClicked: (mouse) => root.openDrive(modelData, mouse.button === Qt.MiddleButton)
                                                 }
@@ -2967,7 +2967,7 @@ FocusScope {
                                                             anchors.fill: parent
                                                             enabled: root.devicesOpen && driveRow.canEject && !driveRow.isBusy
                                                             hoverEnabled: true
-                                                            cursorShape: Qt.PointingHandCursor
+                                                            cursorShape: Qt.ArrowCursor
                                                             onClicked: root.ejectDrive(modelData)
                                                         }
                                                     }
@@ -3001,7 +3001,7 @@ FocusScope {
                             }
                             MouseArea {
                                 id: libHeadMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 onClicked: root.libraryOpen = !root.libraryOpen
                             }
                         }
@@ -3074,7 +3074,7 @@ FocusScope {
 
                                         MouseArea {
                                             id: lMouse
-                                            anchors.fill: parent; enabled: root.libraryOpen; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            anchors.fill: parent; enabled: root.libraryOpen; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                             onClicked: (mouse) => {
                                                 if (!root.isPicker && mouse.button === Qt.MiddleButton) {
@@ -3130,7 +3130,7 @@ FocusScope {
                             }
                             MouseArea {
                                 id: rootMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                 onClicked: (mouse) => {
                                     if (!root.isPicker && mouse.button === Qt.MiddleButton) root.openTab("/", "", true);
@@ -3375,7 +3375,7 @@ FocusScope {
                                             anchors.fill: parent
                                             enabled: modelData.clickable
                                             hoverEnabled: true
-                                            cursorShape: modelData.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: {
                                                 if (modelData.path && modelData.path !== root.currentPath) {
                                                     root.navigateTo(modelData.path);
@@ -3519,7 +3519,7 @@ FocusScope {
                                 }
                                 MouseArea {
                                     id: gridSegMouse
-                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         root.isListView = false;
                                         FileService.setViewPref(false);
@@ -3539,7 +3539,7 @@ FocusScope {
                                 }
                                 MouseArea {
                                     id: listSegMouse
-                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         root.isListView = true;
                                         FileService.setViewPref(true);
@@ -4169,7 +4169,7 @@ FocusScope {
                                         anchors.fill: parent
                                         anchors.margins: -4
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: {
                                             const id = hintItem.modelData.id;
                                             if (id === "mkdir") root.openInputModal("mkdir", "New Folder", "New Folder", "");
@@ -4515,7 +4515,7 @@ FocusScope {
                                     id: hdrNameMouse
                                     Layout.fillWidth: true; Layout.fillHeight: true
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.toggleSortColumn("name")
                                     Row {
                                         anchors.verticalCenter: parent.verticalCenter
@@ -4542,7 +4542,7 @@ FocusScope {
                                     id: hdrModMouse
                                     Layout.preferredWidth: 96; Layout.fillHeight: true
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.toggleSortColumn("mtime")
                                     Row {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -4569,7 +4569,7 @@ FocusScope {
                                     id: hdrSizeMouse
                                     Layout.preferredWidth: 72; Layout.fillHeight: true
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.toggleSortColumn("size")
                                     Row {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -5077,7 +5077,7 @@ FocusScope {
                                         && (root._previewDisplayItem.type === "image"
                                             || root._previewDisplayItem.type === "video"
                                             || root._previewDisplayItem.type === "music")
-                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.openMediaViewer(root._previewDisplayItem)
                                 }
                             }
@@ -5218,7 +5218,7 @@ FocusScope {
                                     id: tabMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                     onClicked: (mouse) => {
                                         if (mouse.button === Qt.MiddleButton) {
@@ -5282,7 +5282,7 @@ FocusScope {
                                             anchors.fill: parent
                                             enabled: tabsModel.count > 1
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.closeTab(tabPill.index)
                                         }
                                     }
@@ -5417,7 +5417,7 @@ FocusScope {
 
                             MouseArea {
                                 id: filterSelMouse
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                                 onClicked: root.openFilterMenu(filterSelectBtn)
                             }
                         }
@@ -6014,7 +6014,7 @@ FocusScope {
                                 id: closeMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: { root.propsOpen = false; root.forceActiveFocus(); }
                             }
                         }
@@ -6087,7 +6087,7 @@ FocusScope {
                             id: pathBarMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: propsOverlay.copyPath()
                         }
                     }

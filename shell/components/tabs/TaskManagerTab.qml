@@ -355,7 +355,7 @@ Item {
                         id: shellRowMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             if (shellRow.isSelected) {
                                 root.shellOnly = false;
@@ -527,7 +527,7 @@ Item {
                                     id: secMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         root.shellOnly = false;
                                         root.activeSection = modelData.key;
@@ -588,7 +588,7 @@ Item {
                                     id: sortMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.sortBy = modelData.key
                                 }
                             }
@@ -707,7 +707,7 @@ Item {
                                     id: pMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: root.activeSection === "apps" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         if (root.activeSection === "apps") {
                                             TelemetryService.focusApp(procWrap.modelData.address, procWrap.modelData.trayItem);
@@ -811,7 +811,7 @@ Item {
                                             id: killMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: {
                                                 if (!procWrap.removing) {
                                                     procWrap.pendingAction = root.activeSection === "apps" ? "kill-tree" : "kill";

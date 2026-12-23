@@ -357,7 +357,7 @@ FocusScope {
             id: pMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: pCard.triggered()
         }
     }
@@ -584,7 +584,7 @@ FocusScope {
                             id: logoMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.sidebarCollapsed = !root.sidebarCollapsed
                         }
                     }
@@ -722,7 +722,7 @@ FocusScope {
                                 id: navMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: chess.activeSection = navItem.modelData.id
                             }
                         }
@@ -1671,7 +1671,7 @@ FocusScope {
                                                 id: legMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onEntered: {
                                                     root.hoverExplainKind = modelData.kind;
                                                     root.hoverExplainText = "";
@@ -1723,7 +1723,7 @@ FocusScope {
                                         id: tagMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onEntered: {
                                             root.hoverExplainKind = modelData.kind;
                                             root.hoverExplainText = modelData.text || "";
@@ -1862,7 +1862,7 @@ FocusScope {
                                             anchors.fill: parent
                                             enabled: !!wMove
                                             hoverEnabled: true
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: chess.jumpToPly(wPly)
                                         }
                                     }
@@ -1898,7 +1898,7 @@ FocusScope {
                                             anchors.fill: parent
                                             enabled: !!bMove
                                             hoverEnabled: true
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: chess.jumpToPly(bPly)
                                         }
                                     }

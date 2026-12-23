@@ -428,7 +428,7 @@ ColumnLayout {
                 Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                 MouseArea {
                     anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: mtb.toggled(!mtb.checked)
                 }
             }
@@ -513,7 +513,7 @@ ColumnLayout {
             Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: tsc.currentText; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; elide: Text.ElideRight }
             SvgIcon { sourceName: "chevron-right"; iconSize: 12; color: Theme.textMuted; rotation: 90 }
         }
-        MouseArea { id: tscM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tsc.clicked() }
+        MouseArea { id: tscM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor; onClicked: tsc.clicked() }
     }
 
     component TabSwitch: UI.Toggle {}
@@ -1537,7 +1537,7 @@ ColumnLayout {
                 }
                 MouseArea {
                     id: pHdrMouse
-                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                     onClicked: {
                         root.pluginsDropdownOpen = !root.pluginsDropdownOpen;
                         if (root.pluginsDropdownOpen && root.pluginsSubTab === "manager" && TabletService.repoPlugins.length === 0) {

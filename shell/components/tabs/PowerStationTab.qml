@@ -330,7 +330,7 @@ Item {
                                 anchors.fill: parent
                                 enabled: modeSeg.canSelect
                                 hoverEnabled: true
-                                cursorShape: modeSeg.canSelect ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: PowerService.setPowerProfile(modeSeg.modelData.key)
                             }
                         }

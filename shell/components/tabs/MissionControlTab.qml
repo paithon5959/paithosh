@@ -111,7 +111,7 @@ Item {
             id: tileMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) tile.rightClicked();
@@ -278,7 +278,7 @@ Item {
                     id: weatherMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.shellState.openIslandApp("weather", null)
                 }
             }
@@ -356,7 +356,7 @@ Item {
                     id: dateMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.shellState.openIslandApp("calendar", null)
                 }
             }

@@ -329,7 +329,7 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.selectedIdx = index
                             onDoubleClicked: {
                                 root.selectedIdx = index;

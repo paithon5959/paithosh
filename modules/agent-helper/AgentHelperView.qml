@@ -570,7 +570,7 @@ FocusScope {
                                                                 id: optMouse
                                                                 anchors.fill: parent
                                                                 hoverEnabled: true
-                                                                cursorShape: Qt.PointingHandCursor
+                                                                cursorShape: Qt.ArrowCursor
                                                                 onClicked: root._toggleOption(
                                                                     qCard.modelData.requestId,
                                                                     qItemWrap.index,
@@ -761,7 +761,7 @@ FocusScope {
                                         id: planMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: root.selectedPlanIndex = planTab.index
                                     }
                                 }

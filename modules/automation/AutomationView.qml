@@ -257,7 +257,7 @@ FocusScope {
             id: pCardMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: pCard.triggered()
         }
     }
@@ -633,7 +633,7 @@ FocusScope {
                                 id: homeNavMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.activePage = "home"
                             }
                         }
@@ -678,7 +678,7 @@ FocusScope {
                                 id: grpHeaderMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.presetsGroupExpanded = !root.presetsGroupExpanded
                             }
                         }
@@ -773,7 +773,7 @@ FocusScope {
                                             id: pNavMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: {
                                                 root.selectedPresetId = pNav.modelData.id;
                                                 root.activePage = "preset";
@@ -819,7 +819,7 @@ FocusScope {
                                         id: newNavMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: root.createEmptyPreset()
                                     }
                                 }
@@ -879,7 +879,7 @@ FocusScope {
                                 id: settingsNavMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.activePage = "settings"
                             }
                         }
@@ -1206,7 +1206,7 @@ FocusScope {
                                             id: icMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.updateCurrentPreset(function(p) { p.icon = icBtn.modelData; }, "Icon updated")
                                         }
                                     }
@@ -1248,7 +1248,7 @@ FocusScope {
                                             id: slMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.updateCurrentPreset(function(p, all) {
                                                 if (slBtn.modelData > 0) {
                                                     for (let j = 0; j < all.length; ++j) {
@@ -1297,7 +1297,7 @@ FocusScope {
                                             id: fwMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.updateCurrentPreset(function(p) { p.focusWorkspace = fwBtn.modelData; }, "Focus workspace updated")
                                         }
                                     }
@@ -1388,7 +1388,7 @@ FocusScope {
                                                 id: wsPMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: root.updateCurrentPreset(function(p) {
                                                     if (p.apps[appSRow.index]) p.apps[appSRow.index].workspace = wsP.modelData;
                                                 }, "Workspace updated")
@@ -1414,7 +1414,7 @@ FocusScope {
                                             id: hiMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: root.updateCurrentPreset(function(p) {
                                                 if (!p.apps[appSRow.index]) return;
                                                 const c = Number(p.apps[appSRow.index].workspace || 1);
@@ -1585,7 +1585,7 @@ FocusScope {
 
                             MouseArea {
                                 anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.advancedExpanded = !root.advancedExpanded
                             }
                         }
@@ -1693,7 +1693,7 @@ FocusScope {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.pendingWorkspace = modelData
                         }
                     }
@@ -1793,7 +1793,7 @@ FocusScope {
                                     id: instMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: root.addDesktopApp(instRow.modelData)
                                 }
                             }

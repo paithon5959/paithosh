@@ -167,7 +167,7 @@ ColumnLayout {
                         anchors.fill: parent
                         enabled: root.clearable && !root.readOnly && input.composedText.length > 0 && root.enabled
                         hoverEnabled: enabled
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             root.clear();
                             input.forceActiveFocus();

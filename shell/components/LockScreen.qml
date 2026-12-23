@@ -503,7 +503,7 @@ Scope {
                         anchors.fill: parent
                         hoverEnabled: true
                         propagateComposedEvents: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: surface.pillHovered = true
                         onExited: surface.pillHovered = false
                         onClicked: function(mouse) {
@@ -744,7 +744,7 @@ Scope {
                                                 anchors.fill: parent
                                                 enabled: parent.canSubmit
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                cursorShape: Qt.ArrowCursor
                                                 onClicked: LockService.submitPassword(passwordInput.text)
                                             }
                                         }
@@ -808,7 +808,7 @@ Scope {
                                         id: notifSlotMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                        cursorShape: Qt.ArrowCursor
                                         onClicked: function(mouse) {
                                             LockService.activeScreenName = surface.screenName;
                                             if (NotificationService.historyList.length > 0) {

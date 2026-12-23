@@ -456,7 +456,7 @@ Item {
                             id: rowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.selectedIndex = dayRow.index
                         }
                     }

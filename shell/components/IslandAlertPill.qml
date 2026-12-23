@@ -70,7 +70,7 @@ LiquidSplitSlot {
             anchors.fill: parent
             hoverEnabled: true
             enabled: alertSlot.interactive
-            cursorShape: alertSlot.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
             onEntered: alertSlot.hoveredChangedTo(true)
             onExited: alertSlot.hoveredChangedTo(false)
             onClicked: alertSlot.clicked()

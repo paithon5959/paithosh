@@ -1005,7 +1005,7 @@ PanelWindow {
                                 id: vpnInlineMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onEntered: root.hovered = true
                                 onExited: root.hovered = false
                                 onClicked: {
@@ -1499,7 +1499,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 enabled: slotKde.showOpenChip
                                 hoverEnabled: true
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onContainsMouseChanged: shellState.kdeSlotHovered = containsMouse || kdeOpenChipMouse.containsMouse
                                 onClicked: shellState.openKdeIncomingFile()
                             }
@@ -1567,7 +1567,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 enabled: slotKde.showOpenChip
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onContainsMouseChanged: shellState.kdeSlotHovered = containsMouse || kdeTextMouse.containsMouse
                                 onClicked: shellState.openKdeIncomingFile()
                             }
@@ -1889,7 +1889,7 @@ PanelWindow {
                                 id: recMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: ScreenRecordService.recording ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onEntered: root.hovered = true
                                 onExited: root.hovered = false
                                 onClicked: if (ScreenRecordService.recording) ScreenRecordService.stop()
@@ -2097,7 +2097,7 @@ PanelWindow {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         propagateComposedEvents: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: root.hovered = true
                         onExited: root.hovered = false
                         onClicked: function(mouse) {
@@ -2556,7 +2556,7 @@ PanelWindow {
                         id: macroMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onEntered: root.hovered = true
                         onExited: root.hovered = false
                         onClicked: {
@@ -2643,7 +2643,7 @@ PanelWindow {
                                 id: modSplitLabelMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onEntered: root.hovered = true
                                 onExited: root.hovered = false
                                 onClicked: ModuleApi.triggerActiveSplitPillClick()
@@ -2676,7 +2676,7 @@ PanelWindow {
                                 id: modSplitActionMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onEntered: root.hovered = true
                                 onExited: root.hovered = false
                                 onClicked: ModuleApi.triggerActiveSplitPillAction()

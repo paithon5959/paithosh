@@ -729,7 +729,7 @@ FocusScope {
                 id: prevEdgeMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.stepRequested(-1)
             }
         }
@@ -763,7 +763,7 @@ FocusScope {
                 id: nextEdgeMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.stepRequested(1)
             }
         }

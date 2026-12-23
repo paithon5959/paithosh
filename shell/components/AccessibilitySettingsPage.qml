@@ -165,7 +165,7 @@ ColumnLayout {
 
                     MouseArea {
                         id: tabMouse
-                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
                         onClicked: root.activeTab = modelData.id
                     }
                 }

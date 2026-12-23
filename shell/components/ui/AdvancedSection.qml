@@ -93,7 +93,7 @@ Rectangle {
             anchors.fill: parent
             enabled: root.enabled
             hoverEnabled: root.enabled
-            cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.expanded = !root.expanded
         }
     }

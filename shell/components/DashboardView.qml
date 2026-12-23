@@ -89,7 +89,7 @@ Item {
                         id: tabMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: root.shellState.dashboardTab = modelData.key
                     }
                 }

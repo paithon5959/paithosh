@@ -101,7 +101,7 @@ FocusScope {
             id: pcMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: {
                 if (root.moduleService) root.moduleService.applyPreset(pc.presetId);
             }
@@ -514,7 +514,7 @@ FocusScope {
                                 id: advHeaderMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: root.advancedExpanded = !root.advancedExpanded
                             }
                         }

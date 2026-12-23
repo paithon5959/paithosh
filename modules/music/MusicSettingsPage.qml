@@ -330,7 +330,7 @@ Item {
             id: pMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: pCard.triggered()
         }
     }
@@ -439,7 +439,7 @@ Item {
                 id: advMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: advRoot.expanded = !advRoot.expanded
             }
         }
@@ -520,7 +520,7 @@ Item {
             anchors.fill: parent
             enabled: cSel.enabled
             hoverEnabled: cSel.enabled
-            cursorShape: cSel.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: {
                 if (!root.selectMenu || !root.menuHost) return;
                 const mw = Math.max(186, cSel.width);
@@ -647,7 +647,7 @@ Item {
                                 id: tabMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     root.mixcloud.settingsTab = modelData.key;
                                     pageFlick.contentY = 0;

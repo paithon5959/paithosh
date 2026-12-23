@@ -363,7 +363,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 enabled: isEnabled
-                                cursorShape: isEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: Qt.ArrowCursor
                                 onEntered: if (isEnabled) root.highlightedIndex = index
                                 onClicked: {
                                     if (modelData.keepOpen !== true) root.close();

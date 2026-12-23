@@ -540,7 +540,7 @@ FocusScope {
             id: facMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: fac.triggered()
         }
     }
@@ -777,7 +777,7 @@ FocusScope {
                                 id: navMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 onClicked: {
                                     if (navDelegate.isGroupRow) {
                                         root.sourcesExpanded = !root.sourcesExpanded;
@@ -828,7 +828,7 @@ FocusScope {
                         id: updNavMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: if (root.shellState) root.shellState.openSettingsPage("updates")
                     }
                 }
@@ -1287,7 +1287,7 @@ FocusScope {
                                     id: sortMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         if (SoftwareService.discoverSort !== sortPill.modelData.key) {
                                             SoftwareService.refreshFeatured(root.sourceFilter, sortPill.modelData.key, 18);
@@ -1669,7 +1669,7 @@ FocusScope {
                     id: dropMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     enabled: !SoftwareService.addingLocalApp
                     onClicked: execPage.openAppPicker()
                 }

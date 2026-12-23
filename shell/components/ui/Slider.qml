@@ -43,7 +43,7 @@ RowLayout {
         }
 
         HoverHandler {
-            cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
         }
 
         background: Rectangle {

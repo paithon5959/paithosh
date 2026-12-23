@@ -451,7 +451,7 @@ FocusScope {
                         anchors.fill: parent
                         enabled: searchBox.text !== ""
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             searchBox.text = "";
                             searchBox.forceActiveFocus();
@@ -684,7 +684,7 @@ FocusScope {
                             id: cardMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: {
                                 root.selectedIdx = cardWrap.index;
                             }
@@ -764,7 +764,7 @@ FocusScope {
                     anchors.fill: parent
                     enabled: parent.enabled
                     hoverEnabled: true
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.rememberChoice = !root.rememberChoice
                 }
             }

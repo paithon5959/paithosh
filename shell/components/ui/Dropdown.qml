@@ -138,7 +138,7 @@ Rectangle {
         anchors.fill: parent
         enabled: root.enabled
         hoverEnabled: root.enabled
-        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: {
             const menu = root._ensureMenu();
             if (!menu) return;

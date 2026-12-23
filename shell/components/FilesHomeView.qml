@@ -215,7 +215,7 @@ Item {
                             id: visitMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.MiddleButton) homeRoot.openInNewTabRequested(visitCard.modelData.path);
@@ -393,7 +393,7 @@ Item {
                             id: pinMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.MiddleButton) homeRoot.openInNewTabRequested(pinCard.modelData.path);
@@ -455,7 +455,7 @@ Item {
                                             id: unpinMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
+                                            cursorShape: Qt.ArrowCursor
                                             onClicked: FileService.removeQuickAction(pinCard.modelData.path)
                                         }
                                     }
@@ -654,7 +654,7 @@ Item {
                                 id: volMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: Qt.ArrowCursor
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                 onClicked: (mouse) => {
                                     if (mouse.button === Qt.MiddleButton) homeRoot.openInNewTabRequested(volRow.modelData.mountpoint);

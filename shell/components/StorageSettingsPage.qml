@@ -538,7 +538,7 @@ ColumnLayout {
                         id: folderMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                             if (root.shellState) root.shellState.openFilesAt(modelData.path, "");
                             else StorageService.revealInFiles(modelData.path);
@@ -871,7 +871,7 @@ ColumnLayout {
                             id: rowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                             onClicked: root.togglePath(modelData.path)
                         }
 
