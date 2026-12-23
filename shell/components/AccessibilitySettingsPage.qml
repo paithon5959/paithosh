@@ -93,357 +93,8 @@ ColumnLayout {
         }
     }
 
-    function _openSelectMenu(anchorItem, items, minW, maxH) {
-        if (!root.selectMenu || !root.menuRoot) return;
-        const mw = Math.max(minW || 196, anchorItem.width);
-        const pt = anchorItem.mapToItem(root.menuRoot, anchorItem.width - mw, anchorItem.height + 4);
-        root.selectMenu.menuWidth = mw;
-        root.selectMenu.openAt(pt.x, pt.y, items, {
-            anchorHeight: anchorItem.height,
-            gap: 4,
-            maxHeight: maxH || 280,
-            alignRight: true
-        });
-    }
-
     Component.onCompleted: {
         if (!ScreenRecordService.codecsLoaded) ScreenRecordService.refreshCodecs();
-    }
-
-    // ---------- Local Paithosh-Standard Primitives (matching InputSettingsPage) ----------
-    component SectionHdr: Text {
-        color: Theme.textMuted
-        font.family: Theme.fontSans
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        Layout.fillWidth: true
-        Layout.topMargin: 2
-        elide: Text.ElideRight
-    }
-
-    component GroupCard: Rectangle {
-        id: grp
-        default property alias content: grpCol.data
-        Layout.fillWidth: true
-        implicitHeight: grpCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        ColumnLayout {
-            id: grpCol
-            width: parent.width
-            spacing: 0
-        }
-    }
-
-    component RowEntry: Item {
-        id: re
-        property string iconName: ""
-        property string title: ""
-        property string subtitle: ""
-        property bool showDivider: true
-        default property alias controlContent: reRight.data
-
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, reRow.implicitHeight + 18)
-        clip: true
-
-        Rectangle {
-            visible: re.showDivider
-            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            height: 1; color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: reRow
-            anchors.fill: parent
-            anchors.leftMargin: 14; anchors.rightMargin: 14
-            anchors.topMargin: 9; anchors.bottomMargin: 9
-            spacing: 12
-
-            Rectangle {
-                visible: re.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                SvgIcon { anchors.centerIn: parent; sourceName: re.iconName; iconSize: 15; color: Theme.textSub }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: re.title
-                    color: Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: re.subtitle !== ""
-                    Layout.fillWidth: true
-                    text: re.subtitle
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans; font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            RowLayout {
-                id: reRight
-                spacing: 8
-                Layout.alignment: Qt.AlignVCenter
-            }
-        }
-    }
-
-    component PresetTile: Rectangle {
-        id: pt
-        property string title: ""
-        property string meta: ""
-        property string iconName: ""
-        property bool active: false
-        signal clicked()
-
-        Layout.fillWidth: true
-        implicitHeight: 72
-        radius: 11
-        clip: true
-        color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-            : (ptMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-        border.width: active ? 1.5 : 1
-        border.color: active ? Theme.accent : (ptMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-        scale: ptMouse.pressed ? 0.96 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 11; spacing: 4
-            RowLayout {
-                Layout.fillWidth: true; spacing: 6
-                SvgIcon {
-                    visible: pt.iconName !== ""
-                    sourceName: pt.iconName; iconSize: 14
-                    color: pt.active ? Theme.accent : Theme.textSub
-                }
-                Text {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: pt.title
-                    color: Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-            }
-            Text {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: pt.meta
-                color: pt.active ? Theme.accent : Theme.textMuted
-                font.family: Theme.fontMono; font.pixelSize: 10
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: ptMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: pt.clicked()
-        }
-    }
-
-    component ToggleSwitch: Rectangle {
-        id: ts
-        property bool checked: false
-        property bool disabled: false
-        signal toggled(bool val)
-        implicitWidth: 38; implicitHeight: 22
-        width: 38; height: 22; radius: 11; clip: true
-        opacity: disabled ? 0.45 : 1.0
-        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, tsMouse.containsMouse ? 0.24 : 0.16)
-        border.width: 1; border.color: checked ? Theme.accent : (tsMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle)
-        scale: tsMouse.pressed && !disabled ? 0.93 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
-
-        Rectangle {
-            width: 16; height: 16; radius: 8
-            y: 2
-            x: ts.checked ? (parent.width - width - 3) : 3
-            color: ts.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-        }
-        MouseArea {
-            id: tsMouse
-            anchors.fill: parent; hoverEnabled: true
-            enabled: !ts.disabled
-            cursorShape: ts.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
-            onClicked: ts.toggled(!ts.checked)
-        }
-    }
-
-    component ValueSlider: RowLayout {
-        id: vs
-        property real from: 0
-        property real to: 100
-        property real stepSize: 1
-        property real value: 0
-        property string unit: ""
-        property int decimals: 0
-        signal moved(real newVal)
-
-        spacing: 10
-        Layout.preferredWidth: 215
-
-        Item {
-            id: trackWrap
-            Layout.fillWidth: true
-            height: 24
-            readonly property real ratio: to > from ? Math.max(0, Math.min(1, (vs.value - vs.from) / (vs.to - vs.from))) : 0
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: 6; radius: 3; clip: true
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                Rectangle {
-                    width: parent.width * trackWrap.ratio
-                    height: parent.height; radius: 3
-                    color: Theme.accent
-                }
-            }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                x: Math.max(0, Math.min(parent.width - width, trackWrap.ratio * (parent.width - width)))
-                width: 14; height: 14; radius: 7
-                color: Theme.text
-                border.width: 2; border.color: Theme.accent
-                scale: vsMouse.pressed ? 1.15 : (vsMouse.containsMouse ? 1.07 : 1.0)
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
-            }
-            MouseArea {
-                id: vsMouse
-                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                function applyX(mx) {
-                    const t = Math.max(0, Math.min(1, mx / Math.max(1, width)));
-                    let v = vs.from + t * (vs.to - vs.from);
-                    if (vs.stepSize > 0) v = Math.round(v / vs.stepSize) * vs.stepSize;
-                    v = Math.max(vs.from, Math.min(vs.to, v));
-                    vs.moved(v);
-                }
-                onPressed: (mouse) => applyX(mouse.x)
-                onPositionChanged: (mouse) => { if (pressed) applyX(mouse.x); }
-            }
-        }
-
-        Text {
-            Layout.preferredWidth: 66
-            horizontalAlignment: Text.AlignRight
-            text: (vs.decimals > 0 ? vs.value.toFixed(vs.decimals) : Math.round(vs.value)) + vs.unit
-            color: Theme.textSub
-            font.family: Theme.fontMono; font.pixelSize: 11; font.weight: Font.Medium
-        }
-    }
-
-    component SelectChip: Rectangle {
-        id: sc
-        property string currentText: ""
-        signal clicked()
-        implicitWidth: Math.max(150, scRow.implicitWidth + 22)
-        implicitHeight: 32
-        width: implicitWidth; height: 32
-        radius: 8; clip: true
-        color: Theme.surfaceRaised
-        border.width: 1
-        border.color: scMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: scMouse.pressed ? 0.96 : 1.0
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        Rectangle {
-            anchors.fill: parent; radius: parent.radius; color: Theme.cardHover
-            opacity: scMouse.containsMouse ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        }
-
-        RowLayout {
-            id: scRow
-            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-            Text {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: sc.currentText
-                color: Theme.text
-                font.family: Theme.fontSans; font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-            SvgIcon { sourceName: "chevron-right"; iconSize: 12; color: Theme.textMuted; rotation: 90 }
-        }
-        MouseArea {
-            id: scMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: sc.clicked()
-        }
-    }
-
-    component AdvancedCard: Rectangle {
-        id: ac
-        property string title: "Advanced Settings"
-        property bool expanded: false
-        default property alias content: acCol.data
-        Layout.fillWidth: true
-        implicitHeight: acHdr.height + (expanded ? acBodyWrap.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1; border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-
-        Item {
-            id: acHdr
-            width: parent.width; height: 46
-            Rectangle {
-                anchors.fill: parent; color: Theme.cardHover
-                opacity: acMouse.containsMouse ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            }
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
-                SvgIcon {
-                    sourceName: "chevron-right"; iconSize: 13; color: Theme.textSub
-                    rotation: ac.expanded ? 90 : 0
-                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                }
-                Text {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: ac.title; color: Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    text: ac.expanded ? "Hide" : "Show"
-                    color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 11
-                }
-            }
-            MouseArea {
-                id: acMouse
-                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: ac.expanded = !ac.expanded
-            }
-        }
-
-        Item {
-            id: acBodyWrap
-            anchors.top: acHdr.bottom; anchors.left: parent.left; anchors.right: parent.right
-            implicitHeight: acCol.implicitHeight
-            opacity: ac.expanded ? 1.0 : 0.0
-            clip: true
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            ColumnLayout {
-                id: acCol
-                width: parent.width
-                spacing: 0
-            }
-        }
     }
 
     // ---------- Top Segmented Sub-Tab Bar (Drag Window | Mouse Emu | Recording | Assist) ----------
@@ -452,7 +103,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 36
         height: 36
-        radius: 9
+        radius: Theme.radiusControl + 1
         color: Theme.cardBg
         border.width: 1
         border.color: Theme.borderSubtle
@@ -467,11 +118,11 @@ ColumnLayout {
             x: 2 + tabTrack.activeIndex * tabTrack.cellW
             width: tabTrack.cellW
             height: parent.height - 4
-            radius: 7
+            radius: Math.max(4, Theme.radiusControl - 1)
             color: Theme.surfaceRaised
             border.width: 1
             border.color: Theme.borderSubtle
-            Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 0.75 } }
+            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 0.75 } }
         }
 
         RowLayout {
@@ -490,22 +141,25 @@ ColumnLayout {
                     required property var modelData
                     readonly property bool isSel: root.activeTab === modelData.id
                     Layout.fillWidth: true; Layout.fillHeight: true
-                    scale: tabMouse.pressed ? 0.96 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+                    scale: tabMouse.pressed ? Theme.pressScaleBtn : 1.0
+                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                     RowLayout {
                         anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 12)
                         spacing: 6
                         SvgIcon {
                             sourceName: modelData.icon; iconSize: 13
                             color: isSel ? Theme.text : (tabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                         }
                         Text {
+                            Layout.minimumWidth: 0
                             text: modelData.label
                             color: isSel || tabMouse.containsMouse ? Theme.text : Theme.textSub
                             font.family: Theme.fontSans; font.pixelSize: 12; font.weight: isSel ? Font.DemiBold : Font.Normal
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            elide: Text.ElideRight
+                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                         }
                     }
 
@@ -519,13 +173,23 @@ ColumnLayout {
         }
     }
 
+    Item {
+        id: tabHost
+        Layout.fillWidth: true
+        Layout.preferredHeight: root.activeTab === "mouse" ? mouseTab.implicitHeight
+            : (root.activeTab === "recording" ? recTab.implicitHeight
+            : (root.activeTab === "assist" ? assistTab.implicitHeight : dragTab.implicitHeight))
+        clip: true
+        Behavior on Layout.preferredHeight { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
     // ==================== TAB 1: DRAG WINDOW ====================
     ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        visible: root.activeTab === "drag"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        id: dragTab
+        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        spacing: Theme.sectionSpacing
+        opacity: root.activeTab === "drag" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
         // Tier 1: Horizontal 4-Card Presets
         RowLayout {
@@ -538,10 +202,10 @@ ColumnLayout {
                     { key: "relaxed",  title: "Relaxed",  meta: "28px • 16px • 12px", icon: "moon" },
                     { key: "custom",   title: "Custom",   meta: DragWindowService.topZoneHeight + "px • " + DragWindowService.cornerSize + "px • " + DragWindowService.dragThreshold + "px", icon: "edit" }
                 ]
-                delegate: PresetTile {
+                delegate: UI.LargeButton {
                     required property var modelData
                     title: modelData.title
-                    meta: modelData.meta
+                    subtitle: modelData.meta
                     iconName: modelData.icon
                     active: DragWindowService.preset === modelData.key
                     onClicked: {
@@ -558,7 +222,7 @@ ColumnLayout {
         }
 
         // Tier 2: Interactive Floating Window Zone Preview
-        GroupCard {
+        UI.SettingGroup {
             Item {
                 Layout.fillWidth: true
                 implicitHeight: dragPreviewCol.implicitHeight + 24
@@ -858,21 +522,18 @@ ColumnLayout {
                                     color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
                                     elide: Text.ElideRight
                                 }
-                                Text {
+                                UI.Button {
                                     text: "Reset"
-                                    color: resetPreviewMouse.containsMouse ? Theme.accent : Theme.textMuted
-                                    font.family: Theme.fontSans; font.pixelSize: 10; font.weight: Font.DemiBold
-                                    MouseArea {
-                                        id: resetPreviewMouse
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            mockWin.width = 320;
-                                            mockWin.height = 152;
-                                            mockWin.x = Math.round((dragStage.width - 320) / 2);
-                                            mockWin.y = 20;
-                                            dragStage.feedbackMsg = "Preview window reset";
-                                            feedbackResetTimer.restart();
-                                        }
+                                    variant: "subtle"
+                                    fixedHeight: 18
+                                    fontSize: 10
+                                    onClicked: {
+                                        mockWin.width = 320;
+                                        mockWin.height = 152;
+                                        mockWin.x = Math.round((dragStage.width - 320) / 2);
+                                        mockWin.y = 20;
+                                        dragStage.feedbackMsg = "Preview window reset";
+                                        feedbackResetTimer.restart();
                                     }
                                 }
                             }
@@ -903,26 +564,26 @@ ColumnLayout {
         }
 
         // Tier 3: Core Drag Window Settings
-        SectionHdr { text: "Drag Window Configuration" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Drag Window Configuration" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "maximize"
                 title: "Enable Drag Window"
                 subtitle: CompositorService.caps.mouseEmulation
                     ? "Drag floating windows from the top area without holding Super"
                     : "Hyprland only"
-                ToggleSwitch {
-                    disabled: !CompositorService.caps.mouseEmulation
+                UI.Toggle {
+                    enabled: CompositorService.caps.mouseEmulation
                     checked: DragWindowService.enabled
                     onToggled: (v) => { DragWindowService.enabled = v; }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "grid"
                 title: "Corner Resize"
                 subtitle: "Resize floating windows by dragging any of the 4 corners"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: DragWindowService.resizeEnabled
                     onToggled: (v) => {
                         DragWindowService.resizeEnabled = v;
@@ -933,16 +594,18 @@ ColumnLayout {
         }
 
         // Tier 4: Advanced Tuning (collapsed by default)
-        AdvancedCard {
+        UI.AdvancedSection {
             id: dragAdvancedCard
             title: "Zone & Threshold Tuning"
+            subtitle: "Top zone, exclusion, corner size & drag threshold"
+            iconName: "sliders"
 
-            RowEntry {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "sliders"
                 title: "Top Drag Zone"
                 subtitle: "Height of the draggable area at the top of floating windows"
-                ValueSlider {
+                UI.Slider {
                     from: 16; to: 80; stepSize: 2
                     value: DragWindowService.topZoneHeight
                     unit: " px"
@@ -953,11 +616,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "close"
                 title: "Right Button Exclusion"
                 subtitle: "Reserve top-right width so close/minimize buttons remain clickable"
-                ValueSlider {
+                UI.Slider {
                     from: 0; to: 200; stepSize: 4
                     value: DragWindowService.rightExcludeWidth
                     unit: " px"
@@ -968,11 +631,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "maximize"
                 title: "Corner Resize Size"
                 subtitle: "Hit area size at all 4 corners for resizing"
-                ValueSlider {
+                UI.Slider {
                     from: 10; to: 48; stepSize: 2
                     value: DragWindowService.cornerSize
                     unit: " px"
@@ -983,11 +646,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "activity"
                 title: "Drag Threshold"
                 subtitle: "Minimum pointer movement before starting drag or resize"
-                ValueSlider {
+                UI.Slider {
                     from: 2; to: 24; stepSize: 1
                     value: DragWindowService.dragThreshold
                     unit: " px"
@@ -1003,11 +666,12 @@ ColumnLayout {
 
     // ==================== TAB 2: MOUSE EMU ====================
     ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        visible: root.activeTab === "mouse"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        id: mouseTab
+        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        spacing: Theme.sectionSpacing
+        opacity: root.activeTab === "mouse" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
         // Tier 1: Horizontal Presets
         RowLayout {
@@ -1020,10 +684,10 @@ ColumnLayout {
                     { key: "fast",     title: "Fast Glide", meta: "360–1700 px/s",  icon: "bolt" },
                     { key: "custom",   title: "Custom",     meta: Math.round(MouseEmuService.baseSpeed) + "–" + Math.round(MouseEmuService.maxSpeed) + " px/s", icon: "edit" }
                 ]
-                delegate: PresetTile {
+                delegate: UI.LargeButton {
                     required property var modelData
                     title: modelData.title
-                    meta: modelData.meta
+                    subtitle: modelData.meta
                     iconName: modelData.icon
                     active: MouseEmuService.preset === modelData.key
                     onClicked: {
@@ -1035,7 +699,7 @@ ColumnLayout {
         }
 
         // Tier 2: Curve & Trajectory Preview
-        GroupCard {
+        UI.SettingGroup {
             Item {
                 Layout.fillWidth: true
                 implicitHeight: mousePreviewCol.implicitHeight + 24
@@ -1245,70 +909,67 @@ ColumnLayout {
         }
 
         // Tier 3: Mouse Emulation Configuration
-        SectionHdr { text: "Mouse Emulation Configuration" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Mouse Emulation Configuration" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "pointer"
                 title: "Enable Mouse Emulation"
                 subtitle: CompositorService.caps.mouseEmulation
                     ? "Hold modifier + keys to move cursor, click, and scroll at 120 Hz"
                     : "Hyprland only"
-                ToggleSwitch {
-                    disabled: !CompositorService.caps.mouseEmulation
+                UI.Toggle {
+                    enabled: CompositorService.caps.mouseEmulation
                     checked: MouseEmuService.enabled
                     onToggled: (v) => { MouseEmuService.enabled = v; }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "activity"
                 title: "Acceleration Curve"
                 subtitle: "How cursor speed ramps up while holding direction keys"
-                SelectChip {
-                    id: accelCurveChip
-                    currentText: MouseEmuService.accelCurve === "linear" ? "Linear"
-                        : (MouseEmuService.accelCurve === "ease_in" ? "Ease-In"
-                        : (MouseEmuService.accelCurve === "exponential" ? "Exponential" : "S-Curve"))
-                    onClicked: {
-                        const opts = ["Linear", "Ease-In", "S-Curve", "Exponential"];
-                        root._openSelectMenu(accelCurveChip, opts.map(v => ({
-                            text: v,
-                            checked: v === accelCurveChip.currentText,
-                            action: () => {
-                                MouseEmuService.accelCurve = v === "Linear" ? "linear"
-                                    : (v === "Ease-In" ? "ease_in"
-                                    : (v === "Exponential" ? "exponential" : "s_curve"));
-                                MouseEmuService.preset = "custom";
-                                MouseEmuService.notifyConfigChanged();
-                            }
-                        })), 190, 220);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 190
+                    maxMenuHeight: 220
+                    options: [
+                        { value: "linear", label: "Linear" },
+                        { value: "ease_in", label: "Ease-In" },
+                        { value: "s_curve", label: "S-Curve" },
+                        { value: "exponential", label: "Exponential" }
+                    ]
+                    currentValue: MouseEmuService.accelCurve
+                    onSelected: (val) => {
+                        MouseEmuService.accelCurve = val;
+                        MouseEmuService.preset = "custom";
+                        MouseEmuService.notifyConfigChanged();
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "sliders"
                 title: "Curved Movement Style"
                 subtitle: "Arc or spring steering when changing cursor direction"
-                SelectChip {
-                    id: curveModeChip
-                    currentText: MouseEmuService.curveMode === "crisp" ? "Crisp (Off)"
-                        : (MouseEmuService.curveMode === "fluid" ? "Fluid Spring" : "Smooth Arc")
-                    onClicked: {
-                        const opts = ["Crisp (Off)", "Smooth Arc", "Fluid Spring"];
-                        root._openSelectMenu(curveModeChip, opts.map(v => ({
-                            text: v,
-                            checked: v === curveModeChip.currentText,
-                            action: () => {
-                                MouseEmuService.curveMode = v === "Crisp (Off)" ? "crisp"
-                                    : (v === "Fluid Spring" ? "fluid" : "arc");
-                                MouseEmuService.preset = "custom";
-                                MouseEmuService.notifyConfigChanged();
-                            }
-                        })), 190, 200);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 190
+                    maxMenuHeight: 200
+                    options: [
+                        { value: "crisp", label: "Crisp (Off)" },
+                        { value: "arc", label: "Smooth Arc" },
+                        { value: "fluid", label: "Fluid Spring" }
+                    ]
+                    currentValue: MouseEmuService.curveMode
+                    onSelected: (val) => {
+                        MouseEmuService.curveMode = val;
+                        MouseEmuService.preset = "custom";
+                        MouseEmuService.notifyConfigChanged();
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "keyboard"
                 title: "Mouse Emulation Keybinds"
                 subtitle: "Customize hold modifier, direction, click, scroll & toggle shortcuts"
@@ -1321,16 +982,18 @@ ColumnLayout {
         }
 
         // Tier 4: Advanced Tuning
-        AdvancedCard {
+        UI.AdvancedSection {
             id: mouseEmuAdvancedCard
             title: "Mouse Emulation Tuning"
+            subtitle: "Base/max speed, acceleration time, smoothness & scroll"
+            iconName: "sliders"
 
-            RowEntry {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "gauge"
                 title: "Base Speed"
                 subtitle: "Initial cursor speed on tap"
-                ValueSlider {
+                UI.Slider {
                     from: 80; to: 600
                     value: Math.round(MouseEmuService.baseSpeed)
                     unit: " px/s"
@@ -1342,11 +1005,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "gauge"
                 title: "Max Speed"
                 subtitle: "Peak cursor speed at full acceleration"
-                ValueSlider {
+                UI.Slider {
                     from: 400; to: 2600
                     value: Math.round(MouseEmuService.maxSpeed)
                     unit: " px/s"
@@ -1357,11 +1020,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "activity"
                 title: "Acceleration Time"
                 subtitle: "Hold duration to reach peak speed"
-                ValueSlider {
+                UI.Slider {
                     from: 120; to: 1000
                     value: Math.round(MouseEmuService.accelTimeMs)
                     unit: " ms"
@@ -1372,11 +1035,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "sliders"
                 title: "Smoothness"
                 subtitle: "Velocity damping and gentle glide stop"
-                ValueSlider {
+                UI.Slider {
                     from: 0; to: 100
                     value: Math.round(MouseEmuService.smoothness * 100)
                     unit: "%"
@@ -1387,11 +1050,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "sliders"
                 title: "Curve Strength"
                 subtitle: "Arc radius and steering fluidity on direction changes"
-                ValueSlider {
+                UI.Slider {
                     from: 0; to: 100
                     value: Math.round(MouseEmuService.curveStrength * 100)
                     unit: "%"
@@ -1402,11 +1065,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "move-vertical"
                 title: "Scroll Speed"
                 subtitle: "Wheel speed when holding scroll keys"
-                ValueSlider {
+                UI.Slider {
                     from: 4; to: 40
                     value: Math.round(MouseEmuService.scrollSpeed)
                     unit: " /s"
@@ -1422,11 +1085,12 @@ ColumnLayout {
 
     // ==================== TAB 3: RECORDING ====================
     ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        visible: root.activeTab === "recording"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        id: recTab
+        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        spacing: Theme.sectionSpacing
+        opacity: root.activeTab === "recording" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
         // Tier 1: Horizontal 4-Card Presets
         RowLayout {
@@ -1439,10 +1103,10 @@ ColumnLayout {
                     { key: "high",     title: "High Quality", meta: "Native • 60 FPS",  res: "native", fps: 60, icon: "sparkles" },
                     { key: "custom",   title: "Custom",       meta: (root.activeRecRes === "native" ? "Native" : root.activeRecRes) + " • " + root.activeRecFps + " FPS", res: "", fps: 0, icon: "edit" }
                 ]
-                delegate: PresetTile {
+                delegate: UI.LargeButton {
                     required property var modelData
                     title: modelData.title
-                    meta: modelData.meta
+                    subtitle: modelData.meta
                     iconName: modelData.icon
                     active: root.activeRecPreset === modelData.key
                     onClicked: {
@@ -1461,7 +1125,7 @@ ColumnLayout {
         }
 
         // Tier 2: Live Recording Preview
-        GroupCard {
+        UI.SettingGroup {
             Item {
                 Layout.fillWidth: true
                 implicitHeight: recPreviewCol.implicitHeight + 24
@@ -1475,8 +1139,13 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         ColumnLayout {
-                            Layout.fillWidth: true; spacing: 2
-                            Text { text: "Recording Preview"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                            Text {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: "Recording Preview"; color: Theme.text
+                                font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
                             Text {
                                 text: root.presetLabel + " • " + (root.activeRecRes === "native" ? "Native" : root.activeRecRes) + " • " + root.activeRecFps + " FPS • " + root.estSizePerMin
                                 color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
@@ -1541,7 +1210,7 @@ ColumnLayout {
                             id: fpsDemoPill
                             y: 58; x: 16
                             width: 112; height: 42; radius: 8
-                            color: Qt.rgba(0.08, 0.09, 0.12, 0.82)
+                            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.82)
                             border.width: 1; border.color: Theme.accent
                             property real phase: 0
 
@@ -1593,14 +1262,14 @@ ColumnLayout {
         }
 
         // Tier 3: Audio & Storage
-        SectionHdr { text: "General" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "General" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "volume"
                 title: "Record with Audio"
                 subtitle: "Include audio when recording screen"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: root.shellState ? (root.shellState.recordAudio || root.shellState.recordMic) : (ScreenRecordService.recordAudio || ScreenRecordService.recordMic)
                     onToggled: (v) => {
                         ScreenRecordService.recordAudio = v;
@@ -1612,9 +1281,10 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "folder"
                 title: "Save Location (>20MB)"
+                monoSubtitle: true
                 subtitle: (root.shellState && root.shellState.recordSaveDir !== "") ? root.shellState.recordSaveDir : (ScreenRecordService.saveDir !== "" ? ScreenRecordService.saveDir : "~/Videos (default)")
                 UI.Button {
                     text: "Browse..."
@@ -1625,78 +1295,79 @@ ColumnLayout {
         }
 
         // Tier 4: Advanced Recording Settings
-        AdvancedCard {
+        UI.AdvancedSection {
             id: recAdvancedCard
             title: "Advanced Recording Settings"
+            subtitle: "Resolution, frame rate, encoder & audio tracks"
+            iconName: "video"
 
-            RowEntry {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "monitor"
                 title: "Resolution"
                 subtitle: "Output video scale (Native = monitor resolution)"
-                SelectChip {
-                    id: recResChip
-                    currentText: root.activeRecRes === "native" ? "Native" : root.activeRecRes
-                    onClicked: {
-                        const opts = ["Native", "1080p", "720p", "480p"];
-                        root._openSelectMenu(recResChip, opts.map(v => ({
-                            text: v,
-                            checked: v === recResChip.currentText,
-                            action: () => {
-                                const r = v === "Native" ? "native" : v;
-                                ScreenRecordService.resolution = r;
-                                ScreenRecordService.preset = "custom";
-                                if (root.shellState) {
-                                    root.shellState.recordResolution = r;
-                                    root.shellState.recordPreset = "custom";
-                                }
-                            }
-                        })), 160, 200);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 160
+                    maxMenuHeight: 200
+                    options: [
+                        { value: "native", label: "Native" },
+                        { value: "1080p", label: "1080p" },
+                        { value: "720p", label: "720p" },
+                        { value: "480p", label: "480p" }
+                    ]
+                    currentValue: root.activeRecRes
+                    onSelected: (val) => {
+                        ScreenRecordService.resolution = val;
+                        ScreenRecordService.preset = "custom";
+                        if (root.shellState) {
+                            root.shellState.recordResolution = val;
+                            root.shellState.recordPreset = "custom";
+                        }
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "gauge"
                 title: "Frame Rate (FPS)"
                 subtitle: "Lower FPS reduces CPU usage and file size"
-                SelectChip {
-                    id: recFpsChip
-                    currentText: root.activeRecFps + " FPS"
-                    onClicked: {
-                        const opts = ["20 FPS", "30 FPS", "60 FPS"];
-                        root._openSelectMenu(recFpsChip, opts.map(v => ({
-                            text: v,
-                            checked: v === recFpsChip.currentText,
-                            action: () => {
-                                const f = parseInt(v, 10) || 30;
-                                ScreenRecordService.fps = f;
-                                ScreenRecordService.preset = "custom";
-                                if (root.shellState) {
-                                    root.shellState.recordFps = f;
-                                    root.shellState.recordPreset = "custom";
-                                }
-                            }
-                        })), 160, 180);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 160
+                    maxMenuHeight: 180
+                    options: [
+                        { value: 20, label: "20 FPS" },
+                        { value: 30, label: "30 FPS" },
+                        { value: 60, label: "60 FPS" }
+                    ]
+                    currentValue: root.activeRecFps
+                    onSelected: (val) => {
+                        ScreenRecordService.fps = val;
+                        ScreenRecordService.preset = "custom";
+                        if (root.shellState) {
+                            root.shellState.recordFps = val;
+                            root.shellState.recordPreset = "custom";
+                        }
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "video"
                 title: "Video Codec"
                 subtitle: "Detected encoders on this device (GPU or CPU)"
-                SelectChip {
-                    id: recCodecChip
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 210
+                    maxMenuHeight: 260
+                    options: root.codecOptions
                     currentText: root.codecLabel
-                    onClicked: {
-                        root._openSelectMenu(recCodecChip, root.codecOptions.map(v => ({
-                            text: v,
-                            checked: v === root.codecLabel,
-                            action: () => {
-                                const c = root.codecKeyFromLabel(v);
-                                ScreenRecordService.codec = c;
-                                if (root.shellState) root.shellState.recordCodec = c;
-                            }
-                        })), 210, 260);
+                    onSelected: (_val, lbl) => {
+                        const c = root.codecKeyFromLabel(lbl);
+                        ScreenRecordService.codec = c;
+                        if (root.shellState) root.shellState.recordCodec = c;
                     }
                 }
             }
@@ -1707,15 +1378,15 @@ ColumnLayout {
                 opacity: active ? 1.0 : 0.0
                 visible: implicitHeight > 0.5 || opacity > 0.01
                 clip: true
-                Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                Behavior on implicitHeight { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     id: swCodecWarnBox
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.top: parent.top; anchors.topMargin: 2
                     implicitHeight: swCodecWarnRow.implicitHeight + 16
-                    radius: 8; clip: true
+                    radius: Theme.radiusControl; clip: true
                     color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
                     border.width: 1; border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40)
 
@@ -1740,11 +1411,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "volume"
                 title: "Output Audio (System)"
                 subtitle: "Capture desktop sound from default speaker monitor"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: root.shellState ? root.shellState.recordAudio : ScreenRecordService.recordAudio
                     onToggled: (v) => {
                         ScreenRecordService.recordAudio = v;
@@ -1752,11 +1423,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "mic"
                 title: "Input Audio (Microphone)"
                 subtitle: "Capture default microphone (mixed if Output is also on)"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: root.shellState ? root.shellState.recordMic : ScreenRecordService.recordMic
                     onToggled: (v) => {
                         ScreenRecordService.recordMic = v;
@@ -1769,21 +1440,22 @@ ColumnLayout {
 
     // ==================== TAB 4: ASSIST ====================
     ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        visible: root.activeTab === "assist"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        id: assistTab
+        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        spacing: Theme.sectionSpacing
+        opacity: root.activeTab === "assist" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
         // 1. Dynamic Island Input Indicators
-        SectionHdr { text: "Dynamic Island Input Indicators" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Dynamic Island Input Indicators" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "keyboard"
                 title: "Input Indicators on Dynamic Island"
                 subtitle: "Show Caps Lock and input method switches on the Dynamic Island"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled
                     onToggled: (v) => {
                         InputIndicatorService.enabled = v;
@@ -1791,14 +1463,14 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "keyboard"
                 title: "Caps Lock Indicator"
                 subtitle: "Display ON/OFF status pill when toggling Caps Lock"
                 opacity: (root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled) ? 1.0 : 0.45
-                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                ToggleSwitch {
-                    disabled: !(root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled)
+                Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                UI.Toggle {
+                    enabled: root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled
                     checked: root.shellState ? root.shellState.capsLockIndicatorEnabled : InputIndicatorService.capsLockEnabled
                     onToggled: (v) => {
                         InputIndicatorService.capsLockEnabled = v;
@@ -1806,14 +1478,14 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "globe"
                 title: "Fcitx5 Input Method Indicator"
                 subtitle: "Show EN / Unikey switches on Dynamic Island and hide the default Fcitx5 popup"
                 opacity: (root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled) ? 1.0 : 0.45
-                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                ToggleSwitch {
-                    disabled: !(root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled)
+                Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                UI.Toggle {
+                    enabled: root.shellState ? root.shellState.inputIndicatorEnabled : InputIndicatorService.enabled
                     checked: root.shellState ? root.shellState.fcitxIndicatorEnabled : InputIndicatorService.fcitxEnabled
                     onToggled: (v) => {
                         InputIndicatorService.fcitxEnabled = v;
@@ -1824,14 +1496,14 @@ ColumnLayout {
         }
 
         // 2. Macro Clipboard
-        SectionHdr { text: "Macro Clipboard" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Macro Clipboard" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "layers"
                 title: "Macro Clipboard (Multi Copy-Paste)"
                 subtitle: "Collect multiple screenshots, text, or files and paste them together with Ctrl+V"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: root.shellState ? root.shellState.macroClipboardEnabled : ClipboardService.macroEnabled
                     onToggled: (v) => {
                         ClipboardService.macroEnabled = v;
@@ -1842,9 +1514,9 @@ ColumnLayout {
         }
 
         // 3. Remote Desktop
-        SectionHdr { text: "Remote Desktop" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Remote Desktop" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "monitor"
                 title: "Remote Desktop"
@@ -1855,18 +1527,18 @@ ColumnLayout {
                             ? "Streaming active • 2nd virtual screen connected"
                             : "Ready for Moonlight connections")
                         : "Stopped — enable to stream a 2nd virtual display")
-                ToggleSwitch {
-                    disabled: !RemoteDesktopService.available || RemoteDesktopService.busy
+                UI.Toggle {
+                    enabled: RemoteDesktopService.available && !RemoteDesktopService.busy
                     checked: RemoteDesktopService.running
                     onToggled: (v) => RemoteDesktopService.setRunning(v)
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "power"
                 title: "Start on login"
                 subtitle: "Launch remote desktop automatically with your session"
-                ToggleSwitch {
-                    disabled: !RemoteDesktopService.available
+                UI.Toggle {
+                    enabled: RemoteDesktopService.available
                     checked: RemoteDesktopService.autoStart
                     onToggled: (v) => {
                         RemoteDesktopService.autoStart = v;
@@ -1874,28 +1546,30 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 visible: RemoteDesktopService.running
                 iconName: "globe"
                 title: "Connection Address"
+                monoSubtitle: true
                 subtitle: RemoteDesktopService.hostIp + ":" + RemoteDesktopService.port
                 UI.Button {
                     text: "Copy"
                     iconName: "copy"
                     variant: "subtle"
-                    onClicked: Quickshell.execDetached(["wl-copy", RemoteDesktopService.hostIp])
+                    onClicked: ModuleApi.copyToClipboard(RemoteDesktopService.hostIp, "Copied connection address")
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 visible: RemoteDesktopService.running && VpnProxyService.tsConnected && VpnProxyService.tsSelfIp !== ""
                 iconName: "shield"
                 title: "Remote Access (Tailscale)"
+                monoSubtitle: true
                 subtitle: VpnProxyService.tsSelfIp + ":" + RemoteDesktopService.port
                 UI.Button {
                     text: "Copy"
                     iconName: "copy"
                     variant: "subtle"
-                    onClicked: Quickshell.execDetached(["wl-copy", VpnProxyService.tsSelfIp])
+                    onClicked: ModuleApi.copyToClipboard(VpnProxyService.tsSelfIp, "Copied Tailscale address")
                 }
             }
         }
@@ -1910,10 +1584,10 @@ ColumnLayout {
                     { key: "balanced",     title: "Balanced",     meta: "Auto bitrate",    icon: "sliders" },
                     { key: "high_quality", title: "High Quality", meta: "80 Mbps • Dual",  icon: "sparkles" }
                 ]
-                delegate: PresetTile {
+                delegate: UI.LargeButton {
                     required property var modelData
                     title: modelData.title
-                    meta: modelData.meta
+                    subtitle: modelData.meta
                     iconName: modelData.icon
                     active: RemoteDesktopService.preset === modelData.key
                     onClicked: RemoteDesktopService.applyPreset(modelData.key)
@@ -1922,8 +1596,8 @@ ColumnLayout {
         }
 
         // Paired devices
-        SectionHdr { text: "Paired devices" }
-        GroupCard {
+        UI.SectionLabel { text: "Paired devices" }
+        UI.SettingGroup {
             Item {
                 Layout.fillWidth: true
                 implicitHeight: rdPairCol.implicitHeight + 24
@@ -1967,7 +1641,7 @@ ColumnLayout {
                             id: rdPinInput
                             Layout.preferredWidth: 132
                             fieldHeight: 34
-                            radius: 9
+                            radius: Theme.radiusInput
                             placeholder: "4-digit PIN"
                             Component.onCompleted: inputItem.maximumLength = 4
                             enabled: RemoteDesktopService.running && !RemoteDesktopService.pairBusy
@@ -1992,7 +1666,7 @@ ColumnLayout {
 
                     Text {
                         visible: RemoteDesktopService.pairError !== "" || RemoteDesktopService.pairMessage !== ""
-                        Layout.fillWidth: true
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: RemoteDesktopService.pairError !== "" ? RemoteDesktopService.pairError : RemoteDesktopService.pairMessage
                         color: RemoteDesktopService.pairError !== "" ? Theme.dangerText : Theme.ok
                         font.family: Theme.fontSans; font.pixelSize: 11
@@ -2003,10 +1677,11 @@ ColumnLayout {
 
             Repeater {
                 model: RemoteDesktopService.pairedClients
-                delegate: RowEntry {
+                delegate: UI.SettingRow {
                     required property var modelData
                     iconName: "smartphone"
                     title: modelData.name || "Moonlight Client"
+                    monoSubtitle: true
                     subtitle: modelData.uuid || ""
                     UI.Button {
                         text: "Unpair"
@@ -2017,7 +1692,7 @@ ColumnLayout {
                 }
             }
 
-            RowEntry {
+            UI.SettingRow {
                 visible: RemoteDesktopService.pairedClients.length > 1
                 iconName: "trash"
                 title: "Revoke all paired devices"
@@ -2032,14 +1707,14 @@ ColumnLayout {
         }
 
         // Security & Virtual Display
-        SectionHdr { text: "Security & Virtual Display" }
-        GroupCard {
-            RowEntry {
+        UI.SectionLabel { text: "Security & Virtual Display" }
+        UI.SettingGroup {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "shield"
                 title: "Require LAN encryption"
                 subtitle: "Encrypt video and input streams on local network"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: RemoteDesktopService.requireLanEncryption
                     onToggled: (v) => {
                         RemoteDesktopService.requireLanEncryption = v;
@@ -2047,11 +1722,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "lock"
                 title: "Restrict Web UI to this PC"
                 subtitle: "Block remote browsers from accessing the local management port"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: RemoteDesktopService.webUiLocalOnly
                     onToggled: (v) => {
                         RemoteDesktopService.webUiLocalOnly = v;
@@ -2059,11 +1734,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "globe"
                 title: "UPnP port forwarding"
                 subtitle: "Automatically open router ports for internet streaming"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: RemoteDesktopService.upnpEnabled
                     onToggled: (v) => {
                         RemoteDesktopService.upnpEnabled = v;
@@ -2071,11 +1746,11 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "lock"
                 title: "Lock screen on disconnect"
                 subtitle: "Lock this desktop automatically when a remote session ends"
-                ToggleSwitch {
+                UI.Toggle {
                     checked: RemoteDesktopService.lockOnDisconnect
                     onToggled: (v) => {
                         RemoteDesktopService.lockOnDisconnect = v;
@@ -2083,7 +1758,7 @@ ColumnLayout {
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "monitor"
                 title: "Virtual Display layout"
                 subtitle: "Configure 2nd screen position, resolution, scale & orientation"
@@ -2096,78 +1771,80 @@ ColumnLayout {
         }
 
         // Advanced streaming options
-        AdvancedCard {
+        UI.AdvancedSection {
             title: "Advanced streaming options"
+            subtitle: "Encoder, capture backend, bitrate & Web UI"
+            iconName: "settings"
 
-            RowEntry {
+            UI.SettingRow {
                 showDivider: false
                 iconName: "cpu"
                 title: "Video encoder"
                 subtitle: "Hardware acceleration reduces CPU load during dual-screen streaming"
-                SelectChip {
-                    id: rdEncoderChip
-                    currentText: RemoteDesktopService.encoder === "vaapi" ? "VAAPI (Hardware)"
-                        : (RemoteDesktopService.encoder === "software" ? "Software (CPU)" : "Auto")
-                    onClicked: {
-                        const opts = ["Auto", "VAAPI (Hardware)", "Software (CPU)"];
-                        root._openSelectMenu(rdEncoderChip, opts.map(v => ({
-                            text: v,
-                            checked: v === rdEncoderChip.currentText,
-                            action: () => {
-                                RemoteDesktopService.encoder = v === "VAAPI (Hardware)" ? "vaapi"
-                                    : (v === "Software (CPU)" ? "software" : "auto");
-                                RemoteDesktopService.preset = "custom";
-                                RemoteDesktopService.applyConfig(true);
-                            }
-                        })), 190, 180);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 190
+                    maxMenuHeight: 180
+                    options: [
+                        { value: "auto", label: "Auto" },
+                        { value: "vaapi", label: "VAAPI (Hardware)" },
+                        { value: "software", label: "Software (CPU)" }
+                    ]
+                    currentValue: RemoteDesktopService.encoder
+                    onSelected: (val) => {
+                        RemoteDesktopService.encoder = val;
+                        RemoteDesktopService.preset = "custom";
+                        RemoteDesktopService.applyConfig(true);
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "video"
                 title: "Capture method"
                 subtitle: "Wayland screen capture backend for virtual outputs"
-                SelectChip {
-                    id: rdCaptureChip
-                    currentText: RemoteDesktopService.capture === "wlr" ? "Wayland (wlr)"
-                        : (RemoteDesktopService.capture === "kms" ? "KMS" : "Auto")
-                    onClicked: {
-                        const opts = ["Wayland (wlr)", "Auto", "KMS"];
-                        root._openSelectMenu(rdCaptureChip, opts.map(v => ({
-                            text: v,
-                            checked: v === rdCaptureChip.currentText,
-                            action: () => {
-                                RemoteDesktopService.capture = v === "Wayland (wlr)" ? "wlr"
-                                    : (v === "KMS" ? "kms" : "auto");
-                                RemoteDesktopService.applyConfig(true);
-                            }
-                        })), 180, 180);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 180
+                    maxMenuHeight: 180
+                    options: [
+                        { value: "wlr", label: "Wayland (wlr)" },
+                        { value: "auto", label: "Auto" },
+                        { value: "kms", label: "KMS" }
+                    ]
+                    currentValue: RemoteDesktopService.capture
+                    onSelected: (val) => {
+                        RemoteDesktopService.capture = val;
+                        RemoteDesktopService.applyConfig(true);
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "gauge"
                 title: "Max bitrate"
                 subtitle: "Upper bandwidth limit per stream"
-                SelectChip {
-                    id: rdBitrateChip
-                    currentText: RemoteDesktopService.maxBitrateMbps <= 0 ? "Auto (Client)" : (RemoteDesktopService.maxBitrateMbps + " Mbps")
-                    onClicked: {
-                        const opts = ["Auto (Client)", "20 Mbps", "40 Mbps", "80 Mbps", "120 Mbps"];
-                        root._openSelectMenu(rdBitrateChip, opts.map(v => ({
-                            text: v,
-                            checked: v === rdBitrateChip.currentText,
-                            action: () => {
-                                const n = parseInt(v, 10);
-                                RemoteDesktopService.maxBitrateMbps = isNaN(n) ? 0 : n;
-                                RemoteDesktopService.preset = "custom";
-                                RemoteDesktopService.applyConfig(true);
-                            }
-                        })), 180, 220);
+                UI.Dropdown {
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 180
+                    maxMenuHeight: 220
+                    options: [
+                        { value: 0, label: "Auto (Client)" },
+                        { value: 20, label: "20 Mbps" },
+                        { value: 40, label: "40 Mbps" },
+                        { value: 80, label: "80 Mbps" },
+                        { value: 120, label: "120 Mbps" }
+                    ]
+                    currentValue: RemoteDesktopService.maxBitrateMbps
+                    onSelected: (val) => {
+                        RemoteDesktopService.maxBitrateMbps = val;
+                        RemoteDesktopService.preset = "custom";
+                        RemoteDesktopService.applyConfig(true);
                     }
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "refresh"
                 title: "Local API credentials"
                 subtitle: "Rotate the auto-generated password used to pair devices"
@@ -2178,7 +1855,7 @@ ColumnLayout {
                     onClicked: RemoteDesktopService.resetCredentials()
                 }
             }
-            RowEntry {
+            UI.SettingRow {
                 iconName: "external-link"
                 title: "Sunshine Web UI"
                 subtitle: "Open advanced web dashboard in your browser"
@@ -2190,5 +1867,6 @@ ColumnLayout {
                 }
             }
         }
+    }
     }
 }
