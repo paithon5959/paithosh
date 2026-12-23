@@ -90,7 +90,7 @@ PanelWindow {
             searchFocusTimer.restart();
         }
     }
-    readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.recording || ClipboardService.macroActive
+    readonly property bool hasActivity: anyTransientSlot || isPopoverOpenOnThisScreen || isAppExpandedOnScreen || hasAlert || ScreenRecordService.phase !== "idle" || ClipboardService.macroActive
     property bool isDodged: false
     property bool dodgeUnlocked: false
     readonly property bool dodgeEligible: CompositorService.caps.dodgeCursor && shellState.dodgeCursor && !isPopoverOpenOnThisScreen && !isAppExpandedOnThisScreen && !shellState.superHeld && !dodgeUnlocked && !root.dropHovered
@@ -1779,17 +1779,18 @@ PanelWindow {
                         Item { width: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 10; height: 1 }
                     }
 
-                    // 7.5. Inline Screen Recording Status Slot (red dot + blinking approach circle + elapsed time)
+                    // 7.5. Inline Screen Recording Status Slot (recording dot+time / processing video)
                     IslandSlot {
                         id: slotScreenRecord
-                        open: ScreenRecordService.recording && !root.isSearchOnThisScreen
-                        maxSlotWidth: 160
+                        readonly property bool processing: ScreenRecordService.phase === "stopping" || ScreenRecordService.phase === "finishing"
+                        open: ScreenRecordService.phase !== "idle" && !root.isSearchOnThisScreen
+                        maxSlotWidth: 230
 
                         Item {
                             id: recBadgeWrap
                             width: recRow.implicitWidth + 20
                             height: Theme.islandHeight
-                            scale: recMouse.pressed ? 0.94 : 1.0
+                            scale: (recMouse.pressed && ScreenRecordService.recording) ? 0.94 : 1.0
 
                             Behavior on scale {
                                 NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
@@ -1805,13 +1806,14 @@ PanelWindow {
                                     height: 20
                                     anchors.verticalCenter: parent.verticalCenter
 
-                                    // Blinking / pulsing approach circle
+                                    // Blinking / pulsing approach circle (recording)
                                     Rectangle {
                                         id: recApproachCircle
                                         anchors.centerIn: parent
                                         width: 18
                                         height: 18
                                         radius: 9
+                                        visible: !slotScreenRecord.processing
                                         color: "transparent"
                                         border.width: 1.8
                                         border.color: Theme.danger
@@ -1851,14 +1853,32 @@ PanelWindow {
                                         width: 10
                                         height: 10
                                         radius: 5
+                                        visible: !slotScreenRecord.processing
                                         color: Theme.danger
+                                    }
+
+                                    // Processing spinner icon
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        visible: slotScreenRecord.processing
+                                        sourceName: "refresh"
+                                        iconSize: 16
+                                        color: Theme.accent
+
+                                        RotationAnimation on rotation {
+                                            from: 0
+                                            to: 360
+                                            duration: 760
+                                            loops: Animation.Infinite
+                                            running: slotScreenRecord.processing && !Theme.reduceMotion && root._animActive
+                                        }
                                     }
                                 }
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: ScreenRecordService.formattedTime
-                                    color: Theme.dangerText
+                                    text: slotScreenRecord.processing ? "Processing video…" : ScreenRecordService.formattedTime
+                                    color: slotScreenRecord.processing ? Theme.textMain : Theme.dangerText
                                     font.family: Theme.fontSans
                                     font.pixelSize: 16
                                     font.weight: Font.Medium
@@ -1869,10 +1889,10 @@ PanelWindow {
                                 id: recMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: ScreenRecordService.recording ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onEntered: root.hovered = true
                                 onExited: root.hovered = false
-                                onClicked: ScreenRecordService.stop()
+                                onClicked: if (ScreenRecordService.recording) ScreenRecordService.stop()
                             }
                         }
                     }
