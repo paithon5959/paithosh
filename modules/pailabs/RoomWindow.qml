@@ -348,7 +348,22 @@ FloatingWindow {
                             text: "Export"
                             iconName: "packages"
                             fixedHeight: 30
-                            onClicked: modals.openExport()
+                            onClicked: {
+                                if (!win.service) return;
+                                win.service.pickFolder("Export Module Folder", (Quickshell.env("HOME") || "/tmp") + "/Desktop", function(res) {
+                                    if (!res || !res.ok) {
+                                        modals.openExport();
+                                        return;
+                                    }
+                                    if (!res.cancelled && res.path) {
+                                        win.service.exportProject(res.path, function(ok, expRes) {
+                                            if (ok && expRes && expRes.targetDir && win.api) {
+                                                win.api.openFiles(expRes.targetDir);
+                                            }
+                                        });
+                                    }
+                                });
+                            }
                         }
                         UI.Button {
                             variant: "primary"

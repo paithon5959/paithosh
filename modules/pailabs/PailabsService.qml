@@ -782,6 +782,7 @@ Scope {
         if (!activeProject || !activeProjectId) return;
         const proceed = function() {
             root.busy = true;
+            root.debugDrawerOpen = true;
             root.runCli(["build", "--id", root.activeProjectId, "--target", "export", "--dest", destDir], null, function(res) {
                 root.busy = false;
                 const ts = new Date().toLocaleTimeString();
@@ -797,14 +798,35 @@ Scope {
                         timestamp: ts
                     };
                     if (api) api.notifyStatus("Exported to " + res.targetDir);
-                } else if (api && res && res.error) {
-                    api.notifyStatus(res.error);
+                } else {
+                    root.buildLog = {
+                        ok: false,
+                        summary: "Export failed",
+                        files: [],
+                        warnings: [],
+                        error: (res && res.error) ? String(res.error) : "Unknown error",
+                        targetDir: "",
+                        appId: root.activeProjectId,
+                        timestamp: ts
+                    };
+                    if (api && res && res.error) api.notifyStatus(res.error);
                 }
                 if (typeof cb === "function") cb(Boolean(res && res.ok), res);
             });
         };
         if (dirty) saveProject(function(ok) { if (ok) proceed(); });
         else proceed();
+    }
+
+    function pickFolder(title, startDir, cb) {
+        const args = ["pick-folder", "--title", String(title || "Select Folder")];
+        if (startDir) {
+            args.push("--start");
+            args.push(String(startDir));
+        }
+        runCli(args, null, function(res) {
+            if (typeof cb === "function") cb(res || { ok: false, error: "Picker failed" });
+        });
     }
 
     function uninstallTestBuild(appId, cb) {

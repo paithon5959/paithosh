@@ -751,6 +751,30 @@ def cmd_open_external(args: argparse.Namespace) -> dict[str, Any]:
     return {"ok": True, "opened": str(target)}
 
 
+def cmd_pick_folder(args: argparse.Namespace) -> dict[str, Any]:
+    title = args.title or "Select Folder"
+    start = args.start or str(Path.home())
+    if not Path(start).is_dir():
+        start = str(Path.home())
+    zenity = shutil.which("zenity")
+    kdialog = shutil.which("kdialog")
+    if zenity:
+        cmd = [zenity, "--file-selection", "--directory", f"--title={title}", f"--filename={start.rstrip('/')}/"]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode == 0:
+            chosen = proc.stdout.strip()
+            return {"ok": True, "path": chosen, "cancelled": not bool(chosen)}
+        return {"ok": True, "path": "", "cancelled": True}
+    if kdialog:
+        cmd = [kdialog, "--getexistingdirectory", start, "--title", title]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode == 0:
+            chosen = proc.stdout.strip()
+            return {"ok": True, "path": chosen, "cancelled": not bool(chosen)}
+        return {"ok": True, "path": "", "cancelled": True}
+    return {"ok": False, "error": "No system folder picker (zenity or kdialog) found."}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pailabs-cli.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -806,6 +830,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_op = sub.add_parser("open-external")
     p_op.add_argument("--path", required=True)
 
+    p_pf = sub.add_parser("pick-folder")
+    p_pf.add_argument("--title", default="Select Folder")
+    p_pf.add_argument("--start", default="")
+
     return parser
 
 
@@ -826,6 +854,7 @@ def main(argv: list[str] | None = None) -> int:
         "build": cmd_build,
         "uninstall-test": cmd_uninstall_test,
         "open-external": cmd_open_external,
+        "pick-folder": cmd_pick_folder,
     }
     try:
         result = handlers[args.cmd](args)
