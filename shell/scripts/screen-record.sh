@@ -8,8 +8,10 @@ TARGET_PATH="${2:-}"
 MAX_CLIPBOARD_BYTES=20971520
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 MODULES_FILE="${RUNTIME_DIR}/paithosh-rec-modules.list"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 REC_PID=0
+DUCK_PID=0
 STOPPING=0
 MOD_IDS=()
 STOP_FLAG=""
@@ -109,12 +111,20 @@ is_stopping() {
 
 handle_signal() {
     STOPPING=1
+    if [[ "$DUCK_PID" -gt 0 ]] && kill -0 "$DUCK_PID" 2>/dev/null; then
+        kill -TERM "$DUCK_PID" 2>/dev/null || true
+    fi
     if [[ "$REC_PID" -gt 0 ]] && kill -0 "$REC_PID" 2>/dev/null; then
         kill -INT "$REC_PID" 2>/dev/null || true
     fi
 }
 
 cleanup_all() {
+    if [[ "$DUCK_PID" -gt 0 ]] && kill -0 "$DUCK_PID" 2>/dev/null; then
+        kill -TERM "$DUCK_PID" 2>/dev/null || true
+        wait "$DUCK_PID" 2>/dev/null || true
+    fi
+    DUCK_PID=0
     local mid
     for mid in "${MOD_IDS[@]}"; do
         if [[ "$mid" =~ ^[0-9]+$ ]] && command -v pactl >/dev/null 2>&1; then
@@ -274,6 +284,7 @@ start_recording() {
     local res="${5:-native}"
     local preset="${6:-standard}"
     local codec="${7:-auto}"
+    local duck_audio="${8:-1}"
 
     if [[ -z "$out_path" ]]; then
         echo "ERROR|Missing output path"
@@ -315,15 +326,19 @@ start_recording() {
         source="$(pactl get-default-source 2>/dev/null || true)"
         if [[ "$sys_audio" == "1" && "$mic_audio" == "1" && -n "$sink" && -n "$source" ]]; then
             local m_sink="" m_lb1="" m_lb2=""
-            m_sink="$(pactl load-module module-null-sink sink_name=paithosh_rec_mix sink_properties=device.description=PaithoshRecMix 2>/dev/null || true)"
+            m_sink="$(pactl load-module module-null-sink sink_name=paithosh_rec_mix rate=48000 format=float32le sink_properties=device.description=PaithoshRecMix 2>/dev/null || true)"
             if [[ -n "$m_sink" ]]; then
-                m_lb1="$(pactl load-module module-loopback source="${sink}.monitor" sink=paithosh_rec_mix latency_msec=20 2>/dev/null || true)"
-                m_lb2="$(pactl load-module module-loopback source="$source" sink=paithosh_rec_mix latency_msec=20 2>/dev/null || true)"
+                m_lb1="$(pactl load-module module-loopback source="${sink}.monitor" sink=paithosh_rec_mix latency_msec=60 2>/dev/null || true)"
+                m_lb2="$(pactl load-module module-loopback source="$source" sink=paithosh_rec_mix latency_msec=60 2>/dev/null || true)"
                 [[ -n "$m_lb2" ]] && MOD_IDS+=("$m_lb2")
                 [[ -n "$m_lb1" ]] && MOD_IDS+=("$m_lb1")
                 MOD_IDS+=("$m_sink")
                 printf '%s\n' "${MOD_IDS[@]}" > "$MODULES_FILE"
                 audio_args+=("--audio=paithosh_rec_mix.monitor")
+                if [[ "$duck_audio" == "1" && -n "$m_lb1" ]] && command -v python3 >/dev/null 2>&1 && command -v parec >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/paithosh-rec-duck.py" ]]; then
+                    python3 "${SCRIPT_DIR}/paithosh-rec-duck.py" "$m_lb1" "$source" -12 >/dev/null 2>&1 </dev/null &
+                    DUCK_PID=$!
+                fi
             else
                 audio_args+=("--audio=${sink}.monitor")
             fi
@@ -558,7 +573,7 @@ list_codecs() {
 
 case "$CMD" in
     start)
-        start_recording "$TARGET_PATH" "${3:-1}" "${4:-0}" "${5:-30}" "${6:-native}" "${7:-standard}" "${8:-auto}"
+        start_recording "$TARGET_PATH" "${3:-1}" "${4:-0}" "${5:-30}" "${6:-native}" "${7:-standard}" "${8:-auto}" "${9:-1}"
         ;;
     stop)
         stop_recording "$TARGET_PATH"

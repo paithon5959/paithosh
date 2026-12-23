@@ -1435,6 +1435,20 @@ ColumnLayout {
                     }
                 }
             }
+            UI.SettingRow {
+                iconName: "volume"
+                title: "Auto-Duck Output for Mic"
+                subtitle: "Smoothly lower system audio inside the video while you speak (live output untouched)"
+                opacity: ((root.shellState ? root.shellState.recordAudio : ScreenRecordService.recordAudio) && (root.shellState ? root.shellState.recordMic : ScreenRecordService.recordMic)) ? 1.0 : 0.45
+                enabled: (root.shellState ? root.shellState.recordAudio : ScreenRecordService.recordAudio) && (root.shellState ? root.shellState.recordMic : ScreenRecordService.recordMic)
+                UI.Toggle {
+                    checked: root.shellState ? root.shellState.recordDuckAudio : ScreenRecordService.duckAudio
+                    onToggled: (v) => {
+                        ScreenRecordService.duckAudio = v;
+                        if (root.shellState) root.shellState.recordDuckAudio = v;
+                    }
+                }
+            }
         }
     }
 

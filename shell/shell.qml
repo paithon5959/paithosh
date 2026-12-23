@@ -147,6 +147,10 @@ ShellRoot {
                         stateObj.recordMic = obj.recordMic;
                         ScreenRecordService.recordMic = obj.recordMic;
                     }
+                    if (typeof obj.recordDuckAudio === "boolean") {
+                        stateObj.recordDuckAudio = obj.recordDuckAudio;
+                        ScreenRecordService.duckAudio = obj.recordDuckAudio;
+                    }
                     if (typeof obj.recordPreset === "string") {
                         stateObj.recordPreset = obj.recordPreset;
                         ScreenRecordService.preset = obj.recordPreset;
@@ -1219,6 +1223,7 @@ ShellRoot {
         property bool reserveIslandSpace: false
         property bool recordAudio: true
         property bool recordMic: false
+        property bool recordDuckAudio: true
         property string recordPreset: "standard"
         property string recordResolution: "native"
         property int recordFps: 30
@@ -1291,6 +1296,10 @@ ShellRoot {
         }
         onRecordMicChanged: {
             ScreenRecordService.recordMic = recordMic;
+            if (!stateObj._applyingExternalState) saveSettings();
+        }
+        onRecordDuckAudioChanged: {
+            ScreenRecordService.duckAudio = recordDuckAudio;
             if (!stateObj._applyingExternalState) saveSettings();
         }
         onRecordPresetChanged: {
@@ -1720,6 +1729,7 @@ ShellRoot {
                 reserveIslandSpace: reserveIslandSpace,
                 recordAudio: recordAudio,
                 recordMic: recordMic,
+                recordDuckAudio: recordDuckAudio,
                 recordPreset: recordPreset,
                 recordResolution: recordResolution,
                 recordFps: recordFps,

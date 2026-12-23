@@ -12,6 +12,7 @@ Singleton {
     property string currentTempPath: ""
     property bool recordAudio: true
     property bool recordMic: false
+    property bool duckAudio: true
     property string preset: "standard"      // "standard" | "low" | "high" | "custom"
     property string resolution: "native"    // "native" | "1080p" | "720p" | "480p"
     property int fps: 30
@@ -64,7 +65,6 @@ Singleton {
         _lastError = "";
         _stopRequested = false;
         phase = "recording";
-        elapsedTimer.restart();
         recordProc.command = [
             _scriptPath, "start", currentTempPath,
             recordAudio ? "1" : "0",
@@ -72,25 +72,45 @@ Singleton {
             String(fps),
             resolution,
             preset,
-            codec
+            codec,
+            duckAudio ? "1" : "0"
         ];
-        recordProc.running = true;
         SoundService.playRecordStart();
+        startDelayTimer.restart();
     }
 
     function stop() {
         if (phase !== "recording") return;
         _stopRequested = true;
-        phase = "stopping";
+        startDelayTimer.stop();
         elapsedTimer.stop();
-        stopWatchdog.restart();
         if (ClipboardService.macroPhase !== "recording") {
             SoundService.playRecordStop();
         }
+        if (!recordProc.running) {
+            phase = "idle";
+            currentTempPath = "";
+            _stopRequested = false;
+            return;
+        }
+        phase = "stopping";
+        stopWatchdog.restart();
         if (currentTempPath !== "") {
             Quickshell.execDetached([_scriptPath, "stop", currentTempPath]);
         } else if (recordProc.running) {
             recordProc.running = false;
+        }
+    }
+
+    Timer {
+        id: startDelayTimer
+        interval: 650
+        repeat: false
+        onTriggered: {
+            if (root.phase === "recording" && !root._stopRequested && !recordProc.running) {
+                elapsedTimer.restart();
+                recordProc.running = true;
+            }
         }
     }
 
