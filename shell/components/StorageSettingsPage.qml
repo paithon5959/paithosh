@@ -725,6 +725,7 @@ ColumnLayout {
                             id: customDaysInput
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
+                            verticalAlignment: TextInput.AlignVCenter
                             text: String(StorageService.staleDays)
                             textColor: Theme.text
                             font.family: Theme.fontMono

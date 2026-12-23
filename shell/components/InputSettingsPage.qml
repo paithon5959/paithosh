@@ -82,262 +82,46 @@ ColumnLayout {
         });
     }
 
-    // ---------- Local Paithosh-Standard Primitives (matching SettingsView tokens/radii) ----------
-    component SectionHdr: Text {
-        color: Theme.textMuted
-        font.family: Theme.fontSans
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        Layout.fillWidth: true
-        Layout.topMargin: 2
-        elide: Text.ElideRight
-    }
+    // ---------- Canonical UI.* Adapter Primitives ----------
+    component SectionHdr: UI.SectionLabel {}
 
-    component GroupCard: Rectangle {
-        id: grp
-        default property alias content: grpCol.data
-        Layout.fillWidth: true
-        implicitHeight: grpCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        ColumnLayout {
-            id: grpCol
-            width: parent.width
-            spacing: 0
-        }
-    }
+    component GroupCard: UI.SettingGroup {}
 
-    component RowEntry: Item {
-        id: re
-        property string iconName: ""
-        property string title: ""
-        property string subtitle: ""
-        property bool showDivider: true
-        default property alias controlContent: reRight.data
+    component RowEntry: UI.SettingRow {}
 
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, reRow.implicitHeight + 18)
-        clip: true
-
-        Rectangle {
-            visible: re.showDivider
-            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            height: 1; color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: reRow
-            anchors.fill: parent
-            anchors.leftMargin: 14; anchors.rightMargin: 14
-            anchors.topMargin: 9; anchors.bottomMargin: 9
-            spacing: 12
-
-            Rectangle {
-                visible: re.iconName !== ""
-                width: 30; height: 30; radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1; border.color: Theme.borderSubtle
-                SvgIcon { anchors.centerIn: parent; sourceName: re.iconName; iconSize: 15; color: Theme.textSub }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: re.title
-                    color: Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: re.subtitle !== ""
-                    Layout.fillWidth: true
-                    text: re.subtitle
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans; font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            RowLayout {
-                id: reRight
-                spacing: 8
-                Layout.alignment: Qt.AlignVCenter
-            }
-        }
-    }
-
-    component PresetTile: Rectangle {
-        id: pt
-        property string title: ""
+    component PresetTile: UI.LargeButton {
         property string meta: ""
-        property string iconName: ""
-        property bool active: false
-        signal clicked()
-
-        Layout.fillWidth: true
-        implicitHeight: 72
-        radius: 11
-        clip: true
-        color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-            : (ptMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-        border.width: active ? 1.5 : 1
-        border.color: active ? Theme.accent : (ptMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-        scale: ptMouse.pressed ? 0.96 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 11; spacing: 4
-            RowLayout {
-                Layout.fillWidth: true; spacing: 6
-                SvgIcon {
-                    visible: pt.iconName !== ""
-                    sourceName: pt.iconName; iconSize: 14
-                    color: pt.active ? Theme.accent : Theme.textSub
-                }
-                Text {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: pt.title
-                    color: pt.active ? Theme.text : Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-            }
-            Text {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: pt.meta
-                color: pt.active ? Theme.accent : Theme.textMuted
-                font.family: Theme.fontMono; font.pixelSize: 10
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: ptMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: pt.clicked()
-        }
+        subtitle: meta
+        cardHeight: 72
     }
 
-    component ToggleSwitch: Rectangle {
-        id: ts
-        property bool checked: false
-        signal toggled(bool val)
-        implicitWidth: 38; implicitHeight: 22
-        width: 38; height: 22; radius: 11; clip: true
-        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, tsMouse.containsMouse ? 0.24 : 0.16)
-        border.width: 1; border.color: checked ? Theme.accent : (tsMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle)
-        scale: tsMouse.pressed ? 0.93 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+    component ToggleSwitch: UI.Toggle {}
 
-        Rectangle {
-            width: 16; height: 16; radius: 8
-            y: 2
-            x: ts.checked ? (parent.width - width - 3) : 3
-            color: ts.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-        }
-        MouseArea {
-            id: tsMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: ts.toggled(!ts.checked)
-        }
-    }
-
-    component ValueSlider: RowLayout {
-        id: vs
-        property real from: 0
-        property real to: 100
-        property real stepSize: 1
-        property real value: 0
-        property string unit: ""
-        property int decimals: 0
-        signal moved(real newVal)
-
-        spacing: 10
+    component ValueSlider: UI.Slider {
+        sliderWidth: 136
         Layout.preferredWidth: 215
-
-        Item {
-            id: trackWrap
-            Layout.fillWidth: true
-            height: 24
-            readonly property real ratio: to > from ? Math.max(0, Math.min(1, (vs.value - vs.from) / (vs.to - vs.from))) : 0
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: 6; radius: 3; clip: true
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                Rectangle {
-                    width: parent.width * trackWrap.ratio
-                    height: parent.height; radius: 3
-                    color: Theme.accent
-                }
-            }
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                x: Math.max(0, Math.min(trackWrap.width - width, trackWrap.ratio * (trackWrap.width - width)))
-                width: 14; height: 14; radius: 7
-                color: Theme.text
-                border.width: 2; border.color: Theme.accent
-                scale: vsMouse.pressed ? 1.14 : (vsMouse.containsMouse ? 1.06 : 1.0)
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
-            }
-
-            MouseArea {
-                id: vsMouse
-                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                function updateFromX(mx) {
-                    const pad = 7;
-                    const span = Math.max(1, width - pad * 2);
-                    const r = Math.max(0, Math.min(1, (mx - pad) / span));
-                    const raw = vs.from + r * (vs.to - vs.from);
-                    const stepped = vs.stepSize > 0 ? (Math.round(raw / vs.stepSize) * vs.stepSize) : raw;
-                    const clamped = Math.max(vs.from, Math.min(vs.to, stepped));
-                    vs.moved(Number(clamped.toFixed(vs.decimals)));
-                }
-                onPressed: (m) => updateFromX(m.x)
-                onPositionChanged: (m) => { if (pressed) updateFromX(m.x); }
-            }
-        }
-
-        Text {
-            Layout.preferredWidth: 64
-            horizontalAlignment: Text.AlignRight
-            text: (vs.decimals > 0 ? vs.value.toFixed(vs.decimals) : Math.round(vs.value)) + (vs.unit ? (" " + vs.unit) : "")
-            color: Theme.textSub
-            font.family: Theme.fontMono; font.pixelSize: 11
-            elide: Text.ElideRight
-        }
     }
 
     component SelectChip: Rectangle {
         id: sc
         property string currentText: ""
         signal clicked()
-        implicitHeight: 30
-        height: 30; radius: 8; clip: true
+        implicitHeight: Theme.controlHeight
+        height: Theme.controlHeight; radius: Theme.radiusControl; clip: true
         implicitWidth: Math.max(120, scRow.implicitWidth + 18)
         color: Theme.surfaceRaised
         border.width: 1
         border.color: scMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: scMouse.pressed ? 0.96 : 1.0
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+        scale: scMouse.pressed ? Theme.pressScaleBtn : 1.0
+        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
             color: Theme.cardHover
             opacity: scMouse.containsMouse ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
         }
 
         RowLayout {
@@ -359,66 +143,8 @@ ColumnLayout {
         }
     }
 
-    component AdvancedCard: Rectangle {
-        id: ac
-        property string title: "Advanced Settings"
-        property bool expanded: false
-        default property alias content: acCol.data
-        Layout.fillWidth: true
-        implicitHeight: acHdr.height + (expanded ? acBodyWrap.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1; border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-
-        Item {
-            id: acHdr
-            width: parent.width; height: 46
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.cardHover
-                opacity: acMouse.containsMouse ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            }
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
-                SvgIcon {
-                    sourceName: "chevron-right"; iconSize: 13; color: Theme.textSub
-                    rotation: ac.expanded ? 90 : 0
-                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                }
-                Text {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: ac.title; color: Theme.text
-                    font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    text: ac.expanded ? "Hide" : "Show"
-                    color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 11
-                }
-            }
-            MouseArea {
-                id: acMouse
-                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: ac.expanded = !ac.expanded
-            }
-        }
-
-        Item {
-            id: acBodyWrap
-            anchors.top: acHdr.bottom; anchors.left: parent.left; anchors.right: parent.right
-            implicitHeight: acCol.implicitHeight
-            opacity: ac.expanded ? 1.0 : 0.0
-            clip: true
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            ColumnLayout {
-                id: acCol
-                width: parent.width
-                spacing: 0
-            }
-        }
+    component AdvancedCard: UI.AdvancedSection {
+        iconName: "settings"
     }
 
     // ---------- Top Segmented Sub-Tab Bar (Keyboard | Mouse | Tablet) ----------
@@ -752,24 +478,16 @@ ColumnLayout {
                 subtitle: "Filter or choose your primary system XKB layout"
                 RowLayout {
                     spacing: 6
-                    Rectangle {
-                        implicitWidth: 112; implicitHeight: 30
-                        width: 112; height: 30; radius: 8; clip: true
-                        color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
-                        AnimatedTextInput {
-                            id: layoutSearchBox
-                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            textColor: Theme.text
-                            font.family: Theme.fontSans; font.pixelSize: 11; clip: true
-                            onLiveTextChanged: root.layoutFilterQuery = liveText
-                            Keys.onEscapePressed: (ev) => { focus = false; ev.accepted = true; }
-                            Text {
-                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                text: "Filter..."; color: Theme.textMuted; font: layoutSearchBox.font
-                                visible: layoutSearchBox.composedText.length === 0; elide: Text.ElideRight
-                            }
-                        }
+                    UI.InputField {
+                        id: layoutSearchBox
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 124
+                        fieldHeight: Theme.controlHeight
+                        radius: Theme.radiusControl
+                        clearable: false
+                        fontSize: 11
+                        placeholder: "Filter..."
+                        onTextChanged: root.layoutFilterQuery = text
                     }
                     SelectChip {
                         id: kbLayoutChip

@@ -1351,7 +1351,7 @@ Item {
                                     title: "Master Volume"
                                     subtitle: AudioService.hasLiveSink
                                         ? ((AudioService.muted ? "Muted • " : "") + "PipeWire default sink")
-                                        : "PipeWire sink (wpctl)"
+                                        : "PipeWire audio sink"
                                     RowLayout {
                                         spacing: 8
                                         CtrlBtn {
@@ -4677,14 +4677,14 @@ Item {
                                 visible: VpnProxyService.lastError !== ""
                                 implicitHeight: vpnErrText.implicitHeight + 16
                                 radius: 10
-                                color: Qt.rgba(0.95, 0.25, 0.25, 0.14)
+                                color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.14)
                                 border.width: 1
-                                border.color: Qt.rgba(0.95, 0.35, 0.35, 0.45)
+                                border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
                                 Text {
                                     id: vpnErrText
                                     anchors.fill: parent; anchors.margins: 8
                                     text: VpnProxyService.lastError
-                                    color: "#ff8a8a"
+                                    color: Theme.dangerText
                                     font.family: Theme.fontSans; font.pixelSize: 11
                                     wrapMode: Text.Wrap
                                 }
@@ -6261,36 +6261,19 @@ Item {
 
                                         RowLayout {
                                             spacing: 8
-                                            Rectangle {
-                                                width: 170; height: 30; radius: 8; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: kdePingInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                                AnimatedTextInput {
-                                                    id: kdePingInput
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    textColor: Theme.text
-                                                    font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                                                    Keys.onEscapePressed: (event) => {
-                                                        focus = false;
-                                                        root.forceActiveFocus();
-                                                        event.accepted = true;
-                                                    }
-                                                    onAccepted: {
-                                                        if (KdeConnectService.online) {
-                                                            KdeConnectService.ping("", text);
-                                                            kdePage.flashAction("ping");
-                                                        }
-                                                    }
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "Optional message..."
-                                                        color: Theme.textMuted; font: kdePingInput.font
-                                                        visible: kdePingInput.text.length === 0; elide: Text.ElideRight
+                                            UI.InputField {
+                                                id: kdePingInput
+                                                Layout.fillWidth: false
+                                                Layout.preferredWidth: 170
+                                                fieldHeight: 30
+                                                radius: Theme.radiusControl
+                                                clearable: false
+                                                placeholder: "Optional message..."
+                                                onEscapePressed: root.forceActiveFocus()
+                                                onAccepted: {
+                                                    if (KdeConnectService.online) {
+                                                        KdeConnectService.ping("", text);
+                                                        kdePage.flashAction("ping");
                                                     }
                                                 }
                                             }
@@ -6314,37 +6297,20 @@ Item {
 
                                         RowLayout {
                                             spacing: 8
-                                            Rectangle {
-                                                width: 170; height: 30; radius: 8; clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: kdeShareInput.activeFocus ? Theme.accent : Theme.borderSubtle
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                                AnimatedTextInput {
-                                                    id: kdeShareInput
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    textColor: Theme.text
-                                                    font.family: Theme.fontSans; font.pixelSize: 12; clip: true
-                                                    Keys.onEscapePressed: (event) => {
-                                                        focus = false;
-                                                        root.forceActiveFocus();
-                                                        event.accepted = true;
-                                                    }
-                                                    onAccepted: {
-                                                        if (KdeConnectService.online && text.trim().length > 0) {
-                                                            KdeConnectService.shareText(text, "");
-                                                            text = "";
-                                                            kdePage.flashAction("text");
-                                                        }
-                                                    }
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "Paste link or note..."
-                                                        color: Theme.textMuted; font: kdeShareInput.font
-                                                        visible: kdeShareInput.text.length === 0; elide: Text.ElideRight
+                                            UI.InputField {
+                                                id: kdeShareInput
+                                                Layout.fillWidth: false
+                                                Layout.preferredWidth: 170
+                                                fieldHeight: 30
+                                                radius: Theme.radiusControl
+                                                clearable: false
+                                                placeholder: "Paste link or note..."
+                                                onEscapePressed: root.forceActiveFocus()
+                                                onAccepted: {
+                                                    if (KdeConnectService.online && text.trim().length > 0) {
+                                                        KdeConnectService.shareText(text, "");
+                                                        text = "";
+                                                        kdePage.flashAction("text");
                                                     }
                                                 }
                                             }
@@ -7034,29 +7000,20 @@ Item {
                                         Text { text: "Paste share code (paish:...) to apply"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 34; radius: 6
-                                                color: Qt.rgba(1, 1, 1, 0.06); border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-                                                AnimatedTextInput {
-                                                    anchors.fill: parent; anchors.margins: 8
-                                                    textColor: Theme.text; font.family: Theme.fontMono; font.pixelSize: 11
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    clip: true
-                                                    text: root.themeImportInput
-                                                    onTextChanged: root.themeImportInput = text
-                                                    Keys.onEscapePressed: (event) => {
-                                                        focus = false;
-                                                        event.accepted = true;
-                                                    }
-                                                    onAccepted: {
-                                                        if (root.shellState) root.shellState.importThemeCode(root.themeImportInput);
-                                                    }
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "paish:..."
-                                                        color: Theme.textMuted; font: parent.font
-                                                        visible: parent.text === ""
-                                                    }
+                                            UI.InputField {
+                                                Layout.fillWidth: true
+                                                fieldHeight: 34
+                                                radius: Theme.radiusInput
+                                                surface: "card"
+                                                clearable: false
+                                                fontFamily: Theme.fontMono
+                                                fontSize: 11
+                                                placeholder: "paish:..."
+                                                text: root.themeImportInput
+                                                onTextChanged: root.themeImportInput = text
+                                                onEscapePressed: root.forceActiveFocus()
+                                                onAccepted: {
+                                                    if (root.shellState) root.shellState.importThemeCode(root.themeImportInput);
                                                 }
                                             }
                                             CtrlBtn {
@@ -7083,27 +7040,20 @@ Item {
                                         anchors.fill: parent; anchors.margins: 12; spacing: 8
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
-                                            Rectangle {
-                                                Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; height: 32; radius: 6
-                                                color: Qt.rgba(1, 1, 1, 0.06); border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-                                                AnimatedTextInput {
-                                                    anchors.fill: parent; anchors.margins: 8
-                                                    textColor: Theme.text; font.family: Theme.fontMono; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter
-                                                    clip: true
-                                                    text: root.profileNameInput
-                                                    onTextChanged: root.profileNameInput = text
-                                                    Keys.onEscapePressed: (event) => {
-                                                        focus = false;
-                                                        event.accepted = true;
-                                                    }
-                                                    Text {
-                                                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                        text: "Profile name (e.g. default)"
-                                                        color: Theme.textMuted; font: parent.font
-                                                        visible: parent.text === ""
-                                                    }
-                                                }
+                                            UI.InputField {
+                                                Layout.fillWidth: true
+                                                Layout.preferredWidth: 0
+                                                Layout.minimumWidth: 0
+                                                fieldHeight: 32
+                                                radius: Theme.radiusInput
+                                                surface: "card"
+                                                clearable: false
+                                                fontFamily: Theme.fontMono
+                                                fontSize: 12
+                                                placeholder: "Profile name (e.g. default)"
+                                                text: root.profileNameInput
+                                                onTextChanged: root.profileNameInput = text
+                                                onEscapePressed: root.forceActiveFocus()
                                             }
                                             CtrlBtn {
                                                 text: "Save .paish"
@@ -10380,8 +10330,8 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "CRC-32: " + (inspectOverlay.d.crcOk === true ? "Verified OK ✓" : (inspectOverlay.d.crcOk === false ? ("FAILED (" + (inspectOverlay.d.badMember || "") + ")") : "Not run yet (click Verify)"))
-                                    + " • Zip-Slip Check: " + ((inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0) ? ("BLOCKED (" + inspectOverlay.d.unsafePaths.length + ")") : "Safe ✓")
+                                text: "CRC-32: " + (inspectOverlay.d.crcOk === true ? "Verified" : (inspectOverlay.d.crcOk === false ? ("FAILED (" + (inspectOverlay.d.badMember || "") + ")") : "Not run yet (click Verify)"))
+                                    + " • Zip-Slip Check: " + ((inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0) ? ("BLOCKED (" + inspectOverlay.d.unsafePaths.length + ")") : "Safe")
                                 color: (inspectOverlay.d.crcOk === false || (inspectOverlay.d.unsafePaths && inspectOverlay.d.unsafePaths.length > 0)) ? Theme.dangerText : (inspectOverlay.d.crcOk === true ? Theme.ok : Theme.textSub)
                                 font.family: Theme.fontSans
                                 font.pixelSize: 11

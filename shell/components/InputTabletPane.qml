@@ -402,17 +402,8 @@ ColumnLayout {
         }
     }
 
-    // ---------- Local Shared Primitives ----------
-    component TabCard: Rectangle {
-        id: tc
-        default property alias content: tcCol.data
-        Layout.fillWidth: true
-        implicitHeight: tcCol.implicitHeight
-        radius: 12; color: Theme.cardBg
-        border.width: 1; border.color: Theme.borderSubtle
-        clip: true
-        ColumnLayout { id: tcCol; width: parent.width; spacing: 0 }
-    }
+    // ---------- Canonical UI.* Adapter Primitives ----------
+    component TabCard: UI.SettingGroup {}
 
     component MiniTickBox: Item {
         id: mtb
@@ -426,37 +417,21 @@ ColumnLayout {
             id: mtbRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: 7
-            Rectangle {
-                width: 18; height: 18; radius: 5
-                color: mtb.checked ? Theme.accent : (mtbMouse.containsMouse ? Theme.cardHover : "transparent")
-                border.width: 1
-                border.color: mtb.checked ? Theme.accent : (mtbMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Theme.textMuted)
-                scale: mtbMouse.pressed ? 0.92 : 1.0
-                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                SvgIcon {
-                    anchors.centerIn: parent
-                    visible: mtb.checked
-                    sourceName: "check"
-                    iconSize: 11
-                    color: Theme.accentFg
-                }
+            UI.Checkbox {
+                checked: mtb.checked
+                onToggled: (v) => mtb.toggled(v)
             }
             Text {
                 text: mtb.label
                 color: mtb.checked ? Theme.text : Theme.textSub
                 font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
-                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mtb.toggled(!mtb.checked)
+                }
             }
-        }
-        MouseArea {
-            id: mtbMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: mtb.toggled(!mtb.checked)
         }
     }
 
@@ -468,14 +443,14 @@ ColumnLayout {
         property int inputWidth: 74
         signal committed(string raw)
         implicitWidth: mnbRow.implicitWidth + 16
-        implicitHeight: 30
-        height: 30; radius: 8; clip: true
+        implicitHeight: Theme.controlHeight
+        height: Theme.controlHeight; radius: Theme.radiusControl; clip: true
         color: Theme.surfaceRaised
         border.width: 1
         border.color: mnbIn.activeFocus
             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
             : (mnbHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle)
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
         HoverHandler { id: mnbHover }
 
@@ -516,21 +491,21 @@ ColumnLayout {
         id: tsc
         property string currentText: ""
         signal clicked()
-        implicitHeight: 30
-        height: 30; radius: 8; clip: true
+        implicitHeight: Theme.controlHeight
+        height: Theme.controlHeight; radius: Theme.radiusControl; clip: true
         implicitWidth: Math.max(120, tscRow.implicitWidth + 18)
         color: Theme.surfaceRaised
         border.width: 1; border.color: tscM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: tscM.pressed ? 0.96 : 1.0
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
+        scale: tscM.pressed ? Theme.pressScaleBtn : 1.0
+        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
             color: Theme.cardHover
             opacity: tscM.containsMouse ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
         }
 
         RowLayout {
@@ -541,26 +516,7 @@ ColumnLayout {
         MouseArea { id: tscM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tsc.clicked() }
     }
 
-    component TabSwitch: Rectangle {
-        id: tsw
-        property bool checked: false
-        signal toggled(bool v)
-        implicitWidth: 38; implicitHeight: 22
-        width: 38; height: 22; radius: 11; clip: true
-        color: checked ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, tswM.containsMouse ? 0.24 : 0.16)
-        border.width: 1; border.color: checked ? Theme.accent : (tswM.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28) : Theme.borderSubtle)
-        scale: tswM.pressed ? 0.93 : 1.0
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
-        Rectangle {
-            width: 16; height: 16; radius: 8; y: 2
-            x: tsw.checked ? (parent.width - width - 3) : 3
-            color: tsw.checked ? Theme.accentFg : Theme.text
-            Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-        }
-        MouseArea { id: tswM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tsw.toggled(!tsw.checked) }
-    }
+    component TabSwitch: UI.Toggle {}
 
     // ---------- Monochrome Header Banner ("Only for osu! players") ----------
     RowLayout {

@@ -446,34 +446,15 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
-            Rectangle {
+            UI.Button {
                 visible: KeybindService.canUndo && KeybindService.statusOk
-                height: 22
-                implicitWidth: undoLbl.implicitWidth + 14
+                text: "Undo"
+                variant: "secondary"
+                fixedHeight: 22
+                horizontalPadding: 8
                 radius: 6
-                color: undoM.containsMouse ? Theme.cardHover : Theme.surfaceRaised
-                border.width: 1
-                border.color: Theme.borderSubtle
-                scale: undoM.pressed ? 0.94 : 1.0
-                Behavior on color { ColorAnimation { duration: 110 } }
-                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutBack } }
-
-                Text {
-                    id: undoLbl
-                    anchors.centerIn: parent
-                    text: "Undo"
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: undoM
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: KeybindService.undoLastChange()
-                }
+                fontSize: 10
+                onClicked: KeybindService.undoLastChange()
             }
         }
     }
@@ -1015,55 +996,23 @@ ColumnLayout {
             elide: Text.ElideMiddle
         }
 
-        Rectangle {
-            height: 28
-            implicitWidth: rstRow.implicitWidth + 16
-            radius: 7
-            clip: true
-            color: root.confirmReset
-                ? Theme.danger
-                : (rstM.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
-            border.width: 1
-            border.color: root.confirmReset
-                ? Theme.danger
-                : (rstM.containsMouse ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45) : Theme.borderSubtle)
-            scale: rstM.pressed ? 0.95 : 1.0
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
-
-            RowLayout {
-                id: rstRow
-                anchors.centerIn: parent
-                spacing: 5
-                SvgIcon {
-                    sourceName: "restore"
-                    iconSize: 12
-                    color: root.confirmReset ? "#ffffff" : Theme.textSub
-                }
-                Text {
-                    text: root.confirmReset ? "Confirm Reset?" : "Reset Defaults"
-                    color: root.confirmReset ? "#ffffff" : Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    font.weight: root.confirmReset ? Font.DemiBold : Font.Medium
-                }
-            }
-
-            MouseArea {
-                id: rstM
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (!root.confirmReset) {
-                        root.confirmReset = true;
-                        resetConfirmTimer.restart();
-                    } else {
-                        resetConfirmTimer.stop();
-                        root.confirmReset = false;
-                        KeybindService.resetToDefaults();
-                    }
+        UI.Button {
+            text: root.confirmReset ? "Confirm Reset?" : "Reset Defaults"
+            iconName: "restore"
+            iconSize: 12
+            variant: root.confirmReset ? "danger" : "secondary"
+            active: root.confirmReset
+            fixedHeight: 28
+            radius: Theme.radiusControl
+            fontSize: 11
+            onClicked: {
+                if (!root.confirmReset) {
+                    root.confirmReset = true;
+                    resetConfirmTimer.restart();
+                } else {
+                    resetConfirmTimer.stop();
+                    root.confirmReset = false;
+                    KeybindService.resetToDefaults();
                 }
             }
         }
