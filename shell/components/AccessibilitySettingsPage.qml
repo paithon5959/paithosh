@@ -1272,9 +1272,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Linear", "Ease-In", "S-Curve", "Exponential"];
                         root._openSelectMenu(accelCurveChip, opts.map(v => ({
-                            label: v,
-                            active: v === accelCurveChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === accelCurveChip.currentText,
+                            action: () => {
                                 MouseEmuService.accelCurve = v === "Linear" ? "linear"
                                     : (v === "Ease-In" ? "ease_in"
                                     : (v === "Exponential" ? "exponential" : "s_curve"));
@@ -1296,9 +1296,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Crisp (Off)", "Smooth Arc", "Fluid Spring"];
                         root._openSelectMenu(curveModeChip, opts.map(v => ({
-                            label: v,
-                            active: v === curveModeChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === curveModeChip.currentText,
+                            action: () => {
                                 MouseEmuService.curveMode = v === "Crisp (Off)" ? "crisp"
                                     : (v === "Fluid Spring" ? "fluid" : "arc");
                                 MouseEmuService.preset = "custom";
@@ -1640,9 +1640,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Native", "1080p", "720p", "480p"];
                         root._openSelectMenu(recResChip, opts.map(v => ({
-                            label: v,
-                            active: v === recResChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === recResChip.currentText,
+                            action: () => {
                                 const r = v === "Native" ? "native" : v;
                                 ScreenRecordService.resolution = r;
                                 ScreenRecordService.preset = "custom";
@@ -1665,9 +1665,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["20 FPS", "30 FPS", "60 FPS"];
                         root._openSelectMenu(recFpsChip, opts.map(v => ({
-                            label: v,
-                            active: v === recFpsChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === recFpsChip.currentText,
+                            action: () => {
                                 const f = parseInt(v, 10) || 30;
                                 ScreenRecordService.fps = f;
                                 ScreenRecordService.preset = "custom";
@@ -1689,9 +1689,9 @@ ColumnLayout {
                     currentText: root.codecLabel
                     onClicked: {
                         root._openSelectMenu(recCodecChip, root.codecOptions.map(v => ({
-                            label: v,
-                            active: v === root.codecLabel,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === root.codecLabel,
+                            action: () => {
                                 const c = root.codecKeyFromLabel(v);
                                 ScreenRecordService.codec = c;
                                 if (root.shellState) root.shellState.recordCodec = c;
@@ -2111,9 +2111,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Auto", "VAAPI (Hardware)", "Software (CPU)"];
                         root._openSelectMenu(rdEncoderChip, opts.map(v => ({
-                            label: v,
-                            active: v === rdEncoderChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === rdEncoderChip.currentText,
+                            action: () => {
                                 RemoteDesktopService.encoder = v === "VAAPI (Hardware)" ? "vaapi"
                                     : (v === "Software (CPU)" ? "software" : "auto");
                                 RemoteDesktopService.preset = "custom";
@@ -2134,9 +2134,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Wayland (wlr)", "Auto", "KMS"];
                         root._openSelectMenu(rdCaptureChip, opts.map(v => ({
-                            label: v,
-                            active: v === rdCaptureChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === rdCaptureChip.currentText,
+                            action: () => {
                                 RemoteDesktopService.capture = v === "Wayland (wlr)" ? "wlr"
                                     : (v === "KMS" ? "kms" : "auto");
                                 RemoteDesktopService.applyConfig(true);
@@ -2155,9 +2155,9 @@ ColumnLayout {
                     onClicked: {
                         const opts = ["Auto (Client)", "20 Mbps", "40 Mbps", "80 Mbps", "120 Mbps"];
                         root._openSelectMenu(rdBitrateChip, opts.map(v => ({
-                            label: v,
-                            active: v === rdBitrateChip.currentText,
-                            onSelect: () => {
+                            text: v,
+                            checked: v === rdBitrateChip.currentText,
+                            action: () => {
                                 const n = parseInt(v, 10);
                                 RemoteDesktopService.maxBitrateMbps = isNaN(n) ? 0 : n;
                                 RemoteDesktopService.preset = "custom";
