@@ -116,7 +116,7 @@ Scope {
                 SvgIcon {
                     anchors.centerIn: parent
                     sourceName: LockService.unlockSuccess ? "unlock" : "lock"
-                    iconSize: 18
+                    iconSize: 22
                     color: LockService.unlockSuccess ? Theme.ok : Theme.textSub
                 }
 
@@ -151,7 +151,7 @@ Scope {
             property bool inputOpen: false
             property bool notifTrayOpen: false
             property bool pillHovered: false
-            property real shakeX: 0
+            property real wellShakeX: 0
             property real shownOsdVal: lockRoot.shellState ? lockRoot.shellState.osdValue : 0
 
             Behavior on shownOsdVal {
@@ -231,12 +231,10 @@ Scope {
 
             SequentialAnimation {
                 id: shakeAnim
-                NumberAnimation { target: surface; property: "shakeX"; to: -10; duration: 45; easing.type: Easing.OutCubic }
-                NumberAnimation { target: surface; property: "shakeX"; to: 10; duration: 55; easing.type: Easing.OutCubic }
-                NumberAnimation { target: surface; property: "shakeX"; to: -7; duration: 50; easing.type: Easing.OutCubic }
-                NumberAnimation { target: surface; property: "shakeX"; to: 7; duration: 50; easing.type: Easing.OutCubic }
-                NumberAnimation { target: surface; property: "shakeX"; to: -3; duration: 45; easing.type: Easing.OutCubic }
-                NumberAnimation { target: surface; property: "shakeX"; to: 0; duration: 55; easing.type: Easing.OutCubic }
+                NumberAnimation { target: surface; property: "wellShakeX"; to: -8; duration: 45; easing.type: Easing.OutCubic }
+                NumberAnimation { target: surface; property: "wellShakeX"; to: 8; duration: 45; easing.type: Easing.OutCubic }
+                NumberAnimation { target: surface; property: "wellShakeX"; to: -6; duration: 45; easing.type: Easing.OutCubic }
+                NumberAnimation { target: surface; property: "wellShakeX"; to: 0; duration: 45; easing.type: Easing.OutCubic }
             }
 
             FocusScope {
@@ -389,7 +387,6 @@ Scope {
                     y: surface.isBottom
                         ? Math.round(surface.height - height + Theme.shaderPad - animatedEdgeOffset)
                         : Math.round(animatedEdgeOffset - Theme.shaderPad)
-                    transform: Translate { x: surface.shakeX }
 
                     // Liquid Gooey Background Layer (1:1 geometry sync with foreground pills)
                     Item {
@@ -563,7 +560,7 @@ Scope {
                                     SvgIcon {
                                         anchors.centerIn: parent
                                         sourceName: LockService.unlockSuccess ? "unlock" : "lock"
-                                        iconSize: 18
+                                        iconSize: 22
                                         color: LockService.unlockSuccess ? Theme.ok : Theme.textSub
                                     }
                                 }
@@ -573,65 +570,59 @@ Scope {
                             IslandSlot {
                                 id: slotPassword
                                 open: surface.isActiveScreen && surface.inputOpen && !LockService.exiting
-                                maxSlotWidth: 330
+                                maxSlotWidth: 260
 
                                 Item { width: 10; height: 1 }
 
-                                SvgIcon {
-                                    id: lockStateIcon
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    sourceName: LockService.unlockSuccess ? "unlock" : "lock"
-                                    iconSize: 15
-                                    color: LockService.unlockSuccess
-                                        ? Theme.ok
-                                        : (LockService.isError ? Theme.dangerText : Theme.text)
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
-                                    }
-
-                                    SequentialAnimation on opacity {
-                                        running: LockService.authenticating && !Theme.reduceMotion
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.35; duration: 550; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: 1.0; duration: 550; easing.type: Easing.InOutSine }
-                                    }
-                                }
-
-                                Item { width: 8; height: 1 }
-
-                                // Concentric Password Well (pill r=26, padY=10 -> well H=34, r=17)
+                                // Concentric Password Well (pill r=27, padY=10 -> well H=34, r=17)
                                 Rectangle {
                                     id: passwordWell
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: 34
-                                    width: Math.min(248, Math.max(188, 188 + passwordInput.text.length * 4))
+                                    width: 220
                                     radius: 17
                                     clip: true
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, passwordInput.activeFocus ? 0.11 : 0.07)
+                                    color: passwordInput.activeFocus ? Theme.cardHover : Theme.cardBg
                                     border.width: 1
                                     border.color: {
                                         if (LockService.unlockSuccess) return Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.55);
                                         if (LockService.isError) return Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.55);
-                                        if (passwordInput.activeFocus) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40);
+                                        if (passwordInput.activeFocus) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42);
                                         return Theme.borderSubtle;
                                     }
+                                    transform: Translate { x: Theme.reduceMotion ? 0 : surface.wellShakeX }
 
-                                    Behavior on width {
-                                        NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.0 }
-                                    }
                                     Behavior on color {
-                                        ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                                        enabled: !Theme.reduceMotion
+                                        ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                                     }
                                     Behavior on border.color {
-                                        ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                                        enabled: !Theme.reduceMotion
+                                        ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                                     }
 
                                     RowLayout {
                                         anchors.fill: parent
                                         anchors.leftMargin: 12
                                         anchors.rightMargin: 5
-                                        spacing: 6
+                                        spacing: 7
+
+                                        SvgIcon {
+                                            id: lockStateIcon
+                                            Layout.alignment: Qt.AlignVCenter
+                                            sourceName: LockService.unlockSuccess ? "unlock" : "lock"
+                                            iconSize: 15
+                                            color: LockService.unlockSuccess
+                                                ? Theme.ok
+                                                : (LockService.isError
+                                                    ? Theme.dangerText
+                                                    : (passwordInput.activeFocus ? Theme.textSub : Theme.textMuted))
+
+                                            Behavior on color {
+                                                enabled: !Theme.reduceMotion
+                                                ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                                            }
+                                        }
 
                                         AnimatedTextInput {
                                             id: passwordInput
@@ -642,9 +633,10 @@ Scope {
                                             echoMode: TextInput.Password
                                             enabled: surface.inputOpen && !LockService.exiting
                                             textColor: Theme.text
+                                            cursorColor: Theme.accent
                                             soundEnabled: !LockService.silentMode && LockService.sfxEnabled
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 15
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 13
                                             readOnly: LockService.authenticating || LockService.unlockSuccess || LockService.exiting
                                             clip: true
 
@@ -680,10 +672,11 @@ Scope {
                                                 anchors.fill: parent
                                                 verticalAlignment: Text.AlignVCenter
                                                 elide: Text.ElideRight
-                                                visible: passwordInput.text.length === 0
+                                                opacity: passwordInput.text.length === 0 ? 1.0 : 0.0
+                                                visible: opacity > 0.01
                                                 text: {
                                                     if (LockService.unlockSuccess) return "Unlocked";
-                                                    if (LockService.authenticating) return "Checking...";
+                                                    if (LockService.authenticating) return "Checking";
                                                     if (LockService.isError) return "Wrong password";
                                                     return "Password";
                                                 }
@@ -697,8 +690,13 @@ Scope {
                                                 font.pixelSize: 13
                                                 font.weight: (LockService.unlockSuccess || LockService.isError) ? Font.DemiBold : Font.Normal
 
+                                                Behavior on opacity {
+                                                    enabled: !Theme.reduceMotion
+                                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                                }
                                                 Behavior on color {
-                                                    ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+                                                    enabled: !Theme.reduceMotion
+                                                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                                                 }
                                             }
                                         }
@@ -711,22 +709,27 @@ Scope {
                                             radius: 12
                                             clip: true
                                             opacity: canSubmit ? 1.0 : 0.0
+                                            visible: opacity > 0.01 || canSubmit
                                             scale: submitMouse.pressed ? 0.90 : (canSubmit ? 1.0 : 0.75)
                                             color: submitMouse.containsMouse
                                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.86)
                                                 : Theme.accent
 
                                             Behavior on Layout.preferredWidth {
-                                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                                enabled: !Theme.reduceMotion
+                                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                                             }
                                             Behavior on opacity {
-                                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                                enabled: !Theme.reduceMotion
+                                                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
                                             }
                                             Behavior on scale {
+                                                enabled: !Theme.reduceMotion
                                                 NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
                                             }
                                             Behavior on color {
-                                                ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                                enabled: !Theme.reduceMotion
+                                                ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                                             }
 
                                             SvgIcon {
@@ -868,52 +871,111 @@ Scope {
                 }
                 }
 
-                // Concentric Lock Notification Toast / Tray Card (anchored 10px from lockStageContainer pill)
+                // Concentric Lock Notification Center (displayMode + cachedToast/cachedHistory + Translate slide)
                 Rectangle {
                     id: lockNotifCard
 
-                    readonly property bool isListMode: surface.notifTrayOpen && NotificationService.historyList.length > 0
-                    readonly property bool isToastMode: !isListMode && NotificationService.activeToast !== null
+                    readonly property bool liveListMode: surface.notifTrayOpen && NotificationService.historyList.length > 0
+                    readonly property bool liveToastMode: !liveListMode && NotificationService.activeToast !== null
                     readonly property bool showNotifCard: LockService.showNotifications
                         && !LockService.exiting
                         && !surface.inputOpen
-                        && (isListMode || isToastMode)
+                        && (liveListMode || liveToastMode)
 
-                    width: Math.min(400, surface.width - 48)
-                    height: notifCardCol.implicitHeight + 28
+                    property string displayMode: "list" // frozen while fading out so content never snaps blank
+                    property var cachedToast: null
+                    property var cachedHistory: []
+                    readonly property var shownToast: NotificationService.activeToast || cachedToast
+                    readonly property var shownHistory: liveListMode ? NotificationService.historyList : cachedHistory
+
+                    onLiveListModeChanged: {
+                        if (liveListMode) {
+                            displayMode = "list";
+                            cachedHistory = NotificationService.historyList;
+                        }
+                    }
+                    onLiveToastModeChanged: {
+                        if (liveToastMode) {
+                            displayMode = "toast";
+                            cachedToast = NotificationService.activeToast;
+                        }
+                    }
+                    Connections {
+                        target: NotificationService
+                        function onActiveToastChanged() {
+                            if (NotificationService.activeToast) {
+                                lockNotifCard.cachedToast = NotificationService.activeToast;
+                            }
+                        }
+                        function onHistoryListChanged() {
+                            if (NotificationService.historyList.length > 0) {
+                                lockNotifCard.cachedHistory = NotificationService.historyList;
+                            }
+                        }
+                    }
+                    onOpacityChanged: {
+                        if (opacity <= 0.01 && !showNotifCard) {
+                            if (!liveToastMode && !NotificationService.activeToast) cachedToast = null;
+                            if (!liveListMode && NotificationService.historyList.length === 0) cachedHistory = [];
+                        }
+                    }
+
+                    readonly property real listTargetHeight: Math.min(340, Math.max(0, notifListView.contentHeight))
+                    readonly property real modeTargetHeight: displayMode === "toast"
+                        ? toastModeBox.implicitHeight
+                        : (listHeaderRow.implicitHeight + 1 + listTargetHeight)
+
+                    width: Math.min(372, surface.width - 48)
+                    height: Math.max(48, modeTargetHeight)
                     radius: 22
                     color: Theme.pillBg
                     border.width: 1
                     border.color: Theme.borderSubtle
                     clip: true
 
+                    readonly property color hairlineColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+
                     x: Math.round((surface.width - width) / 2)
                     readonly property real pillTopY: lockStageContainer.y + Theme.shaderPad
-                    readonly property real openY: surface.isBottom
+                    // Geometry anchor is decoupled from slideOffset so Top & Bottom bars never fight height vs y
+                    y: surface.isBottom
                         ? Math.round(pillTopY - height - 10)
                         : Math.round(pillTopY + Theme.islandHeight + 10)
-                    y: openY + (showNotifCard ? 0 : (surface.isBottom ? 10 : -10))
+
+                    property real slideOffset: showNotifCard ? 0 : (surface.isBottom ? 12 : -12)
+                    transform: Translate { y: Theme.reduceMotion ? 0 : lockNotifCard.slideOffset }
                     opacity: showNotifCard ? 1.0 : 0.0
-                    scale: showNotifCard ? 1.0 : 0.94
+                    scale: showNotifCard ? 1.0 : 0.96
                     transformOrigin: surface.isBottom ? Item.Bottom : Item.Top
                     visible: opacity > 0.01
 
                     Behavior on height {
-                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                        enabled: !Theme.reduceMotion && lockNotifCard.visible
+                        NumberAnimation { duration: Math.round(Theme.smoothMs * 0.85); easing.type: Easing.OutCubic }
                     }
-                    Behavior on y {
-                        NumberAnimation { duration: lockNotifCard.showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.75 }
+                    Behavior on slideOffset {
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation {
+                            duration: lockNotifCard.showNotifCard ? Math.round(Theme.springMs * 0.8) : Math.round(Theme.smoothMs * 0.75)
+                            easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic
+                            easing.overshoot: 0.75
+                        }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Theme.reduceMotion ? 90 : 180; easing.type: Easing.OutCubic }
                     }
                     Behavior on scale {
-                        NumberAnimation { duration: lockNotifCard.showNotifCard ? Theme.springMs : Theme.smoothMs; easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.85 }
+                        enabled: !Theme.reduceMotion
+                        NumberAnimation {
+                            duration: lockNotifCard.showNotifCard ? Math.round(Theme.springMs * 0.8) : Math.round(Theme.smoothMs * 0.75)
+                            easing.type: lockNotifCard.showNotifCard ? Easing.OutBack : Easing.OutCubic
+                            easing.overshoot: 0.75
+                        }
                     }
 
                     HoverHandler {
                         onHoveredChanged: {
-                            if (lockNotifCard.isToastMode) {
+                            if (lockNotifCard.liveToastMode) {
                                 if (hovered) NotificationService.pauseToastTimer();
                                 else NotificationService.resumeToastTimer();
                             }
@@ -925,25 +987,25 @@ Scope {
                         onClicked: function(mouse) { mouse.accepted = true; }
                     }
 
+                    // ── MODE A: GROUPED SHEET (flat panel + 1px hairlines, zero box-in-box) ──
                     ColumnLayout {
-                        id: notifCardCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 14
-                        spacing: 10
+                        id: listModeBox
+                        anchors.fill: parent
+                        spacing: 0
+                        opacity: lockNotifCard.displayMode === "list" ? 1.0 : 0.0
+                        visible: opacity > 0.01
 
-                        // ── MODE A: NOTIFICATION LIST HEADER ──
+                        Behavior on opacity {
+                            NumberAnimation { duration: Theme.reduceMotion ? 80 : 160; easing.type: Easing.OutCubic }
+                        }
+
                         RowLayout {
-                            visible: lockNotifCard.isListMode
+                            id: listHeaderRow
                             Layout.fillWidth: true
-                            spacing: 8
-
-                            SvgIcon {
-                                sourceName: "bell"
-                                iconSize: 15
-                                color: Theme.accent
-                            }
+                            Layout.preferredHeight: 42
+                            Layout.leftMargin: 14
+                            Layout.rightMargin: 10
+                            spacing: 6
 
                             Text {
                                 text: "Notifications"
@@ -953,52 +1015,33 @@ Scope {
                                 font.weight: Font.DemiBold
                             }
 
-                            Rectangle {
-                                implicitWidth: countBadgeText.implicitWidth + 12
-                                height: 20
-                                radius: 10
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-
-                                Text {
-                                    id: countBadgeText
-                                    anchors.centerIn: parent
-                                    text: String(NotificationService.historyList.length)
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                }
+                            Text {
+                                text: String(lockNotifCard.shownHistory.length)
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
                             }
 
-                            Rectangle {
+                            SvgIcon {
                                 visible: LockService.hideNotifContent
-                                width: 22
-                                height: 20
-                                radius: 7
-                                color: Theme.surfaceRaised
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "eye-off"
-                                    iconSize: 11
-                                    color: Theme.textMuted
-                                }
+                                sourceName: "eye-off"
+                                iconSize: 12
+                                color: Theme.textMuted
+                                Layout.leftMargin: 2
                             }
 
                             Item { Layout.fillWidth: true }
 
                             UI.Button {
-                                visible: NotificationService.historyList.length > 0
-                                text: "Clear All"
-                                iconName: "trash"
-                                iconSize: 12
-                                fixedHeight: 28
-                                radius: 9
-                                variant: "danger"
+                                visible: lockNotifCard.shownHistory.length > 0
+                                text: "Clear all"
+                                fontSize: 11
+                                horizontalPadding: 9
+                                verticalPadding: 3
+                                fixedHeight: 26
+                                radius: 7
+                                variant: "subtle"
                                 onClicked: {
                                     NotificationService.clearAll();
                                     surface.notifTrayOpen = false;
@@ -1006,141 +1049,159 @@ Scope {
                                 }
                             }
 
-                            Rectangle {
-                                width: 28
-                                height: 28
-                                radius: 9
-                                color: closeTrayMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised
-                                border.width: 1
-                                border.color: closeTrayMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22) : Theme.borderSubtle
-                                scale: closeTrayMouse.pressed ? 0.92 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "close"
-                                    iconSize: 13
-                                    color: closeTrayMouse.containsMouse ? Theme.text : Theme.textSub
-                                }
-
-                                MouseArea {
-                                    id: closeTrayMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        surface.notifTrayOpen = false;
-                                        if (!surface.inputOpen) keyCatcher.forceActiveFocus();
-                                    }
+                            UI.Button {
+                                iconName: "close"
+                                iconSize: 13
+                                fixedWidth: 26
+                                fixedHeight: 26
+                                radius: 7
+                                variant: "subtle"
+                                onClicked: {
+                                    surface.notifTrayOpen = false;
+                                    if (!surface.inputOpen) keyCatcher.forceActiveFocus();
                                 }
                             }
                         }
 
-                        // ── MODE A: SCROLLABLE NOTIFICATION LIST ──
-                        Flickable {
-                            id: notifListFlick
-                            visible: lockNotifCard.isListMode
+                        Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(notifListCol.implicitHeight, 340)
-                            contentWidth: width
-                            contentHeight: notifListCol.implicitHeight
+                            Layout.preferredHeight: 1
+                            color: lockNotifCard.hairlineColor
+                        }
+
+                        ListView {
+                            id: notifListView
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
                             clip: true
+                            spacing: 0
                             boundsBehavior: Flickable.StopAtBounds
-                            interactive: contentHeight > height
+                            model: lockNotifCard.shownHistory
 
-                            ColumnLayout {
-                                id: notifListCol
-                                width: notifListFlick.width
-                                spacing: 6
+                            add: Transition {
+                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.reduceMotion ? 80 : 180; easing.type: Easing.OutCubic }
+                                NumberAnimation { property: "scale"; from: 0.97; to: 1.0; duration: Theme.reduceMotion ? 80 : 200; easing.type: Easing.OutCubic }
+                            }
+                            displaced: Transition {
+                                NumberAnimation { properties: "y"; duration: Theme.reduceMotion ? 80 : 220; easing.type: Easing.OutCubic }
+                            }
 
-                                Repeater {
-                                    model: lockNotifCard.isListMode ? NotificationService.historyList : []
-                                    delegate: Rectangle {
-                                        id: notifItemCard
-                                        required property var modelData
-                                        required property int index
+                            delegate: Item {
+                                id: notifRowWrap
+                                required property var modelData
+                                required property int index
+                                property bool removing: false
 
-                                        Layout.fillWidth: true
-                                        implicitHeight: itemRow.implicitHeight + 18
-                                        radius: 14
-                                        clip: true
-                                        color: itemHover.hovered ? Theme.cardHover : Theme.cardBg
-                                        border.width: 1
-                                        border.color: itemHover.hovered
-                                            ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                                            : Theme.borderSubtle
+                                readonly property bool hasAppIcon: !LockService.hideNotifContent && Boolean(modelData && modelData.appIcon)
 
-                                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                width: notifListView.width
+                                height: itemRow.implicitHeight + 20
+                                clip: true
 
-                                        HoverHandler { id: itemHover }
+                                Timer {
+                                    id: dismissDelayTimer
+                                    interval: Theme.reduceMotion ? 40 : 180
+                                    repeat: false
+                                    onTriggered: {
+                                        if (notifRowWrap.modelData) {
+                                            NotificationService.dismissById(notifRowWrap.modelData.id);
+                                        }
+                                        if (!surface.inputOpen) keyCatcher.forceActiveFocus();
+                                    }
+                                }
 
-                                        RowLayout {
-                                            id: itemRow
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            spacing: 10
+                                Rectangle {
+                                    id: notifItemCard
+                                    width: parent.width
+                                    height: parent.height
+                                    color: itemHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.045) : "transparent"
+                                    opacity: notifRowWrap.removing ? 0.0 : 1.0
+                                    x: notifRowWrap.removing ? 18 : 0
+                                    scale: itemTap.pressed ? 0.99 : 1.0
 
-                                            // Concentric 34x34 icon well
-                                            Rectangle {
-                                                Layout.preferredWidth: 34
-                                                Layout.preferredHeight: 34
-                                                Layout.alignment: Qt.AlignTop
-                                                radius: 10
-                                                clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
+                                    Behavior on x {
+                                        enabled: !Theme.reduceMotion
+                                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.reduceMotion ? 60 : 160; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on color {
+                                        enabled: !Theme.reduceMotion
+                                        ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on scale {
+                                        enabled: !Theme.reduceMotion
+                                        NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+                                    }
 
-                                                SvgIcon {
-                                                    anchors.centerIn: parent
-                                                    sourceName: LockService.hideNotifContent ? "lock" : "bell"
-                                                    iconSize: 15
-                                                    color: notifItemCard.index === 0 ? Theme.accent : Theme.textSub
-                                                }
+                                    // 1px hairline separator between rows
+                                    Rectangle {
+                                        visible: notifRowWrap.index > 0
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        height: 1
+                                        color: lockNotifCard.hairlineColor
+                                    }
+
+                                    HoverHandler { id: itemHover }
+                                    TapHandler { id: itemTap }
+
+                                    RowLayout {
+                                        id: itemRow
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.leftMargin: 14
+                                        anchors.rightMargin: 10
+                                        spacing: 12
+
+                                        // Borderless 32x32 icon well
+                                        Rectangle {
+                                            Layout.preferredWidth: 32
+                                            Layout.preferredHeight: 32
+                                            Layout.alignment: Qt.AlignTop
+                                            Layout.topMargin: 2
+                                            radius: 9
+                                            clip: true
+                                            color: Theme.surfaceRaised
+
+                                            IconImage {
+                                                anchors.centerIn: parent
+                                                width: 18
+                                                height: 18
+                                                implicitSize: 18
+                                                mipmap: true
+                                                source: notifRowWrap.hasAppIcon ? notifRowWrap.modelData.appIcon : ""
+                                                visible: notifRowWrap.hasAppIcon
                                             }
 
-                                            ColumnLayout {
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                sourceName: LockService.hideNotifContent ? "lock" : "bell"
+                                                iconSize: 14
+                                                color: LockService.hideNotifContent ? Theme.textMuted : Theme.textSub
+                                                visible: !notifRowWrap.hasAppIcon
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 2
+
+                                            RowLayout {
                                                 Layout.fillWidth: true
                                                 Layout.minimumWidth: 0
-                                                spacing: 2
-
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    spacing: 6
-
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        Layout.minimumWidth: 0
-                                                        text: notifItemCard.modelData ? (notifItemCard.modelData.appName || "System") : ""
-                                                        color: Theme.textSub
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 11
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
-                                                    }
-
-                                                    Text {
-                                                        text: notifItemCard.modelData ? (notifItemCard.modelData.timeText || "now") : "now"
-                                                        color: Theme.textMuted
-                                                        font.family: Theme.fontMono
-                                                        font.pixelSize: 10
-                                                    }
-                                                }
+                                                spacing: 8
 
                                                 Text {
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
                                                     text: LockService.hideNotifContent
                                                         ? "New notification"
-                                                        : (notifItemCard.modelData ? (notifItemCard.modelData.summary || "Notification") : "")
+                                                        : (notifRowWrap.modelData ? (notifRowWrap.modelData.summary || "Notification") : "")
                                                     color: Theme.text
                                                     font.family: Theme.fontSans
                                                     font.pixelSize: 13
@@ -1149,51 +1210,56 @@ Scope {
                                                 }
 
                                                 Text {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    visible: LockService.hideNotifContent || (notifItemCard.modelData && notifItemCard.modelData.body !== "")
-                                                    text: LockService.hideNotifContent
-                                                        ? "Content hidden on lock screen"
-                                                        : (notifItemCard.modelData ? notifItemCard.modelData.body : "")
-                                                    color: LockService.hideNotifContent ? Theme.textMuted : Theme.textSub
-                                                    font.family: Theme.fontSans
-                                                    font.pixelSize: LockService.hideNotifContent ? 11 : 12
-                                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                                    maximumLineCount: 2
-                                                    elide: Text.ElideRight
+                                                    text: notifRowWrap.modelData ? (notifRowWrap.modelData.timeText || "now") : "now"
+                                                    color: Theme.textMuted
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 11
                                                 }
                                             }
 
-                                            // Per-item dismiss button
-                                            Rectangle {
-                                                Layout.preferredWidth: 26
-                                                Layout.preferredHeight: 26
-                                                Layout.alignment: Qt.AlignTop
-                                                radius: 8
-                                                color: dismissItemMouse.containsMouse ? Theme.surfaceRaised : "transparent"
-                                                scale: dismissItemMouse.pressed ? 0.90 : 1.0
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                visible: LockService.hideNotifContent || Boolean(notifRowWrap.modelData && notifRowWrap.modelData.body !== "")
+                                                text: LockService.hideNotifContent
+                                                    ? "Content hidden on lock screen"
+                                                    : (notifRowWrap.modelData ? notifRowWrap.modelData.body : "")
+                                                color: LockService.hideNotifContent ? Theme.textMuted : Theme.textSub
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 12
+                                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                                maximumLineCount: 2
+                                                elide: Text.ElideRight
+                                            }
 
-                                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: notifRowWrap.modelData ? (notifRowWrap.modelData.appName || "System") : ""
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontSans
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                        }
 
-                                                SvgIcon {
-                                                    anchors.centerIn: parent
-                                                    sourceName: "close"
-                                                    iconSize: 12
-                                                    color: dismissItemMouse.containsMouse ? Theme.text : Theme.textMuted
-                                                }
-
-                                                MouseArea {
-                                                    id: dismissItemMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if (notifItemCard.modelData) {
-                                                            NotificationService.dismissById(notifItemCard.modelData.id);
-                                                        }
-                                                        if (!surface.inputOpen) keyCatcher.forceActiveFocus();
-                                                    }
+                                        UI.Button {
+                                            Layout.alignment: Qt.AlignTop
+                                            iconName: "close"
+                                            iconSize: 12
+                                            fixedWidth: 24
+                                            fixedHeight: 24
+                                            radius: 6
+                                            variant: "subtle"
+                                            opacity: (itemHover.hovered || notifRowWrap.removing) ? 1.0 : 0.45
+                                            Behavior on opacity {
+                                                enabled: !Theme.reduceMotion
+                                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                            }
+                                            onClicked: {
+                                                if (!notifRowWrap.removing) {
+                                                    notifRowWrap.removing = true;
+                                                    dismissDelayTimer.restart();
                                                 }
                                             }
                                         }
@@ -1201,126 +1267,141 @@ Scope {
                                 }
                             }
                         }
+                    }
 
-                        // ── MODE B: ACTIVE TOAST CARD ──
-                        Rectangle {
-                            visible: lockNotifCard.isToastMode
+                    // ── MODE B: ACTIVE TOAST (matching flat Grouped Sheet language) ──
+                    ColumnLayout {
+                        id: toastModeBox
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 0
+                        opacity: lockNotifCard.displayMode === "toast" ? 1.0 : 0.0
+                        visible: opacity > 0.01
+
+                        readonly property bool hasToastIcon: !LockService.hideNotifContent && Boolean(lockNotifCard.shownToast && lockNotifCard.shownToast.appIcon)
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: Theme.reduceMotion ? 80 : 160; easing.type: Easing.OutCubic }
+                        }
+
+                        RowLayout {
                             Layout.fillWidth: true
-                            implicitHeight: toastContentCol.implicitHeight + 20
-                            radius: 14
-                            clip: true
-                            color: Theme.cardBg
-                            border.width: 1
-                            border.color: Theme.borderSubtle
+                            Layout.leftMargin: 14
+                            Layout.rightMargin: 14
+                            Layout.topMargin: 12
+                            Layout.bottomMargin: 12
+                            spacing: 12
+
+                            Rectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                radius: 9
+                                clip: true
+                                color: Theme.surfaceRaised
+
+                                IconImage {
+                                    anchors.centerIn: parent
+                                    width: 20
+                                    height: 20
+                                    implicitSize: 20
+                                    mipmap: true
+                                    source: toastModeBox.hasToastIcon ? lockNotifCard.shownToast.appIcon : ""
+                                    visible: toastModeBox.hasToastIcon
+                                }
+
+                                SvgIcon {
+                                    anchors.centerIn: parent
+                                    sourceName: LockService.hideNotifContent ? "lock" : "bell"
+                                    iconSize: 15
+                                    color: LockService.hideNotifContent ? Theme.textMuted : Theme.textSub
+                                    visible: !toastModeBox.hasToastIcon
+                                }
+                            }
 
                             ColumnLayout {
-                                id: toastContentCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 8
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 10
+                                    Layout.minimumWidth: 0
+                                    spacing: 8
 
-                                    Rectangle {
-                                        Layout.preferredWidth: 36
-                                        Layout.preferredHeight: 36
-                                        Layout.alignment: Qt.AlignTop
-                                        radius: 10
-                                        clip: true
-                                        color: Theme.surfaceRaised
-                                        border.width: 1
-                                        border.color: Theme.borderSubtle
-
-                                        SvgIcon {
-                                            anchors.centerIn: parent
-                                            sourceName: LockService.hideNotifContent ? "lock" : "bell"
-                                            iconSize: 16
-                                            color: Theme.accent
-                                        }
-                                    }
-
-                                    ColumnLayout {
+                                    Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        spacing: 2
+                                        text: LockService.hideNotifContent
+                                            ? "New notification"
+                                            : (lockNotifCard.shownToast ? (lockNotifCard.shownToast.summary || "Notification") : "")
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                    }
 
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            spacing: 6
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: NotificationService.activeToast ? (NotificationService.activeToast.appName || "System") : ""
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 12
-                                                font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
-                                            }
-
-                                            Text {
-                                                text: NotificationService.activeToast ? (NotificationService.activeToast.timeText || "now") : "now"
-                                                color: Theme.textMuted
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 11
-                                            }
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: LockService.hideNotifContent
-                                                ? "New notification"
-                                                : (NotificationService.activeToast ? (NotificationService.activeToast.summary || "Notification") : "")
-                                            color: Theme.text
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 14
-                                            font.weight: Font.Bold
-                                            elide: Text.ElideRight
-                                        }
+                                    Text {
+                                        text: lockNotifCard.shownToast ? (lockNotifCard.shownToast.timeText || "now") : "now"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
                                     }
                                 }
 
                                 Text {
-                                    visible: LockService.hideNotifContent || (NotificationService.activeToast && NotificationService.activeToast.body !== "")
+                                    visible: LockService.hideNotifContent || Boolean(lockNotifCard.shownToast && lockNotifCard.shownToast.body !== "")
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    Layout.leftMargin: 46
                                     text: LockService.hideNotifContent
                                         ? "Content hidden on lock screen"
-                                        : (NotificationService.activeToast ? NotificationService.activeToast.body : "")
+                                        : (lockNotifCard.shownToast ? lockNotifCard.shownToast.body : "")
                                     color: LockService.hideNotifContent ? Theme.textMuted : Theme.textSub
                                     font.family: Theme.fontSans
-                                    font.pixelSize: LockService.hideNotifContent ? 11 : 12
+                                    font.pixelSize: 12
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     maximumLineCount: 3
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: lockNotifCard.shownToast ? (lockNotifCard.shownToast.appName || "System") : ""
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
                                     elide: Text.ElideRight
                                 }
                             }
                         }
 
-                        // ── MODE B: TOAST ACTION BAR ──
-                        RowLayout {
-                            visible: lockNotifCard.isToastMode
+                        Rectangle {
                             Layout.fillWidth: true
-                            spacing: 8
+                            Layout.preferredHeight: 1
+                            color: lockNotifCard.hairlineColor
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 6
+                            Layout.bottomMargin: 6
+                            spacing: 6
 
                             UI.Button {
                                 visible: NotificationService.historyList.length > 1
                                 fillWidth: true
-                                fixedHeight: 32
-                                radius: 10
+                                fixedHeight: 28
+                                radius: 7
                                 variant: "subtle"
                                 iconName: "bell"
                                 iconSize: 13
-                                text: "View All (" + NotificationService.historyList.length + ")"
+                                text: "View all  " + NotificationService.historyList.length
                                 onClicked: {
                                     NotificationService.dismissToast();
                                     surface.notifTrayOpen = true;
@@ -1330,8 +1411,9 @@ Scope {
 
                             UI.Button {
                                 fillWidth: true
-                                fixedHeight: 32
-                                radius: 10
+                                fixedHeight: 28
+                                radius: 7
+                                variant: "subtle"
                                 iconName: "close"
                                 iconSize: 13
                                 text: "Dismiss"
