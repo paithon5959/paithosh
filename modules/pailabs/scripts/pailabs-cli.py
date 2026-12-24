@@ -751,28 +751,51 @@ def cmd_open_external(args: argparse.Namespace) -> dict[str, Any]:
     return {"ok": True, "opened": str(target)}
 
 
-def cmd_pick_folder(args: argparse.Namespace) -> dict[str, Any]:
-    title = args.title or "Select Folder"
-    start = args.start or str(Path.home())
-    if not Path(start).is_dir():
+def _run_portal_picker(title: str, start: str, directory: bool, file_filter: str = "") -> dict[str, Any]:
+    if not start or not Path(start).is_dir():
         start = str(Path.home())
+    env = os.environ.copy()
+    env["GTK_USE_PORTAL"] = "1"
     zenity = shutil.which("zenity")
     kdialog = shutil.which("kdialog")
     if zenity:
-        cmd = [zenity, "--file-selection", "--directory", f"--title={title}", f"--filename={start.rstrip('/')}/"]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        cmd = [zenity, "--file-selection", f"--title={title}", f"--filename={start.rstrip('/')}/"]
+        if directory:
+            cmd.append("--directory")
+        elif file_filter:
+            cmd.append(f"--file-filter={file_filter}")
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if proc.returncode == 0:
             chosen = proc.stdout.strip()
             return {"ok": True, "path": chosen, "cancelled": not bool(chosen)}
         return {"ok": True, "path": "", "cancelled": True}
     if kdialog:
-        cmd = [kdialog, "--getexistingdirectory", start, "--title", title]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if directory:
+            cmd = [kdialog, "--getexistingdirectory", start, "--title", title]
+        else:
+            cmd = [kdialog, "--getopenfilename", start]
+            if file_filter:
+                cmd.append(file_filter)
+            cmd.extend(["--title", title])
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if proc.returncode == 0:
             chosen = proc.stdout.strip()
             return {"ok": True, "path": chosen, "cancelled": not bool(chosen)}
         return {"ok": True, "path": "", "cancelled": True}
-    return {"ok": False, "error": "No system folder picker (zenity or kdialog) found."}
+    return {"ok": False, "error": "No system portal picker (zenity or kdialog) found."}
+
+
+def cmd_pick_folder(args: argparse.Namespace) -> dict[str, Any]:
+    return _run_portal_picker(args.title or "Select Folder", args.start or "", directory=True)
+
+
+def cmd_pick_file(args: argparse.Namespace) -> dict[str, Any]:
+    return _run_portal_picker(
+        args.title or "Select File",
+        args.start or "",
+        directory=False,
+        file_filter=args.filter or "",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -834,6 +857,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_pf.add_argument("--title", default="Select Folder")
     p_pf.add_argument("--start", default="")
 
+    p_pfile = sub.add_parser("pick-file")
+    p_pfile.add_argument("--title", default="Select File")
+    p_pfile.add_argument("--start", default="")
+    p_pfile.add_argument("--filter", default="")
+
     return parser
 
 
@@ -855,6 +883,7 @@ def main(argv: list[str] | None = None) -> int:
         "uninstall-test": cmd_uninstall_test,
         "open-external": cmd_open_external,
         "pick-folder": cmd_pick_folder,
+        "pick-file": cmd_pick_file,
     }
     try:
         result = handlers[args.cmd](args)

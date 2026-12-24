@@ -17,7 +17,28 @@ Scope {
     property var testBuilds: []
     property bool loading: false
     property bool busy: false
-    property string centralSection: "projects" // "projects" | "templates" | "builds"
+    property string centralSection: "projects" // "projects" | "templates" | "builds" | "settings"
+
+    // Pailabs global settings (persisted in appconfig/pailabs/pailabs.json via ModuleApi)
+    readonly property var defaultLabsSettings: ({
+        defaultViewport: "island",
+        defaultExportDir: (Quickshell.env("HOME") || "/tmp") + "/Desktop",
+        autoOpenExportDir: true,
+        zoomStep: 0.1,
+        showExperimentalBanner: true,
+        showRoomDisclaimer: true
+    })
+    property var labsSettings: ({
+        defaultViewport: "island",
+        defaultExportDir: (Quickshell.env("HOME") || "/tmp") + "/Desktop",
+        autoOpenExportDir: true,
+        zoomStep: 0.1,
+        showExperimentalBanner: true,
+        showRoomDisclaimer: true
+    })
+    property real canvasZoom: 1.0
+    property real canvasPanX: 0
+    property real canvasPanY: 0
 
     // Room & Editor state
     property bool roomOpen: false
@@ -105,6 +126,7 @@ Scope {
 
     Component.onCompleted: {
         refreshProjects();
+        loadLabsSettings();
         if (api && typeof api.on === "function") {
             api.on("module:" + moduleId + ":open", moduleId, function(params) {
                 let obj = params;
@@ -136,6 +158,62 @@ Scope {
 
     function _removeProc(proc) {
         _activeProcs = _activeProcs.filter(function(item) { return item !== proc; });
+    }
+
+    function loadLabsSettings() {
+        if (!api || typeof api.readConfig !== "function") return;
+        api.readConfig(moduleId, defaultLabsSettings, function(cfg) {
+            const merged = Object.assign({}, defaultLabsSettings, cfg || {});
+            root.labsSettings = merged;
+            if (merged.defaultViewport === "island" || merged.defaultViewport === "detached" || merged.defaultViewport === "compact") {
+                root.viewportPreset = merged.defaultViewport;
+            }
+        });
+    }
+
+    function updateLabsSetting(key, value) {
+        const next = Object.assign({}, defaultLabsSettings, labsSettings || {});
+        next[key] = value;
+        labsSettings = next;
+        if (key === "defaultViewport" && (value === "island" || value === "detached" || value === "compact")) {
+            viewportPreset = value;
+        }
+        if (api && typeof api.writeConfig === "function") {
+            api.writeConfig(moduleId, next);
+        }
+    }
+
+    function resetLabsSettings() {
+        const next = Object.assign({}, defaultLabsSettings);
+        labsSettings = next;
+        viewportPreset = next.defaultViewport;
+        if (api && typeof api.writeConfig === "function") {
+            api.writeConfig(moduleId, next);
+        }
+        if (api && typeof api.notifyStatus === "function") {
+            api.notifyStatus("Pailabs settings reset to defaults");
+        }
+    }
+
+    function setCanvasZoom(val) {
+        const clamped = Math.max(0.4, Math.min(2.5, Number(val) || 1.0));
+        canvasZoom = Math.round(clamped * 100) / 100;
+    }
+
+    function zoomIn() {
+        const step = Number((labsSettings && labsSettings.zoomStep) || 0.1);
+        setCanvasZoom(canvasZoom + step);
+    }
+
+    function zoomOut() {
+        const step = Number((labsSettings && labsSettings.zoomStep) || 0.1);
+        setCanvasZoom(canvasZoom - step);
+    }
+
+    function resetZoom() {
+        canvasZoom = 1.0;
+        canvasPanX = 0;
+        canvasPanY = 0;
     }
 
     function runCli(args, stdinPayload, callback) {
@@ -823,6 +901,21 @@ Scope {
         if (startDir) {
             args.push("--start");
             args.push(String(startDir));
+        }
+        runCli(args, null, function(res) {
+            if (typeof cb === "function") cb(res || { ok: false, error: "Picker failed" });
+        });
+    }
+
+    function pickFile(title, startDir, fileFilter, cb) {
+        const args = ["pick-file", "--title", String(title || "Select File")];
+        if (startDir) {
+            args.push("--start");
+            args.push(String(startDir));
+        }
+        if (fileFilter) {
+            args.push("--filter");
+            args.push(String(fileFilter));
         }
         runCli(args, null, function(res) {
             if (typeof cb === "function") cb(res || { ok: false, error: "Picker failed" });

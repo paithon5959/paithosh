@@ -64,7 +64,8 @@ FloatingWindow {
         if (!visible && service && service.roomOpen) {
             service.closeRoom();
         } else if (visible) {
-            disclaimerOpen = true;
+            const showDisc = !service || !service.labsSettings || service.labsSettings.showRoomDisclaimer !== false;
+            disclaimerOpen = showDisc;
             _lastDisclaimerProjId = service ? service.activeProjectId : "";
         }
     }
@@ -75,7 +76,8 @@ FloatingWindow {
             const pid = win.service ? win.service.activeProjectId : "";
             if (pid && pid !== win._lastDisclaimerProjId) {
                 win._lastDisclaimerProjId = pid;
-                win.disclaimerOpen = true;
+                const showDisc = !win.service || !win.service.labsSettings || win.service.labsSettings.showRoomDisclaimer !== false;
+                win.disclaimerOpen = showDisc;
             }
         }
     }
@@ -132,6 +134,21 @@ FloatingWindow {
                 }
                 if (ctrl && event.key === Qt.Key_B) {
                     win.service.buildAndRun();
+                    event.accepted = true;
+                    return;
+                }
+                if (ctrl && (event.key === Qt.Key_Equal || event.key === Qt.Key_Plus)) {
+                    if (win.service) win.service.zoomIn();
+                    event.accepted = true;
+                    return;
+                }
+                if (ctrl && event.key === Qt.Key_Minus) {
+                    if (win.service) win.service.zoomOut();
+                    event.accepted = true;
+                    return;
+                }
+                if (ctrl && event.key === Qt.Key_0) {
+                    if (win.service) win.service.resetZoom();
                     event.accepted = true;
                     return;
                 }
@@ -350,14 +367,18 @@ FloatingWindow {
                             fixedHeight: 30
                             onClicked: {
                                 if (!win.service) return;
-                                win.service.pickFolder("Export Module Folder", (Quickshell.env("HOME") || "/tmp") + "/Desktop", function(res) {
+                                const startDir = (win.service.labsSettings && win.service.labsSettings.defaultExportDir)
+                                    ? win.service.labsSettings.defaultExportDir
+                                    : ((Quickshell.env("HOME") || "/tmp") + "/Desktop");
+                                win.service.pickFolder("Export Module Folder", startDir, function(res) {
                                     if (!res || !res.ok) {
-                                        modals.openExport();
+                                        if (win.api) win.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
                                         return;
                                     }
                                     if (!res.cancelled && res.path) {
                                         win.service.exportProject(res.path, function(ok, expRes) {
-                                            if (ok && expRes && expRes.targetDir && win.api) {
+                                            const autoOpen = !win.service || !win.service.labsSettings || win.service.labsSettings.autoOpenExportDir !== false;
+                                            if (autoOpen && ok && expRes && expRes.targetDir && win.api) {
                                                 win.api.openFiles(expRes.targetDir);
                                             }
                                         });
@@ -396,7 +417,24 @@ FloatingWindow {
                         service: win.service
                         dragRoot: roomContentRoot
                         onOpenCustomEditor: (cname) => modals.openCustomEditor(cname)
-                        onOpenImportCustom: () => modals.openImport()
+                        onOpenImportCustom: () => {
+                            if (!win.service) return;
+                            win.service.pickFile("Import Custom QML", Quickshell.env("HOME") || "/tmp", "*.qml", function(res) {
+                                if (!res || !res.ok) {
+                                    if (win.api) win.api.notifyStatus((res && res.error) ? res.error : "File picker unavailable");
+                                    return;
+                                }
+                                if (!res.cancelled && res.path) {
+                                    win.service.importCustomQml(res.path, function(ok, impRes) {
+                                        if (win.api) {
+                                            win.api.notifyStatus(ok
+                                                ? ("Imported " + impRes.name)
+                                                : ((impRes && impRes.error) ? impRes.error : "Import failed"));
+                                        }
+                                    });
+                                }
+                            });
+                        }
                     }
 
                     // CENTER: Live Canvas Stage + Collapsible Build/Debug Drawer
@@ -414,25 +452,106 @@ FloatingWindow {
                             readonly property real availW: Math.max(320, width - 48)
                             readonly property real availH: Math.max(240, height - 48)
                             readonly property real fitScale: Math.min(1.0, Math.min(availW / win.vpSpec.width, availH / win.vpSpec.height))
+                            readonly property real userZoom: win.service ? win.service.canvasZoom : 1.0
+                            readonly property real effectiveScale: fitScale * userZoom
 
-                            // Dimension readout badge
-                            Text {
+                            WheelHandler {
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                acceptedModifiers: Qt.ControlModifier
+                                onWheel: (event) => {
+                                    if (!win.service) return;
+                                    const oldZoom = win.service.canvasZoom;
+                                    if (event.angleDelta.y > 0) win.service.zoomIn();
+                                    else if (event.angleDelta.y < 0) win.service.zoomOut();
+                                    else return;
+                                    const newZoom = win.service.canvasZoom;
+                                    if (newZoom !== oldZoom && oldZoom > 0) {
+                                        const ratio = newZoom / oldZoom;
+                                        const cx = canvasStage.width / 2 + win.service.canvasPanX;
+                                        const cy = canvasStage.height / 2 + win.service.canvasPanY;
+                                        const dx = event.x - cx;
+                                        const dy = event.y - cy;
+                                        win.service.canvasPanX = Math.round(win.service.canvasPanX + dx * (1 - ratio));
+                                        win.service.canvasPanY = Math.round(win.service.canvasPanY + dy * (1 - ratio));
+                                    }
+                                    event.accepted = true;
+                                }
+                            }
+
+                            DragHandler {
+                                id: canvasPanHandler
+                                target: null
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                acceptedModifiers: Qt.ControlModifier
+                                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                                cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                                property real startPanX: 0
+                                property real startPanY: 0
+                                onActiveChanged: {
+                                    if (active && win.service) {
+                                        startPanX = win.service.canvasPanX;
+                                        startPanY = win.service.canvasPanY;
+                                    }
+                                }
+                                onTranslationChanged: {
+                                    if (active && win.service) {
+                                        win.service.canvasPanX = Math.round(startPanX + translation.x);
+                                        win.service.canvasPanY = Math.round(startPanY + translation.y);
+                                    }
+                                }
+                            }
+
+                            // Dimension & zoom readout controls
+                            RowLayout {
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: 10
-                                text: win.vpSpec.width + " × " + win.vpSpec.height + " • " + Math.round(canvasStage.fitScale * 100) + "%"
-                                color: Theme.textMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
+                                spacing: 4
+                                z: 5
+
+                                Text {
+                                    text: win.vpSpec.width + " × " + win.vpSpec.height
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    Layout.rightMargin: 4
+                                }
+                                UI.Button {
+                                    variant: "subtle"
+                                    text: "-"
+                                    fontSize: 11
+                                    fixedWidth: 22
+                                    fixedHeight: 22
+                                    horizontalPadding: 0
+                                    onClicked: if (win.service) win.service.zoomOut()
+                                }
+                                UI.Button {
+                                    variant: "subtle"
+                                    text: Math.round(canvasStage.effectiveScale * 100) + "%"
+                                    fontSize: 10
+                                    fixedHeight: 22
+                                    horizontalPadding: 6
+                                    onClicked: if (win.service) win.service.resetZoom()
+                                }
+                                UI.Button {
+                                    variant: "subtle"
+                                    text: "+"
+                                    fontSize: 11
+                                    fixedWidth: 22
+                                    fixedHeight: 22
+                                    horizontalPadding: 0
+                                    onClicked: if (win.service) win.service.zoomIn()
+                                }
                             }
 
                             // Simulated Paithosh App Frame
                             Rectangle {
                                 id: appFrame
-                                anchors.centerIn: parent
+                                x: (canvasStage.width - width) / 2 + (win.service ? win.service.canvasPanX : 0)
+                                y: (canvasStage.height - height) / 2 + (win.service ? win.service.canvasPanY : 0)
                                 width: win.vpSpec.width
                                 height: win.vpSpec.height
-                                scale: canvasStage.fitScale
+                                scale: canvasStage.effectiveScale
                                 radius: 18
                                 color: Theme.surfaceBg
                                 border.width: 1

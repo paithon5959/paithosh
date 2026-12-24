@@ -223,39 +223,46 @@ Item {
     }
 
     // --- Import Custom QML ---
-    property string importPath: ""
-    property string importError: ""
-
     function openImport() {
-        importPath = "";
-        importError = "";
-        importOpen = true;
-    }
-
-    function submitImport() {
-        if (!service || !importPath.trim()) {
-            importError = "Enter a valid .qml file path";
-            importModal.shake();
-            return;
-        }
-        service.importCustomQml(importPath.trim(), function(ok, res) {
-            if (ok) {
-                if (root.api) root.api.notifyStatus("Imported " + res.name);
-                root.importOpen = false;
-            } else {
-                root.importError = (res && res.error) ? res.error : "Import failed";
-                importModal.shake();
+        if (!service) return;
+        service.pickFile("Import Custom QML", Quickshell.env("HOME") || "/tmp", "*.qml", function(res) {
+            if (!res || !res.ok) {
+                if (root.api) root.api.notifyStatus((res && res.error) ? res.error : "File picker unavailable");
+                return;
+            }
+            if (!res.cancelled && res.path) {
+                root.service.importCustomQml(res.path, function(ok, impRes) {
+                    if (root.api) {
+                        root.api.notifyStatus(ok
+                            ? ("Imported " + impRes.name)
+                            : ((impRes && impRes.error) ? impRes.error : "Import failed"));
+                    }
+                });
             }
         });
     }
 
     // --- Export Folder ---
-    property string exportDest: (Quickshell.env("HOME") || "/tmp") + "/Desktop"
+    property string exportDest: ""
     property string exportResultDir: ""
 
     function openExport() {
         exportResultDir = "";
-        exportOpen = true;
+        if (!service) return;
+        const defaultDir = (service.labsSettings && service.labsSettings.defaultExportDir)
+            ? service.labsSettings.defaultExportDir
+            : ((Quickshell.env("HOME") || "/tmp") + "/Desktop");
+        service.pickFolder("Export Module Folder", exportDest || defaultDir, function(res) {
+            if (!res || !res.ok) {
+                if (root.api) root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
+                return;
+            }
+            if (!res.cancelled && res.path) {
+                root.exportDest = res.path;
+                root.exportOpen = true;
+                root.submitExport();
+            }
+        });
     }
 
     function submitExport() {
@@ -303,14 +310,59 @@ Item {
                 onSelected: (v) => { root.cfgIcon = String(v); }
             }
         }
-        UI.InputField {
+        Rectangle {
             Layout.fillWidth: true
-            surface: "pill"
-            iconName: "folder"
-            fontFamily: Theme.fontMono
-            placeholder: "Backend source folder (copied verbatim to backend/)"
-            text: root.cfgBackendDir
-            onTextChanged: root.cfgBackendDir = text
+            Layout.preferredHeight: 36
+            radius: Theme.radiusControl
+            color: Theme.pillBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 4
+                spacing: 6
+
+                SvgIcon {
+                    sourceName: "folder"
+                    iconSize: 14
+                    color: Theme.textMuted
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideMiddle
+                    text: root.cfgBackendDir !== "" ? root.cfgBackendDir : "No backend folder selected"
+                    color: root.cfgBackendDir !== "" ? Theme.text : Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                }
+                UI.Button {
+                    visible: root.cfgBackendDir !== ""
+                    variant: "subtle"
+                    iconName: "close"
+                    fixedWidth: 26
+                    fixedHeight: 26
+                    horizontalPadding: 0
+                    onClicked: root.cfgBackendDir = ""
+                }
+                UI.Button {
+                    variant: "secondary"
+                    text: "Browse"
+                    fixedHeight: 28
+                    onClicked: {
+                        if (!root.service) return;
+                        root.service.pickFolder("Select Backend Folder", root.cfgBackendDir, function(res) {
+                            if (res && res.ok && !res.cancelled && res.path) {
+                                root.cfgBackendDir = res.path;
+                            } else if ((!res || !res.ok) && root.api) {
+                                root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
+                            }
+                        });
+                    }
+                }
+            }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -519,50 +571,42 @@ Item {
         }
     }
 
-    // 5. Import Custom QML Modal
-    UI.Modal {
-        id: importModal
-        open: root.importOpen
-        title: "Import Custom QML"
-        subtitle: "Copies a .qml file into this project's custom components folder."
-        cardWidth: 440
-        cancelText: "Cancel"
-        confirmText: "Import"
-        errorText: root.importError
-        onClosed: root.importOpen = false
-        onConfirmed: root.submitImport()
-
-        UI.InputField {
-            Layout.fillWidth: true
-            surface: "pill"
-            iconName: "file-plus"
-            fontFamily: Theme.fontMono
-            placeholder: "/path/to/MyComponent.qml"
-            text: root.importPath
-            onTextChanged: root.importPath = text
-            onAccepted: root.submitImport()
-        }
-    }
-
-    // 6. Export Folder Modal
+    // 5. Export Folder Status Modal (picker always invoked via portal)
     UI.Modal {
         open: root.exportOpen
         title: "Export Module Folder"
         subtitle: "Writes a clean standalone module folder (no Pailabs markers)."
         cardWidth: 440
         cancelText: "Close"
-        confirmText: "Export"
+        confirmText: "Choose Folder"
         onClosed: root.exportOpen = false
-        onConfirmed: root.submitExport()
+        onConfirmed: root.openExport()
 
-        UI.InputField {
+        Rectangle {
             Layout.fillWidth: true
-            surface: "pill"
-            iconName: "folder"
-            fontFamily: Theme.fontMono
-            placeholder: "/path/to/output-parent-dir"
-            text: root.exportDest
-            onTextChanged: root.exportDest = text
+            Layout.preferredHeight: 36
+            radius: Theme.radiusControl
+            color: Theme.pillBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 6
+
+                SvgIcon { sourceName: "folder"; iconSize: 14; color: Theme.textMuted }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideMiddle
+                    text: root.exportDest !== "" ? root.exportDest : "No folder selected"
+                    color: root.exportDest !== "" ? Theme.text : Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                }
+            }
         }
 
         RowLayout {
@@ -573,7 +617,7 @@ Item {
                 Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
                 text: "Exported: " + root.exportResultDir
                 color: Theme.ok
-                font.family: Theme.fontMono
+                font.family: Theme.fontSans
                 font.pixelSize: 11
             }
             UI.Button {

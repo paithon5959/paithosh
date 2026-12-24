@@ -115,7 +115,8 @@ FocusScope {
             navItems: [
                 { key: "projects", label: "All Projects", badge: String(root.allProjects.length) },
                 { key: "templates", label: "Templates" },
-                { key: "builds", label: "Test Builds", badge: root.testBuilds.length > 0 ? String(root.testBuilds.length) : "" }
+                { key: "builds", label: "Test Builds", badge: root.testBuilds.length > 0 ? String(root.testBuilds.length) : "" },
+                { key: "settings", label: "Settings" }
             ]
             onItemClicked: (it) => {
                 if (root.moduleService && it && it.key) {
@@ -215,7 +216,8 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 text: root.section === "templates" ? "Templates"
-                                    : (root.section === "builds" ? "Test Builds" : "Projects")
+                                    : (root.section === "builds" ? "Test Builds"
+                                    : (root.section === "settings" ? "Settings" : "Projects"))
                                 color: Theme.text
                                 font.family: Theme.fontSans
                                 font.pixelSize: 20
@@ -230,7 +232,9 @@ FocusScope {
                                     ? "Start from a Paithosh-native layout skeleton"
                                     : (root.section === "builds"
                                         ? "Modules deployed locally by Pailabs for debugging"
-                                        : "Design pure QML frontends and pair them with CLI backends")
+                                        : (root.section === "settings"
+                                            ? "Configure Pailabs workspace defaults and editor behavior"
+                                            : "Design pure QML frontends and pair them with CLI backends"))
                                 color: Theme.textSub
                                 font.family: Theme.fontSans
                                 font.pixelSize: 12
@@ -258,6 +262,7 @@ FocusScope {
 
                     // Compact experimental notice
                     Rectangle {
+                        visible: root.section !== "settings" && (!root.moduleService || !root.moduleService.labsSettings || root.moduleService.labsSettings.showExperimentalBanner !== false)
                         Layout.fillWidth: true
                         implicitHeight: expRow.implicitHeight + 14
                         radius: Theme.radiusControl
@@ -613,6 +618,147 @@ FocusScope {
                             }
                         }
                     }
+
+                    // --------------------------------------------------
+                    // SECTION: SETTINGS
+                    // --------------------------------------------------
+                    ColumnLayout {
+                        visible: root.section === "settings"
+                        Layout.fillWidth: true
+                        spacing: Theme.sectionSpacing
+
+                        Text {
+                            text: "Editor"
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        UI.SettingGroup {
+
+                            UI.SettingRow {
+                                iconName: "layers"
+                                title: "Default Viewport"
+                                subtitle: "Initial simulated frame size when opening Room"
+
+                                UI.Dropdown {
+                                    Layout.preferredWidth: 140
+                                    options: [
+                                        { value: "island", label: "Island" },
+                                        { value: "detached", label: "Detached" },
+                                        { value: "compact", label: "Compact" }
+                                    ]
+                                    currentValue: (root.moduleService && root.moduleService.labsSettings) ? root.moduleService.labsSettings.defaultViewport : "island"
+                                    onSelected: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("defaultViewport", String(v)); }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "search"
+                                title: "Zoom Step"
+                                subtitle: "Step size for Ctrl + scroll wheel and zoom shortcuts"
+
+                                UI.Dropdown {
+                                    Layout.preferredWidth: 110
+                                    options: [
+                                        { value: 0.05, label: "5%" },
+                                        { value: 0.1, label: "10%" },
+                                        { value: 0.15, label: "15%" },
+                                        { value: 0.2, label: "20%" }
+                                    ]
+                                    currentValue: (root.moduleService && root.moduleService.labsSettings) ? Number(root.moduleService.labsSettings.zoomStep || 0.1) : 0.1
+                                    onSelected: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("zoomStep", Number(v)); }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "alert-triangle"
+                                title: "Show Room Disclaimer"
+                                subtitle: "Display experimental warning modal when entering a project"
+
+                                UI.Toggle {
+                                    checked: !root.moduleService || !root.moduleService.labsSettings || root.moduleService.labsSettings.showRoomDisclaimer !== false
+                                    onToggled: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("showRoomDisclaimer", v); }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "info"
+                                title: "Show Central Notice"
+                                subtitle: "Display compact experimental banner on Central pages"
+
+                                UI.Toggle {
+                                    checked: !root.moduleService || !root.moduleService.labsSettings || root.moduleService.labsSettings.showExperimentalBanner !== false
+                                    onToggled: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("showExperimentalBanner", v); }
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "Export"
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        UI.SettingGroup {
+
+                            UI.SettingRow {
+                                iconName: "folder"
+                                title: "Default Export Folder"
+                                subtitle: (root.moduleService && root.moduleService.labsSettings && root.moduleService.labsSettings.defaultExportDir)
+                                    ? root.moduleService.labsSettings.defaultExportDir
+                                    : "Not set"
+                                monoSubtitle: true
+
+                                UI.Button {
+                                    variant: "secondary"
+                                    text: "Browse"
+                                    fixedHeight: 28
+                                    onClicked: {
+                                        if (!root.moduleService) return;
+                                        const cur = (root.moduleService.labsSettings && root.moduleService.labsSettings.defaultExportDir) || "";
+                                        root.moduleService.pickFolder("Default Export Folder", cur, function(res) {
+                                            if (res && res.ok && !res.cancelled && res.path) {
+                                                root.moduleService.updateLabsSetting("defaultExportDir", res.path);
+                                            } else if ((!res || !res.ok) && root.api) {
+                                                root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "external-link"
+                                title: "Open Folder After Export"
+                                subtitle: "Launch file manager when module export succeeds"
+
+                                UI.Toggle {
+                                    checked: !root.moduleService || !root.moduleService.labsSettings || root.moduleService.labsSettings.autoOpenExportDir !== false
+                                    onToggled: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("autoOpenExportDir", v); }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            UI.Button {
+                                variant: "secondary"
+                                text: "Reset Defaults"
+                                iconName: "refresh"
+                                fixedHeight: 30
+                                onClicked: if (root.moduleService) root.moduleService.resetLabsSettings()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -679,14 +825,59 @@ FocusScope {
             }
         }
 
-        UI.InputField {
+        Rectangle {
             Layout.fillWidth: true
-            surface: "pill"
-            iconName: "folder"
-            placeholder: "Backend folder (optional)"
-            fontFamily: Theme.fontMono
-            text: root.newBackendDir
-            onTextChanged: root.newBackendDir = text
+            Layout.preferredHeight: 36
+            radius: Theme.radiusControl
+            color: Theme.pillBg
+            border.width: 1
+            border.color: Theme.borderSubtle
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 4
+                spacing: 6
+
+                SvgIcon {
+                    sourceName: "folder"
+                    iconSize: 14
+                    color: Theme.textMuted
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideMiddle
+                    text: root.newBackendDir !== "" ? root.newBackendDir : "No backend folder (optional)"
+                    color: root.newBackendDir !== "" ? Theme.text : Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                }
+                UI.Button {
+                    visible: root.newBackendDir !== ""
+                    variant: "subtle"
+                    iconName: "close"
+                    fixedWidth: 26
+                    fixedHeight: 26
+                    horizontalPadding: 0
+                    onClicked: root.newBackendDir = ""
+                }
+                UI.Button {
+                    variant: "secondary"
+                    text: "Browse"
+                    fixedHeight: 28
+                    onClicked: {
+                        if (!root.moduleService) return;
+                        root.moduleService.pickFolder("Select Backend Folder", root.newBackendDir, function(res) {
+                            if (res && res.ok && !res.cancelled && res.path) {
+                                root.newBackendDir = res.path;
+                            } else if ((!res || !res.ok) && root.api) {
+                                root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
+                            }
+                        });
+                    }
+                }
+            }
         }
     }
 }
