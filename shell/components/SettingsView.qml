@@ -542,6 +542,7 @@ Item {
     property string studioHexInput: "#ffffff"
     property string studioHexError: ""
     property bool studioExpanded: false
+    property string appearanceTab: "colors" // colors | wallpaper | effects | cursor
     readonly property var studioGroups: [
         { id: "shell", label: "Shell Chrome", desc: "Dynamic Island, Popover, Context Menu & Sidebars", slot1: "pillBg", slot2: "pillBg2" },
         { id: "surface", label: "Surface Canvas", desc: "Expanded App Workspace, Detached Window & Modals", slot1: "surfaceBg", slot2: "surfaceBg2" },
@@ -605,6 +606,19 @@ Item {
         else if (group === "personalization") personalizationOpen = !personalizationOpen;
     }
 
+    function selectAppearanceTab(tabId) {
+        const next = tabId || "colors";
+        root.appearanceTab = next;
+        if (next === "cursor") {
+            if (!Theme.reduceMotion || !root._cursorPagePrimed) {
+                root._cursorPagePrimed = true;
+                CursorService.checkDeps();
+                CursorService.refreshPreviews();
+                PackageService.checkRequiredDeps();
+            }
+        }
+    }
+
     function resolvePageKey(pageKey) {
         const legacyMap = {
             "power": "performance",
@@ -613,8 +627,9 @@ Item {
             "animations": "appearance",
             "wallpaper": "appearance",
             "themes": "appearance",
-            "cursors": "cursor",
-            "pointer": "cursor",
+            "cursor": "appearance",
+            "cursors": "appearance",
+            "pointer": "appearance",
             "hyprland": "layout",
             "layouts": "layout",
             "island": "layout",
@@ -638,6 +653,10 @@ Item {
         if (pageKey === "tablet" || pageKey === "opentabletdriver") root._requestedInputTab = "tablet";
         else if (pageKey === "mouse" || pageKey === "touchpad") root._requestedInputTab = "mouse";
         else if (pageKey === "keyboard") root._requestedInputTab = "keyboard";
+        if (pageKey === "cursor" || pageKey === "cursors" || pageKey === "pointer") root.selectAppearanceTab("cursor");
+        else if (pageKey === "wallpaper") root.selectAppearanceTab("wallpaper");
+        else if (pageKey === "decoration" || pageKey === "animations") root.selectAppearanceTab("effects");
+        else if (pageKey === "fonts" || pageKey === "themes") root.selectAppearanceTab("colors");
         if (currentPage === resolved) {
             if (resolved === "input" && root._requestedInputTab !== "" && inputPageLoader.item) {
                 inputPageLoader.item.selectTab(root._requestedInputTab);
@@ -7364,1290 +7383,1578 @@ Item {
                         }
                         }
 
-                        // ==================== 11. APPEARANCE ====================
+                        // ==================== 11. APPEARANCE (4-Tab Layout) ====================
                         Loader {
+                            id: appearancePageLoader
                             Layout.fillWidth: true
                             Layout.preferredHeight: item ? item.implicitHeight : 0
                             visible: root.currentPage === "appearance"
                             active: root.currentPage === "appearance"
                             sourceComponent: ColumnLayout {
-                            spacing: 12
+                                id: appearancePageRoot
+                                spacing: 12
 
-                            WallpaperColorCard {}
-
-                            WallpaperLockBanner {
-                                message: "Manual color, surface, gradient, and studio controls below are disabled while \"Adjust colors based on what you see\" is enabled — Paithosh is automatically matching interface colors to your active wallpaper. Turn it off above to resume manual tuning (your previous setup is preserved)."
-                            }
-
-                            SectionLabel { text: "Surface & Gradients" }
-                            SettingGroup {
-                                enabled: !Theme.wallpaperColorEnabled
-                                opacity: Theme.wallpaperColorEnabled ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                SettingRow {
-                                    showDivider: false; iconName: "contrast"; title: "Global Surface Theme"; subtitle: "Contrast & backdrop style synced across apps"
-                                    searchKeywords: "surface theme oled mica adaptive contrast"
-                                    CtrlSelect {
-                                        options: ["OLED Pure", "Mica Dark", "Adaptive"]
-                                        currentText: Theme.surfaceTheme
-                                        onSelected: (v) => {
-                                            root.globalSurfaceTheme = v;
-                                            if (root.shellState) root.shellState.applyGlobalSurfaceTheme(v);
-                                            else Theme.applySurfaceTheme(v);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "layers"; title: "Shell Gradient"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on Island, Popover, Menu & Sidebars"
-                                    searchKeywords: "shell gradient pillbg island popover sidebar"
-                                    enabled: !Theme.reduceMotion
-                                    opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                    CtrlSwitch {
-                                        checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? Theme.manualShellGradientEnabled : Theme.shellGradientEnabled)
-                                        enabled: !Theme.reduceMotion
-                                        onToggled: (v) => {
-                                            if (root.shellState) root.shellState.setThemeGradients(v, Theme.manualSurfaceGradientEnabled, Theme.manualAccentMode === "Gradient");
-                                            else Theme.setGradientFlags(v, Theme.manualSurfaceGradientEnabled, Theme.manualAccentMode === "Gradient");
-                                            root.loadStudioSlot(root.colorStudioSlot);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "layers"; title: "Surface Gradient"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on Workspace canvas, Detached windows & Modals"
-                                    searchKeywords: "surface gradient background workspace modal"
-                                    enabled: !Theme.reduceMotion
-                                    opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                    CtrlSwitch {
-                                        checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? Theme.manualSurfaceGradientEnabled : Theme.surfaceGradientEnabled)
-                                        enabled: !Theme.reduceMotion
-                                        onToggled: (v) => {
-                                            if (root.shellState) root.shellState.setThemeGradients(Theme.manualShellGradientEnabled, v, Theme.manualAccentMode === "Gradient");
-                                            else Theme.setGradientFlags(Theme.manualShellGradientEnabled, v, Theme.manualAccentMode === "Gradient");
-                                            root.loadStudioSlot(root.colorStudioSlot);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "sparkles"; title: "Accent Gradient"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on active buttons, switches, sliders & Hyprland border"
-                                    searchKeywords: "accent gradient border active control"
-                                    enabled: !Theme.reduceMotion
-                                    opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                    CtrlSwitch {
-                                        checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? (Theme.manualAccentMode === "Gradient") : Theme.accentGradientEnabled)
-                                        enabled: !Theme.reduceMotion
-                                        onToggled: (v) => {
-                                            if (root.shellState) root.shellState.setThemeGradients(Theme.manualShellGradientEnabled, Theme.manualSurfaceGradientEnabled, v);
-                                            else Theme.setGradientFlags(Theme.manualShellGradientEnabled, Theme.manualSurfaceGradientEnabled, v);
-                                            root.loadStudioSlot(root.colorStudioSlot);
-                                        }
-                                    }
-                                }
-                                Item {
-                                    readonly property bool anyGrad: !Theme.reduceMotion && (Theme.wallpaperColorEnabled
-                                        ? (Theme.manualShellGradientEnabled || Theme.manualSurfaceGradientEnabled || Theme.manualAccentMode === "Gradient")
-                                        : (Theme.shellGradientEnabled || Theme.surfaceGradientEnabled || Theme.accentGradientEnabled))
+                                // ---------- Top Segmented Sub-Tab Bar (Colors | Wallpaper | Effects | Cursor) ----------
+                                Rectangle {
+                                    id: appTabTrack
                                     Layout.fillWidth: true
-                                    implicitHeight: anyGrad ? angleRow.implicitHeight : 0
+                                    implicitHeight: 36
+                                    height: 36
+                                    radius: Theme.radiusControl + 1
+                                    color: Theme.cardBg
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
                                     clip: true
-                                    visible: implicitHeight > 0.5
-                                    opacity: anyGrad ? 1.0 : 0.0
-                                    Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    SettingRow {
-                                        id: angleRow
-                                        width: parent.width
-                                        iconName: "sliders"; title: "Gradient Angle"; subtitle: "Shared light direction across shell, workspace & borders"
-                                        searchKeywords: "gradient angle degree direction"
-                                        CtrlSlider {
-                                            from: 0; to: 360; unit: "°"
-                                            value: Theme.wallpaperColorEnabled ? Theme.manualGradientAngle : Theme.gradientAngle
-                                            onMoved: (v) => {
-                                                root.gradientAngle = v;
-                                                if (root.shellState) root.shellState.setThemeGradientAngle(v);
-                                                else Theme.setGradientAngle(v);
-                                            }
-                                        }
+
+                                    readonly property int activeIndex: root.appearanceTab === "wallpaper" ? 1
+                                        : (root.appearanceTab === "effects" ? 2 : (root.appearanceTab === "cursor" ? 3 : 0))
+                                    readonly property real cellW: (width - 4) / 4
+
+                                    Rectangle {
+                                        y: 2
+                                        x: 2 + appTabTrack.activeIndex * appTabTrack.cellW
+                                        width: appTabTrack.cellW
+                                        height: parent.height - 4
+                                        radius: Math.max(4, Theme.radiusControl - 1)
+                                        color: Theme.surfaceRaised
+                                        border.width: 1
+                                        border.color: Theme.borderSubtle
+                                        Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 0.75 } }
                                     }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Theme Palette"; subtitle: "Click any swatch to customize in Studio"
-                                    searchKeywords: "palette colors shell surface accent raised text border hex"
+
                                     RowLayout {
-                                        spacing: 6
+                                        anchors.fill: parent
+                                        anchors.margins: 2
+                                        spacing: 0
+
                                         Repeater {
                                             model: [
-                                                { slot: "pillBg", label: "Shell" },
-                                                { slot: "surfaceBg", label: "Surface" },
-                                                { slot: "accent", label: "Accent" },
-                                                { slot: "surfaceRaised", label: "Raised" },
-                                                { slot: "text", label: "Text" },
-                                                { slot: "borderColor", label: "Border" }
+                                                { id: "colors", label: "Colors", icon: "palette" },
+                                                { id: "wallpaper", label: "Wallpaper", icon: "image" },
+                                                { id: "effects", label: "Effects", icon: "layers" },
+                                                { id: "cursor", label: "Cursor", icon: "pointer" }
                                             ]
-                                            delegate: Rectangle {
-                                                id: quickSwatch
+                                            delegate: Item {
                                                 required property var modelData
-                                                readonly property bool isTarget: !Theme.wallpaperColorEnabled && root.studioExpanded && root.colorStudioSlot === modelData.slot
-                                                width: 24; height: 24; radius: 7; clip: true
-                                                color: Theme.getSlotHex(modelData.slot)
-                                                border.width: isTarget ? 2 : 1
-                                                border.color: isTarget
-                                                    ? Theme.accent
-                                                    : ((!Theme.wallpaperColorEnabled && swHover.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle)
-                                                scale: (!Theme.wallpaperColorEnabled && swHover.pressed) ? 0.92 : ((!Theme.wallpaperColorEnabled && swHover.containsMouse) ? 1.06 : 1.0)
-                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                MouseArea {
-                                                    id: swHover
-                                                    anchors.fill: parent
-                                                    enabled: !Theme.wallpaperColorEnabled
-                                                    hoverEnabled: !Theme.wallpaperColorEnabled
-                                                    cursorShape: Qt.ArrowCursor
-                                                    onClicked: {
-                                                        root.loadStudioSlot(quickSwatch.modelData.slot);
-                                                        root.studioExpanded = true;
+                                                readonly property bool isSel: root.appearanceTab === modelData.id
+                                                Layout.fillWidth: true; Layout.fillHeight: true
+                                                scale: appTabMouse.pressed ? Theme.pressScaleBtn : 1.0
+                                                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                                RowLayout {
+                                                    anchors.centerIn: parent
+                                                    width: Math.min(implicitWidth, parent.width - 12)
+                                                    spacing: 6
+                                                    SvgIcon {
+                                                        sourceName: modelData.icon; iconSize: 13
+                                                        color: isSel ? Theme.text : (appTabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
+                                                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                                                     }
+                                                    Text {
+                                                        Layout.minimumWidth: 0
+                                                        text: modelData.label
+                                                        color: isSel || appTabMouse.containsMouse ? Theme.text : Theme.textSub
+                                                        font.family: Theme.fontSans; font.pixelSize: 12; font.weight: isSel ? Font.DemiBold : Font.Normal
+                                                        elide: Text.ElideRight
+                                                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: appTabMouse
+                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
+                                                    onClicked: root.selectAppearanceTab(modelData.id)
                                                 }
                                             }
                                         }
-                                        CtrlBtn {
-                                            text: "Reset"
-                                            ghost: true
-                                            enabled: !Theme.wallpaperColorEnabled
-                                            onClicked: root.selectThemePreset(Theme.activePreset)
-                                        }
                                     }
                                 }
-                            }
 
-                            AdvancedSection {
-                                id: themeStudioAdv
-                                title: "Theme Color & Gradient Studio"
-                                subtitle: "Shell, Surface, Accent, Raised, Text, Border & Gradient Stops"
-                                enabled: !Theme.wallpaperColorEnabled
-                                opacity: Theme.wallpaperColorEnabled ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                onExpandedChanged: {
-                                    if (root.studioExpanded !== expanded) root.studioExpanded = expanded;
-                                }
-                                Connections {
-                                    target: root
-                                    function onStudioExpandedChanged() {
-                                        if (themeStudioAdv.expanded !== root.studioExpanded) {
-                                            themeStudioAdv.expanded = root.studioExpanded;
-                                        }
-                                    }
-                                }
                                 Item {
+                                    id: appTabHost
                                     Layout.fillWidth: true
-                                    implicitHeight: hsvStudioCol.implicitHeight + 24
+                                    Layout.preferredHeight: root.appearanceTab === "wallpaper" ? appWallpaperTab.implicitHeight
+                                        : (root.appearanceTab === "effects" ? appEffectsTab.implicitHeight
+                                        : (root.appearanceTab === "cursor" ? cursorPageCol.implicitHeight : appColorsTab.implicitHeight))
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                                    // ==================== TAB 1: COLORS ====================
                                     ColumnLayout {
-                                        id: hsvStudioCol
-                                        readonly property var curGroup: root.studioGroupForSlot(root.colorStudioSlot)
-                                        readonly property bool hasStop2: curGroup.slot2 !== ""
-                                        readonly property bool isStop2: hasStop2 && root.colorStudioSlot === curGroup.slot2
-                                        anchors.fill: parent; anchors.margins: 12; spacing: 10
+                                        id: appColorsTab
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        spacing: Theme.sectionSpacing
+                                        opacity: root.appearanceTab === "colors" ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
-                                        // 1. Multi-option Layer Selector + Base/End Gradient Stop Segmented Switcher
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            CtrlSelect {
-                                                id: studioLayerSelect
-                                                implicitWidth: 168
-                                                options: [
-                                                    "Shell Chrome",
-                                                    "Surface Canvas",
-                                                    "Accent & Focus",
-                                                    "Raised Chrome",
-                                                    "Primary Text",
-                                                    "Border Tint"
-                                                ]
-                                                currentText: hsvStudioCol.curGroup.label
-                                                onSelected: (label) => {
-                                                    for (let i = 0; i < root.studioGroups.length; ++i) {
-                                                        if (root.studioGroups[i].label === label) {
-                                                            root.loadStudioSlot(root.studioGroups[i].slot1);
-                                                            return;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // Segmented Stop Selector (Base vs Gradient End) for Shell / Surface / Accent
-                                            Rectangle {
-                                                id: stopSegmentTrack
-                                                Layout.preferredWidth: hsvStudioCol.hasStop2 ? 156 : 0
-                                                height: 30
-                                                radius: 9
-                                                clip: true
-                                                visible: Layout.preferredWidth > 1
-                                                opacity: hsvStudioCol.hasStop2 ? 1.0 : 0.0
-                                                color: Theme.pillBg
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                                                Rectangle {
-                                                    id: stopThumb
-                                                    y: 2
-                                                    x: hsvStudioCol.isStop2 ? (stopSegmentTrack.width / 2) : 2
-                                                    width: Math.max(0, stopSegmentTrack.width / 2 - 2)
-                                                    height: stopSegmentTrack.height - 4
-                                                    radius: 7
-                                                    color: Theme.surfaceRaised
-                                                    border.width: 1
-                                                    border.color: Theme.borderSubtle
-                                                    Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                                }
-
-                                                Row {
-                                                    anchors.fill: parent
-                                                    Item {
-                                                        width: stopSegmentTrack.width / 2
-                                                        height: stopSegmentTrack.height
-                                                        scale: stop1Mouse.pressed ? 0.94 : 1.0
-                                                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                        RowLayout {
-                                                            anchors.centerIn: parent; spacing: 5
-                                                            Rectangle {
-                                                                width: 9; height: 9; radius: 4.5
-                                                                color: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
-                                                                border.width: 1; border.color: Theme.borderSubtle
-                                                            }
-                                                            Text {
-                                                                text: "Base"
-                                                                color: !hsvStudioCol.isStop2 ? Theme.text : Theme.textSub
-                                                                font.family: Theme.fontSans; font.pixelSize: 11
-                                                                font.weight: !hsvStudioCol.isStop2 ? Font.DemiBold : Font.Medium
-                                                            }
-                                                        }
-                                                        MouseArea {
-                                                            id: stop1Mouse
-                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-                                                            onClicked: root.loadStudioSlot(hsvStudioCol.curGroup.slot1)
-                                                        }
-                                                    }
-                                                    Item {
-                                                        width: stopSegmentTrack.width / 2
-                                                        height: stopSegmentTrack.height
-                                                        scale: stop2Mouse.pressed ? 0.94 : 1.0
-                                                        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                        RowLayout {
-                                                            anchors.centerIn: parent; spacing: 5
-                                                            Rectangle {
-                                                                width: 9; height: 9; radius: 4.5
-                                                                color: hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : "transparent"
-                                                                border.width: 1; border.color: Theme.borderSubtle
-                                                            }
-                                                            Text {
-                                                                text: "End"
-                                                                color: hsvStudioCol.isStop2 ? Theme.text : Theme.textSub
-                                                                font.family: Theme.fontSans; font.pixelSize: 11
-                                                                font.weight: hsvStudioCol.isStop2 ? Font.DemiBold : Font.Medium
-                                                            }
-                                                        }
-                                                        MouseArea {
-                                                            id: stop2Mouse
-                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-                                                            onClicked: if (hsvStudioCol.hasStop2) root.loadStudioSlot(hsvStudioCol.curGroup.slot2)
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            Item { Layout.fillWidth: true }
-
-                                            CtrlBtn {
-                                                text: "Auto"
-                                                ghost: true
-                                                enabled: root.isSlotCustomized(root.colorStudioSlot)
-                                                onClicked: {
-                                                    if (root.shellState) root.shellState.clearThemeColorOverride(root.colorStudioSlot);
-                                                    else Theme.clearPaletteOverride(root.colorStudioSlot);
-                                                    root.loadStudioSlot(root.colorStudioSlot);
-                                                }
-                                            }
-                                            CtrlBtn {
-                                                text: "Reset"
-                                                ghost: true
-                                                onClicked: root.selectThemePreset(Theme.activePreset)
-                                            }
-                                        }
-
-                                        Text {
+                                        // Tier 1: All 6 Preconfigured Color Theme Presets (3x2 grid)
+                                        GridLayout {
                                             Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: hsvStudioCol.curGroup.desc + (hsvStudioCol.isStop2 ? " • Gradient End Stop" : (hsvStudioCol.hasStop2 ? " • Base Stop" : ""))
-                                            color: Theme.textSub
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 11
-                                            elide: Text.ElideRight
-                                        }
+                                            columns: 3
+                                            columnSpacing: 8
+                                            rowSpacing: 8
+                                            enabled: !Theme.wallpaperColorEnabled
+                                            opacity: Theme.wallpaperColorEnabled ? 0.45 : 1.0
+                                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                                        // 2. HSV Canvas + Hue Slider + Hex Input + Quick Swatches + Gradient Pair Strip
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 14
-                                            Rectangle {
-                                                id: svBox
-                                                Layout.preferredWidth: 152
-                                                Layout.preferredHeight: 152
-                                                Layout.alignment: Qt.AlignTop
-                                                radius: 10; clip: true
-                                                color: Qt.hsva(root.studioHue, 1.0, 1.0, 1.0)
-                                                border.width: 1; border.color: Theme.borderSubtle
-                                                Rectangle {
-                                                    anchors.fill: parent; radius: 10
-                                                    gradient: Gradient {
-                                                        orientation: Gradient.Horizontal
-                                                        GradientStop { position: 0.0; color: "#ffffff" }
-                                                        GradientStop { position: 1.0; color: "transparent" }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    anchors.fill: parent; radius: 10
-                                                    gradient: Gradient {
-                                                        orientation: Gradient.Vertical
-                                                        GradientStop { position: 0.0; color: "transparent" }
-                                                        GradientStop { position: 1.0; color: "#000000" }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    width: 12; height: 12; radius: 6
-                                                    x: Math.max(0, Math.min(svBox.width - width, root.studioSat * (svBox.width - width)))
-                                                    y: Math.max(0, Math.min(svBox.height - height, (1.0 - root.studioVal) * (svBox.height - height)))
-                                                    color: "transparent"
-                                                    border.width: 2; border.color: "#ffffff"
-                                                    scale: svMouse.pressed ? 1.22 : 1.0
-                                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                    Rectangle {
-                                                        anchors.fill: parent; anchors.margins: 2; radius: 4
-                                                        color: "transparent"
-                                                        border.width: 1; border.color: Qt.rgba(0, 0, 0, 0.55)
-                                                    }
-                                                }
-                                                MouseArea {
-                                                    id: svMouse
-                                                    anchors.fill: parent
-                                                    preventStealing: true
-                                                    cursorShape: Qt.CrossCursor
-                                                    onPressed: (m) => { root.applyStudioHsv(root.studioHue, m.x / width, 1.0 - m.y / height); }
-                                                    onPositionChanged: (m) => { if (pressed) root.applyStudioHsv(root.studioHue, m.x / width, 1.0 - m.y / height); }
+                                            Repeater {
+                                                model: Theme.presetCatalog
+                                                delegate: UI.LargeButton {
+                                                    required property var modelData
+                                                    title: modelData.name
+                                                    subtitle: modelData.subtitle
+                                                    iconName: "palette"
+                                                    active: !Theme.wallpaperColorEnabled && root.isPresetActive(modelData.name)
+                                                    onClicked: root.selectThemePreset(modelData.name)
                                                 }
                                             }
+                                        }
 
-                                            ColumnLayout {
-                                                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 8
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    Text { text: "Hue"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; Layout.fillWidth: true }
-                                                    Text {
-                                                        text: Math.round(root.studioHue * 360) + "°"
-                                                        color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
-                                                    }
-                                                }
-                                                HueSlider {
-                                                    Layout.fillWidth: true
-                                                    value: root.studioHue
-                                                    onMoved: root.applyStudioHsv(value, root.studioSat, root.studioVal)
-                                                }
+                                        // Tier 2: Live Surface & Palette Preview Card
+                                        UI.SettingGroup {
+                                            Item {
+                                                Layout.fillWidth: true
+                                                implicitHeight: colorPreviewCol.implicitHeight + 24
 
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    Text { text: "Hex Code"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; Layout.fillWidth: true }
-                                                    Text {
-                                                        text: "S " + Math.round(root.studioSat * 100) + "% • V " + Math.round(root.studioVal * 100) + "%"
-                                                        color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
+                                                ColumnLayout {
+                                                    id: colorPreviewCol
+                                                    anchors.fill: parent
+                                                    anchors.margins: 12
+                                                    spacing: 10
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 8
+                                                        SvgIcon { sourceName: "palette"; iconSize: 14; color: Theme.textSub }
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                                            Text {
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                text: "Surface & Palette Preview"
+                                                                color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                text: (Theme.wallpaperColorEnabled
+                                                                    ? ("ADAPTIVE • " + (Theme.reduceMotion ? "SOLID" : Theme.wallpaperColorMode.toUpperCase()) + " • " + (Theme.wallpaperColorMode === "Gradient" && !Theme.reduceMotion ? Theme.wallpaperRefinedPalette.length : Theme.wallpaperExtractedColors.length) + " TONES")
+                                                                    : ("PRESET " + Theme.activePreset.toUpperCase() + " • " + Theme.surfaceTheme.toUpperCase())) + " • " + Math.round(Theme.gradientAngle) + "°"
+                                                                color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
+                                                                elide: Text.ElideRight
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            height: 22; radius: 11; clip: true
+                                                            width: colorStateLbl.implicitWidth + 16
+                                                            color: Theme.wallpaperColorEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
+                                                            border.width: 1
+                                                            border.color: Theme.wallpaperColorEnabled ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle
+                                                            Text {
+                                                                id: colorStateLbl
+                                                                anchors.centerIn: parent
+                                                                text: Theme.wallpaperColorEnabled ? "ADAPTIVE" : "MANUAL"
+                                                                color: Theme.wallpaperColorEnabled ? Theme.accent : Theme.textSub
+                                                                font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                                RowLayout {
-                                                    Layout.fillWidth: true; spacing: 8
+
                                                     Rectangle {
-                                                        id: studioHexBox
-                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; height: 32; radius: 8; clip: true
-                                                        color: Theme.pillBg
+                                                        id: colorPreviewStage
+                                                        Layout.fillWidth: true
+                                                        height: 156
+                                                        radius: 10
+                                                        clip: true
+                                                        color: Theme.surfaceBg
                                                         border.width: 1
-                                                        border.color: root.studioHexError !== "" ? Theme.danger : (studioHexField.activeFocus ? Theme.accent : Theme.borderSubtle)
-                                                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                        border.color: Theme.borderSubtle
 
-                                                        transform: Translate { id: hexShakeTrans; x: 0 }
-                                                        SequentialAnimation {
-                                                            id: hexShake
-                                                            NumberAnimation { target: hexShakeTrans; property: "x"; to: -8; duration: 45 }
-                                                            NumberAnimation { target: hexShakeTrans; property: "x"; to: 8; duration: 45 }
-                                                            NumberAnimation { target: hexShakeTrans; property: "x"; to: -6; duration: 45 }
-                                                            NumberAnimation { target: hexShakeTrans; property: "x"; to: 0; duration: 45 }
+                                                        Canvas {
+                                                            anchors.fill: parent
+                                                            onPaint: {
+                                                                const ctx = getContext("2d");
+                                                                ctx.clearRect(0, 0, width, height);
+                                                                ctx.strokeStyle = Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04);
+                                                                ctx.lineWidth = 1;
+                                                                for (let x = 24; x < width; x += 24) {
+                                                                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+                                                                }
+                                                                for (let y = 24; y < height; y += 24) {
+                                                                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+                                                                }
+                                                            }
                                                         }
 
-                                                        RowLayout {
-                                                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 8
+                                                        ColumnLayout {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 12
+                                                            spacing: 8
+
+                                                            // Mini Dynamic Island preview
                                                             Rectangle {
-                                                                width: 16; height: 16; radius: 5
-                                                                color: Theme.getSlotHex(root.colorStudioSlot)
+                                                                Layout.alignment: Qt.AlignHCenter
+                                                                height: 24; width: 148; radius: 12; clip: true
+                                                                color: Theme.pillBg
                                                                 border.width: 1; border.color: Theme.borderSubtle
+                                                                RowLayout {
+                                                                    anchors.centerIn: parent; spacing: 8
+                                                                    Text { text: "16:56"; color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium }
+                                                                    Rectangle { width: 6; height: 6; radius: 3; color: Theme.accent }
+                                                                    Text { text: "Appearance"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 10 }
+                                                                }
                                                             }
-                                                            AnimatedTextInput {
-                                                                id: studioHexField
-                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                                                verticalAlignment: TextInput.AlignVCenter
-                                                                textColor: Theme.text
-                                                                font.family: Theme.fontMono; font.pixelSize: 12
-                                                                maximumLength: 7; clip: true
-                                                                Component.onCompleted: text = root.studioHexInput
-                                                                Connections {
-                                                                    target: root
-                                                                    function onStudioHexInputChanged() {
-                                                                        if (studioHexField.text !== root.studioHexInput) {
-                                                                            studioHexField.text = root.studioHexInput;
+
+                                                            // Mini themed window showing surface ladder
+                                                            Rectangle {
+                                                                Layout.alignment: Qt.AlignHCenter
+                                                                Layout.preferredWidth: Math.min(340, parent.width - 16)
+                                                                Layout.fillHeight: true
+                                                                radius: 10; clip: true
+                                                                color: Theme.pillBg
+                                                                border.width: 1.5
+                                                                border.color: Theme.wallpaperColorEnabled ? Theme.accent : Theme.borderSubtle
+                                                                ColumnLayout {
+                                                                    anchors.fill: parent; anchors.margins: 10; spacing: 6
+                                                                    RowLayout {
+                                                                        Layout.fillWidth: true
+                                                                        Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: Theme.wallpaperColorEnabled ? "Wallpaper Matched" : Theme.activePreset; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                                                        Text { text: "Surface • Raised • Accent"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                                                                    }
+                                                                    RowLayout {
+                                                                        Layout.fillWidth: true; Layout.fillHeight: true; spacing: 6
+                                                                        Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; radius: 6; color: Theme.surfaceBg; border.width: 1; border.color: Theme.borderSubtle }
+                                                                        Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; radius: 6; color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle }
+                                                                        Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; radius: 6; color: Theme.accent; border.width: 1; border.color: Theme.borderSubtle }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            // Status footer bar with swatches + Reset
+                                                            Rectangle {
+                                                                Layout.fillWidth: true; height: 28; radius: 7; clip: true
+                                                                color: Theme.pillBg
+                                                                border.width: 1; border.color: Theme.borderSubtle
+                                                                RowLayout {
+                                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
+                                                                    Row {
+                                                                        spacing: 4
+                                                                        Repeater {
+                                                                            model: ["pillBg", "surfaceBg", "surfaceRaised", "accent", "text", "borderColor"]
+                                                                            delegate: Rectangle {
+                                                                                required property string modelData
+                                                                                width: 14; height: 14; radius: 4
+                                                                                color: Theme.getSlotHex(modelData)
+                                                                                border.width: 1; border.color: Theme.borderSubtle
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    Item { Layout.fillWidth: true }
+                                                                    Text {
+                                                                        text: "Reset"
+                                                                        color: Theme.wallpaperColorEnabled ? Theme.textMuted : Theme.text
+                                                                        font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
+                                                                        MouseArea {
+                                                                            anchors.fill: parent
+                                                                            enabled: !Theme.wallpaperColorEnabled
+                                                                            cursorShape: Qt.ArrowCursor
+                                                                            onClicked: root.selectThemePreset(Theme.activePreset)
                                                                         }
                                                                     }
                                                                 }
-                                                                onTextChanged: {
-                                                                    if (root.studioHexError !== "") root.studioHexError = "";
-                                                                    root.studioHexInput = text;
-                                                                }
-                                                                Keys.onEscapePressed: (event) => {
-                                                                    focus = false;
-                                                                    root.forceActiveFocus();
-                                                                    event.accepted = true;
-                                                                }
-                                                                onAccepted: root.applyStudioHex(text, hexShake)
-                                                                Text {
-                                                                    anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                                                    text: "#rrggbb"
-                                                                    color: Theme.textMuted; font: parent.font
-                                                                    visible: parent.text === ""
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        WallpaperColorCard {}
+
+                                        WallpaperLockBanner {
+                                            message: "Manual color, surface, gradient, and studio controls below are disabled while \"Adjust colors based on what you see\" is enabled — Paithosh is automatically matching interface colors to your active wallpaper. Turn it off above to resume manual tuning (your previous setup is preserved)."
+                                        }
+
+                                        SectionLabel { text: "Surface & Gradients" }
+                                        SettingGroup {
+                                            enabled: !Theme.wallpaperColorEnabled
+                                            opacity: Theme.wallpaperColorEnabled ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            SettingRow {
+                                                showDivider: false; iconName: "contrast"; title: "Global Surface Theme"; subtitle: "Contrast & backdrop style synced across apps"
+                                                searchKeywords: "surface theme oled mica adaptive contrast"
+                                                CtrlSelect {
+                                                    options: ["OLED Pure", "Mica Dark", "Adaptive"]
+                                                    currentText: Theme.surfaceTheme
+                                                    onSelected: (v) => {
+                                                        root.globalSurfaceTheme = v;
+                                                        if (root.shellState) root.shellState.applyGlobalSurfaceTheme(v);
+                                                        else Theme.applySurfaceTheme(v);
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                iconName: "layers"; title: "Shell Gradient"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on Island, Popover, Menu & Sidebars"
+                                                searchKeywords: "shell gradient pillbg island popover sidebar"
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                                CtrlSwitch {
+                                                    checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? Theme.manualShellGradientEnabled : Theme.shellGradientEnabled)
+                                                    enabled: !Theme.reduceMotion
+                                                    onToggled: (v) => {
+                                                        if (root.shellState) root.shellState.setThemeGradients(v, Theme.manualSurfaceGradientEnabled, Theme.manualAccentMode === "Gradient");
+                                                        else Theme.setGradientFlags(v, Theme.manualSurfaceGradientEnabled, Theme.manualAccentMode === "Gradient");
+                                                        root.loadStudioSlot(root.colorStudioSlot);
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                iconName: "layers"; title: "Surface Gradient"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on Workspace canvas, Detached windows & Modals"
+                                                searchKeywords: "surface gradient background workspace modal"
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                                CtrlSwitch {
+                                                    checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? Theme.manualSurfaceGradientEnabled : Theme.surfaceGradientEnabled)
+                                                    enabled: !Theme.reduceMotion
+                                                    onToggled: (v) => {
+                                                        if (root.shellState) root.shellState.setThemeGradients(Theme.manualShellGradientEnabled, v, Theme.manualAccentMode === "Gradient");
+                                                        else Theme.setGradientFlags(Theme.manualShellGradientEnabled, v, Theme.manualAccentMode === "Gradient");
+                                                        root.loadStudioSlot(root.colorStudioSlot);
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                iconName: "sparkles"; title: "Accent Gradient"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Directional gradient on active buttons, switches, sliders & Hyprland border"
+                                                searchKeywords: "accent gradient border active control"
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                                CtrlSwitch {
+                                                    checked: !Theme.reduceMotion && (Theme.wallpaperColorEnabled ? (Theme.manualAccentMode === "Gradient") : Theme.accentGradientEnabled)
+                                                    enabled: !Theme.reduceMotion
+                                                    onToggled: (v) => {
+                                                        if (root.shellState) root.shellState.setThemeGradients(Theme.manualShellGradientEnabled, Theme.manualSurfaceGradientEnabled, v);
+                                                        else Theme.setGradientFlags(Theme.manualShellGradientEnabled, Theme.manualSurfaceGradientEnabled, v);
+                                                        root.loadStudioSlot(root.colorStudioSlot);
+                                                    }
+                                                }
+                                            }
+                                            Item {
+                                                readonly property bool anyGrad: !Theme.reduceMotion && (Theme.wallpaperColorEnabled
+                                                    ? (Theme.manualShellGradientEnabled || Theme.manualSurfaceGradientEnabled || Theme.manualAccentMode === "Gradient")
+                                                    : (Theme.shellGradientEnabled || Theme.surfaceGradientEnabled || Theme.accentGradientEnabled))
+                                                Layout.fillWidth: true
+                                                implicitHeight: anyGrad ? angleRow.implicitHeight : 0
+                                                clip: true
+                                                visible: implicitHeight > 0.5
+                                                opacity: anyGrad ? 1.0 : 0.0
+                                                Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                SettingRow {
+                                                    id: angleRow
+                                                    width: parent.width
+                                                    iconName: "sliders"; title: "Gradient Angle"; subtitle: "Shared light direction across shell, workspace & borders"
+                                                    searchKeywords: "gradient angle degree direction"
+                                                    CtrlSlider {
+                                                        from: 0; to: 360; unit: "°"
+                                                        value: Theme.wallpaperColorEnabled ? Theme.manualGradientAngle : Theme.gradientAngle
+                                                        onMoved: (v) => {
+                                                            root.gradientAngle = v;
+                                                            if (root.shellState) root.shellState.setThemeGradientAngle(v);
+                                                            else Theme.setGradientAngle(v);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Theme Palette"; subtitle: "Click any swatch to customize in Studio"
+                                                searchKeywords: "palette colors shell surface accent raised text border hex"
+                                                RowLayout {
+                                                    spacing: 6
+                                                    Repeater {
+                                                        model: [
+                                                            { slot: "pillBg", label: "Shell" },
+                                                            { slot: "surfaceBg", label: "Surface" },
+                                                            { slot: "accent", label: "Accent" },
+                                                            { slot: "surfaceRaised", label: "Raised" },
+                                                            { slot: "text", label: "Text" },
+                                                            { slot: "borderColor", label: "Border" }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            id: quickSwatch
+                                                            required property var modelData
+                                                            readonly property bool isTarget: !Theme.wallpaperColorEnabled && root.studioExpanded && root.colorStudioSlot === modelData.slot
+                                                            width: 24; height: 24; radius: 7; clip: true
+                                                            color: Theme.getSlotHex(modelData.slot)
+                                                            border.width: isTarget ? 2 : 1
+                                                            border.color: isTarget
+                                                                ? Theme.accent
+                                                                : ((!Theme.wallpaperColorEnabled && swHover.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle)
+                                                            scale: (!Theme.wallpaperColorEnabled && swHover.pressed) ? 0.92 : ((!Theme.wallpaperColorEnabled && swHover.containsMouse) ? 1.06 : 1.0)
+                                                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                            MouseArea {
+                                                                id: swHover
+                                                                anchors.fill: parent
+                                                                enabled: !Theme.wallpaperColorEnabled
+                                                                hoverEnabled: !Theme.wallpaperColorEnabled
+                                                                cursorShape: Qt.ArrowCursor
+                                                                onClicked: {
+                                                                    root.loadStudioSlot(quickSwatch.modelData.slot);
+                                                                    root.studioExpanded = true;
                                                                 }
                                                             }
                                                         }
                                                     }
                                                     CtrlBtn {
-                                                        text: "Apply"
-                                                        onClicked: root.applyStudioHex(studioHexField.text, hexShake)
+                                                        text: "Reset"
+                                                        ghost: true
+                                                        enabled: !Theme.wallpaperColorEnabled
+                                                        onClicked: root.selectThemePreset(Theme.activePreset)
                                                     }
                                                 }
-                                                Text {
-                                                    visible: root.studioHexError !== ""
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                                                    text: root.studioHexError
-                                                    color: Theme.dangerText
-                                                    font.family: Theme.fontSans; font.pixelSize: 11
-                                                    elide: Text.ElideRight
-                                                }
+                                            }
+                                        }
 
-                                                // Curated Quick Swatches (context-aware: dark surfaces vs bright accents)
-                                                RowLayout {
-                                                    Layout.fillWidth: true; spacing: 6
-                                                    Text {
-                                                        text: "Swatches"
-                                                        color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                                        AdvancedSection {
+                                            id: themeStudioAdv
+                                            title: "Theme Color & Gradient Studio"
+                                            subtitle: "Shell, Surface, Accent, Raised, Text, Border & Gradient Stops"
+                                            enabled: !Theme.wallpaperColorEnabled
+                                            opacity: Theme.wallpaperColorEnabled ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            onExpandedChanged: {
+                                                if (root.studioExpanded !== expanded) root.studioExpanded = expanded;
+                                            }
+                                            Connections {
+                                                target: root
+                                                function onStudioExpandedChanged() {
+                                                    if (themeStudioAdv.expanded !== root.studioExpanded) {
+                                                        themeStudioAdv.expanded = root.studioExpanded;
                                                     }
-                                                    Item { Layout.fillWidth: true }
-                                                    Repeater {
-                                                        model: (hsvStudioCol.curGroup.id === "shell" || hsvStudioCol.curGroup.id === "surface" || hsvStudioCol.curGroup.id === "raised")
-                                                            ? ["#000000", "#0b0b0c", "#141416", "#1a1f29", "#1e1e2e", "#0d1216", "#182436", "#232136"]
-                                                            : ["#ffffff", "#eceff4", "#88c0d0", "#a8c7fa", "#cba6f7", "#80cbc4", "#f5c2e7", "#f9e2af"]
-                                                        delegate: Rectangle {
-                                                            id: pickSwatch
-                                                            required property string modelData
-                                                            readonly property bool matched: Theme.getSlotHex(root.colorStudioSlot) === modelData
-                                                            width: 20; height: 20; radius: 6; clip: true
-                                                            color: modelData
-                                                            border.width: matched ? 2 : 1
-                                                            border.color: matched
-                                                                ? Theme.accent
-                                                                : (psMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle)
-                                                            scale: psMouse.pressed ? 0.88 : (psMouse.containsMouse ? 1.08 : 1.0)
-                                                            Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                            MouseArea {
-                                                                id: psMouse
-                                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-                                                                onClicked: root.applyStudioHex(pickSwatch.modelData, null)
+                                                }
+                                            }
+                                            Item {
+                                                Layout.fillWidth: true
+                                                implicitHeight: hsvStudioCol.implicitHeight + 24
+                                                ColumnLayout {
+                                                    id: hsvStudioCol
+                                                    readonly property var curGroup: root.studioGroupForSlot(root.colorStudioSlot)
+                                                    readonly property bool hasStop2: curGroup.slot2 !== ""
+                                                    readonly property bool isStop2: hasStop2 && root.colorStudioSlot === curGroup.slot2
+                                                    anchors.fill: parent; anchors.margins: 12; spacing: 10
+
+                                                    // 1. Multi-option Layer Selector + Base/End Gradient Stop Segmented Switcher
+                                                    RowLayout {
+                                                        Layout.fillWidth: true; spacing: 8
+                                                        CtrlSelect {
+                                                            id: studioLayerSelect
+                                                            implicitWidth: 168
+                                                            options: [
+                                                                "Shell Chrome",
+                                                                "Surface Canvas",
+                                                                "Accent & Focus",
+                                                                "Raised Chrome",
+                                                                "Primary Text",
+                                                                "Border Tint"
+                                                            ]
+                                                            currentText: hsvStudioCol.curGroup.label
+                                                            onSelected: (label) => {
+                                                                for (let i = 0; i < root.studioGroups.length; ++i) {
+                                                                    if (root.studioGroups[i].label === label) {
+                                                                        root.loadStudioSlot(root.studioGroups[i].slot1);
+                                                                        return;
+                                                                    }
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                }
 
-                                                // Live Gradient Pair Strip (only for gradient-capable layers)
-                                                Rectangle {
-                                                    Layout.fillWidth: true
-                                                    Layout.preferredHeight: hsvStudioCol.hasStop2 ? 24 : 0
-                                                    radius: 7; clip: true
-                                                    visible: Layout.preferredHeight > 1
-                                                    opacity: hsvStudioCol.hasStop2 ? 1.0 : 0.0
-                                                    color: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
-                                                    border.width: 1; border.color: Theme.borderSubtle
-                                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                                                    ThemeGradientFill {
-                                                        anchors.fill: parent; anchors.margins: 1
-                                                        enabled: hsvStudioCol.hasStop2
-                                                        color1: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
-                                                        color2: hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : color1
-                                                        angle: 90
-                                                        cornerRadius: 6
-                                                    }
-                                                    RowLayout {
-                                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                        Text {
-                                                            text: "Base " + Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
-                                                            color: Theme.contrastFg(Theme.getSlotHex(hsvStudioCol.curGroup.slot1))
-                                                            font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
-                                                        }
-                                                        Item { Layout.fillWidth: true }
-                                                        Text {
-                                                            text: "End " + (hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : "")
-                                                            color: hsvStudioCol.hasStop2 ? Theme.contrastFg(Theme.getSlotHex(hsvStudioCol.curGroup.slot2)) : Theme.textSub
-                                                            font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // 3. Dedicated Live Preview (clearly separated from Hex input)
-                                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text {
-                                                text: "LIVE PREVIEW"
-                                                color: Theme.textMuted
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 10
-                                                font.weight: Font.Bold
-                                                font.letterSpacing: 0.6
-                                            }
-                                            Item { Layout.fillWidth: true }
-                                            Text {
-                                                text: (Theme.shellGradientEnabled || Theme.surfaceGradientEnabled || Theme.accentGradientEnabled)
-                                                    ? ("Gradient • " + Theme.gradientAngle + "°")
-                                                    : "Solid Palette"
-                                                color: Theme.textMuted
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 10
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true; height: 54; radius: 10; clip: true
-                                            color: Theme.surfaceBg
-                                            border.width: 1; border.color: Theme.borderSubtle
-                                            ThemeGradientFill {
-                                                anchors.fill: parent; anchors.margins: 1
-                                                enabled: Theme.surfaceGradientEnabled
-                                                color1: Theme.surfaceBg; colorMid: Theme.surfaceBgMid; color2: Theme.surfaceBg2
-                                                cornerRadius: 9
-                                            }
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.margins: 10; spacing: 10
-                                                Rectangle {
-                                                    height: 32; radius: 16; clip: true
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                                                    color: Theme.pillBg
-                                                    border.width: 1; border.color: Theme.borderSubtle
-                                                    ThemeGradientFill {
-                                                        anchors.fill: parent; anchors.margins: 1
-                                                        enabled: Theme.shellGradientEnabled
-                                                        color1: Theme.pillBg; colorMid: Theme.pillBgMid; color2: Theme.pillBg2
-                                                        cornerRadius: 15
-                                                    }
-                                                    RowLayout {
-                                                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                                                        Text {
-                                                            text: "24°C"
-                                                            color: Theme.text
-                                                            font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Bold
-                                                        }
-                                                        Item { Layout.fillWidth: true }
+                                                        // Segmented Stop Selector (Base vs Gradient End) for Shell / Surface / Accent
                                                         Rectangle {
-                                                            implicitWidth: badgePreviewTxt.implicitWidth + 16; height: 20; radius: 10; clip: true
-                                                            color: Theme.accent
-                                                            ThemeGradientFill {
+                                                            id: stopSegmentTrack
+                                                            Layout.preferredWidth: hsvStudioCol.hasStop2 ? 156 : 0
+                                                            height: 30
+                                                            radius: 9
+                                                            clip: true
+                                                            visible: Layout.preferredWidth > 1
+                                                            opacity: hsvStudioCol.hasStop2 ? 1.0 : 0.0
+                                                            color: Theme.pillBg
+                                                            border.width: 1
+                                                            border.color: Theme.borderSubtle
+                                                            Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                                            Rectangle {
+                                                                id: stopThumb
+                                                                y: 2
+                                                                x: hsvStudioCol.isStop2 ? (stopSegmentTrack.width / 2) : 2
+                                                                width: Math.max(0, stopSegmentTrack.width / 2 - 2)
+                                                                height: stopSegmentTrack.height - 4
+                                                                radius: 7
+                                                                color: Theme.surfaceRaised
+                                                                border.width: 1
+                                                                border.color: Theme.borderSubtle
+                                                                Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                            }
+
+                                                            Row {
                                                                 anchors.fill: parent
-                                                                enabled: Theme.accentGradientEnabled
-                                                                color1: Theme.accent; colorMid: Theme.accentMid; color2: Theme.accent2
-                                                                cornerRadius: 10
+                                                                Item {
+                                                                    width: stopSegmentTrack.width / 2
+                                                                    height: stopSegmentTrack.height
+                                                                    scale: stop1Mouse.pressed ? 0.94 : 1.0
+                                                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                                    RowLayout {
+                                                                        anchors.centerIn: parent; spacing: 5
+                                                                        Rectangle {
+                                                                            width: 9; height: 9; radius: 4.5
+                                                                            color: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
+                                                                            border.width: 1; border.color: Theme.borderSubtle
+                                                                        }
+                                                                        Text {
+                                                                            text: "Base"
+                                                                            color: !hsvStudioCol.isStop2 ? Theme.text : Theme.textSub
+                                                                            font.family: Theme.fontSans; font.pixelSize: 11
+                                                                            font.weight: !hsvStudioCol.isStop2 ? Font.DemiBold : Font.Medium
+                                                                        }
+                                                                    }
+                                                                    MouseArea {
+                                                                        id: stop1Mouse
+                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
+                                                                        onClicked: root.loadStudioSlot(hsvStudioCol.curGroup.slot1)
+                                                                    }
+                                                                }
+                                                                Item {
+                                                                    width: stopSegmentTrack.width / 2
+                                                                    height: stopSegmentTrack.height
+                                                                    scale: stop2Mouse.pressed ? 0.94 : 1.0
+                                                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                                    RowLayout {
+                                                                        anchors.centerIn: parent; spacing: 5
+                                                                        Rectangle {
+                                                                            width: 9; height: 9; radius: 4.5
+                                                                            color: hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : "transparent"
+                                                                            border.width: 1; border.color: Theme.borderSubtle
+                                                                        }
+                                                                        Text {
+                                                                            text: "End"
+                                                                            color: hsvStudioCol.isStop2 ? Theme.text : Theme.textSub
+                                                                            font.family: Theme.fontSans; font.pixelSize: 11
+                                                                            font.weight: hsvStudioCol.isStop2 ? Font.DemiBold : Font.Medium
+                                                                        }
+                                                                    }
+                                                                    MouseArea {
+                                                                        id: stop2Mouse
+                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
+                                                                        onClicked: if (hsvStudioCol.hasStop2) root.loadStudioSlot(hsvStudioCol.curGroup.slot2)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Item { Layout.fillWidth: true }
+
+                                                        CtrlBtn {
+                                                            text: "Auto"
+                                                            ghost: true
+                                                            enabled: root.isSlotCustomized(root.colorStudioSlot)
+                                                            onClicked: {
+                                                                if (root.shellState) root.shellState.clearThemeColorOverride(root.colorStudioSlot);
+                                                                else Theme.clearPaletteOverride(root.colorStudioSlot);
+                                                                root.loadStudioSlot(root.colorStudioSlot);
+                                                            }
+                                                        }
+                                                        CtrlBtn {
+                                                            text: "Reset"
+                                                            ghost: true
+                                                            onClicked: root.selectThemePreset(Theme.activePreset)
+                                                        }
+                                                    }
+
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: hsvStudioCol.curGroup.desc + (hsvStudioCol.isStop2 ? " • Gradient End Stop" : (hsvStudioCol.hasStop2 ? " • Base Stop" : ""))
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    // 2. HSV Canvas + Hue Slider + Hex Input + Quick Swatches + Gradient Pair Strip
+                                                    RowLayout {
+                                                        Layout.fillWidth: true; spacing: 14
+                                                        Rectangle {
+                                                            id: svBox
+                                                            Layout.preferredWidth: 152
+                                                            Layout.preferredHeight: 152
+                                                            Layout.alignment: Qt.AlignTop
+                                                            radius: 10; clip: true
+                                                            color: Qt.hsva(root.studioHue, 1.0, 1.0, 1.0)
+                                                            border.width: 1; border.color: Theme.borderSubtle
+                                                            Rectangle {
+                                                                anchors.fill: parent; radius: 10
+                                                                gradient: Gradient {
+                                                                    orientation: Gradient.Horizontal
+                                                                    GradientStop { position: 0.0; color: "#ffffff" }
+                                                                    GradientStop { position: 1.0; color: "transparent" }
+                                                                }
+                                                            }
+                                                            Rectangle {
+                                                                anchors.fill: parent; radius: 10
+                                                                gradient: Gradient {
+                                                                    orientation: Gradient.Vertical
+                                                                    GradientStop { position: 0.0; color: "transparent" }
+                                                                    GradientStop { position: 1.0; color: "#000000" }
+                                                                }
+                                                            }
+                                                            Rectangle {
+                                                                width: 12; height: 12; radius: 6
+                                                                x: Math.max(0, Math.min(svBox.width - width, root.studioSat * (svBox.width - width)))
+                                                                y: Math.max(0, Math.min(svBox.height - height, (1.0 - root.studioVal) * (svBox.height - height)))
+                                                                color: "transparent"
+                                                                border.width: 2; border.color: "#ffffff"
+                                                                scale: svMouse.pressed ? 1.22 : 1.0
+                                                                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                                Rectangle {
+                                                                    anchors.fill: parent; anchors.margins: 2; radius: 4
+                                                                    color: "transparent"
+                                                                    border.width: 1; border.color: Qt.rgba(0, 0, 0, 0.55)
+                                                                }
+                                                            }
+                                                            MouseArea {
+                                                                id: svMouse
+                                                                anchors.fill: parent
+                                                                preventStealing: true
+                                                                cursorShape: Qt.CrossCursor
+                                                                onPressed: (m) => { root.applyStudioHsv(root.studioHue, m.x / width, 1.0 - m.y / height); }
+                                                                onPositionChanged: (m) => { if (pressed) root.applyStudioHsv(root.studioHue, m.x / width, 1.0 - m.y / height); }
+                                                            }
+                                                        }
+
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 8
+                                                            RowLayout {
+                                                                Layout.fillWidth: true
+                                                                Text { text: "Hue"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; Layout.fillWidth: true }
+                                                                Text {
+                                                                    text: Math.round(root.studioHue * 360) + "°"
+                                                                    color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
+                                                                }
+                                                            }
+                                                            HueSlider {
+                                                                Layout.fillWidth: true
+                                                                value: root.studioHue
+                                                                onMoved: root.applyStudioHsv(value, root.studioSat, root.studioVal)
+                                                            }
+
+                                                            RowLayout {
+                                                                Layout.fillWidth: true
+                                                                Text { text: "Hex Code"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11; Layout.fillWidth: true }
+                                                                Text {
+                                                                    text: "S " + Math.round(root.studioSat * 100) + "% • V " + Math.round(root.studioVal * 100) + "%"
+                                                                    color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10
+                                                                }
+                                                            }
+                                                            RowLayout {
+                                                                Layout.fillWidth: true; spacing: 8
+                                                                Rectangle {
+                                                                    id: studioHexBox
+                                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; height: 32; radius: 8; clip: true
+                                                                    color: Theme.pillBg
+                                                                    border.width: 1
+                                                                    border.color: root.studioHexError !== "" ? Theme.danger : (studioHexField.activeFocus ? Theme.accent : Theme.borderSubtle)
+                                                                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                                                    transform: Translate { id: hexShakeTrans; x: 0 }
+                                                                    SequentialAnimation {
+                                                                        id: hexShake
+                                                                        NumberAnimation { target: hexShakeTrans; property: "x"; to: -8; duration: 45 }
+                                                                        NumberAnimation { target: hexShakeTrans; property: "x"; to: 8; duration: 45 }
+                                                                        NumberAnimation { target: hexShakeTrans; property: "x"; to: -6; duration: 45 }
+                                                                        NumberAnimation { target: hexShakeTrans; property: "x"; to: 0; duration: 45 }
+                                                                    }
+
+                                                                    RowLayout {
+                                                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 8
+                                                                        Rectangle {
+                                                                            width: 16; height: 16; radius: 5
+                                                                            color: Theme.getSlotHex(root.colorStudioSlot)
+                                                                            border.width: 1; border.color: Theme.borderSubtle
+                                                                        }
+                                                                        AnimatedTextInput {
+                                                                            id: studioHexField
+                                                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                            verticalAlignment: TextInput.AlignVCenter
+                                                                            textColor: Theme.text
+                                                                            font.family: Theme.fontMono; font.pixelSize: 12
+                                                                            maximumLength: 7; clip: true
+                                                                            Component.onCompleted: text = root.studioHexInput
+                                                                            Connections {
+                                                                                target: root
+                                                                                function onStudioHexInputChanged() {
+                                                                                    if (studioHexField.text !== root.studioHexInput) {
+                                                                                        studioHexField.text = root.studioHexInput;
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            onTextChanged: {
+                                                                                if (root.studioHexError !== "") root.studioHexError = "";
+                                                                                root.studioHexInput = text;
+                                                                            }
+                                                                            Keys.onEscapePressed: (event) => {
+                                                                                focus = false;
+                                                                                root.forceActiveFocus();
+                                                                                event.accepted = true;
+                                                                            }
+                                                                            onAccepted: root.applyStudioHex(text, hexShake)
+                                                                            Text {
+                                                                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                                                                                text: "#rrggbb"
+                                                                                color: Theme.textMuted; font: parent.font
+                                                                                visible: parent.text === ""
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                CtrlBtn {
+                                                                    text: "Apply"
+                                                                    onClicked: root.applyStudioHex(studioHexField.text, hexShake)
+                                                                }
                                                             }
                                                             Text {
-                                                                id: badgePreviewTxt
-                                                                anchors.centerIn: parent
-                                                                text: "Accent"
-                                                                color: Theme.accentFg
-                                                                font.family: Theme.fontSans; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                                visible: root.studioHexError !== ""
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                text: root.studioHexError
+                                                                color: Theme.dangerText
+                                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                                                elide: Text.ElideRight
                                                             }
+
+                                                            // Curated Quick Swatches (context-aware: dark surfaces vs bright accents)
+                                                            RowLayout {
+                                                                Layout.fillWidth: true; spacing: 6
+                                                                Text {
+                                                                    text: "Swatches"
+                                                                    color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11
+                                                                }
+                                                                Item { Layout.fillWidth: true }
+                                                                Repeater {
+                                                                    model: (hsvStudioCol.curGroup.id === "shell" || hsvStudioCol.curGroup.id === "surface" || hsvStudioCol.curGroup.id === "raised")
+                                                                        ? ["#000000", "#0b0b0c", "#141416", "#1a1f29", "#1e1e2e", "#0d1216", "#182436", "#232136"]
+                                                                        : ["#ffffff", "#eceff4", "#88c0d0", "#a8c7fa", "#cba6f7", "#80cbc4", "#f5c2e7", "#f9e2af"]
+                                                                    delegate: Rectangle {
+                                                                        id: pickSwatch
+                                                                        required property string modelData
+                                                                        readonly property bool matched: Theme.getSlotHex(root.colorStudioSlot) === modelData
+                                                                        width: 20; height: 20; radius: 6; clip: true
+                                                                        color: modelData
+                                                                        border.width: matched ? 2 : 1
+                                                                        border.color: matched
+                                                                            ? Theme.accent
+                                                                            : (psMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle)
+                                                                        scale: psMouse.pressed ? 0.88 : (psMouse.containsMouse ? 1.08 : 1.0)
+                                                                        Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                                        MouseArea {
+                                                                            id: psMouse
+                                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
+                                                                            onClicked: root.applyStudioHex(pickSwatch.modelData, null)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            // Live Gradient Pair Strip (only for gradient-capable layers)
+                                                            Rectangle {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredHeight: hsvStudioCol.hasStop2 ? 24 : 0
+                                                                radius: 7; clip: true
+                                                                visible: Layout.preferredHeight > 1
+                                                                opacity: hsvStudioCol.hasStop2 ? 1.0 : 0.0
+                                                                color: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
+                                                                border.width: 1; border.color: Theme.borderSubtle
+                                                                Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                                                ThemeGradientFill {
+                                                                    anchors.fill: parent; anchors.margins: 1
+                                                                    enabled: hsvStudioCol.hasStop2
+                                                                    color1: Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
+                                                                    color2: hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : color1
+                                                                    angle: 90
+                                                                    cornerRadius: 6
+                                                                }
+                                                                RowLayout {
+                                                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                                                                    Text {
+                                                                        text: "Base " + Theme.getSlotHex(hsvStudioCol.curGroup.slot1)
+                                                                        color: Theme.contrastFg(Theme.getSlotHex(hsvStudioCol.curGroup.slot1))
+                                                                        font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
+                                                                    }
+                                                                    Item { Layout.fillWidth: true }
+                                                                    Text {
+                                                                        text: "End " + (hsvStudioCol.hasStop2 ? Theme.getSlotHex(hsvStudioCol.curGroup.slot2) : "")
+                                                                        color: hsvStudioCol.hasStop2 ? Theme.contrastFg(Theme.getSlotHex(hsvStudioCol.curGroup.slot2)) : Theme.textSub
+                                                                        font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Medium
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // 3. Dedicated Live Preview (clearly separated from Hex input)
+                                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true; spacing: 8
+                                                        Text {
+                                                            text: "LIVE PREVIEW"
+                                                            color: Theme.textMuted
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 10
+                                                            font.weight: Font.Bold
+                                                            font.letterSpacing: 0.6
                                                         }
                                                         Item { Layout.fillWidth: true }
                                                         Text {
-                                                            text: "09:41"
-                                                            color: Theme.textSub
-                                                            font.family: Theme.fontMono; font.pixelSize: 11; font.weight: Font.Medium
+                                                            text: (Theme.shellGradientEnabled || Theme.surfaceGradientEnabled || Theme.accentGradientEnabled)
+                                                                ? ("Gradient • " + Theme.gradientAngle + "°")
+                                                                : "Solid Palette"
+                                                            color: Theme.textMuted
+                                                            font.family: Theme.fontMono
+                                                            font.pixelSize: 10
                                                         }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    width: 64; height: 32; radius: 8
-                                                    color: Theme.surfaceRaised
-                                                    border.width: 1; border.color: Theme.borderSubtle
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: "Raised"
-                                                        color: Theme.textSub
-                                                        font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Medium
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            SectionLabel { text: "Pointer & Cursor" }
-                            HubCard {
-                                iconName: "pointer"
-                                title: "Cursor"
-                                subtitle: "3 Paithosh custom cursors, size, adaptive contrast & motion blur"
-                                pillText: CursorService.styleLabel + " • " + CursorService.size + "px • " + CursorService.colorModeLabel
-                                searchKeywords: "cursor pointer mouse hyprcursor xcursor gtk qt auto contrast motion blur"
-                                onTriggered: root.openPage("cursor")
-                            }
-
-                            SectionLabel { text: "Wallpaper & Transitions" }
-                            SettingGroup {
-                                SettingRow {
-                                    showDivider: true
-                                    iconName: Theme.wallpapersDisabled ? "eye-off" : "image"
-                                    title: "Wallpapers"
-                                    subtitle: Theme.wallpapersDisabled
-                                        ? "Off • Background follows your manual theme surface color" + (Theme.surfaceGradientEnabled ? " & gradient" : "") + " (adaptive colors off)"
-                                        : "Display desktop wallpaper image (turn off to use your theme's surface color & manual colors)"
-                                    searchKeywords: "wallpapers disable wallpapers solid background theme color no wallpaper off"
-
-                                    CtrlSwitch {
-                                        checked: !Theme.wallpapersDisabled
-                                        onToggled: (v) => {
-                                            if (root.shellState) root.shellState.setWallpapersDisabled(!v);
-                                            else Theme.setWallpapersDisabled(!v);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    showDivider: false
-                                    enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
-                                    opacity: (!Theme.wallpapersDisabled && !Theme.reduceMotion) ? 1.0 : 0.45
-                                    iconName: "video"
-                                    title: "Live Wallpapers"
-                                    subtitle: Theme.reduceMotion
-                                        ? "Paused while Reduce motion~ is active"
-                                        : (bgLayer.liveWallpaperEnabled
-                                            ? "On • Supports looping video (.mp4, .webm, .mkv, .mov) & animated GIF wallpapers"
-                                            : "Enable animated video and GIF desktop wallpapers")
-                                    searchKeywords: "live wallpaper animated video gif mp4 webm motion background performance"
-
-                                    CtrlSwitch {
-                                        checked: bgLayer.liveWallpaperEnabled
-                                        enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
-                                        onToggled: (v) => {
-                                            if (root.shellState) root.shellState.setLiveWallpaperEnabled(v);
-                                            else bgLayer.liveWallpaperEnabled = v;
-                                        }
-                                    }
-                                }
-                            }
-                            WallpaperLockBanner {
-                                active: bgLayer.liveWallpaperEnabled && !Theme.wallpapersDisabled && !Theme.reduceMotion
-                                tone: Theme.warn
-                                iconName: "alert-triangle"
-                                message: "Live wallpapers continuously decode video/animation on the GPU, which increases power draw and may slightly reduce battery life or graphics performance during heavy workloads. Pauses automatically on lock screen or when Reduce motion~ is enabled."
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 12
-                                enabled: !Theme.wallpapersDisabled
-                                opacity: Theme.wallpapersDisabled ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                                WallpaperLockBanner {
-                                    active: Theme.reduceMotion && !Theme.wallpapersDisabled
-                                    message: "Wallpaper transitions are locked to fast crossfade while Reduce motion~ is active."
-                                }
-
-                                GridLayout {
-                                    Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
-                                    enabled: !Theme.reduceMotion
-                                    opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    PresetCard {
-                                        title: "Crossfade + Scale"
-                                        subtitle: "Smooth zoom & fade"
-                                        active: !Theme.reduceMotion && bgLayer.transitionMode === "crossfade-scale"
-                                        onTriggered: { bgLayer.transitionMode = "crossfade-scale"; }
-                                    }
-                                    PresetCard {
-                                        title: "Crossfade"
-                                        subtitle: "Clean opacity blend"
-                                        active: Theme.reduceMotion || bgLayer.transitionMode === "crossfade"
-                                        onTriggered: { bgLayer.transitionMode = "crossfade"; }
-                                    }
-                                    PresetCard {
-                                        title: "Instant"
-                                        subtitle: "Zero transition delay"
-                                        active: !Theme.reduceMotion && bgLayer.transitionMode === "instant"
-                                        onTriggered: { bgLayer.transitionMode = "instant"; }
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-                                    SvgIcon {
-                                        sourceName: "image"
-                                        iconSize: 15
-                                        color: Theme.textSub
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: bgLayer.wallpapers.length + " / " + bgLayer.maxWallpapers + " • ~/.config/paithosh/wallpapers"
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 11
-                                        elide: Text.ElideMiddle
-                                    }
-                                    CtrlBtn {
-                                        text: "Open Folder"
-                                        ghost: true
-                                        onClicked: {
-                                            if (root.shellState) root.shellState.openFilesAt(bgLayer.wallpaperDir, "");
-                                        }
-                                    }
-                                    CtrlBtn {
-                                        text: bgLayer.importing ? "Adding..." : "Add Wallpaper"
-                                        enabled: !bgLayer.importing
-                                        onClicked: {
-                                            if (root.shellState) root.shellState.openWallpaperPicker();
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    visible: bgLayer.wallpapers.length === 0
-                                    Layout.fillWidth: true
-                                    implicitHeight: 112
-                                    radius: 12
-                                    clip: true
-                                    color: Theme.cardBg
-                                    border.width: 1
-                                    border.color: Theme.borderSubtle
-
-                                    ColumnLayout {
-                                        anchors.centerIn: parent
-                                        width: Math.min(parent.width - 32, 360)
-                                        spacing: 8
-
-                                        RowLayout {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            spacing: 8
-                                            SvgIcon {
-                                                sourceName: "image"
-                                                iconSize: 18
-                                                color: Theme.textSub
-                                            }
-                                            Text {
-                                                text: "No wallpapers in Paithosh yet"
-                                                color: Theme.text
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            horizontalAlignment: Text.AlignHCenter
-                                            text: "Add an image to copy it into ~/.config/paithosh/wallpapers and apply it immediately."
-                                            color: Theme.textSub
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 11
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-                                }
-                                GridLayout {
-                                    visible: bgLayer.wallpapers.length > 0
-                                    Layout.fillWidth: true
-                                    columns: 2
-                                    columnSpacing: 10
-                                    rowSpacing: 10
-                                    Repeater {
-                                        model: bgLayer.wallpapers
-                                        delegate: Rectangle {
-                                            id: wpCard
-                                            required property string modelData
-                                            required property int index
-                                            readonly property bool isActive: bgLayer.currentIndex === index
-                                            readonly property bool isVideo: bgLayer.isVideoPath(modelData)
-                                            readonly property bool isGif: bgLayer.isAnimatedImagePath(modelData)
-                                            readonly property string previewUrl: bgLayer.previewUrlFor(modelData)
-
-                                            Layout.fillWidth: true
-                                            implicitHeight: 168
-                                            radius: 12
-                                            clip: true
-                                            color: isActive ? Theme.cardHover : (wpMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                            border.width: isActive ? 2 : 1
-                                            border.color: isActive
-                                                ? Theme.accent
-                                                : (wpMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-                                            scale: wpMouse.pressed ? 0.96 : 1.0
-
-                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                            ColumnLayout {
-                                                anchors.fill: parent
-                                                anchors.margins: 8
-                                                spacing: 8
-
-                                                Rectangle {
-                                                    Layout.fillWidth: true
-                                                    Layout.fillHeight: true
-                                                    radius: 8
-                                                    clip: true
-                                                    color: Theme.surfaceRaised
-
-                                                    Image {
-                                                        id: wpPreviewImg
-                                                        anchors.fill: parent
-                                                        source: wpCard.previewUrl
-                                                        visible: wpCard.previewUrl !== ""
-                                                        fillMode: Image.PreserveAspectCrop
-                                                        asynchronous: true
-                                                        cache: true
-                                                        sourceSize.width: Theme.reduceMotion ? 240 : 480
-                                                        sourceSize.height: Theme.reduceMotion ? 135 : 270
-                                                        scale: wpMouse.containsMouse ? 1.04 : 1.0
-                                                        opacity: status === Image.Ready ? 1.0 : 0.0
-                                                        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                                                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                    }
-
-                                                    SvgIcon {
-                                                        anchors.centerIn: parent
-                                                        opacity: (wpCard.isVideo && wpPreviewImg.status !== Image.Ready) ? 1.0 : 0.0
-                                                        visible: opacity > 0.01
-                                                        sourceName: "video"
-                                                        iconSize: 28
-                                                        color: Theme.textSub
-                                                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                                     }
 
                                                     Rectangle {
-                                                        visible: wpCard.isVideo || wpCard.isGif
-                                                        anchors.top: parent.top
-                                                        anchors.left: parent.left
-                                                        anchors.margins: 6
-                                                        height: 20
-                                                        implicitWidth: wpKindLbl.implicitWidth + 12
-                                                        radius: 10
-                                                        clip: true
-                                                        color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
-                                                        border.width: 1
-                                                        border.color: Theme.borderSubtle
+                                                        Layout.fillWidth: true; height: 54; radius: 10; clip: true
+                                                        color: Theme.surfaceBg
+                                                        border.width: 1; border.color: Theme.borderSubtle
+                                                        ThemeGradientFill {
+                                                            anchors.fill: parent; anchors.margins: 1
+                                                            enabled: Theme.surfaceGradientEnabled
+                                                            color1: Theme.surfaceBg; colorMid: Theme.surfaceBgMid; color2: Theme.surfaceBg2
+                                                            cornerRadius: 9
+                                                        }
+                                                        RowLayout {
+                                                            anchors.fill: parent; anchors.margins: 10; spacing: 10
+                                                            Rectangle {
+                                                                height: 32; radius: 16; clip: true
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                color: Theme.pillBg
+                                                                border.width: 1; border.color: Theme.borderSubtle
+                                                                ThemeGradientFill {
+                                                                    anchors.fill: parent; anchors.margins: 1
+                                                                    enabled: Theme.shellGradientEnabled
+                                                                    color1: Theme.pillBg; colorMid: Theme.pillBgMid; color2: Theme.pillBg2
+                                                                    cornerRadius: 15
+                                                                }
+                                                                RowLayout {
+                                                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                                                                    Text {
+                                                                        text: "24°C"
+                                                                        color: Theme.text
+                                                                        font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Bold
+                                                                    }
+                                                                    Item { Layout.fillWidth: true }
+                                                                    Rectangle {
+                                                                        implicitWidth: badgePreviewTxt.implicitWidth + 16; height: 20; radius: 10; clip: true
+                                                                        color: Theme.accent
+                                                                        ThemeGradientFill {
+                                                                            anchors.fill: parent
+                                                                            enabled: Theme.accentGradientEnabled
+                                                                            color1: Theme.accent; colorMid: Theme.accentMid; color2: Theme.accent2
+                                                                            cornerRadius: 10
+                                                                        }
+                                                                        Text {
+                                                                            id: badgePreviewTxt
+                                                                            anchors.centerIn: parent
+                                                                            text: "Accent"
+                                                                            color: Theme.accentFg
+                                                                            font.family: Theme.fontSans; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                                        }
+                                                                    }
+                                                                    Item { Layout.fillWidth: true }
+                                                                    Text {
+                                                                        text: "09:41"
+                                                                        color: Theme.textSub
+                                                                        font.family: Theme.fontMono; font.pixelSize: 11; font.weight: Font.Medium
+                                                                    }
+                                                                }
+                                                            }
+                                                            Rectangle {
+                                                                width: 64; height: 32; radius: 8
+                                                                color: Theme.surfaceRaised
+                                                                border.width: 1; border.color: Theme.borderSubtle
+                                                                Text {
+                                                                    anchors.centerIn: parent
+                                                                    text: "Raised"
+                                                                    color: Theme.textSub
+                                                                    font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.Medium
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
 
+                                    // ==================== TAB 2: WALLPAPER ====================
+                                    ColumnLayout {
+                                        id: appWallpaperTab
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        spacing: Theme.sectionSpacing
+                                        opacity: root.appearanceTab === "wallpaper" ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+
+                                        // Tier 1: 3 Wallpaper Mode Presets
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            UI.LargeButton {
+                                                title: "Static"
+                                                subtitle: "PNG • JPG • WEBP"
+                                                iconName: "image"
+                                                active: !Theme.wallpapersDisabled && !bgLayer.liveWallpaperEnabled
+                                                onClicked: {
+                                                    if (root.shellState) root.shellState.setWallpapersDisabled(false);
+                                                    else Theme.setWallpapersDisabled(false);
+                                                    if (typeof bgLayer !== "undefined") bgLayer.liveWallpaperEnabled = false;
+                                                }
+                                            }
+                                            UI.LargeButton {
+                                                title: "Live Video"
+                                                subtitle: Theme.reduceMotion ? "Paused (Reduce motion)" : "MP4 • WEBM • GIF"
+                                                iconName: "video"
+                                                enabled: !Theme.reduceMotion
+                                                active: !Theme.wallpapersDisabled && !Theme.reduceMotion && bgLayer.liveWallpaperEnabled
+                                                onClicked: {
+                                                    if (root.shellState) root.shellState.setWallpapersDisabled(false);
+                                                    else Theme.setWallpapersDisabled(false);
+                                                    if (typeof bgLayer !== "undefined") bgLayer.liveWallpaperEnabled = true;
+                                                }
+                                            }
+                                            UI.LargeButton {
+                                                title: "Disabled"
+                                                subtitle: "Solid theme surface"
+                                                iconName: "eye-off"
+                                                active: Theme.wallpapersDisabled
+                                                onClicked: {
+                                                    if (root.shellState) root.shellState.setWallpapersDisabled(true);
+                                                    else Theme.setWallpapersDisabled(true);
+                                                }
+                                            }
+                                        }
+
+                                        SectionLabel { text: "Wallpaper & Transitions" }
+                                        SettingGroup {
+                                            SettingRow {
+                                                showDivider: true
+                                                iconName: Theme.wallpapersDisabled ? "eye-off" : "image"
+                                                title: "Wallpapers"
+                                                subtitle: Theme.wallpapersDisabled
+                                                    ? "Off • Background follows your manual theme surface color" + (Theme.surfaceGradientEnabled ? " & gradient" : "") + " (adaptive colors off)"
+                                                    : "Display desktop wallpaper image (turn off to use your theme's surface color & manual colors)"
+                                                searchKeywords: "wallpapers disable wallpapers solid background theme color no wallpaper off"
+
+                                                CtrlSwitch {
+                                                    checked: !Theme.wallpapersDisabled
+                                                    onToggled: (v) => {
+                                                        if (root.shellState) root.shellState.setWallpapersDisabled(!v);
+                                                        else Theme.setWallpapersDisabled(!v);
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                showDivider: false
+                                                enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                                opacity: (!Theme.wallpapersDisabled && !Theme.reduceMotion) ? 1.0 : 0.45
+                                                iconName: "video"
+                                                title: "Live Wallpapers"
+                                                subtitle: Theme.reduceMotion
+                                                    ? "Paused while Reduce motion~ is active"
+                                                    : (bgLayer.liveWallpaperEnabled
+                                                        ? "On • Supports looping video (.mp4, .webm, .mkv, .mov) & animated GIF wallpapers"
+                                                        : "Enable animated video and GIF desktop wallpapers")
+                                                searchKeywords: "live wallpaper animated video gif mp4 webm motion background performance"
+
+                                                CtrlSwitch {
+                                                    checked: bgLayer.liveWallpaperEnabled
+                                                    enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                                    onToggled: (v) => {
+                                                        if (root.shellState) root.shellState.setLiveWallpaperEnabled(v);
+                                                        else bgLayer.liveWallpaperEnabled = v;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        WallpaperLockBanner {
+                                            active: bgLayer.liveWallpaperEnabled && !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                            tone: Theme.warn
+                                            iconName: "alert-triangle"
+                                            message: "Live wallpapers continuously decode video/animation on the GPU, which increases power draw and may slightly reduce battery life or graphics performance during heavy workloads. Pauses automatically on lock screen or when Reduce motion~ is enabled."
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 12
+                                            enabled: !Theme.wallpapersDisabled
+                                            opacity: Theme.wallpapersDisabled ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                            WallpaperLockBanner {
+                                                active: Theme.reduceMotion && !Theme.wallpapersDisabled
+                                                message: "Wallpaper transitions are locked to fast crossfade while Reduce motion~ is active."
+                                            }
+
+                                            GridLayout {
+                                                Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                PresetCard {
+                                                    title: "Crossfade + Scale"
+                                                    subtitle: "Smooth zoom & fade"
+                                                    active: !Theme.reduceMotion && bgLayer.transitionMode === "crossfade-scale"
+                                                    onTriggered: { bgLayer.transitionMode = "crossfade-scale"; }
+                                                }
+                                                PresetCard {
+                                                    title: "Crossfade"
+                                                    subtitle: "Clean opacity blend"
+                                                    active: Theme.reduceMotion || bgLayer.transitionMode === "crossfade"
+                                                    onTriggered: { bgLayer.transitionMode = "crossfade"; }
+                                                }
+                                                PresetCard {
+                                                    title: "Instant"
+                                                    subtitle: "Zero transition delay"
+                                                    active: !Theme.reduceMotion && bgLayer.transitionMode === "instant"
+                                                    onTriggered: { bgLayer.transitionMode = "instant"; }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 8
+                                                SvgIcon {
+                                                    sourceName: "image"
+                                                    iconSize: 15
+                                                    color: Theme.textSub
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    text: bgLayer.wallpapers.length + " / " + bgLayer.maxWallpapers + " • ~/.config/paithosh/wallpapers"
+                                                    color: Theme.textMuted
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideMiddle
+                                                }
+                                                CtrlBtn {
+                                                    text: "Open Folder"
+                                                    ghost: true
+                                                    onClicked: {
+                                                        if (root.shellState) root.shellState.openFilesAt(bgLayer.wallpaperDir, "");
+                                                    }
+                                                }
+                                                CtrlBtn {
+                                                    text: bgLayer.importing ? "Adding..." : "Add Wallpaper"
+                                                    enabled: !bgLayer.importing
+                                                    onClicked: {
+                                                        if (root.shellState) root.shellState.openWallpaperPicker();
+                                                    }
+                                                }
+                                            }
+                                            Rectangle {
+                                                visible: bgLayer.wallpapers.length === 0
+                                                Layout.fillWidth: true
+                                                implicitHeight: 112
+                                                radius: 12
+                                                clip: true
+                                                color: Theme.cardBg
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+
+                                                ColumnLayout {
+                                                    anchors.centerIn: parent
+                                                    width: Math.min(parent.width - 32, 360)
+                                                    spacing: 8
+
+                                                    RowLayout {
+                                                        Layout.alignment: Qt.AlignHCenter
+                                                        spacing: 8
+                                                        SvgIcon {
+                                                            sourceName: "image"
+                                                            iconSize: 18
+                                                            color: Theme.textSub
+                                                        }
                                                         Text {
-                                                            id: wpKindLbl
-                                                            anchors.centerIn: parent
-                                                            text: wpCard.isVideo ? "LIVE" : "GIF"
+                                                            text: "No wallpapers in Paithosh yet"
                                                             color: Theme.text
-                                                            font.family: Theme.fontMono
-                                                            font.pixelSize: 10
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 13
                                                             font.weight: Font.DemiBold
                                                         }
                                                     }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        text: "Add an image to copy it into ~/.config/paithosh/wallpapers and apply it immediately."
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+                                            }
+                                            GridLayout {
+                                                visible: bgLayer.wallpapers.length > 0
+                                                Layout.fillWidth: true
+                                                columns: 2
+                                                columnSpacing: 10
+                                                rowSpacing: 10
+                                                Repeater {
+                                                    model: bgLayer.wallpapers
+                                                    delegate: Rectangle {
+                                                        id: wpCard
+                                                        required property string modelData
+                                                        required property int index
+                                                        readonly property bool isActive: bgLayer.currentIndex === index
+                                                        readonly property bool isVideo: bgLayer.isVideoPath(modelData)
+                                                        readonly property bool isGif: bgLayer.isAnimatedImagePath(modelData)
+                                                        readonly property string previewUrl: bgLayer.previewUrlFor(modelData)
 
-                                                    Rectangle {
-                                                        anchors.top: parent.top
-                                                        anchors.right: parent.right
-                                                        anchors.margins: 6
-                                                        height: 20
-                                                        implicitWidth: wpBadgeLbl.implicitWidth + 14
-                                                        radius: 10
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 168
+                                                        radius: 12
                                                         clip: true
-                                                        color: wpCard.isActive ? Theme.accent : Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
-                                                        border.width: wpCard.isActive ? 0 : 1
-                                                        border.color: wpMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
-                                                        opacity: wpCard.isActive ? 1.0 : (wpMouse.containsMouse ? 1.0 : 0.82)
+                                                        color: isActive ? Theme.cardHover : (wpMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
+                                                        border.width: isActive ? 2 : 1
+                                                        border.color: isActive
+                                                            ? Theme.accent
+                                                            : (wpMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
+                                                        scale: wpMouse.pressed ? 0.96 : 1.0
 
                                                         Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                                         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
-                                                        Text {
-                                                            id: wpBadgeLbl
-                                                            anchors.centerIn: parent
-                                                            text: wpCard.isActive ? "Active" : "Apply"
-                                                            color: wpCard.isActive ? Theme.accentFg : Theme.text
-                                                            font.family: Theme.fontMono
-                                                            font.pixelSize: 10
-                                                            font.weight: Font.DemiBold
+                                                        ColumnLayout {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 8
+                                                            spacing: 8
+
+                                                            Rectangle {
+                                                                Layout.fillWidth: true
+                                                                Layout.fillHeight: true
+                                                                radius: 8
+                                                                clip: true
+                                                                color: Theme.surfaceRaised
+
+                                                                Image {
+                                                                    id: wpPreviewImg
+                                                                    anchors.fill: parent
+                                                                    source: wpCard.previewUrl
+                                                                    visible: wpCard.previewUrl !== ""
+                                                                    fillMode: Image.PreserveAspectCrop
+                                                                    asynchronous: true
+                                                                    cache: true
+                                                                    sourceSize.width: Theme.reduceMotion ? 240 : 480
+                                                                    sourceSize.height: Theme.reduceMotion ? 135 : 270
+                                                                    scale: wpMouse.containsMouse ? 1.04 : 1.0
+                                                                    opacity: status === Image.Ready ? 1.0 : 0.0
+                                                                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                                }
+
+                                                                SvgIcon {
+                                                                    anchors.centerIn: parent
+                                                                    opacity: (wpCard.isVideo && wpPreviewImg.status !== Image.Ready) ? 1.0 : 0.0
+                                                                    visible: opacity > 0.01
+                                                                    sourceName: "video"
+                                                                    iconSize: 28
+                                                                    color: Theme.textSub
+                                                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                                }
+
+                                                                Rectangle {
+                                                                    visible: wpCard.isVideo || wpCard.isGif
+                                                                    anchors.top: parent.top
+                                                                    anchors.left: parent.left
+                                                                    anchors.margins: 6
+                                                                    height: 20
+                                                                    implicitWidth: wpKindLbl.implicitWidth + 12
+                                                                    radius: 10
+                                                                    clip: true
+                                                                    color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
+                                                                    border.width: 1
+                                                                    border.color: Theme.borderSubtle
+
+                                                                    Text {
+                                                                        id: wpKindLbl
+                                                                        anchors.centerIn: parent
+                                                                        text: wpCard.isVideo ? "LIVE" : "GIF"
+                                                                        color: Theme.text
+                                                                        font.family: Theme.fontMono
+                                                                        font.pixelSize: 10
+                                                                        font.weight: Font.DemiBold
+                                                                    }
+                                                                }
+
+                                                                Rectangle {
+                                                                    anchors.top: parent.top
+                                                                    anchors.right: parent.right
+                                                                    anchors.margins: 6
+                                                                    height: 20
+                                                                    implicitWidth: wpBadgeLbl.implicitWidth + 14
+                                                                    radius: 10
+                                                                    clip: true
+                                                                    color: wpCard.isActive ? Theme.accent : Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
+                                                                    border.width: wpCard.isActive ? 0 : 1
+                                                                    border.color: wpMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55) : Theme.borderSubtle
+                                                                    opacity: wpCard.isActive ? 1.0 : (wpMouse.containsMouse ? 1.0 : 0.82)
+
+                                                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                                                    Text {
+                                                                        id: wpBadgeLbl
+                                                                        anchors.centerIn: parent
+                                                                        text: wpCard.isActive ? "Active" : "Apply"
+                                                                        color: wpCard.isActive ? Theme.accentFg : Theme.text
+                                                                        font.family: Theme.fontMono
+                                                                        font.pixelSize: 10
+                                                                        font.weight: Font.DemiBold
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 2
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    text: wpCard.modelData.split("/").pop()
+                                                                    color: Theme.text
+                                                                    font.family: Theme.fontSans
+                                                                    font.pixelSize: 12
+                                                                    font.weight: Font.DemiBold
+                                                                    elide: Text.ElideRight
+                                                                }
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    text: wpCard.modelData.replace("file://", "")
+                                                                    color: Theme.textSub
+                                                                    font.family: Theme.fontMono
+                                                                    font.pixelSize: 10
+                                                                    elide: Text.ElideMiddle
+                                                                }
+                                                            }
+                                                        }
+
+                                                        MouseArea {
+                                                            id: wpMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.ArrowCursor
+                                                            onClicked: {
+                                                                bgLayer.selectWallpaper(wpCard.modelData);
+                                                            }
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    // ==================== TAB 3: EFFECTS ====================
+                                    ColumnLayout {
+                                        id: appEffectsTab
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        spacing: Theme.sectionSpacing
+                                        opacity: root.appearanceTab === "effects" ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+
+                                        // Tier 2: Live Window Decoration Preview
+                                        UI.SettingGroup {
+                                            Item {
+                                                Layout.fillWidth: true
+                                                implicitHeight: effPreviewCol.implicitHeight + 24
 
                                                 ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    spacing: 2
-                                                    Text {
+                                                    id: effPreviewCol
+                                                    anchors.fill: parent
+                                                    anchors.margins: 12
+                                                    spacing: 10
+
+                                                    RowLayout {
                                                         Layout.fillWidth: true
-                                                        Layout.minimumWidth: 0
-                                                        text: wpCard.modelData.split("/").pop()
-                                                        color: Theme.text
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 12
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
+                                                        spacing: 8
+                                                        SvgIcon { sourceName: "layers"; iconSize: 14; color: Theme.textSub }
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                                            Text {
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                text: "Window Decoration Preview"
+                                                                color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                                text: "ROUNDING " + CompositorService.cornerRounding + "px • SHADOW " + (!Theme.reduceMotion && CompositorService.shadowEnabled ? "ON" : "OFF") + " • BLUR " + (!Theme.reduceMotion && CompositorService.blurEnabled ? (CompositorService.blurSize + "px") : "OFF") + " • STIFF " + CompositorService.springStiffness
+                                                                color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
+                                                                elide: Text.ElideRight
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            height: 22; radius: 11; clip: true
+                                                            width: effStateLbl.implicitWidth + 16
+                                                            color: !Theme.reduceMotion ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Theme.surfaceRaised
+                                                            border.width: 1
+                                                            border.color: !Theme.reduceMotion ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle
+                                                            Text {
+                                                                id: effStateLbl
+                                                                anchors.centerIn: parent
+                                                                text: Theme.reduceMotion ? "REDUCED" : "ACTIVE"
+                                                                color: !Theme.reduceMotion ? Theme.accent : Theme.textMuted
+                                                                font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                            }
+                                                        }
                                                     }
-                                                    Text {
+
+                                                    Rectangle {
                                                         Layout.fillWidth: true
-                                                        Layout.minimumWidth: 0
-                                                        text: wpCard.modelData.replace("file://", "")
-                                                        color: Theme.textSub
-                                                        font.family: Theme.fontMono
-                                                        font.pixelSize: 10
-                                                        elide: Text.ElideMiddle
+                                                        height: 156
+                                                        radius: 10
+                                                        clip: true
+                                                        color: Theme.surfaceBg
+                                                        border.width: 1
+                                                        border.color: Theme.borderSubtle
+
+                                                        Canvas {
+                                                            anchors.fill: parent
+                                                            onPaint: {
+                                                                const ctx = getContext("2d");
+                                                                ctx.clearRect(0, 0, width, height);
+                                                                ctx.strokeStyle = Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04);
+                                                                ctx.lineWidth = 1;
+                                                                for (let x = 24; x < width; x += 24) {
+                                                                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+                                                                }
+                                                                for (let y = 24; y < height; y += 24) {
+                                                                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            anchors.centerIn: parent
+                                                            width: 280; height: 108
+                                                            radius: Math.max(0, Math.min(24, Theme.reduceMotion ? 10 : CompositorService.cornerRounding))
+                                                            clip: true
+                                                            color: Theme.pillBg
+                                                            opacity: Theme.reduceMotion ? 1.0 : CompositorService.inactiveOpacity
+                                                            border.width: 1.5
+                                                            border.color: Theme.borderSubtle
+                                                            Behavior on radius { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                                            ColumnLayout {
+                                                                anchors.fill: parent; anchors.margins: 12; spacing: 6
+                                                                RowLayout {
+                                                                    Layout.fillWidth: true
+                                                                    Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Sample Window"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                                                    Text { text: "r: " + (Theme.reduceMotion ? 10 : CompositorService.cornerRounding) + "px"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10 }
+                                                                }
+                                                                Item { Layout.fillHeight: true }
+                                                                Text {
+                                                                    Layout.alignment: Qt.AlignHCenter
+                                                                    text: (!Theme.reduceMotion && CompositorService.blurEnabled) ? ("Kawase Blur " + CompositorService.blurSize + "px • " + CompositorService.blurPasses + "p") : "Blur Off"
+                                                                    color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 10
+                                                                }
+                                                                Item { Layout.fillHeight: true }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
+                                        }
 
-                                            MouseArea {
-                                                id: wpMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.ArrowCursor
-                                                onClicked: {
-                                                    bgLayer.selectWallpaper(wpCard.modelData);
-                                                }
+                                        WallpaperLockBanner {
+                                            active: Theme.reduceMotion
+                                            message: "Window decoration, shadows, Kawase blur, and spring physics are locked while Reduce motion~ is active (blur & shadows off, fast slide/fade curves)."
+                                        }
+
+                                        SectionLabel { text: "Window Decoration" }
+                                        GridLayout {
+                                            Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
+                                            enabled: !Theme.reduceMotion
+                                            opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            PresetCard {
+                                                title: "Soft Glass"
+                                                subtitle: "18px • Shadows On"
+                                                active: CompositorService.cornerRounding === 18 && CompositorService.shadowEnabled
+                                                onTriggered: { CompositorService.setDecoration(18, true, 0.96); root.markAppearanceChanged(); }
+                                            }
+                                            PresetCard {
+                                                title: "Crisp Modern"
+                                                subtitle: "10px • Shadows On"
+                                                active: CompositorService.cornerRounding === 10 && CompositorService.shadowEnabled
+                                                onTriggered: { CompositorService.setDecoration(10, true, 0.98); root.markAppearanceChanged(); }
+                                            }
+                                            PresetCard {
+                                                title: "Sharp Minimal"
+                                                subtitle: "0px • No Shadows"
+                                                active: CompositorService.cornerRounding === 0 && !CompositorService.shadowEnabled
+                                                onTriggered: { CompositorService.setDecoration(0, false, 1.0); root.markAppearanceChanged(); }
+                                            }
+                                        }
+
+                                        SectionLabel { text: "Motion & Blur" }
+                                        GridLayout {
+                                            Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
+                                            enabled: !Theme.reduceMotion
+                                            opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            PresetCard {
+                                                title: "Paithosh Spring"
+                                                subtitle: "Stiffness 260 • Blur 6px"
+                                                active: CompositorService.animationsEnabled && CompositorService.springStiffness === 260 && CompositorService.blurEnabled
+                                                onTriggered: { CompositorService.setAnimationsEnabled(true); CompositorService.setSpringCurve(260, 23); CompositorService.setBlurConfig(true, 6, 2, 0.12); root.markAppearanceChanged(); }
+                                            }
+                                            PresetCard {
+                                                title: "Snappy & Crisp"
+                                                subtitle: "Stiffness 420 • Blur 4px"
+                                                active: CompositorService.animationsEnabled && CompositorService.springStiffness === 420
+                                                onTriggered: { CompositorService.setAnimationsEnabled(true); CompositorService.setSpringCurve(420, 30); CompositorService.setBlurConfig(true, 4, 1, 0.08); root.markAppearanceChanged(); }
+                                            }
+                                            PresetCard {
+                                                title: "Zero Motion"
+                                                subtitle: "Animations Off • No Blur"
+                                                active: !CompositorService.animationsEnabled && !CompositorService.blurEnabled
+                                                onTriggered: { CompositorService.setAnimationsEnabled(false); CompositorService.setBlurConfig(false, 4, 1, 0.0); root.markAppearanceChanged(); }
+                                            }
+                                        }
+
+                                        SettingGroup {
+                                            enabled: !Theme.reduceMotion
+                                            opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            SettingRow {
+                                                showDivider: false; iconName: "palette"; title: "Drop Shadows"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Render soft ambient window shadows"
+                                                unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on current compositor"
+                                                CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.shadowEnabled; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, v, CompositorService.inactiveOpacity); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Dim inactive windows"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Subtle translucency on unfocused windows"
+                                                unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on current compositor"
+                                                CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.inactiveOpacity < 0.99; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, CompositorService.shadowEnabled, v ? 0.94 : 1.0); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: CompositorService.compositorLabel + " Animations"
+                                                subtitle: Theme.reduceMotion ? "Managed by Reduce motion~ (fast slide/fade)" : (CompositorService.animationsEnabled ? "Enabled • Spring & bezier motion active" : "Disabled • Instant window transitions")
+                                                unsupportedReason: CompositorService.caps.visualAnimations ? "" : "Not supported on current compositor"
+                                                CtrlSwitch { checked: Theme.reduceMotion || CompositorService.animationsEnabled; onToggled: (v) => { CompositorService.setAnimationsEnabled(v); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Kawase Blur"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : (CompositorService.blurEnabled ? ("Enabled • " + CompositorService.blurSize + "px • " + CompositorService.blurPasses + " passes") : "Disabled")
+                                                unsupportedReason: CompositorService.caps.visualBlur ? "" : "Not supported on current compositor"
+                                                CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.blurEnabled; onToggled: (v) => { CompositorService.setBlurConfig(v, CompositorService.blurSize, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
+                                            }
+                                        }
+
+                                        AdvancedSection {
+                                            enabled: !Theme.reduceMotion
+                                            opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            subtitle: Theme.reduceMotion ? "Locked while Reduce motion~ is active" : "Corner rounding, shadow spread, spring physics & Kawase blur"
+                                            SettingRow {
+                                                showDivider: false; iconName: "palette"; title: "Corner rounding"; subtitle: "Window border radius"
+                                                CtrlSlider { from: 0; to: 28; value: CompositorService.cornerRounding; unit: "px"; onMoved: (v) => { CompositorService.setDecoration(v, CompositorService.shadowEnabled, CompositorService.inactiveOpacity); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Inactive opacity"; subtitle: "Opacity of unfocused windows"
+                                                CtrlSlider { from: 60; to: 100; value: Math.round(CompositorService.inactiveOpacity * 100); unit: "%"; onMoved: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, CompositorService.shadowEnabled, v / 100.0); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Shadow range"; subtitle: "Drop shadow spread radius"
+                                                CtrlSlider { from: 0; to: 48; value: root.shadowRange; unit: "px"; onMoved: (v) => { root.shadowRange = v; Theme.shadowRange = v; root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Spring Stiffness"; subtitle: "Motion responsiveness (" + CompositorService.springStiffness + ")"
+                                                unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
+                                                CtrlSlider { from: 80; to: 600; value: CompositorService.springStiffness; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(v, CompositorService.springDamping); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Spring Damping"; subtitle: "Settle resistance (" + CompositorService.springDamping + ")"
+                                                unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
+                                                CtrlSlider { from: 5; to: 60; value: CompositorService.springDamping; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(CompositorService.springStiffness, v); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Blur Size"; subtitle: "Kawase blur radius in pixels"
+                                                CtrlSlider { from: 1; to: 24; value: CompositorService.blurSize; unit: "px"; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, v, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Blur Passes"; subtitle: "Dual-pass iterations (1–6)"
+                                                CtrlSlider { from: 1; to: 6; value: CompositorService.blurPasses; unit: ""; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, CompositorService.blurSize, v, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
+                                            }
+                                            SettingRow {
+                                                iconName: "palette"; title: "Blur Vibrancy"; subtitle: "Color boost (" + Math.round(CompositorService.blurVibrancy * 100) + "%)"
+                                                CtrlSlider { from: 0; to: 100; value: Math.round(CompositorService.blurVibrancy * 100); unit: "%"; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, CompositorService.blurSize, CompositorService.blurPasses, v / 100.0); root.markAppearanceChanged(); } }
                                             }
                                         }
                                     }
-                                }
-                            }
 
-                            WallpaperLockBanner {
-                                active: Theme.reduceMotion
-                                message: "Window decoration, shadows, Kawase blur, and spring physics are locked while Reduce motion~ is active (blur & shadows off, fast slide/fade curves)."
-                            }
+                                    // ==================== TAB 4: CURSOR ====================
+                                    ColumnLayout {
+                                        id: cursorPageCol
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        spacing: 12
+                                        opacity: root.appearanceTab === "cursor" ? 1.0 : 0.0
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
-                            SectionLabel { text: "Window Decoration" }
-                            GridLayout {
-                                Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
-                                enabled: !Theme.reduceMotion
-                                opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                PresetCard {
-                                    title: "Soft Glass"
-                                    subtitle: "18px • Shadows On"
-                                    active: CompositorService.cornerRounding === 18 && CompositorService.shadowEnabled
-                                    onTriggered: { CompositorService.setDecoration(18, true, 0.96); root.markAppearanceChanged(); }
-                                }
-                                PresetCard {
-                                    title: "Crisp Modern"
-                                    subtitle: "10px • Shadows On"
-                                    active: CompositorService.cornerRounding === 10 && CompositorService.shadowEnabled
-                                    onTriggered: { CompositorService.setDecoration(10, true, 0.98); root.markAppearanceChanged(); }
-                                }
-                                PresetCard {
-                                    title: "Sharp Minimal"
-                                    subtitle: "0px • No Shadows"
-                                    active: CompositorService.cornerRounding === 0 && !CompositorService.shadowEnabled
-                                    onTriggered: { CompositorService.setDecoration(0, false, 1.0); root.markAppearanceChanged(); }
-                                }
-                            }
-
-                            SectionLabel { text: "Motion & Blur" }
-                            GridLayout {
-                                Layout.fillWidth: true; columns: 3; columnSpacing: 8; rowSpacing: 8
-                                enabled: !Theme.reduceMotion
-                                opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                PresetCard {
-                                    title: "Paithosh Spring"
-                                    subtitle: "Stiffness 260 • Blur 6px"
-                                    active: CompositorService.animationsEnabled && CompositorService.springStiffness === 260 && CompositorService.blurEnabled
-                                    onTriggered: { CompositorService.setAnimationsEnabled(true); CompositorService.setSpringCurve(260, 23); CompositorService.setBlurConfig(true, 6, 2, 0.12); root.markAppearanceChanged(); }
-                                }
-                                PresetCard {
-                                    title: "Snappy & Crisp"
-                                    subtitle: "Stiffness 420 • Blur 4px"
-                                    active: CompositorService.animationsEnabled && CompositorService.springStiffness === 420
-                                    onTriggered: { CompositorService.setAnimationsEnabled(true); CompositorService.setSpringCurve(420, 30); CompositorService.setBlurConfig(true, 4, 1, 0.08); root.markAppearanceChanged(); }
-                                }
-                                PresetCard {
-                                    title: "Zero Motion"
-                                    subtitle: "Animations Off • No Blur"
-                                    active: !CompositorService.animationsEnabled && !CompositorService.blurEnabled
-                                    onTriggered: { CompositorService.setAnimationsEnabled(false); CompositorService.setBlurConfig(false, 4, 1, 0.0); root.markAppearanceChanged(); }
-                                }
-                            }
-
-                            SettingGroup {
-                                enabled: !Theme.reduceMotion
-                                opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                SettingRow {
-                                    showDivider: false; iconName: "palette"; title: "Drop Shadows"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Render soft ambient window shadows"
-                                    unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on current compositor"
-                                    CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.shadowEnabled; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, v, CompositorService.inactiveOpacity); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Dim inactive windows"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Subtle translucency on unfocused windows"
-                                    unsupportedReason: CompositorService.caps.visualGapsBorders ? "" : "Not supported on current compositor"
-                                    CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.inactiveOpacity < 0.99; onToggled: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, CompositorService.shadowEnabled, v ? 0.94 : 1.0); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: CompositorService.compositorLabel + " Animations"
-                                    subtitle: Theme.reduceMotion ? "Managed by Reduce motion~ (fast slide/fade)" : (CompositorService.animationsEnabled ? "Enabled • Spring & bezier motion active" : "Disabled • Instant window transitions")
-                                    unsupportedReason: CompositorService.caps.visualAnimations ? "" : "Not supported on current compositor"
-                                    CtrlSwitch { checked: Theme.reduceMotion || CompositorService.animationsEnabled; onToggled: (v) => { CompositorService.setAnimationsEnabled(v); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Kawase Blur"
-                                    subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : (CompositorService.blurEnabled ? ("Enabled • " + CompositorService.blurSize + "px • " + CompositorService.blurPasses + " passes") : "Disabled")
-                                    unsupportedReason: CompositorService.caps.visualBlur ? "" : "Not supported on current compositor"
-                                    CtrlSwitch { checked: !Theme.reduceMotion && CompositorService.blurEnabled; onToggled: (v) => { CompositorService.setBlurConfig(v, CompositorService.blurSize, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
-                                }
-                            }
-
-                            AdvancedSection {
-                                enabled: !Theme.reduceMotion
-                                opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                subtitle: Theme.reduceMotion ? "Locked while Reduce motion~ is active" : "Corner rounding, shadow spread, spring physics & Kawase blur"
-                                SettingRow {
-                                    showDivider: false; iconName: "palette"; title: "Corner rounding"; subtitle: "Window border radius"
-                                    CtrlSlider { from: 0; to: 28; value: CompositorService.cornerRounding; unit: "px"; onMoved: (v) => { CompositorService.setDecoration(v, CompositorService.shadowEnabled, CompositorService.inactiveOpacity); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Inactive opacity"; subtitle: "Opacity of unfocused windows"
-                                    CtrlSlider { from: 60; to: 100; value: Math.round(CompositorService.inactiveOpacity * 100); unit: "%"; onMoved: (v) => { CompositorService.setDecoration(CompositorService.cornerRounding, CompositorService.shadowEnabled, v / 100.0); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Shadow range"; subtitle: "Drop shadow spread radius"
-                                    CtrlSlider { from: 0; to: 48; value: root.shadowRange; unit: "px"; onMoved: (v) => { root.shadowRange = v; Theme.shadowRange = v; root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Spring Stiffness"; subtitle: "Motion responsiveness (" + CompositorService.springStiffness + ")"
-                                    unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
-                                    CtrlSlider { from: 80; to: 600; value: CompositorService.springStiffness; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(v, CompositorService.springDamping); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Spring Damping"; subtitle: "Settle resistance (" + CompositorService.springDamping + ")"
-                                    unsupportedReason: CompositorService.caps.visualSpringCurve ? "" : "Hyprland only"
-                                    CtrlSlider { from: 5; to: 60; value: CompositorService.springDamping; unit: ""; enabled: CompositorService.animationsEnabled; onMoved: (v) => { CompositorService.setSpringCurve(CompositorService.springStiffness, v); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Blur Size"; subtitle: "Kawase blur radius in pixels"
-                                    CtrlSlider { from: 1; to: 24; value: CompositorService.blurSize; unit: "px"; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, v, CompositorService.blurPasses, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Blur Passes"; subtitle: "Dual-pass iterations (1–6)"
-                                    CtrlSlider { from: 1; to: 6; value: CompositorService.blurPasses; unit: ""; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, CompositorService.blurSize, v, CompositorService.blurVibrancy); root.markAppearanceChanged(); } }
-                                }
-                                SettingRow {
-                                    iconName: "palette"; title: "Blur Vibrancy"; subtitle: "Color boost (" + Math.round(CompositorService.blurVibrancy * 100) + "%)"
-                                    CtrlSlider { from: 0; to: 100; value: Math.round(CompositorService.blurVibrancy * 100); unit: "%"; enabled: CompositorService.blurEnabled; onMoved: (v) => { CompositorService.setBlurConfig(CompositorService.blurEnabled, CompositorService.blurSize, CompositorService.blurPasses, v / 100.0); root.markAppearanceChanged(); } }
-                                }
-                            }
-                        }
-                        }
-
-                        // ==================== 11b. CURSOR (Appearance Subpage) ====================
-                        Loader {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: item ? item.implicitHeight : 0
-                            visible: root.currentPage === "cursor"
-                            active: root.currentPage === "cursor"
-                            sourceComponent: ColumnLayout {
-                                id: cursorPageCol
-                                spacing: 12
-
-                                function hueToHex(h) {
-                                    const c = Qt.hsva(Math.max(0, Math.min(1, h)), 0.78, 0.96, 1.0);
-                                    const ch = (v) => {
-                                        const hx = Math.max(0, Math.min(255, Math.round(v * 255))).toString(16);
-                                        return hx.length === 1 ? ("0" + hx) : hx;
-                                    };
-                                    return "#" + ch(c.r) + ch(c.g) + ch(c.b);
-                                }
-
-                                function hexHue(hex) {
-                                    const c = Qt.color(CursorService.normalizeHex(hex));
-                                    return c.hslHue >= 0 ? c.hslHue : 0.0;
-                                }
-
-                                // Missing mandatory dependency banner
-                                Rectangle {
-                                    visible: !CursorService.depsReady || CursorService.lastError !== ""
-                                    Layout.fillWidth: true
-                                    implicitHeight: depWarnRow.implicitHeight + 20
-                                    radius: 12
-                                    clip: true
-                                    color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
-                                    border.width: 1
-                                    border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.42)
-
-                                    RowLayout {
-                                        id: depWarnRow
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 10
-                                        SvgIcon { sourceName: "alert-triangle"; iconSize: 16; color: Theme.warn }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            spacing: 2
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: !CursorService.depsReady ? "Required cursor packages missing" : "Cursor sync warning"
-                                                color: Theme.text
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
-                                            }
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: !CursorService.depsReady
-                                                    ? "Install hyprcursor and Cairo/Rsvg renderer to build custom cursors."
-                                                    : CursorService.lastError
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 11
-                                                elide: Text.ElideRight
-                                            }
+                                        function hueToHex(h) {
+                                            const c = Qt.hsva(Math.max(0, Math.min(1, h)), 0.78, 0.96, 1.0);
+                                            const ch = (v) => {
+                                                const hx = Math.max(0, Math.min(255, Math.round(v * 255))).toString(16);
+                                                return hx.length === 1 ? ("0" + hx) : hx;
+                                            };
+                                            return "#" + ch(c.r) + ch(c.g) + ch(c.b);
                                         }
-                                        CtrlBtn {
-                                            visible: !CursorService.depsReady
-                                            text: PackageService.installingDeps ? "Installing..." : "Install Required"
-                                            enabled: !PackageService.installingDeps
-                                            onClicked: PackageService.installMissingCoreDeps(() => { CursorService.checkDeps(() => CursorService.applyNow(true)); })
+
+                                        function hexHue(hex) {
+                                            const c = Qt.color(CursorService.normalizeHex(hex));
+                                            return c.hslHue >= 0 ? c.hslHue : 0.0;
                                         }
-                                    }
-                                }
 
-                                // Tier 1: 3 Closed Custom Cursor Showcase Cards
-                                SectionLabel { text: "Cursor Style (Paithosh Collection)" }
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    columns: 3
-                                    columnSpacing: 10
-                                    rowSpacing: 10
-
-                                    Repeater {
-                                        model: CursorService.styleCatalog
-                                        delegate: Rectangle {
-                                            id: curCard
-                                            required property var modelData
-                                            readonly property bool isSelected: CursorService.style === modelData.id
-                                            readonly property bool spotActive: root.isSpotlightActive()
-                                            readonly property bool spotMatched: !spotActive || root.matchesSpotlight(modelData.name, modelData.subtitle, "cursor style sharp soft wedge")
-
+                                        // Missing mandatory dependency banner
+                                        Rectangle {
+                                            visible: !CursorService.depsReady || CursorService.lastError !== ""
                                             Layout.fillWidth: true
-                                            implicitHeight: 172
+                                            implicitHeight: depWarnRow.implicitHeight + 20
                                             radius: 12
                                             clip: true
-                                            opacity: spotMatched ? 1.0 : 0.28
-                                            color: isSelected
-                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                                : (curMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                                            border.width: isSelected ? 1.5 : 1
-                                            border.color: isSelected
-                                                ? Theme.accent
-                                                : (curMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-                                            scale: curMouse.pressed ? 0.96 : 1.0
+                                            color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.42)
 
-                                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                                            ColumnLayout {
+                                            RowLayout {
+                                                id: depWarnRow
                                                 anchors.fill: parent
-                                                anchors.margins: 10
-                                                spacing: 8
-
-                                                // Split Dark/Light Preview Stage (concentric radius 8)
-                                                Rectangle {
-                                                    Layout.fillWidth: true
-                                                    Layout.fillHeight: true
-                                                    radius: 8
-                                                    clip: true
-                                                    color: Theme.pillBg
-                                                    border.width: 1
-                                                    border.color: Theme.borderSubtle
-
-                                                    // Right light contrast surface
-                                                    Rectangle {
-                                                        anchors.top: parent.top
-                                                        anchors.bottom: parent.bottom
-                                                        anchors.right: parent.right
-                                                        width: Math.round(parent.width / 2)
-                                                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.88)
-                                                    }
-
-                                                    // Live generated cursor vector preview
-                                                    Image {
-                                                        anchors.centerIn: parent
-                                                        width: 48
-                                                        height: 48
-                                                        sourceSize: Qt.size(96, 96)
-                                                        source: CursorService.previewTag !== ""
-                                                            ? ("file://" + CursorService.previewDir + "/preview-" + curCard.modelData.id + "-" + CursorService.previewTag + ".svg")
-                                                            : ""
-                                                        smooth: true
-                                                        asynchronous: true
-                                                        cache: false
-                                                        scale: curMouse.containsMouse ? 1.10 : (curCard.isSelected ? 1.04 : 1.0)
-                                                        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                                    }
-
-                                                    // Earned Active badge
-                                                    Rectangle {
-                                                        anchors.top: parent.top
-                                                        anchors.right: parent.right
-                                                        anchors.margins: 6
-                                                        height: 18
-                                                        implicitWidth: curActiveLbl.implicitWidth + 12
-                                                        radius: 9
-                                                        clip: true
-                                                        color: Theme.accent
-                                                        opacity: curCard.isSelected ? 1.0 : 0.0
-                                                        scale: curCard.isSelected ? 1.0 : 0.88
-                                                        visible: opacity > 0.01
-                                                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                                        Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
-
-                                                        Text {
-                                                            id: curActiveLbl
-                                                            anchors.centerIn: parent
-                                                            text: "Active"
-                                                            color: Theme.accentFg
-                                                            font.family: Theme.fontMono
-                                                            font.pixelSize: 10
-                                                            font.weight: Font.DemiBold
-                                                        }
-                                                    }
-                                                }
-
+                                                anchors.margins: 12
+                                                spacing: 10
+                                                SvgIcon { sourceName: "alert-triangle"; iconSize: 16; color: Theme.warn }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
@@ -8655,7 +8962,7 @@ Item {
                                                     Text {
                                                         Layout.fillWidth: true
                                                         Layout.minimumWidth: 0
-                                                        text: curCard.modelData.name
+                                                        text: !CursorService.depsReady ? "Required cursor packages missing" : "Cursor sync warning"
                                                         color: Theme.text
                                                         font.family: Theme.fontSans
                                                         font.pixelSize: 13
@@ -8665,459 +8972,600 @@ Item {
                                                     Text {
                                                         Layout.fillWidth: true
                                                         Layout.minimumWidth: 0
-                                                        text: curCard.modelData.subtitle
+                                                        text: !CursorService.depsReady
+                                                            ? "Install hyprcursor and Cairo/Rsvg renderer to build custom cursors."
+                                                            : CursorService.lastError
                                                         color: Theme.textSub
                                                         font.family: Theme.fontSans
                                                         font.pixelSize: 11
                                                         elide: Text.ElideRight
                                                     }
                                                 }
-                                            }
-
-                                            MouseArea {
-                                                id: curMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.ArrowCursor
-                                                onClicked: {
-                                                    CursorService.setStyle(curCard.modelData.id);
-                                                    root.markAppearanceChanged();
+                                                CtrlBtn {
+                                                    visible: !CursorService.depsReady
+                                                    text: PackageService.installingDeps ? "Installing..." : "Install Required"
+                                                    enabled: !PackageService.installingDeps
+                                                    onClicked: PackageService.installMissingCoreDeps(() => { CursorService.checkDeps(() => CursorService.applyNow(true)); })
                                                 }
                                             }
                                         }
-                                    }
-                                }
 
-                                // Tier 2: Core Options
-                                SectionLabel { text: "Scale, Color & Motion" }
-                                SettingGroup {
-                                    SettingRow {
-                                        showDivider: false
-                                        iconName: "maximize"
-                                        title: "Cursor Size"
-                                        subtitle: "Quick scale presets • Synced across Hyprland, GTK & Qt"
-                                        searchKeywords: "cursor size scale px 20 24 32 40"
+                                        // Tier 1: 3 Closed Custom Cursor Showcase Cards
+                                        SectionLabel { text: "Cursor Style (Paithosh Collection)" }
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: 3
+                                            columnSpacing: 10
+                                            rowSpacing: 10
 
-                                        RowLayout {
-                                            spacing: 6
                                             Repeater {
-                                                model: [20, 24, 32, 40]
+                                                model: CursorService.styleCatalog
                                                 delegate: Rectangle {
-                                                    id: szChip
-                                                    required property int modelData
-                                                    readonly property bool active: CursorService.size === modelData
-                                                    implicitWidth: szLbl.implicitWidth + 16
-                                                    height: 28
-                                                    radius: 8
-                                                    clip: true
-                                                    color: active
-                                                        ? Theme.accent
-                                                        : (szMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
-                                                    border.width: 1
-                                                    border.color: active
-                                                        ? Theme.accent
-                                                        : (szMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
-                                                    scale: szMouse.pressed ? 0.94 : 1.0
-                                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
-
-                                                    Text {
-                                                        id: szLbl
-                                                        anchors.centerIn: parent
-                                                        text: szChip.modelData + "px"
-                                                        color: szChip.active ? Theme.accentFg : Theme.text
-                                                        font.family: Theme.fontMono
-                                                        font.pixelSize: 11
-                                                        font.weight: Font.DemiBold
-                                                    }
-
-                                                    MouseArea {
-                                                        id: szMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.ArrowCursor
-                                                        onClicked: {
-                                                            CursorService.setSize(szChip.modelData);
-                                                            root.markAppearanceChanged();
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    SettingRow {
-                                        iconName: "contrast"
-                                        title: "Color Mode"
-                                        subtitle: "Auto screen contrast, active theme accent, or fixed color"
-                                        searchKeywords: "cursor color auto contrast theme fixed"
-
-                                        RowLayout {
-                                            spacing: 6
-                                            Repeater {
-                                                model: [
-                                                    { id: "auto", label: "Auto Contrast" },
-                                                    { id: "theme", label: "Theme" },
-                                                    { id: "fixed", label: "Fixed" }
-                                                ]
-                                                delegate: Rectangle {
-                                                    id: cmChip
+                                                    id: curCard
                                                     required property var modelData
-                                                    readonly property bool chipDisabled: modelData.id === "auto" && !CompositorService.caps.cursorAutoContrast
-                                                    readonly property bool active: CursorService.colorMode === modelData.id
-                                                    implicitWidth: cmLbl.implicitWidth + 18
-                                                    height: 28
-                                                    radius: 8
-                                                    clip: true
-                                                    enabled: !chipDisabled
-                                                    opacity: chipDisabled ? 0.45 : 1.0
-                                                    color: active
-                                                        ? Theme.accent
-                                                        : (cmMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
-                                                    border.width: 1
-                                                    border.color: active
-                                                        ? Theme.accent
-                                                        : (cmMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
-                                                    scale: cmMouse.pressed ? 0.94 : 1.0
-                                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+                                                    readonly property bool isSelected: CursorService.style === modelData.id
+                                                    readonly property bool spotActive: root.isSpotlightActive()
+                                                    readonly property bool spotMatched: !spotActive || root.matchesSpotlight(modelData.name, modelData.subtitle, "cursor style sharp soft wedge")
 
-                                                    Text {
-                                                        id: cmLbl
-                                                        anchors.centerIn: parent
-                                                        text: cmChip.modelData.label
-                                                        color: cmChip.active ? Theme.accentFg : Theme.text
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 11
-                                                        font.weight: Font.DemiBold
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: 172
+                                                    radius: 12
+                                                    clip: true
+                                                    opacity: spotMatched ? 1.0 : 0.28
+                                                    color: isSelected
+                                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                                        : (curMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
+                                                    border.width: isSelected ? 1.5 : 1
+                                                    border.color: isSelected
+                                                        ? Theme.accent
+                                                        : (curMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
+                                                    scale: curMouse.pressed ? 0.96 : 1.0
+
+                                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                    Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                                    ColumnLayout {
+                                                        anchors.fill: parent
+                                                        anchors.margins: 10
+                                                        spacing: 8
+
+                                                        // Split Dark/Light Preview Stage (concentric radius 8)
+                                                        Rectangle {
+                                                            Layout.fillWidth: true
+                                                            Layout.fillHeight: true
+                                                            radius: 8
+                                                            clip: true
+                                                            color: Theme.pillBg
+                                                            border.width: 1
+                                                            border.color: Theme.borderSubtle
+
+                                                            // Right light contrast surface
+                                                            Rectangle {
+                                                                anchors.top: parent.top
+                                                                anchors.bottom: parent.bottom
+                                                                anchors.right: parent.right
+                                                                width: Math.round(parent.width / 2)
+                                                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.88)
+                                                            }
+
+                                                            // Live generated cursor vector preview
+                                                            Image {
+                                                                anchors.centerIn: parent
+                                                                width: 48
+                                                                height: 48
+                                                                sourceSize: Qt.size(96, 96)
+                                                                source: CursorService.previewTag !== ""
+                                                                    ? ("file://" + CursorService.previewDir + "/preview-" + curCard.modelData.id + "-" + CursorService.previewTag + ".svg")
+                                                                    : ""
+                                                                smooth: true
+                                                                asynchronous: true
+                                                                cache: false
+                                                                scale: curMouse.containsMouse ? 1.10 : (curCard.isSelected ? 1.04 : 1.0)
+                                                                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                                            }
+
+                                                            // Earned Active badge
+                                                            Rectangle {
+                                                                anchors.top: parent.top
+                                                                anchors.right: parent.right
+                                                                anchors.margins: 6
+                                                                height: 18
+                                                                implicitWidth: curActiveLbl.implicitWidth + 12
+                                                                radius: 9
+                                                                clip: true
+                                                                color: Theme.accent
+                                                                opacity: curCard.isSelected ? 1.0 : 0.0
+                                                                scale: curCard.isSelected ? 1.0 : 0.88
+                                                                visible: opacity > 0.01
+                                                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                                Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
+
+                                                                Text {
+                                                                    id: curActiveLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: "Active"
+                                                                    color: Theme.accentFg
+                                                                    font.family: Theme.fontMono
+                                                                    font.pixelSize: 10
+                                                                    font.weight: Font.DemiBold
+                                                                }
+                                                            }
+                                                        }
+
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
+                                                            spacing: 2
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: curCard.modelData.name
+                                                                color: Theme.text
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 13
+                                                                font.weight: Font.DemiBold
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                text: curCard.modelData.subtitle
+                                                                color: Theme.textSub
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 11
+                                                                elide: Text.ElideRight
+                                                            }
+                                                        }
                                                     }
 
                                                     MouseArea {
-                                                        id: cmMouse
+                                                        id: curMouse
                                                         anchors.fill: parent
                                                         hoverEnabled: true
                                                         cursorShape: Qt.ArrowCursor
                                                         onClicked: {
-                                                            CursorService.setColorMode(cmChip.modelData.id);
+                                                            CursorService.setStyle(curCard.modelData.id);
                                                             root.markAppearanceChanged();
                                                         }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Animated Color Mode Detail Drawer (zero 0ms snap, strict clip)
-                                    Item {
-                                        id: colorDrawer
-                                        Layout.fillWidth: true
-                                        implicitHeight: {
-                                            if (CursorService.colorMode === "fixed") return fixedDetailCol.implicitHeight + 24;
-                                            if (CursorService.colorMode === "theme") return themeDetailRow.implicitHeight + 20;
-                                            return autoDetailRow.implicitHeight + 20;
-                                        }
-                                        clip: true
-                                        Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                                        // Tier 2: Core Options
+                                        SectionLabel { text: "Scale, Color & Motion" }
+                                        SettingGroup {
+                                            SettingRow {
+                                                showDivider: false
+                                                iconName: "maximize"
+                                                title: "Cursor Size"
+                                                subtitle: "Quick scale presets • Synced across Hyprland, GTK & Qt"
+                                                searchKeywords: "cursor size scale px 20 24 32 40"
 
-                                        Rectangle {
-                                            anchors.top: parent.top
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            height: 1
-                                            color: Theme.borderSubtle
-                                        }
+                                                RowLayout {
+                                                    spacing: 6
+                                                    Repeater {
+                                                        model: [20, 24, 32, 40]
+                                                        delegate: Rectangle {
+                                                            id: szChip
+                                                            required property int modelData
+                                                            readonly property bool active: CursorService.size === modelData
+                                                            implicitWidth: szLbl.implicitWidth + 16
+                                                            height: 28
+                                                            radius: 8
+                                                            clip: true
+                                                            color: active
+                                                                ? Theme.accent
+                                                                : (szMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
+                                                            border.width: 1
+                                                            border.color: active
+                                                                ? Theme.accent
+                                                                : (szMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
+                                                            scale: szMouse.pressed ? 0.94 : 1.0
+                                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
 
-                                        // Auto Contrast Detail
-                                        RowLayout {
-                                            id: autoDetailRow
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.margins: 14
-                                            anchors.topMargin: 10
-                                            spacing: 10
-                                            opacity: CursorService.colorMode === "auto" ? 1.0 : 0.0
-                                            visible: opacity > 0.01
-                                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                                            Text {
+                                                                id: szLbl
+                                                                anchors.centerIn: parent
+                                                                text: szChip.modelData + "px"
+                                                                color: szChip.active ? Theme.accentFg : Theme.text
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 11
+                                                                font.weight: Font.DemiBold
+                                                            }
 
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: "Samples luminance under the cursor to flip dark/light ink smoothly."
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 11
-                                                elide: Text.ElideRight
-                                            }
-                                            Rectangle {
-                                                height: 24
-                                                implicitWidth: autoToneLbl.implicitWidth + 16
-                                                radius: 8
-                                                clip: true
-                                                color: Theme.surfaceRaised
-                                                border.width: 1
-                                                border.color: Theme.borderSubtle
-                                                Text {
-                                                    id: autoToneLbl
-                                                    anchors.centerIn: parent
-                                                    text: CursorService.activeContrastTone === "dark" ? "Screen Light → Dark Ink" : "Screen Dark → Light Ink"
-                                                    color: Theme.text
-                                                    font.family: Theme.fontMono
-                                                    font.pixelSize: 10
-                                                }
-                                            }
-                                        }
-
-                                        // Follow Theme Detail
-                                        RowLayout {
-                                            id: themeDetailRow
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.margins: 14
-                                            anchors.topMargin: 10
-                                            spacing: 10
-                                            opacity: CursorService.colorMode === "theme" ? 1.0 : 0.0
-                                            visible: opacity > 0.01
-                                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-                                            Rectangle {
-                                                width: 22
-                                                height: 22
-                                                radius: 11
-                                                color: Theme.accent
-                                                border.width: 2
-                                                border.color: Theme.accentFg
-                                            }
-                                            Text {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                text: "Synced to " + Theme.activePreset + " accent • Contrasting outline computed automatically"
-                                                color: Theme.textSub
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 11
-                                                elide: Text.ElideRight
-                                            }
-                                            Text {
-                                                text: String(Theme.accent).toLowerCase()
-                                                color: Theme.text
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 11
-                                            }
-                                        }
-
-                                        // Fixed Color Detail
-                                        ColumnLayout {
-                                            id: fixedDetailCol
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.margins: 14
-                                            anchors.topMargin: 12
-                                            spacing: 10
-                                            opacity: CursorService.colorMode === "fixed" ? 1.0 : 0.0
-                                            visible: opacity > 0.01
-                                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 8
-
-                                                Repeater {
-                                                    model: CursorService.fixedSwatches
-                                                    delegate: Rectangle {
-                                                        id: swDot
-                                                        required property string modelData
-                                                        readonly property bool active: CursorService.fixedColor.toLowerCase() === modelData.toLowerCase()
-                                                        width: 24
-                                                        height: 24
-                                                        radius: 12
-                                                        color: modelData
-                                                        border.width: active ? 2 : 1
-                                                        border.color: active ? Theme.accent : Theme.borderSubtle
-                                                        scale: swDotMouse.pressed ? 0.90 : (swDotMouse.containsMouse ? 1.08 : 1.0)
-                                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
-
-                                                        MouseArea {
-                                                            id: swDotMouse
-                                                            anchors.fill: parent
-                                                            hoverEnabled: true
-                                                            cursorShape: Qt.ArrowCursor
-                                                            onClicked: {
-                                                                CursorService.setFixedColor(swDot.modelData);
-                                                                root.markAppearanceChanged();
+                                                            MouseArea {
+                                                                id: szMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.ArrowCursor
+                                                                onClicked: {
+                                                                    CursorService.setSize(szChip.modelData);
+                                                                    root.markAppearanceChanged();
+                                                                }
                                                             }
                                                         }
                                                     }
                                                 }
+                                            }
 
-                                                HueSlider {
-                                                    Layout.fillWidth: true
-                                                    value: cursorPageCol.hexHue(CursorService.fixedColor)
-                                                    onMoved: {
-                                                        CursorService.setFixedColor(cursorPageCol.hueToHex(value));
+                                            SettingRow {
+                                                iconName: "contrast"
+                                                title: "Color Mode"
+                                                subtitle: "Auto screen contrast, active theme accent, or fixed color"
+                                                searchKeywords: "cursor color auto contrast theme fixed"
+
+                                                RowLayout {
+                                                    spacing: 6
+                                                    Repeater {
+                                                        model: [
+                                                            { id: "auto", label: "Auto Contrast" },
+                                                            { id: "theme", label: "Theme" },
+                                                            { id: "fixed", label: "Fixed" }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            id: cmChip
+                                                            required property var modelData
+                                                            readonly property bool chipDisabled: modelData.id === "auto" && !CompositorService.caps.cursorAutoContrast
+                                                            readonly property bool active: CursorService.colorMode === modelData.id
+                                                            implicitWidth: cmLbl.implicitWidth + 18
+                                                            height: 28
+                                                            radius: 8
+                                                            clip: true
+                                                            enabled: !chipDisabled
+                                                            opacity: chipDisabled ? 0.45 : 1.0
+                                                            color: active
+                                                                ? Theme.accent
+                                                                : (cmMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
+                                                            border.width: 1
+                                                            border.color: active
+                                                                ? Theme.accent
+                                                                : (cmMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
+                                                            scale: cmMouse.pressed ? 0.94 : 1.0
+                                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+
+                                                            Text {
+                                                                id: cmLbl
+                                                                anchors.centerIn: parent
+                                                                text: cmChip.modelData.label
+                                                                color: cmChip.active ? Theme.accentFg : Theme.text
+                                                                font.family: Theme.fontSans
+                                                                font.pixelSize: 11
+                                                                font.weight: Font.DemiBold
+                                                            }
+
+                                                            MouseArea {
+                                                                id: cmMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.ArrowCursor
+                                                                onClicked: {
+                                                                    CursorService.setColorMode(cmChip.modelData.id);
+                                                                    root.markAppearanceChanged();
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Animated Color Mode Detail Drawer (zero 0ms snap, strict clip)
+                                            Item {
+                                                id: colorDrawer
+                                                Layout.fillWidth: true
+                                                implicitHeight: {
+                                                    if (CursorService.colorMode === "fixed") return fixedDetailCol.implicitHeight + 24;
+                                                    if (CursorService.colorMode === "theme") return themeDetailRow.implicitHeight + 20;
+                                                    return autoDetailRow.implicitHeight + 20;
+                                                }
+                                                clip: true
+                                                Behavior on implicitHeight { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                                                Rectangle {
+                                                    anchors.top: parent.top
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    height: 1
+                                                    color: Theme.borderSubtle
+                                                }
+
+                                                // Auto Contrast Detail
+                                                RowLayout {
+                                                    id: autoDetailRow
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 14
+                                                    anchors.topMargin: 10
+                                                    spacing: 10
+                                                    opacity: CursorService.colorMode === "auto" ? 1.0 : 0.0
+                                                    visible: opacity > 0.01
+                                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "Samples luminance under the cursor to flip dark/light ink smoothly."
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    Rectangle {
+                                                        height: 24
+                                                        implicitWidth: autoToneLbl.implicitWidth + 16
+                                                        radius: 8
+                                                        clip: true
+                                                        color: Theme.surfaceRaised
+                                                        border.width: 1
+                                                        border.color: Theme.borderSubtle
+                                                        Text {
+                                                            id: autoToneLbl
+                                                            anchors.centerIn: parent
+                                                            text: CursorService.activeContrastTone === "dark" ? "Screen Light → Dark Ink" : "Screen Dark → Light Ink"
+                                                            color: Theme.text
+                                                            font.family: Theme.fontMono
+                                                            font.pixelSize: 10
+                                                        }
+                                                    }
+                                                }
+
+                                                // Follow Theme Detail
+                                                RowLayout {
+                                                    id: themeDetailRow
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 14
+                                                    anchors.topMargin: 10
+                                                    spacing: 10
+                                                    opacity: CursorService.colorMode === "theme" ? 1.0 : 0.0
+                                                    visible: opacity > 0.01
+                                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                    Rectangle {
+                                                        width: 22
+                                                        height: 22
+                                                        radius: 11
+                                                        color: Theme.accent
+                                                        border.width: 2
+                                                        border.color: Theme.accentFg
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: "Synced to " + Theme.activePreset + " accent • Contrasting outline computed automatically"
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    Text {
+                                                        text: String(Theme.accent).toLowerCase()
+                                                        color: Theme.text
+                                                        font.family: Theme.fontMono
+                                                        font.pixelSize: 11
+                                                    }
+                                                }
+
+                                                // Fixed Color Detail
+                                                ColumnLayout {
+                                                    id: fixedDetailCol
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 14
+                                                    anchors.topMargin: 12
+                                                    spacing: 10
+                                                    opacity: CursorService.colorMode === "fixed" ? 1.0 : 0.0
+                                                    visible: opacity > 0.01
+                                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 8
+
+                                                        Repeater {
+                                                            model: CursorService.fixedSwatches
+                                                            delegate: Rectangle {
+                                                                id: swDot
+                                                                required property string modelData
+                                                                readonly property bool active: CursorService.fixedColor.toLowerCase() === modelData.toLowerCase()
+                                                                width: 24
+                                                                height: 24
+                                                                radius: 12
+                                                                color: modelData
+                                                                border.width: active ? 2 : 1
+                                                                border.color: active ? Theme.accent : Theme.borderSubtle
+                                                                scale: swDotMouse.pressed ? 0.90 : (swDotMouse.containsMouse ? 1.08 : 1.0)
+                                                                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+
+                                                                MouseArea {
+                                                                    id: swDotMouse
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.ArrowCursor
+                                                                    onClicked: {
+                                                                        CursorService.setFixedColor(swDot.modelData);
+                                                                        root.markAppearanceChanged();
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        HueSlider {
+                                                            Layout.fillWidth: true
+                                                            value: cursorPageCol.hexHue(CursorService.fixedColor)
+                                                            onMoved: {
+                                                                CursorService.setFixedColor(cursorPageCol.hueToHex(value));
+                                                                root.markAppearanceChanged();
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            height: 24
+                                                            implicitWidth: hexLbl.implicitWidth + 14
+                                                            radius: 6
+                                                            color: Theme.surfaceRaised
+                                                            border.width: 1
+                                                            border.color: Theme.borderSubtle
+                                                            Text {
+                                                                id: hexLbl
+                                                                anchors.centerIn: parent
+                                                                text: CursorService.fixedColor
+                                                                color: Theme.text
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            SettingRow {
+                                                iconName: "sparkles"
+                                                title: "Motion Blur Cursor"
+                                                unsupportedReason: CompositorService.caps.cursorMotionBlur ? "" : "Hyprland only"
+                                                subtitle: Theme.reduceMotion
+                                                    ? "Disabled by Reduce motion~"
+                                                    : (CursorService.motionBlur
+                                                        ? ("32-tap GPU shutter blur • Synced to " + Math.round(CursorService.cursorRefreshHz) + " Hz display")
+                                                        : "Continuous directional GPU blur synced to display refresh rate")
+                                                searchKeywords: "cursor motion blur experimental trail refresh rate hz"
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+
+                                                RowLayout {
+                                                    spacing: 10
+                                                    Rectangle {
+                                                        height: 20
+                                                        implicitWidth: expLbl.implicitWidth + 12
+                                                        radius: 6
+                                                        clip: true
+                                                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                                                        border.width: 1
+                                                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.42)
+                                                        Text {
+                                                            id: expLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Experimental"
+                                                            color: Theme.warn
+                                                            font.family: Theme.fontMono
+                                                            font.pixelSize: 10
+                                                            font.weight: Font.DemiBold
+                                                        }
+                                                    }
+                                                    CtrlSwitch {
+                                                        checked: !Theme.reduceMotion && CursorService.motionBlur
+                                                        enabled: !Theme.reduceMotion
+                                                        onToggled: (v) => {
+                                                            CursorService.setMotionBlur(v);
+                                                            root.markAppearanceChanged();
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Item {
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: (!Theme.reduceMotion && CursorService.motionBlur) ? blurThreshRow.implicitHeight : 0
+                                                clip: true
+                                                visible: Layout.preferredHeight > 0.5
+                                                Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                                SettingRow {
+                                                    id: blurThreshRow
+                                                    width: parent.width
+                                                    iconName: "zap"
+                                                    title: "Activation Speed"
+                                                    subtitle: CursorService.motionBlurThreshold <= 0
+                                                        ? "Always active • Blurs even during slow pointer movement"
+                                                        : ("No shadow on slow moves • Triggers above " + CursorService.motionBlurThreshold + " px/s")
+                                                    searchKeywords: "cursor motion blur activation speed threshold acceleration trigger"
+                                                    opacity: (!Theme.reduceMotion && CursorService.motionBlur) ? 1.0 : 0.0
+                                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                                    CtrlSlider {
+                                                        from: 0; to: 2400; stepSize: 100; value: CursorService.motionBlurThreshold; unit: "px/s"
+                                                        enabled: !Theme.reduceMotion && CursorService.motionBlur
+                                                        onMoved: (v) => {
+                                                            CursorService.setMotionBlurThreshold(v);
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            SettingRow {
+                                                iconName: "layers"
+                                                title: "Hyprcursor, GTK & Qt Sync"
+                                                subtitle: CursorService.applying
+                                                    ? "Building dual-format Hyprcursor & XCursor assets..."
+                                                    : (CursorService.activeThemeId !== ""
+                                                        ? ("Active: " + CursorService.activeThemeId + " • GTK3/4 + Qt5/6")
+                                                        : "Syncs Hyprcursor, XCursor, gsettings & KDE/Qt")
+                                                searchKeywords: "cursor sync gtk qt hyprcursor xcursor"
+
+                                                CtrlBtn {
+                                                    text: CursorService.applying ? "Syncing..." : "Re-sync"
+                                                    ghost: true
+                                                    enabled: !CursorService.applying && CursorService.depsReady
+                                                    onClicked: CursorService.applyNow(true)
+                                                }
+                                            }
+                                        }
+
+                                        // Tier 3: Collapsed Advanced Section
+                                        AdvancedSection {
+                                            expanded: false
+                                            subtitle: "Fine cursor size (16–64px), motion blur strength & reset"
+                                            SettingRow {
+                                                showDivider: false
+                                                iconName: "maximize"
+                                                title: "Fine Cursor Size"
+                                                subtitle: "Exact logical pixel height across all toolkits"
+                                                searchKeywords: "cursor size slider fine px"
+                                                CtrlSlider {
+                                                    from: 16; to: 64; stepSize: 1; value: CursorService.size; unit: "px"
+                                                    onMoved: (v) => {
+                                                        CursorService.setSize(v);
                                                         root.markAppearanceChanged();
                                                     }
                                                 }
-
-                                                Rectangle {
-                                                    height: 24
-                                                    implicitWidth: hexLbl.implicitWidth + 14
-                                                    radius: 6
-                                                    color: Theme.surfaceRaised
-                                                    border.width: 1
-                                                    border.color: Theme.borderSubtle
-                                                    Text {
-                                                        id: hexLbl
-                                                        anchors.centerIn: parent
-                                                        text: CursorService.fixedColor
-                                                        color: Theme.text
-                                                        font.family: Theme.fontMono
-                                                        font.pixelSize: 10
+                                            }
+                                            SettingRow {
+                                                iconName: "sparkles"
+                                                title: "Motion Blur Intensity"
+                                                subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Trail opacity & velocity stretch"
+                                                searchKeywords: "cursor motion blur intensity strength"
+                                                enabled: !Theme.reduceMotion
+                                                opacity: Theme.reduceMotion ? 0.45 : 1.0
+                                                CtrlSlider {
+                                                    from: 30; to: 100; stepSize: 5; value: Math.round(CursorService.motionBlurStrength * 100); unit: "%"
+                                                    enabled: !Theme.reduceMotion && CursorService.motionBlur
+                                                    onMoved: (v) => {
+                                                        CursorService.setMotionBlurStrength(v / 100.0);
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-
-                                    SettingRow {
-                                        iconName: "sparkles"
-                                        title: "Motion Blur Cursor"
-                                        unsupportedReason: CompositorService.caps.cursorMotionBlur ? "" : "Hyprland only"
-                                        subtitle: Theme.reduceMotion
-                                            ? "Disabled by Reduce motion~"
-                                            : (CursorService.motionBlur
-                                                ? ("32-tap GPU shutter blur • Synced to " + Math.round(CursorService.cursorRefreshHz) + " Hz display")
-                                                : "Continuous directional GPU blur synced to display refresh rate")
-                                        searchKeywords: "cursor motion blur experimental trail refresh rate hz"
-                                        enabled: !Theme.reduceMotion
-                                        opacity: Theme.reduceMotion ? 0.45 : 1.0
-
-                                        RowLayout {
-                                            spacing: 10
-                                            Rectangle {
-                                                height: 20
-                                                implicitWidth: expLbl.implicitWidth + 12
-                                                radius: 6
-                                                clip: true
-                                                color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
-                                                border.width: 1
-                                                border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.42)
-                                                Text {
-                                                    id: expLbl
-                                                    anchors.centerIn: parent
-                                                    text: "Experimental"
-                                                    color: Theme.warn
-                                                    font.family: Theme.fontMono
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
+                                            SettingRow {
+                                                iconName: "refresh"
+                                                title: "Reset Cursor Defaults"
+                                                subtitle: "Classic Sharp • 24px • Auto Contrast • Motion Blur Off"
+                                                searchKeywords: "cursor reset default"
+                                                CtrlBtn {
+                                                    text: "Reset"
+                                                    ghost: true
+                                                    onClicked: {
+                                                        CursorService.resetDefaults();
+                                                        root.markAppearanceChanged();
+                                                    }
                                                 }
-                                            }
-                                            CtrlSwitch {
-                                                checked: !Theme.reduceMotion && CursorService.motionBlur
-                                                enabled: !Theme.reduceMotion
-                                                onToggled: (v) => {
-                                                    CursorService.setMotionBlur(v);
-                                                    root.markAppearanceChanged();
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Item {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: (!Theme.reduceMotion && CursorService.motionBlur) ? blurThreshRow.implicitHeight : 0
-                                        clip: true
-                                        visible: Layout.preferredHeight > 0.5
-                                        Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                                        SettingRow {
-                                            id: blurThreshRow
-                                            width: parent.width
-                                            iconName: "zap"
-                                            title: "Activation Speed"
-                                            subtitle: CursorService.motionBlurThreshold <= 0
-                                                ? "Always active • Blurs even during slow pointer movement"
-                                                : ("No shadow on slow moves • Triggers above " + CursorService.motionBlurThreshold + " px/s")
-                                            searchKeywords: "cursor motion blur activation speed threshold acceleration trigger"
-                                            opacity: (!Theme.reduceMotion && CursorService.motionBlur) ? 1.0 : 0.0
-                                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                                            CtrlSlider {
-                                                from: 0; to: 2400; stepSize: 100; value: CursorService.motionBlurThreshold; unit: "px/s"
-                                                enabled: !Theme.reduceMotion && CursorService.motionBlur
-                                                onMoved: (v) => {
-                                                    CursorService.setMotionBlurThreshold(v);
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    SettingRow {
-                                        iconName: "layers"
-                                        title: "Hyprcursor, GTK & Qt Sync"
-                                        subtitle: CursorService.applying
-                                            ? "Building dual-format Hyprcursor & XCursor assets..."
-                                            : (CursorService.activeThemeId !== ""
-                                                ? ("Active: " + CursorService.activeThemeId + " • GTK3/4 + Qt5/6")
-                                                : "Syncs Hyprcursor, XCursor, gsettings & KDE/Qt")
-                                        searchKeywords: "cursor sync gtk qt hyprcursor xcursor"
-
-                                        CtrlBtn {
-                                            text: CursorService.applying ? "Syncing..." : "Re-sync"
-                                            ghost: true
-                                            enabled: !CursorService.applying && CursorService.depsReady
-                                            onClicked: CursorService.applyNow(true)
-                                        }
-                                    }
-                                }
-
-                                // Tier 3: Collapsed Advanced Section
-                                AdvancedSection {
-                                    expanded: false
-                                    subtitle: "Fine cursor size (16–64px), motion blur strength & reset"
-                                    SettingRow {
-                                        showDivider: false
-                                        iconName: "maximize"
-                                        title: "Fine Cursor Size"
-                                        subtitle: "Exact logical pixel height across all toolkits"
-                                        searchKeywords: "cursor size slider fine px"
-                                        CtrlSlider {
-                                            from: 16; to: 64; stepSize: 1; value: CursorService.size; unit: "px"
-                                            onMoved: (v) => {
-                                                CursorService.setSize(v);
-                                                root.markAppearanceChanged();
-                                            }
-                                        }
-                                    }
-                                    SettingRow {
-                                        iconName: "sparkles"
-                                        title: "Motion Blur Intensity"
-                                        subtitle: Theme.reduceMotion ? "Disabled by Reduce motion~" : "Trail opacity & velocity stretch"
-                                        searchKeywords: "cursor motion blur intensity strength"
-                                        enabled: !Theme.reduceMotion
-                                        opacity: Theme.reduceMotion ? 0.45 : 1.0
-                                        CtrlSlider {
-                                            from: 30; to: 100; stepSize: 5; value: Math.round(CursorService.motionBlurStrength * 100); unit: "%"
-                                            enabled: !Theme.reduceMotion && CursorService.motionBlur
-                                            onMoved: (v) => {
-                                                CursorService.setMotionBlurStrength(v / 100.0);
-                                            }
-                                        }
-                                    }
-                                    SettingRow {
-                                        iconName: "refresh"
-                                        title: "Reset Cursor Defaults"
-                                        subtitle: "Classic Sharp • 24px • Auto Contrast • Motion Blur Off"
-                                        searchKeywords: "cursor reset default"
-                                        CtrlBtn {
-                                            text: "Reset"
-                                            ghost: true
-                                            onClicked: {
-                                                CursorService.resetDefaults();
-                                                root.markAppearanceChanged();
                                             }
                                         }
                                     }
