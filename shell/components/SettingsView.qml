@@ -51,6 +51,7 @@ Item {
 
     property var displayResOptions: ["1920 × 1080"]
     property var displayRefreshOptions: ["60 Hz"]
+    property var displayScaleOptions: ["100%", "125% (Recommended)", "150%", "160%", "200%"]
     property var displayRatesByRes: ({})
     property var displayModeMap: ({})
     property int maxDisplayWidth: 1920
@@ -341,11 +342,8 @@ Item {
         const curHz = mon.refreshRate ? Math.round(Number(mon.refreshRate)) : 60;
         updateRefreshOptionsForRes(displayRes, curHz, false);
         const s = Number(mon.scale || 1);
-        if (Math.abs(s - 1.0) < 0.05) displayScale = "100%";
-        else if (Math.abs(s - 1.25) < 0.05) displayScale = "125% (Recommended)";
-        else if (Math.abs(s - 1.5) < 0.05) displayScale = "150%";
-        else if (Math.abs(s - 2.0) < 0.05) displayScale = "200%";
-        else displayScale = Math.round(s * 100) + "%";
+        const sPct = Math.round(s * 100);
+        updateScaleOptionsForRes(displayRes, false, sPct);
 
         const tr = Number(mon.transform || 0);
         displayOrient = (tr === 1 || tr === 3) ? "Portrait" : "Landscape";
@@ -356,11 +354,93 @@ Item {
     }
 
     function resetDisplayDraft() {
-        draftDisplayScale = displayScale;
         draftDisplayRes = displayRes;
         draftDisplayOrient = displayOrient;
         updateRefreshOptionsForRes(displayRes, 0, true);
+        updateScaleOptionsForRes(displayRes, true, parseInt(displayScale, 10) || 100);
+        draftDisplayScale = displayScale;
         draftDisplayRefreshRate = displayRefreshRate;
+    }
+
+    function _parseDisplayRes(resLabel) {
+        const parts = String(resLabel || "").split(" × ");
+        const w = parseInt(parts[0], 10);
+        const h = parseInt(parts[1], 10);
+        if (isNaN(w) || isNaN(h) || w <= 0 || h <= 0) return { w: 1920, h: 1080 };
+        return { w: w, h: h };
+    }
+
+    function _isValidHyprlandScale(w, h, scalePct) {
+        const s = scalePct / 100.0;
+        if (s <= 0) return false;
+        const lw = w / s;
+        const lh = h / s;
+        return Math.abs(lw - Math.round(lw)) < 0.001 && Math.abs(lh - Math.round(lh)) < 0.001;
+    }
+
+    function _formatScaleOption(scalePct, w) {
+        if (scalePct === 125 && w >= 1920) return "125% (Recommended)";
+        return scalePct + "%";
+    }
+
+    function computeHyprlandScaleOptions(resLabel, currentPct) {
+        const dim = _parseDisplayRes(resLabel);
+        const candidates = [100, 125, 150, 160, 175, 200];
+        const valid = [];
+        for (let i = 0; i < candidates.length; ++i) {
+            if (_isValidHyprlandScale(dim.w, dim.h, candidates[i])) {
+                valid.push(candidates[i]);
+            }
+        }
+        if (valid.indexOf(100) === -1) valid.unshift(100);
+        if (currentPct > 0 && valid.indexOf(currentPct) === -1 && _isValidHyprlandScale(dim.w, dim.h, currentPct)) {
+            valid.push(currentPct);
+            valid.sort((a, b) => a - b);
+        }
+        const opts = [];
+        for (let i = 0; i < valid.length; ++i) {
+            opts.push(_formatScaleOption(valid[i], dim.w));
+        }
+        return opts;
+    }
+
+    function updateScaleOptionsForRes(resLabel, isDraft, preferredPct) {
+        const dim = _parseDisplayRes(resLabel);
+        const currentLabel = isDraft ? draftDisplayScale : displayScale;
+        const targetPct = (preferredPct !== undefined && preferredPct > 0)
+            ? preferredPct
+            : (parseInt(currentLabel, 10) || 100);
+        const opts = computeHyprlandScaleOptions(resLabel, targetPct);
+        displayScaleOptions = opts;
+
+        let chosen = "";
+        for (let i = 0; i < opts.length; ++i) {
+            if (parseInt(opts[i], 10) === targetPct) {
+                chosen = opts[i];
+                break;
+            }
+        }
+        if (chosen === "") {
+            let bestDiff = 9999;
+            for (let i = 0; i < opts.length; ++i) {
+                const p = parseInt(opts[i], 10) || 100;
+                const diff = Math.abs(p - targetPct);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    chosen = opts[i];
+                }
+            }
+        }
+        if (chosen === "") chosen = _formatScaleOption(100, dim.w);
+        if (isDraft) draftDisplayScale = chosen;
+        else displayScale = chosen;
+    }
+
+    function logicalResPreview(resLabel, scaleLabel) {
+        const dim = _parseDisplayRes(resLabel);
+        const s = (parseFloat(scaleLabel) || 100) / 100.0;
+        if (s <= 0) return dim.w + " × " + dim.h;
+        return Math.round(dim.w / s) + " × " + Math.round(dim.h / s);
     }
 
     function updateRefreshOptionsForRes(resLabel, preferredHz, isDraft) {
@@ -413,6 +493,7 @@ Item {
         }
         displayRes = targetRes;
         displayRefreshRate = draftDisplayRefreshRate;
+        updateScaleOptionsForRes(targetRes, true, parseInt(draftDisplayScale, 10) || 100);
         displayScale = draftDisplayScale;
         displayOrient = draftDisplayOrient;
 
@@ -1700,7 +1781,7 @@ Item {
                             active: root.currentPage === "display"
                             sourceComponent: ColumnLayout {
                             id: displayPage
-                            spacing: 12
+                            spacing: 10
 
                             readonly property var physicalMonitors: {
                                 const list = [];
@@ -1723,6 +1804,7 @@ Item {
                             readonly property bool hasExternalPhysical: physicalMonitors.length > 1
                             readonly property bool showSecondaryDisplay: hasExternalPhysical || RemoteDesktopService.virtualActive
                             readonly property bool isVirtualSelected: RemoteDesktopService.virtualActive && root.selectedDisplayKey === "__virtual__"
+                            readonly property bool showPendingActions: !isVirtualSelected && root.hasPendingDisplayChanges
                             readonly property string primaryName: {
                                 const pref = CompositorService.primaryScreenName;
                                 if (pref !== "" && physicalMonitorNames.indexOf(pref) !== -1) return pref;
@@ -1736,10 +1818,13 @@ Item {
                             }
                             readonly property string secondaryLabel: hasExternalPhysical
                                 ? ((secondaryPhysical && secondaryPhysical.name) ? secondaryPhysical.name : "External")
-                                : "Virtual Display"
+                                : "Virtual"
                             readonly property string activeArrangementMode: (!hasExternalPhysical || isVirtualSelected)
                                 ? RemoteDesktopService.vdLayoutMode
                                 : CompositorService.previewMonitorMode
+                            readonly property string summaryText: isVirtualSelected
+                                ? ("Virtual • " + (RemoteDesktopService.vdResolutionMode === "auto" ? "Match Client" : (RemoteDesktopService.vdResolution.replace("x", " × ") + " • " + RemoteDesktopService.vdRefreshRate + " Hz")) + " • " + virtualScaleLabel(RemoteDesktopService.vdScale))
+                                : (root.activeMonitorName + " • " + root.draftDisplayRes + " • " + root.draftDisplayRefreshRate + " • " + root.draftDisplayScale.replace(" (Recommended)", ""))
 
                             Connections {
                                 target: RemoteDesktopService
@@ -1777,84 +1862,72 @@ Item {
                                 return "100%";
                             }
 
-                            // 1. Live Multi-Monitor & Display Preview
-                            SectionLabel { text: "Display preview" }
+                            // Inline spec readout & draft action bar (no layout jump on pending changes)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 30
+                                spacing: 8
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: displayPage.showPendingActions ? (displayPage.summaryText + " • Draft") : displayPage.summaryText
+                                    color: displayPage.showPendingActions ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                }
+
+                                RowLayout {
+                                    spacing: 6
+                                    opacity: displayPage.showPendingActions ? 1.0 : 0.0
+                                    visible: opacity > 0.01
+                                    scale: displayPage.showPendingActions ? 1.0 : 0.96
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                    CtrlBtn {
+                                        text: "Reset"
+                                        ghost: true
+                                        enabled: root.hasPendingDisplayChanges
+                                        onClicked: root.resetDisplayDraft()
+                                    }
+
+                                    CtrlBtn {
+                                        text: "Apply"
+                                        iconName: "check"
+                                        enabled: root.hasPendingDisplayChanges
+                                        onClicked: root.applyDisplayChange()
+                                    }
+                                }
+                            }
+
+                            // 1. Compact Live Monitor Stage
                             SettingGroup {
                                 Item {
                                     Layout.fillWidth: true
-                                    implicitHeight: 224
+                                    implicitHeight: 168
                                     clip: true
 
-                                    // Monitor info badge (top-left)
-                                    Rectangle {
-                                        z: 3
-                                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 12
-                                        height: 22; radius: 11
-                                        width: Math.min(parent.width - 120, displayBadgeRow.implicitWidth + 16)
-                                        clip: true
-                                        color: Theme.pillBg
-                                        border.width: 1; border.color: Theme.borderSubtle
-                                        RowLayout {
-                                            id: displayBadgeRow
-                                            anchors.centerIn: parent; spacing: 6
-                                            Rectangle { width: 6; height: 6; radius: 3; color: Theme.accent }
-                                            Text {
-                                                text: displayPage.isVirtualSelected
-                                                    ? ("Virtual • " + (RemoteDesktopService.vdResolutionMode === "auto" ? "Match Client" : (RemoteDesktopService.vdResolution.replace("x", " × ") + " @ " + RemoteDesktopService.vdRefreshRate + "Hz")) + " • " + displayPage.virtualScaleLabel(RemoteDesktopService.vdScale))
-                                                    : (root.activeMonitorName + " • " + root.draftDisplayRes + " • " + root.draftDisplayRefreshRate + " • " + root.draftDisplayScale.replace(" (Recommended)", ""))
-                                                color: Theme.text
-                                                font.family: Theme.fontMono
-                                                font.pixelSize: 10
-                                                font.weight: Font.Medium
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-                                    }
-
-                                    // Pending preview indicator (top-right)
-                                    Rectangle {
-                                        z: 3
-                                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
-                                        height: 22; radius: 11
-                                        width: previewBadgeRow.implicitWidth + 16
-                                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                                        border.width: 1; border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
-                                        opacity: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 1.0 : 0.0
-                                        visible: opacity > 0.01
-                                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                        RowLayout {
-                                            id: previewBadgeRow
-                                            anchors.centerIn: parent; spacing: 5
-                                            Rectangle { width: 6; height: 6; radius: 3; color: Theme.accent }
-                                            Text {
-                                                text: "Preview"
-                                                color: Theme.accent
-                                                font.family: Theme.fontSans
-                                                font.pixelSize: 10
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
-                                    }
-
-                                    // Multi-monitor arrangement stage (single centered display when only primary is active)
                                     Item {
                                         id: monitorStage
                                         anchors.fill: parent
-                                        anchors.margins: 14
-                                        anchors.topMargin: 36
+                                        anchors.margins: 12
 
                                         readonly property bool dualMode: displayPage.showSecondaryDisplay
                                         readonly property string mode: displayPage.activeArrangementMode
                                         readonly property bool isVert: dualMode && (mode === "extend-up" || mode === "extend-down")
                                         readonly property bool isMirror: dualMode && (mode === "mirror")
                                         readonly property real pW: !dualMode
-                                            ? (root.draftDisplayOrient === "Portrait" ? 88 : Math.min(width - 24, 240))
-                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 72 : (isVert ? 156 : 164))
+                                            ? (root.draftDisplayOrient === "Portrait" ? 80 : Math.min(width - 24, 224))
+                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 66 : (isVert ? 138 : 156))
                                         readonly property real pH: !dualMode
-                                            ? (root.draftDisplayOrient === "Portrait" ? Math.min(height - 4, 152) : Math.min(height - 8, 136))
-                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 116 : (isVert ? 74 : 100))
-                                        readonly property real sW: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 64 : (isVert ? 140 : 136)
-                                        readonly property real sH: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 102 : (isVert ? 66 : 84)
+                                            ? (root.draftDisplayOrient === "Portrait" ? Math.min(height - 4, 138) : Math.min(height - 8, 126))
+                                            : ((!displayPage.isVirtualSelected && root.draftDisplayOrient === "Portrait") ? 108 : (isVert ? 64 : 94))
+                                        readonly property real sW: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 58 : (isVert ? 126 : 130)
+                                        readonly property real sH: (displayPage.isVirtualSelected && RemoteDesktopService.vdOrientation === "portrait") ? 96 : (isVert ? 58 : 78)
                                         readonly property real gap: 10
                                         readonly property real totalW: !dualMode ? pW : (isMirror ? Math.max(pW, sW) + 14 : (isVert ? Math.max(pW, sW) : (pW + gap + sW)))
                                         readonly property real totalH: !dualMode ? pH : (isMirror ? Math.max(pH, sH) + 12 : (isVert ? (pH + gap + sH) : Math.max(pH, sH)))
@@ -1915,36 +1988,52 @@ Item {
                                                 id: displayPreviewIsland
                                                 readonly property bool isBottomPreview: (root.shellState ? root.shellState.barPosition : root.barPosition) === "bottom"
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                y: isBottomPreview ? (parent.height - height - 4) : 4
-                                                width: Math.min(parent.width - 14, 72)
-                                                height: 11; radius: 5.5
+                                                y: isBottomPreview ? (parent.height - height - 5) : 5
+                                                width: Math.min(parent.width - 16, 62)
+                                                height: 9; radius: 4.5
                                                 color: Theme.pillBg
                                                 border.width: 1; border.color: Theme.borderSubtle
                                             }
 
-                                            Rectangle {
+                                            ColumnLayout {
                                                 anchors.centerIn: parent
-                                                height: 20; radius: 6; width: priLbl.implicitWidth + 14; clip: true
-                                                color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.82)
-                                                border.width: 1; border.color: Theme.borderSubtle
-                                                Text {
-                                                    id: priLbl
-                                                    anchors.centerIn: parent
-                                                    text: "1 • " + displayPage.primaryName + " (Primary)"
-                                                    color: Theme.text
-                                                    font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
+                                                spacing: 3
+                                                Rectangle {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    height: 20; radius: 6; width: priLbl.implicitWidth + 14; clip: true
+                                                    color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.84)
+                                                    border.width: 1; border.color: Theme.borderSubtle
+                                                    Text {
+                                                        id: priLbl
+                                                        anchors.centerIn: parent
+                                                        text: "1 • " + displayPage.primaryName
+                                                        color: Theme.text
+                                                        font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    height: 15; radius: 4; width: priTag.implicitWidth + 10; clip: true
+                                                    color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.68)
+                                                    Text {
+                                                        id: priTag
+                                                        anchors.centerIn: parent
+                                                        text: "Primary"
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans; font.pixelSize: 9; font.weight: Font.Medium
+                                                    }
                                                 }
                                             }
 
                                             MouseArea {
                                                 id: priMouse
                                                 anchors.fill: parent
-                                                cursorShape: Qt.ArrowCursor
+                                                cursorShape: Qt.PointingHandCursor
                                                 onClicked: root.selectDisplay(displayPage.primaryName)
                                             }
                                         }
 
-                                        // Secondary Display Card (only shown when external physical monitor OR remote client is connected)
+                                        // Secondary Display Card (external physical monitor OR active Moonlight virtual display)
                                         Rectangle {
                                             id: secondaryMonitorFrame
                                             visible: opacity > 0.01
@@ -1969,7 +2058,7 @@ Item {
                                             width: monitorStage.sW
                                             height: monitorStage.sH
                                             radius: Math.max(6, Math.min(12, CompositorService.cornerRounding * 0.45))
-                                            color: Theme.surfaceRaised
+                                            color: selected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12) : Theme.surfaceRaised
                                             border.width: selected ? 2 : 1
                                             border.color: selected ? Theme.accent : Theme.borderSubtle
                                             clip: true
@@ -1985,12 +2074,12 @@ Item {
 
                                             ColumnLayout {
                                                 anchors.centerIn: parent
-                                                spacing: 3
+                                                spacing: 2
                                                 width: parent.width - 12
                                                 SvgIcon {
                                                     Layout.alignment: Qt.AlignHCenter
                                                     sourceName: displayPage.hasExternalPhysical ? "monitor" : "tablet"
-                                                    iconSize: 15
+                                                    iconSize: 14
                                                     color: secondaryMonitorFrame.selected ? Theme.accent : Theme.textSub
                                                 }
                                                 Text {
@@ -2005,7 +2094,7 @@ Item {
                                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                                     horizontalAlignment: Text.AlignHCenter
                                                     visible: !displayPage.hasExternalPhysical
-                                                    text: RemoteDesktopService.virtualActive ? "Active" : "Standby"
+                                                    text: RemoteDesktopService.virtualActive ? "Moonlight" : "Standby"
                                                     color: RemoteDesktopService.virtualActive ? Theme.accent : Theme.textMuted
                                                     font.family: Theme.fontSans; font.pixelSize: 9
                                                     elide: Text.ElideRight
@@ -2015,7 +2104,7 @@ Item {
                                             MouseArea {
                                                 id: secMouse
                                                 anchors.fill: parent
-                                                cursorShape: Qt.ArrowCursor
+                                                cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
                                                     if (displayPage.hasExternalPhysical && displayPage.secondaryPhysical) {
                                                         root.selectDisplay(displayPage.secondaryPhysical.name);
@@ -2027,43 +2116,91 @@ Item {
                                         }
                                     }
                                 }
-                            }
 
-                            // Primary Display Selection
-                            SectionLabel {
-                                text: "Primary display"
-                                visible: !displayPage.isVirtualSelected
-                            }
-                            SettingGroup {
-                                visible: !displayPage.isVirtualSelected
-                                SettingRow {
-                                    showDivider: false
-                                    iconName: "monitor"
-                                    title: "Primary screen"
-                                    subtitle: displayPage.hasExternalPhysical
-                                        ? "Main display for Dynamic Island, popovers, XWayland apps, and layout anchor"
-                                        : ("Active primary display: " + displayPage.primaryName + " (connect a 2nd monitor to switch)")
-                                    CtrlSelect {
-                                        options: displayPage.physicalMonitorNames
-                                        currentText: displayPage.primaryName
-                                        onSelected: (v) => CompositorService.setPrimaryScreen(v)
+                                // Dual / Virtual inline arrangement footer inside the stage card
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: displayPage.showSecondaryDisplay ? 44 : 0
+                                    opacity: displayPage.showSecondaryDisplay ? 1.0 : 0.0
+                                    visible: Layout.preferredHeight > 0.5
+                                    color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.38)
+                                    clip: true
+                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                    Rectangle {
+                                        anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                        height: 1; color: Theme.borderSubtle
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14; anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Click a display above to configure it"
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            text: "Arrangement"
+                                            color: Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                        }
+
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 144
+                                            options: displayPage.isVirtualSelected
+                                                ? ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror"]
+                                                : ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror", "External Only"]
+                                            currentText: displayPage.arrangementLabel(displayPage.activeArrangementMode)
+                                            onSelected: (v) => {
+                                                if (displayPage.isVirtualSelected) {
+                                                    RemoteDesktopService.vdLayoutMode = displayPage.arrangementKeyFromLabel(v);
+                                                    RemoteDesktopService.applyConfig(false);
+                                                } else {
+                                                    CompositorService.applyMonitorLayout(displayPage.arrangementKeyFromLabel(v));
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // Physical Monitor Brightness (built-in panel only)
-                            SectionLabel {
-                                text: "Brightness"
-                                visible: !displayPage.isVirtualSelected && root.activeMonitorName.indexOf("eDP") === 0
-                            }
+                            // 2. Compact Brightness Strip (built-in panel only)
                             SettingGroup {
                                 visible: !displayPage.isVirtualSelected && root.activeMonitorName.indexOf("eDP") === 0
-                                SettingRow {
-                                    showDivider: false
-                                    iconName: "monitor"
-                                    title: "Display brightness"
-                                    subtitle: "Adjust built-in display backlight level"
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 14
+                                    Layout.rightMargin: 14
+                                    Layout.topMargin: 10
+                                    Layout.bottomMargin: 10
+                                    spacing: 12
+
+                                    SvgIcon {
+                                        sourceName: "sun"
+                                        iconSize: 16
+                                        color: Theme.textSub
+                                    }
+
+                                    Text {
+                                        text: "Brightness"
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                    }
+
                                     CtrlSlider {
+                                        Layout.fillWidth: true
+                                        fillSlider: true
                                         from: 10; to: 100
                                         value: BrightnessService.brightnessPct
                                         unit: "%"
@@ -2072,175 +2209,263 @@ Item {
                                 }
                             }
 
-                            // External Physical Monitor Arrangement (when 2+ physical monitors are connected)
-                            SectionLabel {
-                                text: "External display"
-                                visible: !displayPage.isVirtualSelected && displayPage.hasExternalPhysical
-                            }
+                            // 3. Scale & Layout (Option B: clean inline rows with dropdowns + Hyprland-valid scaling)
                             SettingGroup {
-                                visible: !displayPage.isVirtualSelected && displayPage.hasExternalPhysical
-                                SettingRow {
-                                    showDivider: false
-                                    iconName: "layers"
-                                    title: "Display arrangement"
-                                    subtitle: "Choose how your external monitor relates to " + displayPage.primaryName
-                                    CtrlSelect {
-                                        options: ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror", "External Only"]
-                                        currentText: displayPage.arrangementLabel(CompositorService.previewMonitorMode)
-                                        onSelected: (v) => CompositorService.applyMonitorLayout(displayPage.arrangementKeyFromLabel(v))
-                                    }
-                                }
-                            }
-
-                            // Physical Monitor Scale & Layout
-                            SectionLabel {
-                                text: "Scale & layout"
                                 visible: !displayPage.isVirtualSelected
-                            }
 
-                            // Pending Display Changes Action Bar (Apply / Reset)
-                            Item {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 52 : 0
-                                opacity: (!displayPage.isVirtualSelected && root.hasPendingDisplayChanges) ? 1.0 : 0.0
-                                visible: Layout.preferredHeight > 0.5
-                                clip: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
 
-                                Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 12
-                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
-                                    border.width: 1
-                                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-
+                                    // Scale
                                     RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 14
-                                        anchors.rightMargin: 12
-                                        spacing: 10
-
-                                        SvgIcon {
-                                            sourceName: "monitor"
-                                            iconSize: 15
-                                            color: Theme.accent
-                                        }
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                                        Layout.topMargin: 10; Layout.bottomMargin: 10
+                                        spacing: 12
 
                                         Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: "Previewing display changes — click Apply to save"
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Scale"
                                             color: Theme.text
-                                            font.family: Theme.fontSans
-                                            font.pixelSize: 12
-                                            font.weight: Font.Medium
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                                             elide: Text.ElideRight
                                         }
 
-                                        CtrlBtn {
-                                            text: "Reset"
-                                            ghost: true
-                                            enabled: root.hasPendingDisplayChanges
-                                            onClicked: root.resetDisplayDraft()
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 196
+                                            options: root.displayScaleOptions
+                                            currentText: root.draftDisplayScale
+                                            onSelected: (v) => { root.draftDisplayScale = v; }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                                    // Resolution
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                                        Layout.topMargin: 10; Layout.bottomMargin: 10
+                                        spacing: 12
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Resolution"
+                                            color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                                            elide: Text.ElideRight
                                         }
 
-                                        CtrlBtn {
-                                            text: "Apply"
-                                            iconName: "check"
-                                            enabled: root.hasPendingDisplayChanges
-                                            onClicked: root.applyDisplayChange()
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 196
+                                            options: root.displayResOptions
+                                            currentText: root.draftDisplayRes
+                                            onSelected: (v) => {
+                                                root.draftDisplayRes = v;
+                                                root.updateRefreshOptionsForRes(v, 0, true);
+                                                root.updateScaleOptionsForRes(v, true);
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                                    // Refresh rate
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                                        Layout.topMargin: 10; Layout.bottomMargin: 10
+                                        spacing: 12
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Refresh rate"
+                                            color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 196
+                                            options: root.displayRefreshOptions
+                                            currentText: root.draftDisplayRefreshRate
+                                            onSelected: (v) => { root.draftDisplayRefreshRate = v; }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
+                                    // Orientation
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                                        Layout.topMargin: 10; Layout.bottomMargin: 10
+                                        spacing: 12
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Orientation"
+                                            color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 196
+                                            options: ["Landscape", "Portrait"]
+                                            currentText: root.draftDisplayOrient
+                                            onSelected: (v) => { root.draftDisplayOrient = v; }
+                                        }
+                                    }
+
+                                    // Primary screen selector (only shown when 2+ physical monitors are connected)
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 1
+                                        color: Theme.borderSubtle
+                                        visible: displayPage.hasExternalPhysical
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 14; Layout.rightMargin: 14
+                                        Layout.topMargin: 10; Layout.bottomMargin: 10
+                                        spacing: 12
+                                        visible: displayPage.hasExternalPhysical
+
+                                        Text {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            text: "Primary display"
+                                            color: Theme.text
+                                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        CtrlSelect {
+                                            Layout.preferredWidth: 196
+                                            options: displayPage.physicalMonitorNames
+                                            currentText: displayPage.primaryName
+                                            onSelected: (v) => CompositorService.setPrimaryScreen(v)
                                         }
                                     }
                                 }
                             }
 
+                            // 4. Virtual Display (Remote Desktop 2nd Screen) Settings
                             SettingGroup {
-                                visible: !displayPage.isVirtualSelected
-                                SettingRow {
-                                    showDivider: false; iconName: "monitor"; title: "Scale"; subtitle: "Change the size of text, apps, and other items"
-                                    CtrlSelect { options: ["100%", "125% (Recommended)", "150%", "200%"]; currentText: root.draftDisplayScale; onSelected: (v) => { root.draftDisplayScale = v; } }
-                                }
-                                SettingRow {
-                                    iconName: "monitor"; title: "Display resolution"; subtitle: "Adjust the resolution to fit your connected display (Max: " + root.maxDisplayRes + ")"
-                                    CtrlSelect { options: root.displayResOptions; currentText: root.draftDisplayRes; onSelected: (v) => { root.draftDisplayRes = v; root.updateRefreshOptionsForRes(v, 0, true); } }
-                                }
-                                SettingRow {
-                                    iconName: "monitor"; title: "Refresh rate"; subtitle: "Choose a higher refresh rate for smoother motion"
-                                    CtrlSelect { options: root.displayRefreshOptions; currentText: root.draftDisplayRefreshRate; onSelected: (v) => { root.draftDisplayRefreshRate = v; } }
-                                }
-                                SettingRow {
-                                    iconName: "monitor"; title: "Display orientation"; subtitle: "Rotate screen layout for Wayland output"
-                                    CtrlSelect { options: ["Landscape", "Portrait"]; currentText: root.draftDisplayOrient; onSelected: (v) => { root.draftDisplayOrient = v; } }
-                                }
-                            }
+                                visible: displayPage.isVirtualSelected
 
-                            // Virtual Display (Remote Desktop 2nd Screen) Settings
-                            SectionLabel {
-                                text: "Virtual Display (Remote)"
-                                visible: displayPage.isVirtualSelected
-                            }
-                            SettingGroup {
-                                visible: displayPage.isVirtualSelected
-                                SettingRow {
-                                    showDivider: false
-                                    iconName: "tablet"
-                                    title: "Virtual Display status"
-                                    unsupportedReason: CompositorService.caps.virtualHeadlessMonitor ? "" : "Hyprland only"
-                                    subtitle: RemoteDesktopService.virtualActive
-                                        ? ("Active • " + (RemoteDesktopService.virtualMode || "Connected"))
-                                        : "Standby — created automatically as a 2nd screen when Moonlight connects"
-                                    CtrlBtn {
-                                        text: "Remote Settings"
-                                        ghost: true
-                                        onClicked: root.openPage("accessibility")
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "layers"
-                                    title: "Arrangement"
-                                    subtitle: "Position of the 2nd virtual screen relative to " + displayPage.primaryName
-                                    CtrlSelect {
-                                        options: ["Extend Right", "Extend Left", "Extend Above", "Extend Below", "Mirror"]
-                                        currentText: displayPage.arrangementLabel(RemoteDesktopService.vdLayoutMode)
-                                        onSelected: (v) => {
-                                            RemoteDesktopService.vdLayoutMode = displayPage.arrangementKeyFromLabel(v);
-                                            RemoteDesktopService.applyConfig(false);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "monitor"
-                                    title: "Resolution mode"
-                                    subtitle: "Match the Moonlight client screen automatically or force a fixed size"
-                                    CtrlSelect {
-                                        options: ["Match client (Auto)", "Fixed resolution"]
-                                        currentText: RemoteDesktopService.vdResolutionMode === "fixed" ? "Fixed resolution" : "Match client (Auto)"
-                                        onSelected: (v) => {
-                                            RemoteDesktopService.vdResolutionMode = (v === "Fixed resolution") ? "fixed" : "auto";
-                                            RemoteDesktopService.applyConfig(false);
-                                        }
-                                    }
-                                }
-                                // Fixed resolution & refresh rate (smoothly revealed when Fixed is selected)
-                                Item {
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: RemoteDesktopService.vdResolutionMode === "fixed" ? 114 : 0
-                                    opacity: RemoteDesktopService.vdResolutionMode === "fixed" ? 1.0 : 0.0
-                                    visible: Layout.preferredHeight > 0.5
-                                    clip: true
-                                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                    Layout.margins: 14
+                                    spacing: 12
 
-                                    ColumnLayout {
-                                        anchors.left: parent.left; anchors.right: parent.right
-                                        spacing: 0
-                                        SettingRow {
-                                            iconName: "monitor"
-                                            title: "Virtual resolution"
-                                            subtitle: "Fixed output dimensions for the virtual screen"
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            spacing: 2
+                                            Text {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                text: "Virtual display"
+                                                color: Theme.text
+                                                font.family: Theme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                text: RemoteDesktopService.virtualActive
+                                                    ? ("Active • " + (RemoteDesktopService.virtualMode || "Connected"))
+                                                    : "Standby — created automatically when Moonlight connects"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        CtrlBtn {
+                                            text: "Remote Settings"
+                                            ghost: true
+                                            onClicked: root.openPage("accessibility")
+                                        }
+                                    }
+
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: 2
+                                        columnSpacing: 12
+                                        rowSpacing: 10
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+                                            Text {
+                                                text: "Resolution mode"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                            }
                                             CtrlSelect {
+                                                Layout.fillWidth: true
+                                                options: ["Match client (Auto)", "Fixed resolution"]
+                                                currentText: RemoteDesktopService.vdResolutionMode === "fixed" ? "Fixed resolution" : "Match client (Auto)"
+                                                onSelected: (v) => {
+                                                    RemoteDesktopService.vdResolutionMode = (v === "Fixed resolution") ? "fixed" : "auto";
+                                                    RemoteDesktopService.applyConfig(false);
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+                                            Text {
+                                                text: "Scale"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                            }
+                                            CtrlSelect {
+                                                Layout.fillWidth: true
+                                                options: ["100%", "125%", "150%", "200%"]
+                                                currentText: displayPage.virtualScaleLabel(RemoteDesktopService.vdScale)
+                                                onSelected: (v) => {
+                                                    const n = parseFloat(v);
+                                                    RemoteDesktopService.vdScale = isNaN(n) ? 1.0 : (n / 100.0);
+                                                    RemoteDesktopService.applyConfig(false);
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+                                            Text {
+                                                text: "Orientation"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                            }
+                                            CtrlSelect {
+                                                Layout.fillWidth: true
+                                                options: ["Landscape", "Portrait"]
+                                                currentText: RemoteDesktopService.vdOrientation === "portrait" ? "Portrait" : "Landscape"
+                                                onSelected: (v) => {
+                                                    RemoteDesktopService.vdOrientation = (v === "Portrait") ? "portrait" : "landscape";
+                                                    RemoteDesktopService.applyConfig(false);
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+                                            visible: RemoteDesktopService.vdResolutionMode === "fixed"
+                                            Text {
+                                                text: "Virtual resolution"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                            }
+                                            CtrlSelect {
+                                                Layout.fillWidth: true
                                                 options: ["2560 × 1440", "1920 × 1200", "1920 × 1080", "1600 × 900", "1280 × 720"]
                                                 currentText: RemoteDesktopService.vdResolution.replace("x", " × ")
                                                 onSelected: (v) => {
@@ -2249,11 +2474,18 @@ Item {
                                                 }
                                             }
                                         }
-                                        SettingRow {
-                                            iconName: "activity"
-                                            title: "Virtual refresh rate"
-                                            subtitle: "Target frame rate for the virtual output"
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+                                            visible: RemoteDesktopService.vdResolutionMode === "fixed"
+                                            Text {
+                                                text: "Virtual refresh rate"
+                                                color: Theme.textSub
+                                                font.family: Theme.fontSans; font.pixelSize: 11
+                                            }
                                             CtrlSelect {
+                                                Layout.fillWidth: true
                                                 options: ["30 Hz", "60 Hz", "90 Hz", "120 Hz"]
                                                 currentText: RemoteDesktopService.vdRefreshRate + " Hz"
                                                 onSelected: (v) => {
@@ -2261,33 +2493,6 @@ Item {
                                                     RemoteDesktopService.applyConfig(false);
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "maximize"
-                                    title: "Scale"
-                                    subtitle: "UI and text scaling on the virtual screen"
-                                    CtrlSelect {
-                                        options: ["100%", "125%", "150%", "200%"]
-                                        currentText: displayPage.virtualScaleLabel(RemoteDesktopService.vdScale)
-                                        onSelected: (v) => {
-                                            const n = parseFloat(v);
-                                            RemoteDesktopService.vdScale = isNaN(n) ? 1.0 : (n / 100.0);
-                                            RemoteDesktopService.applyConfig(false);
-                                        }
-                                    }
-                                }
-                                SettingRow {
-                                    iconName: "refresh"
-                                    title: "Orientation"
-                                    subtitle: "Rotate virtual screen for landscape or portrait clients"
-                                    CtrlSelect {
-                                        options: ["Landscape", "Portrait"]
-                                        currentText: RemoteDesktopService.vdOrientation === "portrait" ? "Portrait" : "Landscape"
-                                        onSelected: (v) => {
-                                            RemoteDesktopService.vdOrientation = (v === "Portrait") ? "portrait" : "landscape";
-                                            RemoteDesktopService.applyConfig(false);
                                         }
                                     }
                                 }
