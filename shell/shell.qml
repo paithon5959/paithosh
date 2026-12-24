@@ -1261,11 +1261,16 @@ ShellRoot {
         function syncBlatantOptWatcher() {
             if (!BackendService.ready) return;
             if (blatantOptimization) {
+                if (blatantOptStopProc.running) {
+                    blatantOptStopProc.restartAfterStop = true;
+                    return;
+                }
                 const args = blatantOptKeepServices
                     ? ["watch", "--shell-dir", Quickshell.shellDir, "--keep-services"]
                     : ["watch", "--shell-dir", Quickshell.shellDir];
                 Quickshell.execDetached(["setsid", "-f"].concat(BackendService.internalCmd("blatant-opt", args)));
             } else {
+                blatantOptStopProc.restartAfterStop = false;
                 if (blatantOptStopProc.running) blatantOptStopProc.running = false;
                 blatantOptStopProc.command = BackendService.internalCmd("blatant-opt", ["stop"]);
                 blatantOptStopProc.running = true;
