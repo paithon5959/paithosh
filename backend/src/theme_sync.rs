@@ -97,7 +97,7 @@ fn preset_payload(name: &str) -> Value {
     }
 }
 
-fn norm_hex(val: Option<&Value>, fallback: &str) -> String {
+pub(crate) fn norm_hex(val: Option<&Value>, fallback: &str) -> String {
     let raw = match val {
         None | Some(Value::Null) => "",
         Some(Value::String(s)) => s.trim(),
@@ -136,7 +136,7 @@ fn hex_to_kde_rgb(hx: &str) -> String {
     format!("{r},{g},{b}")
 }
 
-fn blend_hex(fg_hex: &str, bg_hex: &str, alpha: f64) -> String {
+pub(crate) fn blend_hex(fg_hex: &str, bg_hex: &str, alpha: f64) -> String {
     let a = alpha.clamp(0.0, 1.0);
     let (r1, g1, b1) = hex_to_rgb(fg_hex);
     let (r2, g2, b2) = hex_to_rgb(bg_hex);
@@ -161,14 +161,14 @@ fn rel_luminance(hx: &str) -> f64 {
     0.2126 * srgb_lin(r) + 0.7152 * srgb_lin(g) + 0.0722 * srgb_lin(b)
 }
 
-fn wcag_contrast(hx1: &str, hx2: &str) -> f64 {
+pub(crate) fn wcag_contrast(hx1: &str, hx2: &str) -> f64 {
     let y1 = rel_luminance(hx1);
     let y2 = rel_luminance(hx2);
     let (hi, lo) = if y1 >= y2 { (y1, y2) } else { (y2, y1) };
     (hi + 0.05) / (lo + 0.05)
 }
 
-fn ensure_contrast(fg: &str, bg: &str, toward: &str, min_ratio: f64) -> String {
+pub(crate) fn ensure_contrast(fg: &str, bg: &str, toward: &str, min_ratio: f64) -> String {
     if wcag_contrast(fg, bg) >= min_ratio {
         return fg.to_string();
     }

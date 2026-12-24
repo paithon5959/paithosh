@@ -12,9 +12,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::theme_sync::{blend_hex, ensure_contrast, norm_hex, wcag_contrast};
 use crate::util;
 
 const HOOK_KEY: &str = "paithosh-agent-helper";
+const THEME_PLUGIN_DIR_NAME: &str = "paithosh-theme";
+const THEME_FILE_NAME: &str = "paithosh-sync.json";
+const THEME_POLL_TICKS: u32 = 20; // ~1s on the 50ms daemon accept loop
 const MAX_PLANS: usize = 15;
 const MAX_SESSIONS: usize = 20;
 const MAX_PLAN_BYTES: usize = 64 * 1024;
@@ -38,6 +42,238 @@ pub fn socket_path() -> PathBuf {
 
 pub fn hooks_json_path() -> PathBuf {
     util::home_dir().join(".gemini").join("config").join("hooks.json")
+}
+
+pub fn theme_plugin_dir() -> PathBuf {
+    util::home_dir()
+        .join(".gemini")
+        .join("config")
+        .join("plugins")
+        .join(THEME_PLUGIN_DIR_NAME)
+}
+
+pub fn theme_cache_path() -> PathBuf {
+    env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| util::home_dir().join(".cache"))
+        .join("paithosh")
+        .join("theme-colors.json")
+}
+
+fn with_alpha(hex_rgb: &str, alpha_hex: &str) -> String {
+    format!("{}{}", norm_hex(Some(&Value::String(hex_rgb.to_string())), "#000000"), alpha_hex)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeSyncState {
+    pub enabled: bool,
+    pub plugin_path: String,
+    pub last_sync_ms: u64,
+    pub mode: String,
+    pub accent: String,
+    pub background: String,
+    pub error: String,
+}
+
+impl ThemeSyncState {
+    fn new() -> Self {
+        Self {
+            enabled: true,
+            plugin_path: theme_plugin_dir()
+                .join("themes")
+                .join(THEME_FILE_NAME)
+                .to_string_lossy()
+                .into_owned(),
+            last_sync_ms: 0,
+            mode: String::new(),
+            accent: String::new(),
+            background: String::new(),
+            error: String::new(),
+        }
+    }
+}
+
+pub fn build_antigravity_theme_json(colors: &Value) -> (Value, String, String, String) {
+    let is_dark = colors
+        .get("isDark")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let mode = if is_dark { "dark" } else { "light" }.to_string();
+
+    let bg_default = if is_dark { "#0b0b0c" } else { "#f5f6f8" };
+    let fg_default = if is_dark { "#ebebed" } else { "#181a1f" };
+    let ink_toward = if is_dark { "#ffffff" } else { "#000000" };
+    let bg_toward = if is_dark { "#000000" } else { "#ffffff" };
+
+    let background = norm_hex(colors.get("surfaceBg"), bg_default);
+    let pill_bg = norm_hex(colors.get("pillBg"), bg_default);
+    let raw_fg = norm_hex(colors.get("text"), fg_default);
+    let foreground = ensure_contrast(&raw_fg, &background, ink_toward, 4.5);
+
+    let primary = norm_hex(colors.get("accent"), if is_dark { "#78a1d4" } else { "#2f6fb3" });
+    let primary_fg = if wcag_contrast("#000000", &primary) >= wcag_contrast("#ffffff", &primary) {
+        ensure_contrast("#000000", &primary, "#000000", 4.5)
+    } else {
+        ensure_contrast("#ffffff", &primary, "#ffffff", 4.5)
+    };
+
+    let sidebar = if is_dark {
+        blend_hex(&pill_bg, &background, 0.55)
+    } else {
+        blend_hex(&bg_toward, &background, 0.45)
+    };
+    let card = if is_dark {
+        blend_hex(&ink_toward, &background, 0.05)
+    } else {
+        blend_hex(&bg_toward, &background, 0.72)
+    };
+    let sidebar_strong = if is_dark {
+        blend_hex(&bg_toward, &sidebar, 0.35)
+    } else {
+        blend_hex(&bg_toward, &sidebar, 0.65)
+    };
+    let card_strong = if is_dark {
+        blend_hex(&ink_toward, &card, 0.05)
+    } else {
+        "#ffffff".to_string()
+    };
+
+    let accent2 = norm_hex(colors.get("accent2"), &primary);
+    let code_fg = ensure_contrast(
+        &blend_hex(&foreground, &primary, 0.42),
+        &card,
+        ink_toward,
+        3.0,
+    );
+    let code_fg = ensure_contrast(&code_fg, &background, ink_toward, 3.0);
+
+    let link = ensure_contrast(&primary, &card, ink_toward, 3.0);
+    let link = ensure_contrast(&link, &background, ink_toward, 3.0);
+
+    let success_base = if is_dark { "#7fb896" } else { "#1f7a4c" };
+    let warning_base = if is_dark { "#d4b47c" } else { "#9a6700" };
+    let error_base = if is_dark { "#ff6961" } else { "#c62828" };
+    let success = ensure_contrast(success_base, &card, ink_toward, 3.0);
+    let warning = ensure_contrast(warning_base, &card, ink_toward, 3.0);
+    let error = ensure_contrast(error_base, &card, ink_toward, 3.0);
+
+    let border_rgb = norm_hex(colors.get("border"), &foreground);
+    let raw_muted = norm_hex(colors.get("textMuted"), &blend_hex(&foreground, &background, 0.5));
+    let raw_sub = norm_hex(colors.get("textSub"), &blend_hex(&foreground, &background, 0.72));
+    let comment = ensure_contrast(&ensure_contrast(&raw_muted, &card, ink_toward, 3.0), &background, ink_toward, 3.0);
+    let punctuation = ensure_contrast(&raw_sub, &card, ink_toward, 3.0);
+    let kw = ensure_contrast(&primary, &card, ink_toward, 3.0);
+    let fn_color = ensure_contrast(&blend_hex(&foreground, &primary, 0.55), &card, ink_toward, 3.0);
+    let str_color = ensure_contrast(&blend_hex(&success, &foreground, 0.25), &card, ink_toward, 3.0);
+    let class_color = ensure_contrast(&blend_hex(&foreground, &accent2, 0.35), &card, ink_toward, 3.0);
+    let num_color = ensure_contrast(&warning, &card, ink_toward, 3.0);
+    let regex_color = ensure_contrast(&blend_hex(&warning, &foreground, 0.25), &card, ink_toward, 3.0);
+
+    let theme = json!({
+        "id": "paithosh-sync",
+        "label": "Paithosh Sync",
+        "mode": mode,
+        "seeds": {
+            "background": background,
+            "foreground": foreground,
+            "primary": primary,
+            "primaryForeground": primary_fg,
+            "codeForeground": code_fg,
+            "sidebar": sidebar,
+            "card": card,
+            "homeGlow": with_alpha(&primary, if is_dark { "26" } else { "1a" }),
+            "border": with_alpha(&border_rgb, if is_dark { "24" } else { "20" }),
+            "cardBorder": with_alpha(&border_rgb, if is_dark { "2c" } else { "26" }),
+            "link": link,
+            "success": success,
+            "warning": warning,
+            "error": error,
+            "sidebarStrong": sidebar_strong,
+            "cardStrong": card_strong,
+            "borderStrong": with_alpha(&border_rgb, if is_dark { "42" } else { "3a" }),
+            "cardBorderStrong": with_alpha(&border_rgb, if is_dark { "4c" } else { "42" })
+        },
+        "syntax": {
+            "comment": comment,
+            "punctuation": punctuation,
+            "property": code_fg,
+            "deleted": error,
+            "inserted": success,
+            "tag": link,
+            "constant": num_color,
+            "number": num_color,
+            "string": str_color,
+            "attrName": code_fg,
+            "builtin": kw,
+            "operator": punctuation,
+            "variable": foreground,
+            "attrValue": str_color,
+            "keyword": kw,
+            "function": fn_color,
+            "className": class_color,
+            "regex": regex_color
+        }
+    });
+
+    (theme, mode, primary, background)
+}
+
+fn sync_theme_from_cache(cache_override: Option<&str>) -> Result<(bool, String, String, String), String> {
+    let raw = match cache_override {
+        Some(s) => s.to_string(),
+        None => {
+            let path = theme_cache_path();
+            fs::read_to_string(&path)
+                .map_err(|e| format!("failed to read {}: {e}", path.display()))?
+        }
+    };
+    let colors: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("invalid theme-colors.json: {e}"))?;
+    let (theme, mode, accent, background) = build_antigravity_theme_json(&colors);
+
+    let dir = theme_plugin_dir();
+    let plugin_json = serde_json::to_string_pretty(&json!({
+        "name": THEME_PLUGIN_DIR_NAME,
+        "description": "Auto-synced UI theme palette from Paithosh Agent Helper."
+    }))
+    .map_err(|e| format!("serialize plugin.json: {e}"))?;
+    let theme_json = serde_json::to_string_pretty(&theme)
+        .map_err(|e| format!("serialize theme json: {e}"))?;
+
+    let c1 = util::atomic_write_text(&dir.join("plugin.json"), &(plugin_json + "\n"))
+        .map_err(|e| format!("write plugin.json: {e}"))?;
+    let c2 = util::atomic_write_text(&dir.join("themes").join(THEME_FILE_NAME), &(theme_json + "\n"))
+        .map_err(|e| format!("write theme json: {e}"))?;
+
+    Ok((c1 || c2, mode, accent, background))
+}
+
+fn apply_theme_sync_to_state(state: &Arc<Mutex<SharedState>>, cache_override: Option<&str>) -> bool {
+    match sync_theme_from_cache(cache_override) {
+        Ok((changed, mode, accent, background)) => {
+            let mut g = state.lock().unwrap_or_else(|e| e.into_inner());
+            let meta_changed = g.theme_sync.mode != mode
+                || g.theme_sync.accent != accent
+                || g.theme_sync.background != background
+                || !g.theme_sync.error.is_empty();
+            g.theme_sync.mode = mode;
+            g.theme_sync.accent = accent;
+            g.theme_sync.background = background;
+            g.theme_sync.error.clear();
+            if changed || g.theme_sync.last_sync_ms == 0 {
+                g.theme_sync.last_sync_ms = now_ms();
+            }
+            changed || meta_changed
+        }
+        Err(err) => {
+            let mut g = state.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = g.theme_sync.error != err;
+            g.theme_sync.error = err;
+            changed
+        }
+    }
 }
 
 fn self_bin_str() -> String {
@@ -105,6 +341,7 @@ struct SharedState {
     sessions: Vec<SessionEntry>,
     next_seq: u64,
     hooks_installed: bool,
+    theme_sync: ThemeSyncState,
 }
 
 impl SharedState {
@@ -116,6 +353,7 @@ impl SharedState {
             sessions: Vec::new(),
             next_seq: 1,
             hooks_installed: is_hooks_installed(&hooks_json_path()),
+            theme_sync: ThemeSyncState::new(),
         }
     }
 
@@ -127,6 +365,7 @@ impl SharedState {
             "pendingQuestions": self.pending,
             "plans": self.plans,
             "sessions": self.sessions,
+            "themeSync": self.theme_sync,
         });
         payload.to_string()
     }
@@ -522,6 +761,10 @@ fn run_daemon() -> i32 {
 
     let state = Arc::new(Mutex::new(SharedState::new()));
     let stdout_lock = Arc::new(Mutex::new(()));
+    let mut last_theme_cache = fs::read_to_string(theme_cache_path()).unwrap_or_default();
+    if !last_theme_cache.is_empty() {
+        let _ = apply_theme_sync_to_state(&state, Some(&last_theme_cache));
+    }
     emit_state(&state, &stdout_lock);
 
     // Stdin command reader for QML Service -> Rust Daemon
@@ -624,11 +867,27 @@ fn run_daemon() -> i32 {
                     }
                     emit_state(&stdin_state, &stdin_out);
                 }
+                "sync-theme" => {
+                    apply_theme_sync_to_state(&stdin_state, None);
+                    emit_state(&stdin_state, &stdin_out);
+                }
+                "set-theme-sync" => {
+                    let enabled = cmd.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                    {
+                        let mut g = stdin_state.lock().unwrap_or_else(|e| e.into_inner());
+                        g.theme_sync.enabled = enabled;
+                    }
+                    if enabled {
+                        apply_theme_sync_to_state(&stdin_state, None);
+                    }
+                    emit_state(&stdin_state, &stdin_out);
+                }
                 _ => {}
             }
         }
     });
 
+    let mut poll_ticks: u32 = 0;
     while !term.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -637,6 +896,24 @@ fn run_daemon() -> i32 {
                 thread::spawn(move || handle_hook_stream(stream, s, o));
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                poll_ticks = poll_ticks.wrapping_add(1);
+                if poll_ticks >= THEME_POLL_TICKS {
+                    poll_ticks = 0;
+                    let enabled = state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .theme_sync
+                        .enabled;
+                    if enabled
+                        && let Ok(raw) = fs::read_to_string(theme_cache_path())
+                        && raw != last_theme_cache
+                    {
+                        last_theme_cache = raw;
+                        if apply_theme_sync_to_state(&state, Some(&last_theme_cache)) {
+                            emit_state(&state, &stdout_lock);
+                        }
+                    }
+                }
                 thread::sleep(Duration::from_millis(50));
             }
             Err(_) => break,
@@ -680,12 +957,13 @@ fn print_help() {
     println!(
         "paithosh __internal agent-helper — Antigravity Agent 2.0 <-> Paithosh Dynamic Island bridge\n\n\
          USAGE:\n\
-           paithosh __internal agent-helper <daemon|hook|install-hooks|uninstall-hooks>\n\n\
+           paithosh __internal agent-helper <daemon|hook|install-hooks|uninstall-hooks|sync-theme>\n\n\
          SUBCOMMANDS:\n\
            daemon            Run Unix-socket bridge daemon (NDJSON stdio for QML)\n\
            hook              Antigravity hooks.json handler (fail-open if daemon offline)\n\
            install-hooks     Register paithosh-agent-helper in ~/.gemini/config/hooks.json\n\
-           uninstall-hooks   Remove paithosh-agent-helper from ~/.gemini/config/hooks.json"
+           uninstall-hooks   Remove paithosh-agent-helper from ~/.gemini/config/hooks.json\n\
+           sync-theme        Sync Paithosh theme-colors.json to Antigravity paithosh-theme plugin"
     );
 }
 
@@ -710,6 +988,19 @@ pub fn run(args: &[String]) -> i32 {
         Some("uninstall-hooks") => match set_hooks_installed(false) {
             Ok(_) => {
                 println!("Removed Antigravity hooks from {}", hooks_json_path().display());
+                0
+            }
+            Err(e) => {
+                eprintln!("paithosh agent-helper: {e}");
+                1
+            }
+        },
+        Some("sync-theme") => match sync_theme_from_cache(None) {
+            Ok((_, mode, accent, background)) => {
+                println!(
+                    "Synced Paithosh theme ({mode}, accent {accent}, bg {background}) to {}",
+                    theme_plugin_dir().join("themes").join(THEME_FILE_NAME).display()
+                );
                 0
             }
             Err(e) => {
@@ -773,5 +1064,48 @@ mod tests {
         assert!(is_plan_artifact_path("/tmp/brain/123/implementation_plan.md", "/tmp/brain/123", &args_plain));
         let args_uf = json!({ "Path": "/tmp/design.md", "ArtifactMetadata": { "UserFacing": true } });
         assert!(is_plan_artifact_path("/tmp/design.md", "", &args_uf));
+    }
+
+    #[test]
+    fn builds_valid_dark_and_light_antigravity_themes() {
+        for (is_dark, surface, pill, text, accent) in [
+            (true, "#080e13", "#030508", "#f1f6f9", "#78a1d4"),
+            (false, "#f4f6f9", "#ffffff", "#181a1f", "#2f6fb3"),
+        ] {
+            let colors = json!({
+                "isDark": is_dark,
+                "surfaceBg": surface,
+                "pillBg": pill,
+                "text": text,
+                "textSub": if is_dark { "#989ea2" } else { "#4b5563" },
+                "textMuted": if is_dark { "#71767a" } else { "#6b7280" },
+                "border": if is_dark { "#2e353b" } else { "#d1d5db" },
+                "accent": accent,
+                "accent2": accent
+            });
+            let (theme, mode, _, _) = build_antigravity_theme_json(&colors);
+            assert_eq!(mode, if is_dark { "dark" } else { "light" });
+            assert_eq!(theme["label"], "Paithosh Sync");
+            assert!(theme.get("wallpapers").is_none());
+
+            let seeds = theme["seeds"].as_object().unwrap();
+            for key in ["background", "foreground", "primary", "primaryForeground", "codeForeground"] {
+                let hex = seeds[key].as_str().unwrap();
+                assert_eq!(hex.len(), 7, "core seed {key} must be opaque #rrggbb: {hex}");
+                assert!(hex.starts_with('#'));
+            }
+
+            let bg = seeds["background"].as_str().unwrap();
+            let fg = seeds["foreground"].as_str().unwrap();
+            let pri = seeds["primary"].as_str().unwrap();
+            let pfg = seeds["primaryForeground"].as_str().unwrap();
+            let cfg = seeds["codeForeground"].as_str().unwrap();
+            let comment = theme["syntax"]["comment"].as_str().unwrap();
+
+            assert!(wcag_contrast(fg, bg) >= 4.5);
+            assert!(wcag_contrast(pfg, pri) >= 4.5);
+            assert!(wcag_contrast(cfg, bg) >= 3.0);
+            assert!(wcag_contrast(comment, bg) >= 3.0);
+        }
     }
 }

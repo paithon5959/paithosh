@@ -1120,6 +1120,34 @@ FocusScope {
                                     }
                                 }
                             }
+
+                            UI.SettingRow {
+                                title: "Sync Theme to Antigravity"
+                                subtitle: {
+                                    const ts = (root.moduleService && root.moduleService.themeSync) ? root.moduleService.themeSync : null;
+                                    if (!root.moduleService || !root.moduleService.themeSyncEnabled) return "Auto-sync paused";
+                                    if (ts && ts.error) return String(ts.error);
+                                    if (ts && ts.accent) return "Paithosh Sync · " + String(ts.mode || "dark") + " · " + String(ts.accent);
+                                    return "Keep Antigravity palette aligned with Paithosh";
+                                }
+                                RowLayout {
+                                    spacing: 8
+                                    UI.Button {
+                                        text: "Sync Now"
+                                        variant: "secondary"
+                                        fixedHeight: 30
+                                        onClicked: {
+                                            if (root.moduleService) root.moduleService.syncThemeNow();
+                                        }
+                                    }
+                                    UI.Toggle {
+                                        checked: Boolean(root.moduleService && root.moduleService.themeSyncEnabled)
+                                        onToggled: function(val) {
+                                            if (root.moduleService) root.moduleService.setThemeSyncEnabled(val);
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         UI.AdvancedSection {

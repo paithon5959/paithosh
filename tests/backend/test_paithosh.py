@@ -1259,6 +1259,47 @@ class Test10AgentHelper(unittest.TestCase):
                 daemon.terminate()
                 daemon.wait(timeout=5)
 
+    def test_agent_helper_theme_sync_writes_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "cache" / "paithosh"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            (cache_dir / "theme-colors.json").write_text(
+                json.dumps({
+                    "accent": "#78a1d4",
+                    "accent2": "#78a1d4",
+                    "border": "#2e353b",
+                    "isDark": True,
+                    "pillBg": "#030508",
+                    "surfaceBg": "#080e13",
+                    "text": "#f1f6f9",
+                    "textMuted": "#71767a",
+                    "textSub": "#989ea2",
+                }),
+                encoding="utf-8",
+            )
+            env = dict(os.environ, HOME=tmp, XDG_CACHE_HOME=str(Path(tmp) / "cache"))
+            res = subprocess.run(
+                [self.bin_path, "__internal", "agent-helper", "sync-theme"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            plugin_dir = Path(tmp) / ".gemini" / "config" / "plugins" / "paithosh-theme"
+            plugin_meta = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(plugin_meta["name"], "paithosh-theme")
+
+            theme_data = json.loads((plugin_dir / "themes" / "paithosh-sync.json").read_text(encoding="utf-8"))
+            self.assertEqual(theme_data["label"], "Paithosh Sync")
+            self.assertEqual(theme_data["mode"], "dark")
+            self.assertNotIn("wallpapers", theme_data)
+            for key in ("background", "foreground", "primary", "primaryForeground", "codeForeground"):
+                val = theme_data["seeds"][key]
+                self.assertEqual(len(val), 7, f"{key} must be opaque #rrggbb: {val}")
+                self.assertTrue(val.startswith("#"))
+
 
 class TestKeyMonitor(unittest.TestCase):
     def test_keyshow_script_help_and_module_manifest(self) -> None:

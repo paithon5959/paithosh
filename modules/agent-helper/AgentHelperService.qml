@@ -16,6 +16,8 @@ Scope {
     property string socketPath: ""
     property bool daemonConnected: false
     property bool autoOpenOnQuestion: true
+    property bool themeSyncEnabled: true
+    property var themeSync: ({})
     property string requestedSection: ""
     property int revision: 0
 
@@ -92,6 +94,9 @@ Scope {
         root.pendingQuestions = nextQuestions;
         root.plans = nextPlans;
         root.sessions = nextSessions;
+        if (msg.themeSync && typeof msg.themeSync === "object") {
+            root.themeSync = msg.themeSync;
+        }
         root.daemonConnected = true;
         root.revision += 1;
 
@@ -141,11 +146,31 @@ Scope {
         return _sendCmd({ cmd: "refresh" });
     }
 
+    function _saveConfig() {
+        if (!api) return;
+        api.writeConfig(moduleId, {
+            autoOpenOnQuestion: root.autoOpenOnQuestion,
+            themeSyncEnabled: root.themeSyncEnabled
+        });
+    }
+
     function setAutoOpenOnQuestion(val) {
         const next = Boolean(val);
         if (root.autoOpenOnQuestion === next) return;
         root.autoOpenOnQuestion = next;
-        if (api) api.writeConfig(moduleId, { autoOpenOnQuestion: next });
+        _saveConfig();
+    }
+
+    function setThemeSyncEnabled(val) {
+        const next = Boolean(val);
+        if (root.themeSyncEnabled === next) return;
+        root.themeSyncEnabled = next;
+        _saveConfig();
+        _sendCmd({ cmd: "set-theme-sync", enabled: next });
+    }
+
+    function syncThemeNow() {
+        return _sendCmd({ cmd: "sync-theme" });
     }
 
     Process {
@@ -179,9 +204,13 @@ Scope {
 
     Component.onCompleted: {
         if (api) {
-            api.readConfig(moduleId, { autoOpenOnQuestion: true }, function(cfg) {
+            api.readConfig(moduleId, { autoOpenOnQuestion: true, themeSyncEnabled: true }, function(cfg) {
                 if (cfg && typeof cfg.autoOpenOnQuestion === "boolean") {
                     root.autoOpenOnQuestion = cfg.autoOpenOnQuestion;
+                }
+                if (cfg && typeof cfg.themeSyncEnabled === "boolean") {
+                    root.themeSyncEnabled = cfg.themeSyncEnabled;
+                    root._sendCmd({ cmd: "set-theme-sync", enabled: root.themeSyncEnabled });
                 }
             });
             api.on("module:" + moduleId + ":open", moduleId, function(params) {
