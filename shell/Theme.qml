@@ -49,6 +49,7 @@ Singleton {
     property int radiusCheckbox: 5
     property int controlHeight: 30
     property int inputHeight: 32
+    property int segmentHeight: 36
     property int rowMinHeight: 54
     property int sidebarWidth: 248
     property int sidebarCompactWidth: 224

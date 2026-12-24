@@ -204,6 +204,7 @@ Item {
                 if (root.ntype === "slider") return compSlider;
                 if (root.ntype === "dropdown") return compDropdown;
                 if (root.ntype === "multiSelect") return compMultiSelect;
+                if (root.ntype === "segmentTab") return compSegmentTab;
                 if (root.ntype === "inputField") return compInputField;
                 return compText;
             }
@@ -594,6 +595,21 @@ Item {
             onSelectionChanged: (vals) => {
                 if (root.previewMode && root.service) {
                     root.service.previewExecuteActions(root.events.onSelectionChanged, vals);
+                }
+            }
+        }
+    }
+
+    Component {
+        id: compSegmentTab
+        UI.SegmentTab {
+            options: (root.props.options && typeof root.props.options.length === "number") ? root.props.options : ["Tab 1", "Tab 2", "Tab 3"]
+            currentValue: root.resolveBoundString("currentValue", "Tab 1")
+            accentThumb: Boolean(root.props.accentThumb)
+            onSelected: (v) => {
+                if (root.previewMode && root.service) {
+                    if (root.bindings.currentValue) root.service.setPreviewState(root.bindings.currentValue, v);
+                    root.service.previewExecuteActions(root.events.onSelected, v);
                 }
             }
         }

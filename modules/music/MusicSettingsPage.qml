@@ -564,99 +564,30 @@ Item {
                 color: Theme.borderSubtle
             }
 
-            Rectangle {
+            UI.SegmentTab {
                 id: tabTrack
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
                 anchors.topMargin: 9
                 anchors.bottomMargin: 9
-                radius: 9
-                color: Theme.cardBg
-                border.width: 1
-                border.color: Theme.borderSubtle
-                clip: true
-
-                readonly property real slotW: Math.max(1, (width - 4) / 5)
-
-                Rectangle {
-                    x: 2 + root.tabIndex * tabTrack.slotW
-                    y: 2
-                    width: Math.max(0, tabTrack.slotW)
-                    height: parent.height - 4
-                    radius: 7
-                    color: Theme.surfaceRaised
-                    border.width: 1
-                    border.color: Theme.borderSubtle
-
-                    Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 0.85 } }
-                }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.margins: 2
-
-                    Repeater {
-                        model: [
-                            { key: "audio", label: "Audio & EQ", icon: "sliders" },
-                            { key: "mix", label: "Mix", icon: "layers" },
-                            { key: "ducking", label: "Ducking", icon: "media-duck" },
-                            { key: "playback", label: "Playback", icon: "music" },
-                            { key: "data", label: "Data", icon: "hard-drive" }
-                        ]
-
-                        delegate: Item {
-                            id: tabBtn
-                            required property var modelData
-                            readonly property bool isSel: root.activeTab === modelData.key
-                            width: tabTrack.slotW
-                            height: parent.height
-                            clip: true
-                            scale: tabMouse.pressed ? 0.96 : 1.0
-
-                            Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                width: Math.min(implicitWidth, Math.max(0, parent.width - 8))
-                                spacing: 5
-
-                                SvgIcon {
-                                    visible: tabBtn.width >= 96
-                                    sourceName: modelData.icon
-                                    iconSize: 12
-                                    color: tabBtn.isSel ? Theme.accent : (tabMouse.containsMouse ? Theme.text : Theme.textMuted)
-                                    Behavior on color { ColorAnimation { duration: 140 } }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: implicitWidth > (tabBtn.width - 12)
-                                    Layout.minimumWidth: 0
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.label
-                                    color: tabBtn.isSel ? Theme.text : (tabMouse.containsMouse ? Theme.text : Theme.textSub)
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 11
-                                    font.weight: tabBtn.isSel ? Font.DemiBold : Font.Normal
-                                    elide: Text.ElideRight
-                                    Behavior on color { ColorAnimation { duration: 140 } }
-                                }
-                            }
-
-                            MouseArea {
-                                id: tabMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.ArrowCursor
-                                onClicked: {
-                                    root.mixcloud.settingsTab = modelData.key;
-                                    pageFlick.contentY = 0;
-                                    if (modelData.key === "data") {
-                                        root.mixcloud.refreshStateDiagnostics();
-                                    }
-                                }
-                            }
-                        }
+                fontSize: 11
+                iconSize: 12
+                accentThumb: true
+                currentValue: root.activeTab
+                options: [
+                    { value: "audio", label: "Audio & EQ", iconName: "sliders" },
+                    { value: "mix", label: "Mix", iconName: "layers" },
+                    { value: "ducking", label: "Ducking", iconName: "media-duck" },
+                    { value: "playback", label: "Playback", iconName: "music" },
+                    { value: "data", label: "Data", iconName: "hard-drive" }
+                ]
+                onSelected: (val) => {
+                    const key = String(val);
+                    root.mixcloud.settingsTab = key;
+                    pageFlick.contentY = 0;
+                    if (key === "data") {
+                        root.mixcloud.refreshStateDiagnostics();
                     }
                 }
             }

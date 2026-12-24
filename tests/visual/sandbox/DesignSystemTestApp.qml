@@ -18,6 +18,7 @@ FocusScope {
     property string dropdownVal: "balanced"
     property var multiDropVals: ["notifications", "sounds"]
     property var multiChipVals: ["bluetooth", "wifi"]
+    property string segmentTabVal: "colors"
     property real barValue: 0.64
     property bool barIndet: false
     property string barTone: "accent"
@@ -346,6 +347,21 @@ FocusScope {
                                     ]
                                     selectedValues: root.multiChipVals
                                     onSelectionChanged: (vals) => root.multiChipVals = vals
+                                }
+                            }
+                            UI.SettingRow {
+                                iconName: "layout"
+                                title: "SegmentTab"
+                                subtitle: "Sliding segmented sub-tab bar with icons & tag"
+                                UI.SegmentTab {
+                                    Layout.preferredWidth: 320
+                                    currentValue: root.segmentTabVal
+                                    options: [
+                                        { value: "colors", label: "Colors", iconName: "palette" },
+                                        { value: "effects", label: "Effects", iconName: "layers" },
+                                        { value: "tablet", label: "Tablet", iconName: "tablet", tag: "osu!" }
+                                    ]
+                                    onSelected: (val) => root.segmentTabVal = String(val)
                                 }
                             }
                             UI.SettingRow {

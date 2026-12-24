@@ -338,6 +338,29 @@
     .ui-dd-item .icon { width: 13px; height: 13px; opacity: 0; }
     .ui-dd-item.is-selected .icon { opacity: 1; }
 
+    /* UI.SegmentTab (h: 36, r: 9, thumb r: 7, pad: 2) */
+    .ui-seg-track {
+      position: relative; display: grid; grid-template-columns: repeat(3, 1fr);
+      width: 100%; max-width: 360px; height: 36px; padding: 2px;
+      border-radius: 9px; border: 1px solid var(--border-subtle); background: var(--card-bg);
+      overflow: hidden;
+    }
+    .ui-seg-thumb {
+      position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3);
+      border-radius: 7px; background: var(--surface-raised); border: 1px solid var(--border-subtle);
+      transition: transform 340ms var(--ease-spring), border-color 140ms var(--ease-smooth);
+    }
+    .ui-seg-track.is-accent .ui-seg-thumb { border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+    .ui-seg-btn {
+      position: relative; z-index: 1; border: 0; background: transparent; padding: 0 8px;
+      color: var(--text-sub); font-size: 12px; font-family: var(--font-sans); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: color 140ms var(--ease-smooth), transform 140ms var(--ease-spring);
+    }
+    .ui-seg-btn:hover { color: var(--text); }
+    .ui-seg-btn:active { transform: scale(0.95); }
+    .ui-seg-btn.is-active { color: var(--text); font-weight: 600; }
+
     /* UI.MultiSelect (chips) */
     .ui-chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .ui-chip {
@@ -1081,6 +1104,23 @@ api.offAll("my-mod")</pre></div>
   onClosed: modalOpen = false
 }</pre></div>
             </div>
+
+            <!-- 11. UI.SegmentTab -->
+            <div class="doc-card" data-filter="segmenttab segment tab switcher">
+              <div class="doc-card-head"><span class="doc-name">11. UI.SegmentTab</span><span class="doc-desc">Sliding segmented tab bar with optional icons, mono tag, and accent thumb.</span></div>
+              <div class="doc-preview" style="flex-direction:column;align-items:flex-start;gap:10px;">
+                <div class="ui-seg-track" id="demo-seg">
+                  <div class="ui-seg-thumb" id="demo-seg-thumb"></div>
+                  <button class="ui-seg-btn is-active" data-idx="0" data-val="colors" onclick="pickSeg(this)">Colors</button>
+                  <button class="ui-seg-btn" data-idx="1" data-val="wallpaper" onclick="pickSeg(this)">Wallpaper</button>
+                  <button class="ui-seg-btn" data-idx="2" data-val="effects" onclick="pickSeg(this)">Effects</button>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-sub);cursor:pointer;">
+                  <input type="checkbox" id="demo-seg-accent" onchange="toggleSegAccent(this.checked)"> accentThumb
+                </label>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-seg" data-hl></pre></div>
+            </div>
           </section>
 
           <!-- LAYOUT PIECES (7) -->
@@ -1466,6 +1506,24 @@ api.offAll("my-mod")</pre></div>
     }
     document.addEventListener('click', () => document.getElementById('demo-dd').classList.remove('is-open'));
 
+    // 11. UI.SegmentTab
+    let segVal = 'colors', segAccent = false;
+    function updateSegCode(flash) {
+      setCode('code-seg', `UI.SegmentTab {\n  currentValue: "${segVal}"\n  accentThumb: ${segAccent}\n  options: [\n    { value: "colors", label: "Colors" },\n    { value: "wallpaper", label: "Wallpaper" },\n    { value: "effects", label: "Effects" }\n  ]\n  onSelected: (val) => currentTab = val\n}`, flash);
+    }
+    function pickSeg(el) {
+      segVal = el.dataset.val;
+      const idx = Number(el.dataset.idx);
+      document.querySelectorAll('#demo-seg .ui-seg-btn').forEach(b => b.classList.toggle('is-active', b === el));
+      document.getElementById('demo-seg-thumb').style.transform = `translateX(${idx * 100}%)`;
+      updateSegCode(true);
+    }
+    function toggleSegAccent(on) {
+      segAccent = Boolean(on);
+      document.getElementById('demo-seg').classList.toggle('is-accent', segAccent);
+      updateSegCode(true);
+    }
+
     // 6. UI.MultiSelect
     function updateChipsCode(flash) {
       const vals = [...document.querySelectorAll('#demo-chips .ui-chip.is-on')].map(c => `"${c.dataset.val}"`).join(', ');
@@ -1612,6 +1670,7 @@ api.offAll("my-mod")</pre></div>
     setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: 72; unit: "%"\n}`);
     setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "Balanced"\n}`);
     updateChipsCode(false);
+    updateSegCode(false);
     setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."\n}`);
     updatePbCode(false);
     updateSbCode(false);

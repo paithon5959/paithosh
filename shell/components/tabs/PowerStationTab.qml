@@ -208,134 +208,24 @@ Item {
                 }
             }
 
-            Rectangle {
+            UI.SegmentTab {
                 id: modeTrack
                 Layout.fillWidth: true
-                height: 38
+                enabled: PowerService.powerProfilesAvailable
+                tabHeight: 38
                 radius: 12
-                clip: true
-                color: Theme.cardBg
-                border.width: 1
-                border.color: Theme.borderSubtle
-                opacity: PowerService.powerProfilesAvailable ? 1.0 : 0.45
-
-                readonly property real segmentWidth: Math.max(0, (width - 6 - 6) / 3)
-
-                // Sliding active thumb (synced 1:1 with segment grid)
-                Rectangle {
-                    id: modeThumb
-                    y: 3
-                    height: modeTrack.height - 6
-                    width: modeTrack.segmentWidth
-                    x: 3 + root.activeModeIndex * (modeTrack.segmentWidth + 3)
-                    radius: 9
-                    color: Theme.surfaceRaised
-                    border.width: 1
-                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
-
-                    Behavior on x {
-                        enabled: !Theme.reduceMotion
-                        NumberAnimation {
-                            duration: Theme.springMs
-                            easing.type: Theme.motionEasing
-                            easing.overshoot: Theme.springOvershoot
-                        }
-                    }
-                    Behavior on border.color {
-                        enabled: !Theme.reduceMotion
-                        ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
-                    }
-                }
-
-                RowLayout {
-                    id: modeRow
-                    anchors.fill: parent
-                    anchors.margins: 3
-                    spacing: 3
-
-                    Repeater {
-                        model: root.powerModes
-                        delegate: Item {
-                            id: modeSeg
-                            required property var modelData
-                            required property int index
-
-                            readonly property bool isActive: root.activeModeIndex === index
-                            readonly property bool canSelect: PowerService.powerProfilesAvailable
-                                && (modelData.key !== "performance" || PowerService.hasPerformanceProfile)
-
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumWidth: 0
-                            opacity: canSelect ? 1.0 : 0.38
-                            scale: (canSelect && modeMouse.pressed) ? Theme.pressScaleBtn : 1.0
-
-                            Behavior on scale {
-                                enabled: !Theme.reduceMotion
-                                NumberAnimation {
-                                    duration: Theme.hoverMs
-                                    easing.type: Theme.motionEasing
-                                    easing.overshoot: Theme.springOvershoot
-                                }
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 9
-                                color: (!modeSeg.isActive && modeSeg.canSelect && modeMouse.containsMouse)
-                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-                                    : "transparent"
-
-                                Behavior on color {
-                                    enabled: !Theme.reduceMotion
-                                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
-                                }
-                            }
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                width: Math.min(implicitWidth, Math.max(0, parent.width - 10))
-                                spacing: 5
-
-                                SvgIcon {
-                                    sourceName: modeSeg.modelData.icon
-                                    iconSize: 13
-                                    color: modeSeg.isActive
-                                        ? Theme.accent
-                                        : (modeMouse.containsMouse ? Theme.text : Theme.textSub)
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-
-                                Text {
-                                    Layout.fillWidth: false
-                                    Layout.minimumWidth: 0
-                                    text: modeSeg.modelData.label
-                                    color: modeSeg.isActive
-                                        ? Theme.text
-                                        : (modeMouse.containsMouse ? Theme.text : Theme.textSub)
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 11
-                                    font.weight: modeSeg.isActive ? Font.DemiBold : Font.Medium
-                                    elide: Text.ElideRight
-
-                                    Behavior on color {
-                                        enabled: !Theme.reduceMotion
-                                        ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: modeMouse
-                                anchors.fill: parent
-                                enabled: modeSeg.canSelect
-                                hoverEnabled: true
-                                cursorShape: Qt.ArrowCursor
-                                onClicked: PowerService.setPowerProfile(modeSeg.modelData.key)
-                            }
-                        }
-                    }
-                }
+                trackPadding: 3
+                segmentSpacing: 3
+                fontSize: 11
+                iconSize: 13
+                accentThumb: true
+                currentValue: PowerService.powerProfileKey
+                options: [
+                    { value: "power-saver", label: "Power save", iconName: "moon", enabled: PowerService.powerProfilesAvailable },
+                    { value: "balanced", label: "Balanced", iconName: "gauge", enabled: PowerService.powerProfilesAvailable },
+                    { value: "performance", label: "Performance", iconName: "bolt", enabled: PowerService.powerProfilesAvailable && PowerService.hasPerformanceProfile }
+                ]
+                onSelected: (val) => { PowerService.setPowerProfile(String(val)); }
             }
 
             Text {

@@ -153,7 +153,7 @@ Rectangle {
     function bindPropKeyForNode() {
         if (ntype === "toggle" || ntype === "checkbox") return "checked";
         if (ntype === "slider" || ntype === "progressBar") return "value";
-        if (ntype === "dropdown") return "currentValue";
+        if (ntype === "dropdown" || ntype === "segmentTab") return "currentValue";
         if (ntype === "multiSelect") return "selectedValues";
         if (ntype === "heading" || ntype === "text" || ntype === "sectionLabel" || ntype === "button" || ntype === "inputField") return "text";
         if (ntype === "largeButton" || ntype === "hubCard" || ntype === "settingRow" || ntype === "advancedSection") return "title";
@@ -576,13 +576,23 @@ Rectangle {
                 }
 
                 PropInput {
-                    visible: root.ntype === "dropdown" || root.ntype === "multiSelect"
+                    visible: root.ntype === "dropdown" || root.ntype === "multiSelect" || root.ntype === "segmentTab"
                     label: "Options (comma-separated)"
                     mono: true
                     value: Array.isArray(root.props.options) ? root.props.options.join(", ") : String(root.props.options || "")
                     onEdited: (v) => {
                         const arr = v.split(",").map(function(s) { return s.trim(); }).filter(function(s) { return s.length > 0; });
                         root.setProp("options", arr);
+                    }
+                }
+
+                RowLayout {
+                    visible: root.ntype === "segmentTab"
+                    Layout.fillWidth: true
+                    Text { Layout.fillWidth: true; text: "Accent thumb border"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                    UI.Toggle {
+                        checked: Boolean(root.props.accentThumb)
+                        onToggled: (v) => root.setProp("accentThumb", v)
                     }
                 }
 

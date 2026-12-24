@@ -148,88 +148,17 @@ ColumnLayout {
     }
 
     // ---------- Top Segmented Sub-Tab Bar (Keyboard | Mouse | Tablet) ----------
-    Rectangle {
+    UI.SegmentTab {
         id: tabTrack
         Layout.fillWidth: true
-        implicitHeight: 36
-        height: 36
-        radius: 9
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-
-        readonly property int activeIndex: root.activeTab === "mouse" ? 1 : (root.activeTab === "tablet" ? 2 : 0)
-        readonly property real cellW: (width - 4) / 3
-
-        Rectangle {
-            y: 2
-            x: 2 + tabTrack.activeIndex * tabTrack.cellW
-            width: tabTrack.cellW
-            height: parent.height - 4
-            radius: 7
-            color: Theme.surfaceRaised
-            border.width: 1
-            border.color: Theme.borderSubtle
-            Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 0.75 } }
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 2
-            spacing: 0
-
-            Repeater {
-                model: [
-                    { id: "keyboard", label: "Keyboard", icon: "keyboard", tag: "" },
-                    { id: "mouse", label: "Mouse", icon: "pointer", tag: "" },
-                    { id: "tablet", label: "Tablet", icon: "tablet", tag: "osu!" }
-                ]
-                delegate: Item {
-                    required property var modelData
-                    readonly property bool isSel: root.activeTab === modelData.id
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    scale: tabMouse.pressed ? 0.96 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        SvgIcon {
-                            sourceName: modelData.icon; iconSize: 14
-                            color: isSel ? Theme.text : (tabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                        }
-                        Text {
-                            text: modelData.label
-                            color: isSel || tabMouse.containsMouse ? Theme.text : Theme.textSub
-                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: isSel ? Font.DemiBold : Font.Normal
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                        }
-                        Rectangle {
-                            visible: modelData.tag !== ""
-                            radius: 5
-                            implicitWidth: tagLbl.implicitWidth + 8; implicitHeight: 16
-                            color: isSel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
-                            border.width: 1
-                            border.color: isSel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                            Text {
-                                id: tagLbl; anchors.centerIn: parent
-                                text: modelData.tag
-                                color: isSel ? Theme.accent : Theme.textMuted
-                                font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.DemiBold
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        id: tabMouse
-                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-                        onClicked: root.selectTab(modelData.id)
-                    }
-                }
-            }
-        }
+        iconSize: 14
+        currentValue: root.activeTab
+        options: [
+            { value: "keyboard", label: "Keyboard", iconName: "keyboard" },
+            { value: "mouse", label: "Mouse", iconName: "pointer" },
+            { value: "tablet", label: "Tablet", iconName: "tablet", tag: "osu!" }
+        ]
+        onSelected: (val) => { root.selectTab(String(val)); }
     }
 
     // ==================== TAB 1: KEYBOARD ====================

@@ -98,79 +98,17 @@ ColumnLayout {
     }
 
     // ---------- Top Segmented Sub-Tab Bar (Drag Window | Mouse Emu | Recording | Assist) ----------
-    Rectangle {
+    UI.SegmentTab {
         id: tabTrack
         Layout.fillWidth: true
-        implicitHeight: 36
-        height: 36
-        radius: Theme.radiusControl + 1
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-
-        readonly property int activeIndex: root.activeTab === "mouse" ? 1
-            : (root.activeTab === "recording" ? 2 : (root.activeTab === "assist" ? 3 : 0))
-        readonly property real cellW: (width - 4) / 4
-
-        Rectangle {
-            y: 2
-            x: 2 + tabTrack.activeIndex * tabTrack.cellW
-            width: tabTrack.cellW
-            height: parent.height - 4
-            radius: Math.max(4, Theme.radiusControl - 1)
-            color: Theme.surfaceRaised
-            border.width: 1
-            border.color: Theme.borderSubtle
-            Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutBack; easing.overshoot: 0.75 } }
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 2
-            spacing: 0
-
-            Repeater {
-                model: [
-                    { id: "drag", label: "Drag Window", icon: "maximize" },
-                    { id: "mouse", label: "Mouse Emu", icon: "pointer" },
-                    { id: "recording", label: "Recording", icon: "video" },
-                    { id: "assist", label: "Assist", icon: "sliders" }
-                ]
-                delegate: Item {
-                    required property var modelData
-                    readonly property bool isSel: root.activeTab === modelData.id
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    scale: tabMouse.pressed ? Theme.pressScaleBtn : 1.0
-                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width - 12)
-                        spacing: 6
-                        SvgIcon {
-                            sourceName: modelData.icon; iconSize: 13
-                            color: isSel ? Theme.text : (tabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
-                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-                        }
-                        Text {
-                            Layout.minimumWidth: 0
-                            text: modelData.label
-                            color: isSel || tabMouse.containsMouse ? Theme.text : Theme.textSub
-                            font.family: Theme.fontSans; font.pixelSize: 12; font.weight: isSel ? Font.DemiBold : Font.Normal
-                            elide: Text.ElideRight
-                            Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-                        }
-                    }
-
-                    MouseArea {
-                        id: tabMouse
-                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-                        onClicked: root.activeTab = modelData.id
-                    }
-                }
-            }
-        }
+        currentValue: root.activeTab
+        options: [
+            { value: "drag", label: "Drag Window", iconName: "maximize" },
+            { value: "mouse", label: "Mouse Emu", iconName: "pointer" },
+            { value: "recording", label: "Recording", iconName: "video" },
+            { value: "assist", label: "Assist", iconName: "sliders" }
+        ]
+        onSelected: (val) => { root.activeTab = String(val); }
     }
 
     Item {

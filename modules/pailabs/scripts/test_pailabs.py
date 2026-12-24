@@ -151,6 +151,7 @@ Item {
                                 "children": [
                                     {"id": "c_chk", "kind": "component", "type": "checkbox", "bindings": {"checked": "flag"}},
                                     {"id": "c_ms", "kind": "component", "type": "multiSelect", "props": {"options": ["A", "B"]}},
+                                    {"id": "c_seg", "kind": "component", "type": "segmentTab", "props": {"options": ["One", "Two", "Three"], "currentValue": "One", "accentThumb": True}},
                                 ],
                             },
                             {
@@ -226,6 +227,7 @@ Item {
         self.assertIn("UI.LargeButton", view)
         self.assertIn("UI.HubCard", view)
         self.assertIn("UI.MultiSelect", view)
+        self.assertIn("UI.SegmentTab", view)
         self.assertIn("UI.Checkbox", view)
         self.assertIn("UI.ProgressBar", view)
 

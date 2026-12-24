@@ -27,6 +27,7 @@ var COMPONENTS = [
     { type: "slider", label: "Slider", icon: "sliders", desc: "Numeric range slider" },
     { type: "dropdown", label: "Dropdown", icon: "chevron-right", desc: "Single-option selector" },
     { type: "multiSelect", label: "Multi Select", icon: "check", desc: "Multi-option chips/menu" },
+    { type: "segmentTab", label: "Segment Tab", icon: "layout", desc: "Sliding segmented tab bar" },
     { type: "inputField", label: "Input Field", icon: "terminal", desc: "Single-line text input" },
     { type: "checkbox", label: "Checkbox", icon: "check", desc: "Compact toggle checkbox" }
 ];
@@ -89,6 +90,7 @@ var INTERACTIVE_EVENTS = {
     slider: ["onMoved"],
     dropdown: ["onSelected"],
     multiSelect: ["onSelectionChanged"],
+    segmentTab: ["onSelected"],
     inputField: ["onAccepted"]
 };
 
@@ -146,6 +148,7 @@ function defaultPropsFor(type) {
     if (type === "slider") return { from: 0, to: 100, stepSize: 1, value: 50, unit: "%" };
     if (type === "dropdown") return { options: ["Option A", "Option B", "Option C"], currentValue: "Option A", placeholder: "Select..." };
     if (type === "multiSelect") return { options: ["Tag 1", "Tag 2", "Tag 3"], mode: "chips", selectedValues: [] };
+    if (type === "segmentTab") return { options: ["Tab 1", "Tab 2", "Tab 3"], currentValue: "Tab 1", accentThumb: false };
     if (type === "inputField") return { text: "", placeholder: "Type here...", iconName: "" };
     if (type === "grid") return { columns: 2 };
     if (type === "settingRow") return { title: "Setting", subtitle: "Description", iconName: "sliders", showDivider: true, monoSubtitle: false };

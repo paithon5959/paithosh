@@ -954,6 +954,27 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             f"{pad}}}"
         )
 
+    if ntype == "segmentTab":
+        raw_opts = _safe_prop(props, "options", ["Tab 1", "Tab 2", "Tab 3"])
+        opts = raw_opts if isinstance(raw_opts, list) else [o.strip() for o in str(raw_opts).split(",") if o.strip()]
+        cur = _expr_for_string(node, "currentValue", _safe_prop(props, "currentValue", opts[0] if opts else ""))
+        accent_thumb = "true" if _safe_prop(props, "accentThumb", False) else "false"
+        bkey = str(bindings.get("currentValue") or bindings.get("value") or "").strip()
+        parts = []
+        if bkey:
+            parts.append(f"root.setStateVal({_qstr(bkey)}, value)")
+        ev = _actions_js(node, "onSelected", "value")
+        if ev:
+            parts.append(ev)
+        handler = f"\n{pad}    onSelected: (value, label) => {{ {'; '.join(parts)}; }}" if parts else ""
+        return (
+            f"{pad}UI.SegmentTab {{{la_str}\n"
+            f"{pad}    options: {_qval(opts)}\n"
+            f"{pad}    currentValue: {cur}\n"
+            f"{pad}    accentThumb: {accent_thumb}{handler}\n"
+            f"{pad}}}"
+        )
+
     if ntype == "inputField":
         placeholder = _qstr(_safe_prop(props, "placeholder", "Enter value..."))
         icon_name = _qstr(_safe_prop(props, "iconName", ""))
