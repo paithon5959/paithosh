@@ -1512,6 +1512,33 @@ FocusScope {
                         onClicked: root.mixcloud.playTrack(root.activeListItems[0], root.activeListItems)
                     }
 
+                    // Auto-DJ live status indicator in Queue header
+                    Rectangle {
+                        visible: root.mixcloud.activeSection === "queue"
+                            && (root.mixcloud.autoDjStatus === "searching" || root.mixcloud.autoDjStatus === "probing")
+                        Layout.preferredHeight: 28
+                        Layout.preferredWidth: adStatusRow.implicitWidth + 16
+                        radius: 8
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                        clip: true
+
+                        RowLayout {
+                            id: adStatusRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            SvgIcon { sourceName: "sparkles"; iconSize: 12; color: Theme.accent }
+                            Text {
+                                text: root.mixcloud.autoDjNote || "Auto-DJ..."
+                                color: Theme.accent
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                        }
+                    }
+
                     // Clear Queue
                     UI.Button {
                         visible: root.mixcloud.activeSection === "queue" && root.mixcloud.queue.length > 0
@@ -2281,6 +2308,33 @@ FocusScope {
                                         }
                                     }
 
+                                    Rectangle {
+                                        visible: Boolean(modelData.autoDj)
+                                        Layout.preferredHeight: 16
+                                        Layout.preferredWidth: autoDjBadgeLbl.implicitWidth + 10
+                                        Layout.alignment: Qt.AlignVCenter
+                                        radius: 5
+                                        clip: true
+                                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                        border.width: 1
+                                        border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+
+                                        Text {
+                                            id: autoDjBadgeLbl
+                                            anchors.centerIn: parent
+                                            text: {
+                                                let parts = ["Auto-DJ"];
+                                                if (modelData.autoDjBpm && modelData.autoDjBpm > 0) parts.push(Math.round(modelData.autoDjBpm) + " BPM");
+                                                if (modelData.autoDjKey && modelData.autoDjKey !== "") parts.push(modelData.autoDjKey);
+                                                return parts.join(" · ");
+                                            }
+                                            color: Theme.accent
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 9
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+
                                     Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
@@ -2731,6 +2785,17 @@ FocusScope {
                                 fixedHeight: 28
                                 radius: 8
                                 onClicked: root.mixcloud.cycleRepeat()
+                            }
+
+                            UI.Button {
+                                iconName: "sparkles"
+                                iconSize: 14
+                                subtle: !root.mixcloud.autoDjEnabled
+                                active: root.mixcloud.autoDjEnabled
+                                fixedWidth: 28
+                                fixedHeight: 28
+                                radius: 8
+                                onClicked: root.mixcloud.toggleAutoDj()
                             }
                         }
 

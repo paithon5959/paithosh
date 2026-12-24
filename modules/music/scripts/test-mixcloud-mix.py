@@ -847,6 +847,45 @@ Sink Input #16501
     assert ids == ["16501"], f"Expected only external Brave stream ['16501'], got {streams}"
 
 
+def test_auto_dj_scoring_and_watch_related() -> None:
+    # 1. Watch-related parser on mock InnerTube `next` payload
+    mock_entry = {
+        "playlistPanelVideoRenderer": {
+            "videoId": "dQw4w9WgXcQ",
+            "title": {"runs": [{"text": "Midnight Groove"}]},
+            "shortBylineText": {
+                "runs": [
+                    {
+                        "text": "DJ Nova",
+                        "navigationEndpoint": {"browseEndpoint": {"browseId": "UC123456"}},
+                    }
+                ]
+            },
+            "lengthText": {"runs": [{"text": "4:12"}]},
+            "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"}]},
+        }
+    }
+    parsed = mod.ytmusic_api.parse_watch_playlist_item(mock_entry)
+    assert parsed is not None and parsed["key"] == "yt:dQw4w9WgXcQ", f"Bad parsed watch item: {parsed}"
+    assert parsed["artist"] == "DJ Nova" and parsed["duration"] == 252, f"Bad metadata: {parsed}"
+
+    # 2. Metadata scoring favors related + taste artist + genre overlap
+    curr = {"key": "yt:seed0000001", "artist": "Artist A", "tags": ["Deep House", "Chill"]}
+    cand_good = {"key": "yt:cand0000001", "name": "Deep House Sunset", "artist": "Fav Artist", "tags": ["Deep House"], "duration": 240}
+    cand_weak = {"key": "yt:cand0000002", "name": "Random Clip", "artist": "Unknown", "tags": ["Metal"], "duration": 30}
+    s_good = mod.score_candidate_metadata(cand_good, curr, ["Fav Artist"], ["Deep House"], "deep-house", from_related=True)
+    s_weak = mod.score_candidate_metadata(cand_weak, curr, ["Fav Artist"], ["Deep House"], "deep-house", from_related=False)
+    assert s_good > s_weak + 40.0, f"Expected strong metadata separation: {s_good} vs {s_weak}"
+
+    # 3. Audio scoring favors tight BPM (incl. half-time) + Camelot harmonic match over clash
+    s_exact, r_exact = mod.score_candidate_audio(50.0, 124.0, "8A", 125.0, "8A", bpm_tolerance_pct=8.0)
+    s_half, _ = mod.score_candidate_audio(50.0, 124.0, "8A", 62.5, "8B", bpm_tolerance_pct=8.0)
+    s_clash, _ = mod.score_candidate_audio(50.0, 124.0, "8A", 155.0, "3A", bpm_tolerance_pct=8.0)
+    assert s_exact > s_clash + 40.0, f"Expected BPM+Key match to beat clash: {s_exact} vs {s_clash}"
+    assert s_half > s_clash + 30.0, f"Expected half-time + relative key to beat clash: {s_half} vs {s_clash}"
+    assert "125 BPM" in r_exact and "8A" in r_exact, f"Unexpected reason string: {r_exact}"
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -861,7 +900,8 @@ def main() -> None:
     test_adaptive_beat_grid_and_spectral_swap()
     test_ytdlp_browser_cookies_and_fallback()
     test_sidechain_ignores_filter_chains_and_normalizer()
-    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies, sidechain filter-chain & mpv checks passed.")
+    test_auto_dj_scoring_and_watch_related()
+    print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies, sidechain filter-chain, Auto-DJ & mpv checks passed.")
 
 
 if __name__ == "__main__":

@@ -776,3 +776,127 @@ def fetch_track_info(video_id: str, timeout_s: float = 12.0) -> dict[str, Any] |
         "createdTime": "",
         "description": str(vd.get("shortDescription") or "").strip(),
     }
+
+
+def parse_watch_playlist_item(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Convert a YouTube Music `playlistPanelVideoRenderer` into a unified track dict."""
+    if not isinstance(entry, dict):
+        return None
+    r = entry.get("playlistPanelVideoRenderer")
+    if not isinstance(r, dict):
+        wrapper = entry.get("playlistPanelVideoWrapperRenderer")
+        if isinstance(wrapper, dict):
+            r = (wrapper.get("primaryRenderer") or {}).get("playlistPanelVideoRenderer")
+    if not isinstance(r, dict):
+        return None
+
+    vid = str(r.get("videoId") or "").strip()
+    if not _YT_ID_RE.match(vid):
+        return None
+
+    title_runs = (r.get("title") or {}).get("runs") or []
+    title = "".join(str(x.get("text") or "") for x in title_runs).strip()
+    if not title:
+        return None
+
+    byline_runs = (
+        (r.get("shortBylineText") or {}).get("runs")
+        or (r.get("longBylineText") or {}).get("runs")
+        or []
+    )
+    artist = ""
+    artist_id = ""
+    for run in byline_runs:
+        txt = str(run.get("text") or "").strip()
+        if not txt or txt in ("•", "-", "&", ","):
+            continue
+        if not artist:
+            artist = txt
+        nav = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+        bid = str(nav.get("browseId") or "").strip()
+        if bid and not artist_id:
+            artist_id = bid
+            artist = txt
+            break
+
+    len_runs = (r.get("lengthText") or {}).get("runs") or []
+    dur_text = "".join(str(x.get("text") or "") for x in len_runs).strip()
+    dur = parse_duration_text(dur_text)
+
+    thumbs = (r.get("thumbnail") or {}).get("thumbnails") or []
+    raw_small = str(thumbs[0].get("url", "")) if thumbs else ""
+    raw_large = str(thumbs[-1].get("url", "")) if thumbs else ""
+
+    return {
+        "source": "youtube",
+        "key": f"yt:{vid}",
+        "url": f"https://music.youtube.com/watch?v={vid}",
+        "name": title,
+        "artist": artist or "Unknown Artist",
+        "username": artist_id,
+        "album": "",
+        "artSmall": upscale_yt_thumbnail(raw_small, vid, 226),
+        "artLarge": upscale_yt_thumbnail(raw_large, vid, 544),
+        "duration": dur,
+        "plays": 0,
+        "favorites": 0,
+        "tags": ["YouTube Music"],
+        "createdTime": "",
+        "description": "",
+    }
+
+
+def get_watch_related(
+    video_id: str,
+    limit: int = 15,
+    timeout_s: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Fetch YouTube Music Radio / Up Next related tracks via Innertube `/next`."""
+    vid = (video_id or "").strip()
+    if not _YT_ID_RE.match(vid):
+        return []
+    try:
+        data = _post_innertube(
+            "next",
+            {
+                "videoId": vid,
+                "playlistId": f"RDAMVM{vid}",
+                "isAudioOnly": True,
+                "enablePersistentPlaylistPanel": True,
+            },
+            timeout_s=timeout_s,
+        )
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+
+    tabs = (
+        (data.get("contents") or {})
+        .get("singleColumnMusicWatchNextResultsRenderer", {})
+        .get("tabbedRenderer", {})
+        .get("watchNextTabbedResultsRenderer", {})
+        .get("tabs", [])
+    )
+    panel_contents: list[dict[str, Any]] = []
+    for tab in tabs:
+        tr = (tab or {}).get("tabRenderer") or {}
+        mqr = (tr.get("content") or {}).get("musicQueueRenderer") or {}
+        ppr = (mqr.get("content") or {}).get("playlistPanelRenderer") or {}
+        contents = ppr.get("contents")
+        if isinstance(contents, list) and contents:
+            panel_contents = contents
+            break
+
+    items: list[dict[str, Any]] = []
+    seen: set[str] = {f"yt:{vid}"}
+    for entry in panel_contents:
+        parsed = parse_watch_playlist_item(entry)
+        if not parsed:
+            continue
+        k = parsed["key"]
+        if k in seen:
+            continue
+        seen.add(k)
+        items.append(parsed)
+        if len(items) >= max(1, limit):
+            break
+    return items

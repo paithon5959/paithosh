@@ -135,6 +135,15 @@ Scope {
     property string mixNote: ""
     readonly property bool isMixing: mixStage !== "idle"
 
+    // Auto-DJ (Smart Autoplay & BPM/Taste-matched Auto-Mix)
+    property bool autoDjEnabled: false
+    property int autoDjBpmTolerancePct: 8
+    property int autoDjProbeCandidates: 3
+    property string autoDjStatus: "idle" // "idle" | "searching" | "probing" | "error"
+    property string autoDjNote: ""
+    property int _autoDjSeq: 0
+    property string _lastAutoDjTag: ""
+
     // Playback Preferences
     property bool rememberPosition: true
     property string bufferPreset: "balanced" // "low" | "balanced" | "high"
@@ -335,6 +344,14 @@ Scope {
             if (typeof p.rememberPosition === "boolean") root.rememberPosition = p.rememberPosition;
             if (p.bufferPreset === "low" || p.bufferPreset === "balanced" || p.bufferPreset === "high") root.bufferPreset = p.bufferPreset;
             if (typeof p.pitchCorrection === "boolean") root.pitchCorrection = p.pitchCorrection;
+        }
+
+        // Auto-DJ Settings
+        if (d.autoDjSettings && typeof d.autoDjSettings === "object") {
+            const ad = d.autoDjSettings;
+            if (typeof ad.enabled === "boolean") root.autoDjEnabled = ad.enabled;
+            if (typeof ad.bpmTolerancePct === "number") root.autoDjBpmTolerancePct = Math.max(4, Math.min(15, Math.round(ad.bpmTolerancePct)));
+            if (typeof ad.probeCandidates === "number") root.autoDjProbeCandidates = Math.max(1, Math.min(5, Math.round(ad.probeCandidates)));
         }
 
         if (restorePlaybackTrack && d.lastTrack && typeof d.lastTrack === "object" && d.lastTrack.url) {
@@ -622,6 +639,11 @@ Scope {
                 rememberPosition: root.rememberPosition,
                 bufferPreset: root.bufferPreset,
                 pitchCorrection: root.pitchCorrection
+            },
+            autoDjSettings: {
+                enabled: root.autoDjEnabled,
+                bpmTolerancePct: root.autoDjBpmTolerancePct,
+                probeCandidates: root.autoDjProbeCandidates
             }
         };
     }
@@ -1095,6 +1117,83 @@ Scope {
         root._resetMixTelemetry();
     }
 
+    function toggleAutoDj() {
+        root.autoDjEnabled = !root.autoDjEnabled;
+        if (!root.autoDjEnabled) {
+            root.cancelAutoDj();
+        } else {
+            root._lastAutoDjTag = "";
+        }
+        root.scheduleSave();
+    }
+
+    function cancelAutoDj() {
+        root._autoDjSeq += 1;
+        root._lastAutoDjTag = "";
+        root.autoDjStatus = "idle";
+        root.autoDjNote = "";
+        if (daemonProc.running) {
+            root._sendDaemon({ cmd: "cancel_auto_dj" });
+        }
+    }
+
+    function requestAutoDjNext() {
+        if (!root.currentTrack || !root.hasYtDlp) return false;
+        const tag = root.currentTrack.key + ":" + root._playSeq;
+        root._lastAutoDjTag = tag;
+        const reqId = ++root._autoDjSeq;
+        root.autoDjStatus = "searching";
+        root.autoDjNote = "Finding matching tracks...";
+
+        // Build compact taste profile from favorites + recent listening history
+        const artistCounts = {};
+        const tagCounts = {};
+        const bump = function(map, val, weight) {
+            const s = String(val || "").trim();
+            if (!s || s.toLowerCase() === "youtube music" || s.toLowerCase() === "unknown artist") return;
+            map[s] = (map[s] || 0) + weight;
+        };
+        const favs = root.favorites || [];
+        for (let i = 0; i < favs.length && i < 30; ++i) {
+            if (!favs[i]) continue;
+            bump(artistCounts, favs[i].artist, 3);
+            const ts = favs[i].tags || [];
+            for (let j = 0; j < ts.length; ++j) bump(tagCounts, ts[j], 3);
+        }
+        const recs = root.recent || [];
+        for (let i = 0; i < recs.length && i < 20; ++i) {
+            if (!recs[i]) continue;
+            bump(artistCounts, recs[i].artist, 1);
+            const ts = recs[i].tags || [];
+            for (let j = 0; j < ts.length; ++j) bump(tagCounts, ts[j], 1);
+        }
+        const topKeys = function(map, limit) {
+            return Object.keys(map).sort(function(a, b) { return map[b] - map[a]; }).slice(0, limit);
+        };
+
+        const excludeKeys = [];
+        for (let i = 0; i < root.queue.length; ++i) {
+            if (root.queue[i] && root.queue[i].key) excludeKeys.push(root.queue[i].key);
+        }
+        for (let i = 0; i < recs.length && i < 20; ++i) {
+            if (recs[i] && recs[i].key) excludeKeys.push(recs[i].key);
+        }
+
+        root._sendDaemon({
+            cmd: "auto_dj_pick",
+            req_id: reqId,
+            current_track: root.currentTrack,
+            source_mode: root.sourceMode,
+            active_genre: root.activeGenre,
+            taste_artists: topKeys(artistCounts, 12),
+            taste_tags: topKeys(tagCounts, 12),
+            exclude_keys: excludeKeys,
+            bpm_tolerance_pct: root.autoDjBpmTolerancePct,
+            probe_candidates: root.autoDjProbeCandidates
+        });
+        return true;
+    }
+
     function _handleDaemonMessage(msg) {
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "deps") {
@@ -1122,6 +1221,24 @@ Scope {
             }
             if (typeof msg.duration === "number" && msg.duration > 0) {
                 root.duration = msg.duration;
+            }
+
+            // Auto-DJ Lookahead: trigger when at the last track of the Queue
+            if (
+                root.autoDjEnabled
+                && root.isPlaying
+                && root.repeatMode !== "one"
+                && root.currentTrack
+                && root.peekNextQueueEntry() === null
+            ) {
+                const remAd = root.effectiveDuration - root.position;
+                const adTag = root.currentTrack.key + ":" + root._playSeq;
+                const leadWindow = Math.max(root.mixCueLeadSec + 25, 55);
+                const shouldTrigger = (root.effectiveDuration > 0 && remAd > 3.0 && remAd <= leadWindow)
+                    || (root.effectiveDuration > 0 && root.effectiveDuration <= leadWindow && root.position >= 5.0);
+                if (shouldTrigger && root._lastAutoDjTag !== adTag) {
+                    root.requestAutoDjNext();
+                }
             }
 
             // Automatic Progressive Mix Lookahead Watcher
@@ -1223,6 +1340,39 @@ Scope {
                     plays: Number(msg.plays || 0),
                     duration: Number(msg.duration || 0)
                 });
+            }
+        } else if (msg.type === "auto_dj_status") {
+            root.autoDjStatus = String(msg.stage || "idle");
+            root.autoDjNote = String(msg.note || "");
+        } else if (msg.type === "auto_dj_result") {
+            if (Number(msg.req_id || 0) !== root._autoDjSeq) return;
+            root.autoDjStatus = "idle";
+            root.autoDjNote = "";
+            if (msg.ok && msg.track && msg.track.url) {
+                const picked = Object.assign({}, msg.track, {
+                    autoDj: true,
+                    autoDjBpm: Number(msg.bpm || 0),
+                    autoDjKey: String(msg.key || ""),
+                    autoDjReason: String(msg.reason || "Matched")
+                });
+                if (root.enqueueTrack(picked)) {
+                    // If already inside the mix cue window, hand off to Progressive Mix immediately
+                    const rem = root.effectiveDuration - root.position;
+                    if (
+                        root.mixEnabled
+                        && root.isPlaying
+                        && root.mixStage === "idle"
+                        && root.repeatMode !== "one"
+                        && root.effectiveDuration >= root.mixMinTrackDurationSec
+                        && rem > 3.0
+                        && rem <= root.mixCueLeadSec
+                    ) {
+                        root._triggerMix(false);
+                    }
+                }
+            } else {
+                root.autoDjStatus = "error";
+                root.autoDjNote = String(msg.error || "No match found");
             }
         }
     }
@@ -1978,6 +2128,7 @@ Scope {
         if (!track || !track.url) return;
         root._resetMixTelemetry();
         root._lastAutoCueTag = "";
+        root.cancelAutoDj();
 
         const startPos = (typeof startPosition === "number" && !isNaN(startPosition) && startPosition > 0)
             ? startPosition
@@ -2130,6 +2281,7 @@ Scope {
         root._playSeq += 1;
         root._resetMixTelemetry();
         root._lastAutoCueTag = "";
+        root.cancelAutoDj();
         root.playbackState = "idle";
         root.position = 0;
         root.duration = 0;

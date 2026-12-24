@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import array
 import atexit
+import concurrent.futures
 import ctypes
 import json
 import math
@@ -25,6 +26,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -1284,6 +1288,157 @@ def probe_stream_pcm(
     return b""
 
 
+def fetch_mixcloud_tag_candidates(
+    tag: str,
+    limit: int = 12,
+    timeout_s: float = 8.0,
+) -> list[dict[str, Any]]:
+    """Fetch popular Mixcloud tracks for a genre/tag slug."""
+    slug = re.sub(r"[^a-z0-9-]+", "-", (tag or "").strip().lower()).strip("-")
+    if not slug:
+        return []
+    url = f"https://api.mixcloud.com/discover/{urllib.parse.quote(slug)}/popular/?limit={max(1, min(20, limit))}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+
+    out: list[dict[str, Any]] = []
+    for item in data.get("data") or []:
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        pics = item.get("pictures") or {}
+        user = item.get("user") or {}
+        tags = [str(t.get("name") or "").strip() for t in (item.get("tags") or []) if isinstance(t, dict)]
+        tags = [t for t in tags if t]
+        out.append({
+            "source": "mixcloud",
+            "key": str(item.get("key") or item.get("url") or ""),
+            "url": str(item.get("url") or ""),
+            "name": str(item.get("name") or "Untitled Mix"),
+            "artist": str(user.get("name") or user.get("username") or "Mixcloud DJ"),
+            "username": str(user.get("username") or ""),
+            "album": "",
+            "artSmall": str(pics.get("medium") or pics.get("large") or ""),
+            "artLarge": str(pics.get("extra_large") or pics.get("large") or pics.get("medium") or ""),
+            "duration": int(item.get("audio_length") or 0),
+            "plays": int(item.get("play_count") or 0),
+            "favorites": int(item.get("favorite_count") or 0),
+            "tags": tags,
+            "createdTime": str(item.get("created_time") or ""),
+            "description": "",
+        })
+    return out
+
+
+def _norm_token(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def score_candidate_metadata(
+    candidate: dict[str, Any],
+    current_track: dict[str, Any],
+    taste_artists: list[str],
+    taste_tags: list[str],
+    active_genre: str = "",
+    from_related: bool = False,
+    min_dur_s: float = 45.0,
+) -> float:
+    """Pass-1 score: relatedness + user taste (favorites/recent) + genre/tag overlap."""
+    score = 0.0
+    if from_related:
+        score += 38.0
+
+    cand_artist = _norm_token(str(candidate.get("artist") or ""))
+    curr_artist = _norm_token(str(current_track.get("artist") or ""))
+    cand_name = _norm_token(str(candidate.get("name") or ""))
+    cand_tags = {_norm_token(str(t)) for t in (candidate.get("tags") or []) if str(t).strip()}
+    curr_tags = {_norm_token(str(t)) for t in (current_track.get("tags") or []) if str(t).strip()}
+    curr_tags.discard("youtube music")
+    cand_tags.discard("youtube music")
+
+    # Taste profile boost (favorites & recent listening history)
+    taste_artist_set = {_norm_token(a) for a in taste_artists if a}
+    taste_tag_set = {_norm_token(t) for t in taste_tags if t}
+    if cand_artist and cand_artist in taste_artist_set:
+        score += 18.0
+    # Slight penalty for exact same artist back-to-back to keep Auto-DJ varied
+    if cand_artist and curr_artist and cand_artist == curr_artist:
+        score -= 6.0
+
+    tag_overlap_curr = len(cand_tags & curr_tags)
+    tag_overlap_taste = len(cand_tags & taste_tag_set)
+    score += min(18.0, tag_overlap_curr * 9.0)
+    score += min(14.0, tag_overlap_taste * 5.0)
+
+    genre_tok = _norm_token(active_genre)
+    if genre_tok and (genre_tok in cand_tags or genre_tok in cand_name):
+        score += 10.0
+
+    # Duration sanity for smooth mixing
+    dur = float(candidate.get("duration") or 0)
+    if dur > 0:
+        if dur < min_dur_s:
+            score -= 25.0
+        elif 120.0 <= dur <= 600.0:
+            score += 6.0
+
+    return round(score, 2)
+
+
+def score_candidate_audio(
+    meta_score: float,
+    bpm_a: float,
+    key_a: str,
+    bpm_b: float,
+    key_b: str,
+    bpm_tolerance_pct: float = 8.0,
+) -> tuple[float, str]:
+    """Pass-2 score: combine metadata score with BPM (incl. half/double-time) & Camelot Key."""
+    total = float(meta_score)
+    reasons: list[str] = []
+
+    if bpm_a > 40.0 and bpm_b > 40.0:
+        # Compare direct, half-time, and double-time BPM ratios
+        ratios = [bpm_b / bpm_a, (bpm_b * 2.0) / bpm_a, (bpm_b * 0.5) / bpm_a]
+        best_err_pct = min(abs(r - 1.0) * 100.0 for r in ratios)
+        tol = max(2.0, float(bpm_tolerance_pct))
+        if best_err_pct <= tol:
+            # Up to +45 points for tight BPM match
+            bpm_bonus = 45.0 * (1.0 - (best_err_pct / (tol * 1.15)))
+            total += max(8.0, bpm_bonus)
+            reasons.append(f"{int(round(bpm_b))} BPM")
+        else:
+            # Gradual penalty outside tolerance
+            over = min(35.0, (best_err_pct - tol) * 1.5)
+            total -= over
+            reasons.append(f"{int(round(bpm_b))} BPM")
+
+    if key_a and key_b:
+        compat_score, compat_label = camelot_compatibility(key_a, key_b)
+        if compat_score >= 0.95:
+            total += 22.0
+            reasons.append(f"{key_b} ({compat_label})")
+        elif compat_score >= 0.80:
+            total += 16.0
+            reasons.append(f"{key_b} ({compat_label})")
+        elif compat_score >= 0.65:
+            total += 10.0
+            reasons.append(f"{key_b} ({compat_label})")
+        elif compat_score <= 0.30:
+            total -= 8.0
+            reasons.append(key_b)
+        else:
+            reasons.append(key_b)
+
+    return round(total, 2), " · ".join(reasons)
+
+
 # ---------------------------------------------------------------------------
 # PipeWire Sidechain RMS Stream Monitor
 # ---------------------------------------------------------------------------
@@ -1589,6 +1744,10 @@ class MixcloudDaemon:
             "manual_offset_ms": 0.0,
             "min_track_duration_s": 45.0,
         }
+
+        # Auto-DJ background discovery state
+        self._auto_dj_lock = threading.Lock()
+        self._auto_dj_seq = 0
 
     def emit(self, payload: dict[str, Any]) -> None:
         line = json.dumps(payload, ensure_ascii=False) + "\n"
@@ -3123,6 +3282,199 @@ class MixcloudDaemon:
             "duration": int(info.get("duration") or 0),
         })
 
+    def _emit_auto_dj_status(self, stage: str, note: str = "") -> None:
+        self.emit({"type": "auto_dj_status", "stage": stage, "note": note})
+
+    def _auto_dj_worker(self, req_id: int, seq: int, params: dict[str, Any]) -> None:
+        def _cancelled() -> bool:
+            with self._auto_dj_lock:
+                return (not self._running) or (self._auto_dj_seq != seq)
+
+        current_track = params.get("current_track") or {}
+        source_mode = str(params.get("source_mode") or "both").strip().lower()
+        active_genre = str(params.get("active_genre") or "").strip()
+        taste_artists = [str(x) for x in (params.get("taste_artists") or []) if x]
+        taste_tags = [str(x) for x in (params.get("taste_tags") or []) if x]
+        exclude_keys = {str(x) for x in (params.get("exclude_keys") or []) if x}
+        curr_key = str(current_track.get("key") or "")
+        if curr_key:
+            exclude_keys.add(curr_key)
+        bpm_tol = _clamp(float(params.get("bpm_tolerance_pct", 8.0)), 4.0, 15.0)
+        probe_n = max(1, min(5, int(params.get("probe_candidates", 3))))
+        min_dur_s = float(self._mix_cfg.get("min_track_duration_s", 45.0))
+
+        self._emit_auto_dj_status("searching", "Finding matching tracks...")
+
+        # Pass 1: Gather candidates from YouTube Music Radio/Related + Genre Search + Mixcloud tags
+        raw_candidates: list[tuple[dict[str, Any], bool]] = []
+        seen_keys: set[str] = set(exclude_keys)
+
+        def _add_items(items: list[dict[str, Any]], is_related: bool) -> None:
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                k = str(it.get("key") or it.get("url") or "")
+                if not k or k in seen_keys or not it.get("url"):
+                    continue
+                seen_keys.add(k)
+                raw_candidates.append((it, is_related))
+
+        use_yt = source_mode in ("both", "youtube")
+        use_mc = source_mode in ("both", "mixcloud")
+
+        curr_url = str(current_track.get("url") or "")
+        curr_vid = ytmusic_api.parse_youtube_video_id(curr_url) if curr_url else ""
+        if not curr_vid and curr_key.startswith("yt:"):
+            curr_vid = curr_key[3:]
+
+        if use_yt and curr_vid and not _cancelled():
+            _add_items(ytmusic_api.get_watch_related(curr_vid, limit=15), True)
+
+        if use_yt and len(raw_candidates) < 6 and not _cancelled():
+            q_parts: list[str] = []
+            curr_tags = [str(t) for t in (current_track.get("tags") or []) if str(t).strip().lower() != "youtube music"]
+            if curr_tags:
+                q_parts.append(curr_tags[0])
+            elif active_genre:
+                q_parts.append(active_genre.replace("-", " "))
+            curr_artist = str(current_track.get("artist") or "").strip()
+            if curr_artist and curr_artist.lower() not in ("unknown artist", "mixcloud dj"):
+                q_parts.append(curr_artist)
+            query = " ".join(q_parts).strip() or "electronic chill mix"
+            res = ytmusic_api.search_songs(query, limit=12)
+            _add_items(res.get("items") or [], False)
+
+        if use_mc and not _cancelled():
+            mc_tag = ""
+            for t in (current_track.get("tags") or []):
+                ts = str(t).strip()
+                if ts and ts.lower() != "youtube music":
+                    mc_tag = ts
+                    break
+            if not mc_tag:
+                mc_tag = active_genre or "lo-fi"
+            _add_items(fetch_mixcloud_tag_candidates(mc_tag, limit=10), False)
+
+        if _cancelled():
+            return
+
+        if not raw_candidates:
+            self._emit_auto_dj_status("idle", "")
+            self.emit({"type": "auto_dj_result", "req_id": req_id, "ok": False, "error": "No matching tracks found"})
+            return
+
+        scored_pass1: list[tuple[float, dict[str, Any]]] = []
+        for cand, is_rel in raw_candidates:
+            ms = score_candidate_metadata(
+                cand,
+                current_track,
+                taste_artists,
+                taste_tags,
+                active_genre=active_genre,
+                from_related=is_rel,
+                min_dur_s=min_dur_s,
+            )
+            scored_pass1.append((ms, cand))
+        scored_pass1.sort(key=lambda x: x[0], reverse=True)
+        top_candidates = scored_pass1[:probe_n]
+
+        # Fast path: metadata-only if probe_n == 1 or ffmpeg unavailable
+        self._ffmpeg_path = _find_bin("ffmpeg")
+        if probe_n <= 1 or not self._ffmpeg_path:
+            best_meta, best_track = top_candidates[0]
+            self._emit_auto_dj_status("idle", "")
+            self.emit({
+                "type": "auto_dj_result",
+                "req_id": req_id,
+                "ok": True,
+                "track": best_track,
+                "bpm": 0.0,
+                "key": "",
+                "score": best_meta,
+                "reason": "Related & Taste",
+            })
+            return
+
+        # Pass 2: Parallel audio probe (BPM + Camelot Key) on top N candidates
+        self._emit_auto_dj_status("probing", f"Matching BPM & Key ({len(top_candidates)} tracks)...")
+
+        bpm_a = 0.0
+        key_a = ""
+        with self._state_lock:
+            stream_a = self._primary.stream_url
+            pos_a = self._primary.interp_pos()
+            dur_a = self._primary.duration
+
+        if stream_a and not _cancelled():
+            probe_start_a = max(0.0, min(pos_a, max(0.0, dur_a - 14.0))) if dur_a > 20.0 else max(0.0, pos_a)
+            pcm_a = probe_stream_pcm(self._ffmpeg_path, stream_a, probe_start_a, 10.0, timeout_s=7.0)
+            if pcm_a:
+                ana_a = analyze_pcm_s16le(pcm_a)
+                bpm_a = float(ana_a.get("bpm") or 0.0)
+                key_a = str(ana_a.get("camelot") or "")
+
+        if _cancelled():
+            return
+
+        def _probe_one(item: tuple[float, dict[str, Any]]) -> tuple[float, dict[str, Any], float, str, str]:
+            meta_s, cand = item
+            if _cancelled():
+                return meta_s, cand, 0.0, "", ""
+            ok, st_url, _err = self._resolve_url_ytdlp(str(cand.get("url") or ""), timeout_s=12.0)
+            if not ok or not st_url or _cancelled():
+                return meta_s, cand, 0.0, "", "Related"
+            dur_c = float(cand.get("duration") or 0)
+            start_c = 20.0 if (dur_c <= 0 or dur_c > 45.0) else 5.0
+            pcm_b = probe_stream_pcm(self._ffmpeg_path, st_url, start_c, 10.0, timeout_s=7.0)
+            if not pcm_b:
+                return meta_s, cand, 0.0, "", "Related"
+            ana_b = analyze_pcm_s16le(pcm_b)
+            bpm_b = float(ana_b.get("bpm") or 0.0)
+            key_b = str(ana_b.get("camelot") or "")
+            final_s, reason = score_candidate_audio(meta_s, bpm_a, key_a, bpm_b, key_b, bpm_tol)
+            return final_s, cand, bpm_b, key_b, reason
+
+        results: list[tuple[float, dict[str, Any], float, str, str]] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(top_candidates))) as pool:
+            futs = [pool.submit(_probe_one, item) for item in top_candidates]
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    results.append(fut.result())
+                except Exception:
+                    pass
+
+        if _cancelled():
+            return
+
+        if not results:
+            best_meta, best_track = top_candidates[0]
+            self._emit_auto_dj_status("idle", "")
+            self.emit({
+                "type": "auto_dj_result",
+                "req_id": req_id,
+                "ok": True,
+                "track": best_track,
+                "bpm": 0.0,
+                "key": "",
+                "score": best_meta,
+                "reason": "Related & Taste",
+            })
+            return
+
+        results.sort(key=lambda x: x[0], reverse=True)
+        best_score, best_track, best_bpm, best_key, best_reason = results[0]
+        self._emit_auto_dj_status("idle", "")
+        self.emit({
+            "type": "auto_dj_result",
+            "req_id": req_id,
+            "ok": True,
+            "track": best_track,
+            "bpm": round(best_bpm, 1),
+            "key": best_key,
+            "score": best_score,
+            "reason": best_reason or "Matched",
+        })
+
     # ------------------------------------------------------------------
     # Command Dispatch
     # ------------------------------------------------------------------
@@ -3355,6 +3707,20 @@ class MixcloudDaemon:
                 args=(req_id, vid),
                 daemon=True,
             ).start()
+        elif cmd == "auto_dj_pick":
+            req_id = int(obj.get("req_id", 0))
+            with self._auto_dj_lock:
+                self._auto_dj_seq += 1
+                ad_seq = self._auto_dj_seq
+            threading.Thread(
+                target=self._auto_dj_worker,
+                args=(req_id, ad_seq, obj),
+                daemon=True,
+            ).start()
+        elif cmd == "cancel_auto_dj":
+            with self._auto_dj_lock:
+                self._auto_dj_seq += 1
+            self._emit_auto_dj_status("idle", "")
         elif cmd == "quit":
             self._running = False
 

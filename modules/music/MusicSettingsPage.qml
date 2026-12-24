@@ -1251,6 +1251,53 @@ Item {
                         }
 
                         MSettingRow {
+                            iconName: "sparkles"
+                            title: "Auto-DJ (Smart Autoplay)"
+                            subtitle: "Automatically discover & mix genre/BPM-matched tracks at the end of Queue"
+                            MCtrlSwitch {
+                                checked: root.mixcloud.autoDjEnabled
+                                onToggled: (v) => {
+                                    root.mixcloud.autoDjEnabled = v;
+                                    if (!v) root.mixcloud.cancelAutoDj();
+                                    else root.mixcloud._lastAutoDjTag = "";
+                                    root.mixcloud.scheduleSave();
+                                }
+                            }
+                        }
+
+                        MSettingRow {
+                            iconName: "activity"
+                            title: "Auto-DJ BPM Tolerance"
+                            subtitle: "Preferred tempo difference window when selecting the next track"
+                            MCtrlSlider {
+                                enabled: root.mixcloud.autoDjEnabled
+                                from: 4; to: 15; stepSize: 1
+                                value: root.mixcloud.autoDjBpmTolerancePct
+                                valueText: "±" + Math.round(root.mixcloud.autoDjBpmTolerancePct) + "%"
+                                onMoved: (v) => {
+                                    root.mixcloud.autoDjBpmTolerancePct = Math.round(v);
+                                    root.mixcloud.scheduleSave();
+                                }
+                            }
+                        }
+
+                        MSettingRow {
+                            iconName: "search"
+                            title: "Auto-DJ Audio Probe Count"
+                            subtitle: "Top candidates probed for BPM & Key (1 = fastest metadata-only, 3 = balanced)"
+                            MCtrlSlider {
+                                enabled: root.mixcloud.autoDjEnabled
+                                from: 1; to: 5; stepSize: 1
+                                value: root.mixcloud.autoDjProbeCandidates
+                                valueText: Math.round(root.mixcloud.autoDjProbeCandidates) + " tracks"
+                                onMoved: (v) => {
+                                    root.mixcloud.autoDjProbeCandidates = Math.round(v);
+                                    root.mixcloud.scheduleSave();
+                                }
+                            }
+                        }
+
+                        MSettingRow {
                             iconName: "refresh"
                             title: "Reset Mix Settings"
                             subtitle: "Restore Progressive DJ default configuration"
