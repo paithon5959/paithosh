@@ -318,7 +318,7 @@ FocusScope {
                 iconName: "play",
                 action: () => inQueueSec
                     ? root.mixcloud.playQueueAt(indexInList)
-                    : root.mixcloud.playTrack(track, root.activeListItems)
+                    : root.mixcloud.playTrack(track, null)
             },
             {
                 text: "Play Next",
@@ -1142,30 +1142,52 @@ FocusScope {
                         }
                     }
 
-                    MouseArea {
-                        id: settingsNavMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.ArrowCursor
-                        onClicked: root.openSettingsSection("")
+                        MouseArea {
+                            id: settingsNavMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.ArrowCursor
+                            onClicked: root.openSettingsSection(root.mixcloud.settingsTab || "audio")
+                        }
                     }
-                }
 
-                // Bottom Sidebar Utility Card (Paste URL + Engine Status)
-                Rectangle {
+                // Compact Monochrome Footer (readiness copy + Paste URL / Quit row)
+                ColumnLayout {
                     Layout.fillWidth: true
-                    implicitHeight: sideBottomCol.implicitHeight + 16
-                    radius: 10
-                    color: Theme.surfaceRaised
-                    border.width: 1
-                    border.color: Theme.borderSubtle
-                    clip: true
+                    spacing: 8
 
-                    ColumnLayout {
-                        id: sideBottomCol
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 7
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        SvgIcon {
+                            sourceName: !root.mixcloud.depsChecked
+                                ? "activity"
+                                : (root.mixcloud.depsReady ? "check" : "alert-triangle")
+                            iconSize: 12
+                            color: !root.mixcloud.depsChecked
+                                ? Theme.textMuted
+                                : (root.mixcloud.depsReady ? Theme.textSub : Theme.warn)
+                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: !root.mixcloud.depsChecked
+                                ? "Checking audio engine..."
+                                : (root.mixcloud.depsReady ? "Audio engine ready" : "Audio tools unavailable")
+                            color: (!root.mixcloud.depsChecked || root.mixcloud.depsReady) ? Theme.textSub : Theme.warn
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
 
                         UI.Button {
                             text: "Paste URL"
@@ -1173,37 +1195,29 @@ FocusScope {
                             iconSize: 12
                             fontSize: 11
                             fillWidth: true
-                            fixedHeight: 28
+                            fixedHeight: 30
                             radius: 8
                             onClicked: root.openUrlModal()
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            SvgIcon {
-                                sourceName: !root.mixcloud.depsChecked
-                                    ? "activity"
-                                    : (root.mixcloud.depsReady ? "check" : "alert-triangle")
-                                iconSize: 12
-                                color: !root.mixcloud.depsChecked
-                                    ? Theme.textMuted
-                                    : (root.mixcloud.depsReady ? Theme.textSub : Theme.warn)
-                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: !root.mixcloud.depsChecked
-                                    ? "Checking audio engine..."
-                                    : (root.mixcloud.depsReady ? "Audio engine ready" : "Audio tools unavailable")
-                                color: (!root.mixcloud.depsChecked || root.mixcloud.depsReady) ? Theme.textSub : Theme.warn
-                                font.family: Theme.fontSans
-                                font.pixelSize: 11
-                                elide: Text.ElideRight
-                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        UI.Button {
+                            iconName: "power"
+                            iconSize: 13
+                            danger: true
+                            subtle: true
+                            fixedWidth: 30
+                            fixedHeight: 30
+                            radius: 8
+                            onClicked: {
+                                root.mixcloud.quitApp();
+                                if (root.shellState) {
+                                    if (root.shellState.isDetached("music")) {
+                                        root.shellState.closeDetachedApp("music");
+                                    }
+                                    if (root.shellState.islandApp === "music") {
+                                        root.shellState.islandApp = "";
+                                    }
+                                }
                             }
                         }
                     }
@@ -1219,11 +1233,17 @@ FocusScope {
             Layout.fillHeight: true
             spacing: 0
 
-            // Top Toolbar (46px)
+            // Top Toolbar (46px — hidden in Settings so MusicSettingsPage owns a single clean header)
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 46
+                Layout.preferredHeight: root.mixcloud.activeSection === "settings" ? 0 : 46
+                opacity: root.mixcloud.activeSection === "settings" ? 0.0 : 1.0
+                visible: Layout.preferredHeight > 1
+                clip: true
                 color: "transparent"
+
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -1477,6 +1497,21 @@ FocusScope {
                         }
                     }
 
+                    // Explicit Play All (replaces queue with visible list only when clicked)
+                    UI.Button {
+                        visible: root.mixcloud.activeSection !== "settings"
+                            && root.mixcloud.activeSection !== "queue"
+                            && root.activeListItems.length > 0
+                        text: "Play All"
+                        iconName: "play"
+                        iconSize: 12
+                        fontSize: 11
+                        fixedHeight: 30
+                        horizontalPadding: 10
+                        radius: 8
+                        onClicked: root.mixcloud.playTrack(root.activeListItems[0], root.activeListItems)
+                    }
+
                     // Clear Queue
                     UI.Button {
                         visible: root.mixcloud.activeSection === "queue" && root.mixcloud.queue.length > 0
@@ -1488,29 +1523,6 @@ FocusScope {
                         horizontalPadding: 10
                         radius: 8
                         onClicked: root.mixcloud.clearQueue()
-                    }
-
-                    // Quit Music App (saves playback position, stops mpv, closes view)
-                    UI.Button {
-                        text: "Quit"
-                        iconName: "power"
-                        iconSize: 12
-                        danger: true
-                        subtle: true
-                        fixedHeight: 30
-                        horizontalPadding: 10
-                        radius: 8
-                        onClicked: {
-                            root.mixcloud.quitApp();
-                            if (root.shellState) {
-                                if (root.shellState.isDetached("music")) {
-                                    root.shellState.closeDetachedApp("music");
-                                }
-                                if (root.shellState.islandApp === "music") {
-                                    root.shellState.islandApp = "";
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -1852,9 +1864,9 @@ FocusScope {
                     clip: true
                     reuseItems: true
                     boundsBehavior: Flickable.StopAtBounds
-                    readonly property int cols: Math.max(2, Math.floor(width / 172))
+                    readonly property int cols: Math.max(2, Math.floor(width / 290))
                     cellWidth: Math.floor(width / cols)
-                    cellHeight: 204
+                    cellHeight: 232
                     model: root.activeListItems
 
                     ScrollBar.vertical: StyledScrollBar {
@@ -1917,7 +1929,7 @@ FocusScope {
                                     } else if (root.mixcloud.activeSection === "queue") {
                                         root.mixcloud.playQueueAt(index);
                                     } else {
-                                        root.mixcloud.playTrack(modelData, root.activeListItems);
+                                        root.mixcloud.playTrack(modelData, null);
                                     }
                                 }
                             }
@@ -1951,26 +1963,85 @@ FocusScope {
                                         visible: !(modelData.artLarge || modelData.artSmall)
                                     }
 
-                                    // Hover / Playing Overlay Pill
-                                    Rectangle {
+                                    // Hover / Playing Quick Actions (+ Queue / Remove + Play)
+                                    Row {
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
-                                        anchors.margins: 7
-                                        width: 32
-                                        height: 32
-                                        radius: 16
-                                        color: Theme.accent
+                                        anchors.margins: 8
+                                        spacing: 6
                                         opacity: (gCardMouse.containsMouse || isCurrent) ? 1.0 : 0.0
-                                        scale: (gCardMouse.containsMouse || isCurrent) ? 1.0 : 0.78
+                                        scale: (gCardMouse.containsMouse || isCurrent) ? 1.0 : 0.84
 
                                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
-                                        SvgIcon {
-                                            anchors.centerIn: parent
-                                            sourceName: isPlayingHere ? "media-pause" : "media-play"
-                                            iconSize: 15
-                                            color: Theme.accentFg
+                                        Rectangle {
+                                            width: 30
+                                            height: 30
+                                            radius: 8
+                                            color: Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.84)
+                                            border.width: 1
+                                            border.color: gAddMouse.containsMouse
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                                : Theme.borderSubtle
+                                            scale: gAddMouse.pressed ? 0.90 : 1.0
+
+                                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                            Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                sourceName: root.mixcloud.activeSection === "queue" ? "minus" : "plus"
+                                                iconSize: 13
+                                                color: root.mixcloud.activeSection === "queue" ? Theme.dangerText : Theme.text
+                                            }
+
+                                            MouseArea {
+                                                id: gAddMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.ArrowCursor
+                                                onClicked: {
+                                                    if (root.mixcloud.activeSection === "queue") {
+                                                        root.mixcloud.removeQueueAt(index);
+                                                    } else {
+                                                        root.mixcloud.enqueueTrack(modelData);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: 32
+                                            height: 32
+                                            radius: 16
+                                            color: Theme.accent
+                                            scale: gPlayMouse.pressed ? 0.90 : 1.0
+
+                                            Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                sourceName: isPlayingHere ? "media-pause" : "media-play"
+                                                iconSize: 15
+                                                color: Theme.accentFg
+                                            }
+
+                                            MouseArea {
+                                                id: gPlayMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.ArrowCursor
+                                                onClicked: {
+                                                    if (isCurrent) {
+                                                        root.mixcloud.togglePlay();
+                                                    } else if (root.mixcloud.activeSection === "queue") {
+                                                        root.mixcloud.playQueueAt(index);
+                                                    } else {
+                                                        root.mixcloud.playTrack(modelData, null);
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
@@ -2144,7 +2215,7 @@ FocusScope {
                                 } else if (root.mixcloud.activeSection === "queue") {
                                     root.mixcloud.playQueueAt(index);
                                 } else {
-                                    root.mixcloud.playTrack(modelData, root.activeListItems);
+                                    root.mixcloud.playTrack(modelData, null);
                                 }
                             }
                         }
@@ -2306,11 +2377,11 @@ FocusScope {
             }
 
             // ============================================================
-            // Docked Now-Playing Transport Bar (h: 84, Theme.surfaceRaised)
+            // Docked Now-Playing Transport Bar (h: 68, Theme.surfaceRaised)
             // ============================================================
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 84
+                Layout.preferredHeight: 68
                 color: Theme.surfaceRaised
                 clip: true
 
@@ -2320,113 +2391,90 @@ FocusScope {
                     color: Theme.borderSubtle
                 }
 
+                // Edge-integrated Scrub Timeline (top of player bar)
+                Item {
+                    id: scrubWrap
+                    anchors { left: parent.left; right: parent.right; top: parent.top }
+                    height: 10
+                    z: 4
+
+                    property bool dragging: false
+                    property real dragRatio: 0.0
+                    readonly property real shownRatio: dragging ? dragRatio : root.mixcloud.progress
+                    readonly property bool interactive: root.mixcloud.hasTrack && root.mixcloud.effectiveDuration > 0
+                    readonly property bool expanded: interactive && (scrubMouse.containsMouse || dragging)
+
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: scrubWrap.expanded ? 5 : 3
+                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+                        clip: true
+
+                        Behavior on height { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            color: Theme.accent
+                            width: Math.max(0, Math.min(parent.width, parent.width * scrubWrap.shownRatio))
+                        }
+                    }
+
+                    Rectangle {
+                        id: scrubHandle
+                        width: 10
+                        height: 10
+                        radius: 5
+                        anchors.top: parent.top
+                        anchors.topMargin: -2
+                        x: Math.max(0, Math.min(parent.width - width, parent.width * scrubWrap.shownRatio - width / 2))
+                        color: Theme.accent
+                        border.width: 2
+                        border.color: Theme.surfaceRaised
+                        scale: scrubWrap.expanded ? (scrubMouse.pressed ? 1.18 : 1.0) : 0.01
+                        opacity: scrubWrap.expanded ? 1.0 : 0.0
+
+                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    }
+
+                    MouseArea {
+                        id: scrubMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: scrubWrap.interactive
+                        cursorShape: Qt.ArrowCursor
+                        onPressed: (mouse) => {
+                            scrubWrap.dragging = true;
+                            scrubWrap.dragRatio = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (!pressed) return;
+                            scrubWrap.dragRatio = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                        }
+                        onReleased: {
+                            if (scrubWrap.dragging) {
+                                const target = scrubWrap.dragRatio;
+                                scrubWrap.dragging = false;
+                                root.mixcloud.seekFraction(target);
+                            }
+                        }
+                        onCanceled: scrubWrap.dragging = false
+                    }
+                }
+
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    anchors.topMargin: 9
-                    anchors.bottomMargin: 10
-                    spacing: 7
+                    anchors.topMargin: 6
+                    anchors.bottomMargin: 4
+                    spacing: 0
 
-                    // Row 1: Scrub Timeline with Flanking Mono Timestamps
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        Text {
-                            readonly property real shownPos: scrubWrap.dragging
-                                ? (scrubWrap.dragRatio * root.mixcloud.effectiveDuration)
-                                : root.mixcloud.position
-                            text: root.mixcloud.formatDuration(shownPos)
-                            color: scrubWrap.dragging ? Theme.accent : Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        Item {
-                            id: scrubWrap
-                            Layout.fillWidth: true
-                            height: 14
-
-                            property bool dragging: false
-                            property real dragRatio: 0.0
-                            readonly property real shownRatio: dragging ? dragRatio : root.mixcloud.progress
-                            readonly property bool interactive: root.mixcloud.hasTrack && root.mixcloud.effectiveDuration > 0
-                            readonly property bool expanded: interactive && (scrubMouse.containsMouse || dragging)
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                height: scrubWrap.expanded ? 6 : 4
-                                radius: height / 2
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                                clip: true
-
-                                Behavior on height { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    radius: parent.radius
-                                    color: Theme.accent
-                                    width: Math.max(0, Math.min(parent.width, parent.width * scrubWrap.shownRatio))
-                                }
-                            }
-
-                            Rectangle {
-                                id: scrubHandle
-                                width: 12
-                                height: 12
-                                radius: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: Math.max(0, Math.min(parent.width - width, parent.width * scrubWrap.shownRatio - width / 2))
-                                color: Theme.accent
-                                border.width: 2
-                                border.color: Theme.surfaceRaised
-                                scale: scrubWrap.expanded ? (scrubMouse.pressed ? 1.18 : 1.0) : 0.01
-                                opacity: scrubWrap.expanded ? 1.0 : 0.0
-
-                                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-                                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            }
-
-                            MouseArea {
-                                id: scrubMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: scrubWrap.interactive
-                                cursorShape: Qt.ArrowCursor
-                                onPressed: (mouse) => {
-                                    scrubWrap.dragging = true;
-                                    scrubWrap.dragRatio = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
-                                }
-                                onPositionChanged: (mouse) => {
-                                    if (!pressed) return;
-                                    scrubWrap.dragRatio = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
-                                }
-                                onReleased: {
-                                    if (scrubWrap.dragging) {
-                                        const target = scrubWrap.dragRatio;
-                                        scrubWrap.dragging = false;
-                                        root.mixcloud.seekFraction(target);
-                                    }
-                                }
-                                onCanceled: scrubWrap.dragging = false
-                            }
-                        }
-
-                        Text {
-                            text: root.mixcloud.formatDuration(root.mixcloud.effectiveDuration)
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                        }
-                    }
-
-                    // Row 2: Balanced 3-Zone Transport Controls Row
+                    // Balanced 3-Zone Transport Controls Row
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -2575,6 +2623,19 @@ FocusScope {
                                             font.family: Theme.fontSans
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            visible: root.mixcloud.hasTrack && root.mixcloud.effectiveDuration > 0
+                                            text: {
+                                                const shownPos = scrubWrap.dragging
+                                                    ? (scrubWrap.dragRatio * root.mixcloud.effectiveDuration)
+                                                    : root.mixcloud.position;
+                                                return root.mixcloud.formatDuration(shownPos) + " / " + root.mixcloud.formatDuration(root.mixcloud.effectiveDuration);
+                                            }
+                                            color: scrubWrap.dragging ? Theme.accent : Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                            Behavior on color { ColorAnimation { duration: 120 } }
                                         }
                                     }
                                 }

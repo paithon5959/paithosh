@@ -26,6 +26,13 @@ Item {
         return 0;
     }
 
+    onActiveTabChanged: {
+        if (pageFlick) pageFlick.contentY = 0;
+        if (activeTab === "data") {
+            root.mixcloud.refreshStateDiagnostics();
+        }
+    }
+
     // Inline 2-click safety confirmation states + transient badges
     property string confirmAction: ""
     property bool jsonCopied: false
@@ -123,346 +130,17 @@ Item {
     // Paithosh Canonical Inline Primitives
     // ------------------------------------------------------------------
 
-    component MSectionLabel: Text {
-        Layout.fillWidth: true
+    component MSectionLabel: UI.SectionLabel {
         Layout.minimumWidth: 0
-        Layout.topMargin: 4
-        font.family: Theme.fontSans
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        color: Theme.textMuted
-        elide: Text.ElideRight
     }
 
-    component MSettingGroup: Rectangle {
-        default property alias rows: groupCol.data
-        Layout.fillWidth: true
-        implicitHeight: groupCol.implicitHeight
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: Theme.borderSubtle
-        clip: true
-        Behavior on implicitHeight { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    component MSettingGroup: UI.SettingGroup {}
 
-        ColumnLayout {
-            id: groupCol
-            width: parent.width
-            spacing: 0
-        }
-    }
+    component MSettingRow: UI.SettingRow {}
 
-    component MSettingRow: Item {
-        id: sRow
-        property string iconName: ""
-        property color iconColor: Theme.textSub
-        property string title: ""
-        property string subtitle: ""
-        property bool showDivider: true
-        default property alias control: ctrlSlot.data
+    component MPresetCard: UI.LargeButton {}
 
-        Layout.fillWidth: true
-        implicitHeight: Math.max(54, rowLayout.implicitHeight + 20)
-        clip: true
-
-        Rectangle {
-            visible: sRow.showDivider
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.borderSubtle
-        }
-
-        RowLayout {
-            id: rowLayout
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            anchors.topMargin: 10
-            anchors.bottomMargin: 10
-            spacing: 12
-
-            Rectangle {
-                visible: sRow.iconName !== ""
-                width: 30
-                height: 30
-                radius: 8
-                color: Theme.surfaceRaised
-                border.width: 1
-                border.color: Theme.borderSubtle
-
-                SvgIcon {
-                    anchors.centerIn: parent
-                    sourceName: sRow.iconName
-                    iconSize: 15
-                    color: sRow.iconColor
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: sRow.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    visible: sRow.subtitle !== ""
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: sRow.subtitle
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
-
-            RowLayout {
-                id: ctrlSlot
-                spacing: 8
-            }
-        }
-    }
-
-    component MPresetCard: Rectangle {
-        id: pCard
-        property string title: ""
-        property string subtitle: ""
-        property string badge: ""
-        property string iconName: ""
-        property bool active: false
-        signal triggered()
-
-        Layout.fillWidth: true
-        Layout.preferredWidth: 100
-        Layout.minimumWidth: 0
-        implicitHeight: 74
-        radius: 11
-        clip: true
-        color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : (pMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-        border.width: active ? 2 : 1
-        border.color: active ? Theme.accent : (pMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
-        scale: pMouse.pressed ? 0.97 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 11
-            spacing: 4
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                SvgIcon {
-                    visible: pCard.iconName !== ""
-                    sourceName: pCard.iconName
-                    iconSize: 15
-                    color: pCard.active ? Theme.accent : Theme.textSub
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: pCard.title
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-
-                Rectangle {
-                    visible: pCard.active || pCard.badge !== ""
-                    implicitWidth: badgeLbl.implicitWidth + 10
-                    height: 18
-                    radius: 9
-                    clip: true
-                    color: pCard.active ? Theme.accent : Theme.pillBg
-
-                    ThemeGradientFill {
-                        anchors.fill: parent
-                        enabled: pCard.active && Theme.accentGradientEnabled
-                        color1: Theme.accent
-                        colorMid: Theme.accentMid
-                        color2: Theme.accent2
-                        cornerRadius: 9
-                    }
-
-                    Text {
-                        id: badgeLbl
-                        anchors.centerIn: parent
-                        text: pCard.active ? "Active" : pCard.badge
-                        color: pCard.active ? Theme.accentFg : Theme.textMuted
-                        font.family: Theme.fontSans
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
-                    }
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: pCard.subtitle
-                color: Theme.textSub
-                font.family: Theme.fontSans
-                font.pixelSize: 11
-                elide: Text.ElideRight
-            }
-        }
-
-        MouseArea {
-            id: pMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            onClicked: pCard.triggered()
-        }
-    }
-
-    component MAdvancedSection: Rectangle {
-        id: advRoot
-        property bool expanded: false
-        property string title: "Advanced Parameters"
-        property string subtitle: "Fine-tune raw DSP, timings & thresholds"
-        default property alias content: advCol.data
-
-        Layout.fillWidth: true
-        implicitHeight: advHeader.height + (expanded ? advBody.implicitHeight : 0)
-        radius: 12
-        color: Theme.cardBg
-        border.width: 1
-        border.color: advMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
-        clip: true
-
-        Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        Rectangle {
-            id: advHeader
-            width: parent.width
-            height: 50
-            color: advMouse.containsMouse ? Theme.cardHover : "transparent"
-            scale: advMouse.pressed ? 0.99 : 1.0
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 10
-
-                SvgIcon {
-                    sourceName: "sliders"
-                    iconSize: 15
-                    color: advRoot.expanded ? Theme.accent : (advMouse.containsMouse ? Theme.text : Theme.textMuted)
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 1
-
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: advRoot.title
-                        color: Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: advRoot.subtitle
-                        color: Theme.textSub
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Rectangle {
-                    implicitWidth: advPillRow.implicitWidth + 16
-                    height: 24
-                    radius: 12
-                    color: advMouse.containsMouse ? Theme.surfaceRaised : Theme.pillBg
-                    border.width: 1
-                    border.color: advMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                    RowLayout {
-                        id: advPillRow
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        Text {
-                            text: advRoot.expanded ? "Hide" : "Show"
-                            color: advMouse.containsMouse ? Theme.text : Theme.textSub
-                            font.family: Theme.fontSans
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                        }
-
-                        SvgIcon {
-                            sourceName: "chevron-right"
-                            iconSize: 11
-                            color: advMouse.containsMouse ? Theme.text : Theme.textSub
-                            rotation: advRoot.expanded ? 90 : 0
-                            Behavior on rotation { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-                        }
-                    }
-                }
-            }
-
-            MouseArea {
-                id: advMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.ArrowCursor
-                onClicked: advRoot.expanded = !advRoot.expanded
-            }
-        }
-
-        Item {
-            id: advBody
-            y: advHeader.height
-            width: parent.width
-            implicitHeight: advCol.implicitHeight
-            opacity: advRoot.expanded ? 1.0 : 0.0
-            visible: opacity > 0.01 || advRoot.expanded
-            clip: true
-
-            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-
-            Rectangle { width: parent.width; height: 1; color: Theme.borderSubtle }
-            ColumnLayout {
-                id: advCol
-                width: parent.width
-                spacing: 0
-            }
-        }
-    }
+    component MAdvancedSection: UI.AdvancedSection {}
 
     component MCtrlSwitch: UI.Toggle {}
 
@@ -470,79 +148,11 @@ Item {
         sliderWidth: 128
     }
 
-    component MCtrlSelect: Rectangle {
-        id: cSel
-        property var options: []
-        property string currentText: ""
-        signal selected(string val)
-
-        height: 30
-        implicitWidth: Math.min(240, Math.max(132, selLbl.implicitWidth + 44))
-        radius: 8
-        clip: true
-        opacity: enabled ? 1.0 : 0.42
-        color: (cSel.enabled && selMouse.containsMouse) ? Theme.cardHover : Theme.surfaceRaised
-        border.width: 1
-        border.color: (cSel.enabled && selMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle
-        scale: (cSel.enabled && selMouse.pressed) ? 0.96 : 1.0
-
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 8
-            spacing: 6
-
-            Text {
-                id: selLbl
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: cSel.currentText
-                color: Theme.text
-                font.family: Theme.fontSans
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-
-            SvgIcon {
-                sourceName: "chevron-right"
-                iconSize: 12
-                color: Theme.textMuted
-                rotation: 90
-            }
-        }
-
-        MouseArea {
-            id: selMouse
-            anchors.fill: parent
-            enabled: cSel.enabled
-            hoverEnabled: cSel.enabled
-            cursorShape: Qt.ArrowCursor
-            onClicked: {
-                if (!root.selectMenu || !root.menuHost) return;
-                const mw = Math.max(186, cSel.width);
-                const pt = cSel.mapToItem(root.menuHost, cSel.width - mw, cSel.height + 4);
-                const opts = [];
-                for (let i = 0; i < cSel.options.length; ++i) {
-                    const optVal = cSel.options[i];
-                    opts.push({
-                        text: optVal,
-                        checked: optVal === cSel.currentText,
-                        action: () => cSel.selected(optVal)
-                    });
-                }
-                root.selectMenu.menuWidth = mw;
-                root.selectMenu.openAt(pt.x, pt.y, opts, {
-                    anchorHeight: cSel.height,
-                    gap: 4,
-                    maxHeight: 260,
-                    alignRight: true
-                });
-            }
-        }
+    component MCtrlSelect: UI.Dropdown {
+        menuRef: root.selectMenu
+        menuHost: root.menuHost
+        maxMenuHeight: 260
+        minMenuWidth: 186
     }
 
     // ------------------------------------------------------------------
@@ -553,10 +163,10 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Top Sub-Navigation Segmented Bar
+        // Unified Settings SegmentTab Bar (single navigation pattern)
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 50
+            Layout.preferredHeight: 54
 
             Rectangle {
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -565,19 +175,19 @@ Item {
             }
 
             UI.SegmentTab {
-                id: tabTrack
+                id: settingsTabBar
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
+                anchors.leftMargin: 20
+                anchors.rightMargin: 16
                 anchors.topMargin: 9
                 anchors.bottomMargin: 9
-                fontSize: 11
-                iconSize: 12
+                fontSize: 12
+                iconSize: 13
                 accentThumb: true
                 currentValue: root.activeTab
                 options: [
-                    { value: "audio", label: "Audio & EQ", iconName: "sliders" },
-                    { value: "mix", label: "Mix", iconName: "layers" },
+                    { value: "audio", label: "Sound", iconName: "sliders" },
+                    { value: "mix", label: "Transitions", iconName: "layers" },
                     { value: "ducking", label: "Ducking", iconName: "media-duck" },
                     { value: "playback", label: "Playback", iconName: "music" },
                     { value: "data", label: "Data", iconName: "hard-drive" }
@@ -609,9 +219,9 @@ Item {
 
             Item {
                 id: bodyHost
-                x: 14
-                y: 12
-                width: Math.max(0, pageFlick.width - 28)
+                x: 20
+                y: 14
+                width: Math.max(0, pageFlick.width - 36)
                 implicitHeight: {
                     if (root.activeTab === "mix") return mixCol.implicitHeight;
                     if (root.activeTab === "ducking") return duckCol.implicitHeight;
@@ -630,82 +240,6 @@ Item {
                     opacity: root.activeTab === "audio" ? 1.0 : 0.0
                     visible: opacity > 0.01
                     Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                    // Live Tone Summary Card
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: toneSummaryRow.implicitHeight + 18
-                        radius: 11
-                        color: Theme.surfaceRaised
-                        border.width: 1
-                        border.color: root.mixcloud.audioDspEnabled ? Theme.borderSubtle : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.35)
-                        clip: true
-
-                        RowLayout {
-                            id: toneSummaryRow
-                            anchors.fill: parent
-                            anchors.margins: 9
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            spacing: 10
-
-                            Rectangle {
-                                width: 32
-                                height: 32
-                                radius: 9
-                                color: Theme.cardBg
-                                border.width: 1
-                                border.color: Theme.borderSubtle
-
-                                SvgIcon {
-                                    anchors.centerIn: parent
-                                    sourceName: "activity"
-                                    iconSize: 15
-                                    color: root.mixcloud.audioDspEnabled ? Theme.accent : Theme.textMuted
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 2
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: root.mixcloud.audioDspEnabled ? "Live Audio EQ & DSP Active" : "Audio DSP Bypassed (Pure Bitstream)"
-                                    color: Theme.text
-                                    font.family: Theme.fontSans
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: "Bass " + root.signedDb(root.mixcloud.eqBassDb)
-                                        + " • Mid " + root.signedDb(root.mixcloud.eqMidDb)
-                                        + " • High " + root.signedDb(root.mixcloud.eqHighDb)
-                                        + (root.mixcloud.audioLimiter ? " • Limiter" : "")
-                                        + (root.mixcloud.audioNormalize ? " • Norm" : "")
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            UI.Button {
-                                text: "Flat"
-                                iconName: "refresh"
-                                iconSize: 12
-                                fixedHeight: 28
-                                radius: 8
-                                onClicked: root.mixcloud.applyAudioPreset("standard")
-                            }
-                        }
-                    }
 
                     MSectionLabel { text: "Sound Presets" }
 
@@ -768,8 +302,8 @@ Item {
                         MSettingRow {
                             showDivider: false
                             iconName: "volume"
-                            title: "Enable Audio Engine (EQ & DSP)"
-                            subtitle: "Apply live real-time tone shaping during playback"
+                            title: "Sound Effects"
+                            subtitle: "Apply your chosen sound preset while music plays"
                             MCtrlSwitch {
                                 checked: root.mixcloud.audioDspEnabled
                                 onToggled: (v) => {
@@ -780,9 +314,46 @@ Item {
                         }
 
                         MSettingRow {
+                            iconName: "activity"
+                            title: "Even Volume"
+                            subtitle: "Keep quiet and loud songs at a similar volume"
+                            MCtrlSwitch {
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioNormalize
+                                onToggled: (v) => {
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioNormalize = v;
+                                    root.mixcloud.scheduleAudioDspSync();
+                                }
+                            }
+                        }
+
+                        MSettingRow {
+                            iconName: "shield"
+                            title: "Prevent Distortion"
+                            subtitle: "Keep audio clean when bass or treble is boosted"
+                            MCtrlSwitch {
+                                enabled: root.mixcloud.audioDspEnabled
+                                checked: root.mixcloud.audioLimiter
+                                onToggled: (v) => {
+                                    root.mixcloud.audioPreset = "custom";
+                                    root.mixcloud.audioLimiter = v;
+                                    root.mixcloud.scheduleAudioDspSync();
+                                }
+                            }
+                        }
+                    }
+
+                    MAdvancedSection {
+                        id: audioAdv
+                        title: "Advanced Audio Tuning"
+                        subtitle: "Manual Bass/Mid/High EQ, frequencies, headroom & stereo width"
+
+                        MSettingRow {
+                            showDivider: false
                             iconName: "gauge"
                             title: "Bass"
-                            subtitle: "Low-frequency punch & warmth (" + Math.round(root.mixcloud.eqBassFreq) + " Hz)"
+                            subtitle: "Low-end punch & warmth (" + Math.round(root.mixcloud.eqBassFreq) + " Hz)"
                             MCtrlSlider {
                                 enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
@@ -799,7 +370,7 @@ Item {
                         MSettingRow {
                             iconName: "sliders"
                             title: "Mid"
-                            subtitle: "Vocal clarity, synths & mix presence (" + Math.round(root.mixcloud.eqMidFreq) + " Hz)"
+                            subtitle: "Vocals and instruments (" + Math.round(root.mixcloud.eqMidFreq) + " Hz)"
                             MCtrlSlider {
                                 enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
@@ -816,7 +387,7 @@ Item {
                         MSettingRow {
                             iconName: "sparkles"
                             title: "High"
-                            subtitle: "Treble air, hi-hats & crisp sparkle (" + Math.round(root.mixcloud.eqHighFreq) + " Hz)"
+                            subtitle: "Treble crispness & brightness (" + Math.round(root.mixcloud.eqHighFreq) + " Hz)"
                             MCtrlSlider {
                                 enabled: root.mixcloud.audioDspEnabled
                                 from: -12; to: 12; stepSize: 0.5
@@ -831,43 +402,6 @@ Item {
                         }
 
                         MSettingRow {
-                            iconName: "activity"
-                            title: "Loudness Normalization"
-                            subtitle: "Dynamic gain leveling across quiet & loud DJ sets"
-                            MCtrlSwitch {
-                                enabled: root.mixcloud.audioDspEnabled
-                                checked: root.mixcloud.audioNormalize
-                                onToggled: (v) => {
-                                    root.mixcloud.audioPreset = "custom";
-                                    root.mixcloud.audioNormalize = v;
-                                    root.mixcloud.scheduleAudioDspSync();
-                                }
-                            }
-                        }
-
-                        MSettingRow {
-                            iconName: "shield"
-                            title: "Soft-Clip Limiter"
-                            subtitle: "Prevent digital clipping when boosting Bass/Mid/High"
-                            MCtrlSwitch {
-                                enabled: root.mixcloud.audioDspEnabled
-                                checked: root.mixcloud.audioLimiter
-                                onToggled: (v) => {
-                                    root.mixcloud.audioPreset = "custom";
-                                    root.mixcloud.audioLimiter = v;
-                                    root.mixcloud.scheduleAudioDspSync();
-                                }
-                            }
-                        }
-                    }
-
-                    MAdvancedSection {
-                        id: audioAdv
-                        title: "Advanced Parametric & Spatial DSP"
-                        subtitle: "Preamp headroom, Hz centers, Q widths, stereo & headphone crossfeed"
-
-                        MSettingRow {
-                            showDivider: false
                             iconName: "volume"
                             title: "Preamp Gain"
                             subtitle: "Input trim before EQ stages"
@@ -1351,14 +885,14 @@ Item {
                         }
                     }
 
-                    MSectionLabel { text: "Progressive Transition & Matching" }
+                    MSectionLabel { text: "Smooth Transitions" }
 
                     MSettingGroup {
                         MSettingRow {
                             showDivider: false
                             iconName: "layers"
-                            title: "Enable Progressive Mix"
-                            subtitle: "Pre-cue next track silently & blend smoothly before track end"
+                            title: "Auto-Mix Between Songs"
+                            subtitle: "Smoothly blend into the next song before the current one ends"
                             MCtrlSwitch {
                                 checked: root.mixcloud.mixEnabled
                                 onToggled: (v) => {
@@ -1372,8 +906,8 @@ Item {
 
                         MSettingRow {
                             iconName: "clock"
-                            title: "Blend Duration"
-                            subtitle: "Total overlap time while Track 1 yields to Track 2"
+                            title: "Overlap Length"
+                            subtitle: "How many seconds two songs blend together"
                             MCtrlSlider {
                                 enabled: root.mixcloud.mixEnabled
                                 from: 4; to: 30; stepSize: 1
@@ -1386,8 +920,15 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    MAdvancedSection {
+                        id: mixAdv
+                        title: "Advanced DJ & Beat-Matching"
+                        subtitle: "Crossfade curves, EQ transitions, BPM/tempo sync, key matching & thresholds"
 
                         MSettingRow {
+                            showDivider: false
                             iconName: "activity"
                             title: "Crossfade Curve"
                             subtitle: "Volume envelope shape between Deck A and Deck B"
@@ -1478,15 +1019,8 @@ Item {
                                 }
                             }
                         }
-                    }
-
-                    MAdvancedSection {
-                        id: mixAdv
-                        title: "Advanced Mix Calibration & Thresholds"
-                        subtitle: "Spectral crossover, EQ depth, phrase lock, smart outro & ms calibration"
 
                         MSettingRow {
-                            showDivider: false
                             iconName: "sliders"
                             title: "EQ Crossover Frequency"
                             subtitle: "Sub-bass swap boundary frequency during transitions"
@@ -1877,14 +1411,14 @@ Item {
                         }
                     }
 
-                    MSectionLabel { text: "Ducking Behavior" }
+                    MSectionLabel { text: "Background Volume" }
 
                     MSettingGroup {
                         MSettingRow {
                             showDivider: false
                             iconName: "media-duck"
-                            title: "Enable Smart Auto-Ducking"
-                            subtitle: "Yield music gracefully when Discord, calls or videos emit sound"
+                            title: "Lower Volume for Other Apps"
+                            subtitle: "Quiet music automatically during calls, videos or voice chat"
                             MCtrlSwitch {
                                 checked: root.mixcloud.autoDuckEnabled
                                 onToggled: (v) => {
@@ -1901,8 +1435,8 @@ Item {
 
                         MSettingRow {
                             iconName: "volume"
-                            title: "Duck Volume Level"
-                            subtitle: "Target music level relative to master volume while ducking"
+                            title: "Quiet Volume Level"
+                            subtitle: "How quiet music gets while another app is playing"
                             MCtrlSlider {
                                 enabled: root.mixcloud.autoDuckEnabled
                                 from: 8; to: 75; stepSize: 2
@@ -1915,8 +1449,15 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    MAdvancedSection {
+                        id: duckAdv
+                        title: "Advanced Detection & Timing"
+                        subtitle: "Detection mode, response delays, fade ramps & ignored apps"
 
                         MSettingRow {
+                            showDivider: false
                             iconName: "activity"
                             title: "Detection Mode"
                             subtitle: "RMS listens to actual audio energy; Presence triggers on any open stream"
@@ -1931,15 +1472,8 @@ Item {
                                 }
                             }
                         }
-                    }
-
-                    MAdvancedSection {
-                        id: duckAdv
-                        title: "Advanced Sidechain Timings & Exclusions"
-                        subtitle: "Debounce, release hold, fade ramps, dBFS gate & ignored apps"
 
                         MSettingRow {
-                            showDivider: false
                             iconName: "bolt"
                             title: "Attack Debounce"
                             subtitle: "Wait duration before ducking to filter brief UI clicks"
@@ -2145,7 +1679,7 @@ Item {
                         MSettingRow {
                             iconName: "shield"
                             title: "YouTube Browser Cookies"
-                            subtitle: "Use signed-in browser cookies for yt-dlp to avoid YouTube bot-check errors"
+                            subtitle: "Use signed-in browser cookies to avoid YouTube sign-in prompts"
                             MCtrlSelect {
                                 options: ["Auto", "Off", "Brave", "Firefox", "Chrome", "Chromium", "Vivaldi", "Edge", "Opera"]
                                 currentText: {
