@@ -63,7 +63,17 @@ Rectangle {
         return (node && node.layout) ? node.layout : ({});
     }
     readonly property var bindings: (node && node.bindings) ? node.bindings : ({})
-    readonly property var events: (node && node.events) ? node.events : ({})
+    readonly property var events: {
+        if (service) {
+            void service.propRevision;
+            void service.treeRevision;
+        }
+        if (service && nodeId) {
+            const live = service.getNode(nodeId);
+            if (live && live.events) return live.events;
+        }
+        return (node && node.events) ? node.events : ({});
+    }
     readonly property var eventNames: Schema.eventsForNode(node)
 
     readonly property var stateOptions: {
@@ -855,12 +865,12 @@ Rectangle {
                         }
 
                         Repeater {
-                            model: evBlock.actionList
+                            model: evBlock.actionList.length
 
                             delegate: Rectangle {
                                 id: actCard
-                                required property var modelData
                                 required property int index
+                                readonly property var actionData: (evBlock.actionList && evBlock.actionList[index]) ? evBlock.actionList[index] : ({})
                                 Layout.fillWidth: true
                                 implicitHeight: actCol.implicitHeight + 16
                                 radius: Theme.radiusControl
@@ -882,7 +892,7 @@ Rectangle {
                                         UI.Dropdown {
                                             Layout.fillWidth: true
                                             options: Schema.ACTION_TYPES
-                                            currentValue: String(actCard.modelData.type || "run_cli")
+                                            currentValue: String(actCard.actionData.type || "run_cli")
                                             menuHost: root.menuHost
                                             onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "type", String(v))
                                         }
@@ -898,23 +908,23 @@ Rectangle {
 
                                     // Run CLI fields
                                     ColumnLayout {
-                                        visible: actCard.modelData.type === "run_cli"
+                                        visible: actCard.actionData.type === "run_cli"
                                         Layout.fillWidth: true
                                         spacing: 6
                                         PropInput {
                                             label: "Command"
                                             mono: true
                                             placeholder: "{{backendDir}}/tool"
-                                            value: String(actCard.modelData.command || "")
+                                            value: String(actCard.actionData.command || "")
                                             onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, "command", v)
                                         }
                                         PropInput {
                                             label: "Args (space-separated)"
                                             mono: true
                                             placeholder: "{{state.query}}"
-                                            value: Array.isArray(actCard.modelData.args)
-                                                ? actCard.modelData.args.join(" ")
-                                                : String(actCard.modelData.argsText || "")
+                                            value: Array.isArray(actCard.actionData.args)
+                                                ? actCard.actionData.args.join(" ")
+                                                : String(actCard.actionData.argsText || "")
                                             onEdited: (v) => {
                                                 const arr = v.trim() === "" ? [] : v.trim().split(/\s+/);
                                                 root.updateAction(evBlock.evName, actCard.index, "args", arr);
@@ -927,14 +937,14 @@ Rectangle {
                                             UI.Dropdown {
                                                 Layout.preferredWidth: 92
                                                 options: ["text", "json", "none"]
-                                                currentValue: String(actCard.modelData.parseMode || "text")
+                                                currentValue: String(actCard.actionData.parseMode || "text")
                                                 menuHost: root.menuHost
                                                 onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "parseMode", String(v))
                                             }
                                             UI.Dropdown {
                                                 Layout.fillWidth: true
                                                 options: root.stateOptions
-                                                currentValue: String(actCard.modelData.targetState || "")
+                                                currentValue: String(actCard.actionData.targetState || "")
                                                 menuHost: root.menuHost
                                                 onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "targetState", String(v))
                                             }
@@ -943,55 +953,55 @@ Rectangle {
 
                                     // Navigate / Open Modal
                                     UI.Dropdown {
-                                        visible: actCard.modelData.type === "navigate" || actCard.modelData.type === "open_modal"
+                                        visible: actCard.actionData.type === "navigate" || actCard.actionData.type === "open_modal"
                                         Layout.fillWidth: true
                                         options: root.pageOptions
-                                        currentValue: String(actCard.modelData.pageId || "")
+                                        currentValue: String(actCard.actionData.pageId || "")
                                         menuHost: root.menuHost
                                         onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "pageId", String(v))
                                     }
 
                                     // Set State
                                     ColumnLayout {
-                                        visible: actCard.modelData.type === "set_state"
+                                        visible: actCard.actionData.type === "set_state"
                                         Layout.fillWidth: true
                                         spacing: 6
                                         UI.Dropdown {
                                             Layout.fillWidth: true
                                             options: root.stateOptions
-                                            currentValue: String(actCard.modelData.key || "")
+                                            currentValue: String(actCard.actionData.key || "")
                                             menuHost: root.menuHost
                                             onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "key", String(v))
                                         }
                                         PropInput {
                                             label: "Value"
                                             mono: true
-                                            value: String(actCard.modelData.value !== undefined ? actCard.modelData.value : "")
+                                            value: String(actCard.actionData.value !== undefined ? actCard.actionData.value : "")
                                             onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, "value", v)
                                         }
                                     }
 
                                     // Status / Notify / Clipboard / Paths
                                     PropInput {
-                                        visible: actCard.modelData.type === "api_status" || actCard.modelData.type === "api_clipboard" || actCard.modelData.type === "api_notify"
-                                        label: actCard.modelData.type === "api_notify" ? "Title" : "Text"
-                                        value: String(actCard.modelData.type === "api_notify" ? (actCard.modelData.title || "") : (actCard.modelData.text || ""))
-                                        onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, actCard.modelData.type === "api_notify" ? "title" : "text", v)
+                                        visible: actCard.actionData.type === "api_status" || actCard.actionData.type === "api_clipboard" || actCard.actionData.type === "api_notify"
+                                        label: actCard.actionData.type === "api_notify" ? "Title" : "Text"
+                                        value: String(actCard.actionData.type === "api_notify" ? (actCard.actionData.title || "") : (actCard.actionData.text || ""))
+                                        onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, actCard.actionData.type === "api_notify" ? "title" : "text", v)
                                     }
                                     UI.Dropdown {
-                                        visible: actCard.modelData.type === "api_sound"
+                                        visible: actCard.actionData.type === "api_sound"
                                         Layout.fillWidth: true
                                         options: Schema.SOUND_CHOICES
-                                        currentValue: String(actCard.modelData.sound || "pop")
+                                        currentValue: String(actCard.actionData.sound || "pop")
                                         menuHost: root.menuHost
                                         onSelected: (v) => root.updateAction(evBlock.evName, actCard.index, "sound", String(v))
                                     }
                                     PropInput {
-                                        visible: actCard.modelData.type === "api_open_settings" || actCard.modelData.type === "api_open_files"
-                                        label: actCard.modelData.type === "api_open_settings" ? "Settings page key" : "Folder path"
+                                        visible: actCard.actionData.type === "api_open_settings" || actCard.actionData.type === "api_open_files"
+                                        label: actCard.actionData.type === "api_open_settings" ? "Settings page key" : "Folder path"
                                         mono: true
-                                        value: String(actCard.modelData.type === "api_open_settings" ? (actCard.modelData.page || "home") : (actCard.modelData.path || ""))
-                                        onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, actCard.modelData.type === "api_open_settings" ? "page" : "path", v)
+                                        value: String(actCard.actionData.type === "api_open_settings" ? (actCard.actionData.page || "home") : (actCard.actionData.path || ""))
+                                        onEdited: (v) => root.updateAction(evBlock.evName, actCard.index, actCard.actionData.type === "api_open_settings" ? "page" : "path", v)
                                     }
                                 }
                             }
