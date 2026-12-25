@@ -92,33 +92,9 @@ Item {
     }
 
     // --- State Editor ---
-    property string newStateKey: ""
-    property string newStateType: "string"
-    property string newStateDefault: ""
-    property bool newStatePersist: false
-
     function openState() {
-        newStateKey = "";
-        newStateType = "string";
-        newStateDefault = "";
-        newStatePersist = false;
+        stateModal.openManager();
         stateOpen = true;
-    }
-
-    function addStateVar() {
-        const k = newStateKey.trim();
-        if (!k || !service) return;
-        let defVal = newStateDefault;
-        if (newStateType === "bool") defVal = newStateDefault.toLowerCase() === "true";
-        else if (newStateType === "int") defVal = parseInt(newStateDefault, 10) || 0;
-        else if (newStateType === "real") defVal = parseFloat(newStateDefault) || 0;
-        service.mutateActiveProject(function(p) {
-            if (!Array.isArray(p.state)) p.state = [];
-            p.state = p.state.filter(function(it) { return it.key !== k; });
-            p.state.push({ key: k, type: root.newStateType, defaultValue: defVal, persist: root.newStatePersist });
-        }, true);
-        newStateKey = "";
-        newStateDefault = "";
     }
 
     // --- Page Manager ---
@@ -431,84 +407,13 @@ Item {
         }
     }
 
-    // 2. App State Modal
-    UI.Modal {
+    // 2. App State Modal (Tabbed: Variables / Usage / Flow)
+    StateManagerModal {
+        id: stateModal
+        service: root.service
+        api: root.api
         open: root.stateOpen
-        title: "App State"
-        subtitle: "Shared key-value state bound to UI controls and CLI actions."
-        cardWidth: 480
-        cancelText: "Done"
-        confirmText: ""
         onClosed: root.stateOpen = false
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            Repeater {
-                model: (root.service && root.service.activeProject && Array.isArray(root.service.activeProject.state))
-                    ? root.service.activeProject.state : []
-                delegate: Rectangle {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    height: 36
-                    radius: Theme.radiusControl
-                    color: Theme.pillBg
-                    border.width: 1
-                    border.color: Theme.borderSubtle
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 6
-                        spacing: 8
-                        Text {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight
-                            text: modelData.key + " : " + (modelData.type || "string") + " = " + String(modelData.defaultValue)
-                            color: Theme.text
-                            font.family: Theme.fontMono
-                            font.pixelSize: 11
-                        }
-                        Text {
-                            visible: Boolean(modelData.persist)
-                            text: "saved"
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                        }
-                        UI.Button {
-                            variant: "subtle"; iconName: "trash"; fixedWidth: 26; fixedHeight: 26; horizontalPadding: 0
-                            onClicked: {
-                                root.service.mutateActiveProject(function(p) {
-                                    p.state = (p.state || []).filter(function(it) { return it.key !== modelData.key; });
-                                }, true);
-                            }
-                        }
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                UI.InputField { Layout.fillWidth: true; surface: "pill"; fontFamily: Theme.fontMono; placeholder: "keyName"; text: root.newStateKey; onTextChanged: root.newStateKey = text }
-                UI.Dropdown {
-                    Layout.preferredWidth: 96
-                    options: ["string", "int", "real", "bool"]
-                    currentValue: root.newStateType
-                    menuHost: root.menuHost
-                    onSelected: (v) => { root.newStateType = String(v); }
-                }
-                UI.InputField { Layout.preferredWidth: 104; surface: "pill"; fontFamily: Theme.fontMono; placeholder: "default"; text: root.newStateDefault; onTextChanged: root.newStateDefault = text }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                UI.Checkbox { checked: root.newStatePersist; onToggled: (v) => root.newStatePersist = v }
-                Text { Layout.fillWidth: true; text: "Persist via ModuleApi config"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 11 }
-                UI.Button { variant: "primary"; text: "Add Key"; iconName: "plus"; fixedHeight: 28; onClicked: root.addStateVar() }
-            }
-        }
     }
 
     // 3. New Page Modal

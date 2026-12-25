@@ -426,3 +426,259 @@ function flattenTree(root, collapsedMap) {
     walk(root, 0);
     return out;
 }
+
+var TWO_WAY_CONTROL_TYPES = {
+    toggle: true,
+    checkbox: true,
+    slider: true,
+    dropdown: true,
+    multiSelect: true,
+    segmentTab: true,
+    inputField: true
+};
+
+function extractStateRefs(text) {
+    var s = String(text || "");
+    if (s.indexOf("state.") === -1) return [];
+    var re = /\{\{\s*state\.([a-zA-Z0-9_.-]+)\s*\}\}/g;
+    var found = [];
+    var seen = {};
+    var m;
+    while ((m = re.exec(s)) !== null) {
+        var key = m[1].split(".")[0];
+        if (key && !seen[key]) {
+            seen[key] = true;
+            found.push(key);
+        }
+    }
+    return found;
+}
+
+// Analyzes every state variable's usages (reads, writes, two-way bindings)
+// and state-to-state data flows across all pages of a Pailabs project.
+function analyzeStateUsage(project) {
+    var byKey = {};
+    var declaredOrder = [];
+    var declaredSet = {};
+    var flows = [];
+    var missingKeys = [];
+    var missingSet = {};
+    var totalRefs = 0;
+
+    function ensureBucket(key) {
+        if (!byKey[key]) {
+            byKey[key] = {
+                key: key,
+                declared: Boolean(declaredSet[key]),
+                uses: [],
+                reads: 0,
+                writes: 0
+            };
+        }
+        if (!declaredSet[key] && !missingSet[key]) {
+            missingSet[key] = true;
+            missingKeys.push(key);
+        }
+        return byKey[key];
+    }
+
+    function addUse(key, entry) {
+        var bucket = ensureBucket(key);
+        bucket.uses.push(entry);
+        if (entry.mode === "read" || entry.mode === "two-way") bucket.reads += 1;
+        if (entry.mode === "write" || entry.mode === "two-way") bucket.writes += 1;
+        totalRefs += 1;
+    }
+
+    var stateList = (project && Array.isArray(project.state)) ? project.state : [];
+    for (var si = 0; si < stateList.length; ++si) {
+        var st = stateList[si];
+        if (!st || !st.key) continue;
+        declaredSet[st.key] = true;
+        declaredOrder.push(st.key);
+        byKey[st.key] = {
+            key: st.key,
+            declared: true,
+            uses: [],
+            reads: 0,
+            writes: 0
+        };
+    }
+
+    var pages = (project && Array.isArray(project.pages)) ? project.pages : [];
+    for (var pi = 0; pi < pages.length; ++pi) {
+        var page = pages[pi];
+        if (!page || !page.root) continue;
+        var pageTitle = String(page.title || page.id || "Page");
+        var pageId = String(page.id || "");
+
+        function walk(node) {
+            if (!node) return;
+            var nodeId = String(node.id || "");
+            var nodeName = String(node.name || node.type || "Node");
+            var nodeType = String(node.type || "");
+            var bindings = node.bindings || {};
+            var boundKeys = [];
+            var propKeys = Object.keys(bindings);
+
+            for (var bi = 0; bi < propKeys.length; ++bi) {
+                var propKey = propKeys[bi];
+                var stateKey = String(bindings[propKey] || "").trim();
+                if (!stateKey) continue;
+                var isTwoWay = Boolean(TWO_WAY_CONTROL_TYPES[nodeType]);
+                boundKeys.push(stateKey);
+                addUse(stateKey, {
+                    pageId: pageId,
+                    pageTitle: pageTitle,
+                    nodeId: nodeId,
+                    nodeName: nodeName,
+                    nodeType: nodeType,
+                    mode: isTwoWay ? "two-way" : "read",
+                    source: "binding",
+                    detail: isTwoWay
+                        ? ("Connected to \"" + propKey + "\" (updates when changed)")
+                        : ("Displayed in \"" + propKey + "\"")
+                });
+            }
+
+            // Scan {{state.key}} references inside node props
+            var props = node.props || {};
+            var pNames = Object.keys(props);
+            for (var pni = 0; pni < pNames.length; ++pni) {
+                var pn = pNames[pni];
+                var val = props[pn];
+                if (typeof val !== "string" && !Array.isArray(val)) continue;
+                var refs = extractStateRefs(Array.isArray(val) ? val.join(" ") : val);
+                for (var ri = 0; ri < refs.length; ++ri) {
+                    addUse(refs[ri], {
+                        pageId: pageId,
+                        pageTitle: pageTitle,
+                        nodeId: nodeId,
+                        nodeName: nodeName,
+                        nodeType: nodeType,
+                        mode: "read",
+                        source: "template",
+                        detail: "Shown in \"" + pn + "\" as {{state." + refs[ri] + "}}"
+                    });
+                }
+            }
+
+            // Scan events & actions for reads, writes, and state-to-state exchanges
+            var events = node.events || {};
+            var evNames = Object.keys(events);
+            for (var ei = 0; ei < evNames.length; ++ei) {
+                var evName = evNames[ei];
+                var actions = Array.isArray(events[evName]) ? events[evName] : [];
+                for (var ai = 0; ai < actions.length; ++ai) {
+                    var act = actions[ai];
+                    if (!act || typeof act !== "object") continue;
+                    var actType = String(act.type || "");
+                    var actRefs = [];
+                    var actFields = ["command", "argsText", "text", "title", "value", "path"];
+                    for (var fi = 0; fi < actFields.length; ++fi) {
+                        var fv = act[actFields[fi]];
+                        if (typeof fv === "string") {
+                            var found = extractStateRefs(fv);
+                            for (var fri = 0; fri < found.length; ++fri) {
+                                if (actRefs.indexOf(found[fri]) === -1) actRefs.push(found[fri]);
+                            }
+                        }
+                    }
+                    if (Array.isArray(act.args)) {
+                        var argFound = extractStateRefs(act.args.join(" "));
+                        for (var afi = 0; afi < argFound.length; ++afi) {
+                            if (actRefs.indexOf(argFound[afi]) === -1) actRefs.push(argFound[afi]);
+                        }
+                    }
+
+                    for (var r2 = 0; r2 < actRefs.length; ++r2) {
+                        addUse(actRefs[r2], {
+                            pageId: pageId,
+                            pageTitle: pageTitle,
+                            nodeId: nodeId,
+                            nodeName: nodeName,
+                            nodeType: nodeType,
+                            mode: "read",
+                            source: "action",
+                            detail: "Read by " + actType + " on " + evName
+                        });
+                    }
+
+                    var targetState = "";
+                    var actionLabel = actType;
+                    if (actType === "run_cli") {
+                        targetState = String(act.targetState || "").trim();
+                        actionLabel = "Run CLI (" + (String(act.command || "cmd").trim() || "cmd") + ")";
+                    } else if (actType === "set_state") {
+                        targetState = String(act.key || "").trim();
+                        actionLabel = "Set State";
+                    }
+
+                    if (targetState) {
+                        addUse(targetState, {
+                            pageId: pageId,
+                            pageTitle: pageTitle,
+                            nodeId: nodeId,
+                            nodeName: nodeName,
+                            nodeType: nodeType,
+                            mode: "write",
+                            source: "action",
+                            detail: "Updated by " + actionLabel + " on " + evName
+                        });
+
+                        // Determine source states feeding this target state
+                        var sources = actRefs.slice();
+                        for (var bki = 0; bki < boundKeys.length; ++bki) {
+                            if (sources.indexOf(boundKeys[bki]) === -1) sources.push(boundKeys[bki]);
+                        }
+                        if (sources.length > 0) {
+                            for (var srci = 0; srci < sources.length; ++srci) {
+                                var srcKey = sources[srci];
+                                flows.push({
+                                    from: srcKey,
+                                    to: targetState,
+                                    via: actionLabel,
+                                    eventName: evName,
+                                    pageId: pageId,
+                                    pageTitle: pageTitle,
+                                    nodeId: nodeId,
+                                    nodeName: nodeName,
+                                    selfUpdate: srcKey === targetState,
+                                    summary: srcKey === targetState
+                                        ? ("When " + nodeName + " triggers " + evName + ", " + actionLabel + " refreshes \"" + targetState + "\".")
+                                        : ("When " + nodeName + " triggers " + evName + ", \"" + srcKey + "\" feeds " + actionLabel + " and updates \"" + targetState + "\".")
+                                });
+                            }
+                        } else {
+                            flows.push({
+                                from: "",
+                                to: targetState,
+                                via: actionLabel,
+                                eventName: evName,
+                                pageId: pageId,
+                                pageTitle: pageTitle,
+                                nodeId: nodeId,
+                                nodeName: nodeName,
+                                selfUpdate: false,
+                                summary: "When " + nodeName + " triggers " + evName + ", " + actionLabel + " updates \"" + targetState + "\"."
+                            });
+                        }
+                    }
+                }
+            }
+
+            var kids = node.children || [];
+            for (var ki = 0; ki < kids.length; ++ki) walk(kids[ki]);
+        }
+
+        walk(page.root);
+    }
+
+    return {
+        byKey: byKey,
+        declaredOrder: declaredOrder,
+        missingKeys: missingKeys,
+        flows: flows,
+        totalRefs: totalRefs
+    };
+}
