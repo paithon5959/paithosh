@@ -3196,7 +3196,7 @@ Item {
                                             if (PackageService.shellUpdateStage !== "") return PackageService.shellUpdateStage;
                                             return isRelease ? "Switching to latest release and reloading shell..." : "Pulling latest changes from main and reloading shell...";
                                         }
-                                        if (PackageService.buildingCoreBackends) return "Building paithosh core backend...";
+                                        if (PackageService.buildingCoreBackends) return "Updating paithosh core backend...";
                                         if (PackageService.shellUpdateError !== "") return PackageService.shellUpdateError;
                                          if (PackageService.shellUpdateBehind > 0) {
                                             if (isRelease && PackageService.shellTargetVersion !== "") {
@@ -3206,9 +3206,9 @@ Item {
                                             return PackageService.shellUpdateBehind + (PackageService.shellUpdateBehind === 1 ? " new commit available" : " new commits available")
                                                 + (PackageService.shellLatestSummary !== "" ? " — " + PackageService.shellLatestSummary : "");
                                         }
-                                        if (!BackendService.available) return "Core backend not built — click Rebuild";
-                                        if (BackendService.needsRebuild) return "Core backend outdated (" + (BackendService.staleReason || "outdated") + ") — click Rebuild";
-                                        if (BackendService.paishoNeedsRebuild) return "Session supervisor outdated (" + (BackendService.paishoStaleReason || "outdated") + ") — click Rebuild";
+                                        if (!BackendService.available) return "Core backend missing — click Sync";
+                                        if (BackendService.needsRebuild) return "Core backend outdated (" + (BackendService.staleReason || "outdated") + ") — click Sync";
+                                        if (BackendService.paishoNeedsRebuild) return "Session supervisor outdated (" + (BackendService.paishoStaleReason || "outdated") + ") — click Sync";
                                         if (isRelease && PackageService.shellUpdateAhead > 0 && PackageService.shellTargetVersion !== "") {
                                             return "Ahead of latest stable release " + PackageService.shellTargetVersion + " (" + PackageService.shellUpdateAhead + (PackageService.shellUpdateAhead === 1 ? " commit)" : " commits)");
                                         }
@@ -3260,14 +3260,14 @@ Item {
                                             readonly property bool needsBackendBuild: !BackendService.available || BackendService.needsRebuild || BackendService.paishoNeedsRebuild
                                             text: {
                                                 if (PackageService.shellUpdating) return "Updating...";
-                                                if (PackageService.buildingCoreBackends) return "Building...";
+                                                if (PackageService.buildingCoreBackends) return "Syncing...";
                                                 if (PackageService.shellUpdateBehind > 0) {
                                                     return PackageService.shellUpdateStream === "release" && PackageService.shellTargetVersion !== ""
                                                         ? ("Update (" + PackageService.shellTargetVersion + ")")
                                                         : ("Update (" + PackageService.shellUpdateBehind + ")");
                                                 }
                                                 if (canSwitchToRelease) return "Switch (" + PackageService.shellTargetVersion + ")";
-                                                if (needsBackendBuild) return "Rebuild";
+                                                if (needsBackendBuild) return "Sync";
                                                 return "Update";
                                             }
                                             enabled: !PackageService.shellChecking && !PackageService.shellUpdating && !PackageService.buildingCoreBackends && !PackageService.installingDeps && (PackageService.shellUpdateBehind > 0 || canSwitchToRelease || needsBackendBuild)

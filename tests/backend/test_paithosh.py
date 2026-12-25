@@ -213,51 +213,23 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         return p
 
-    def test_audit_declares_cargo_and_cc_core_required_across_distros(self) -> None:
+    def test_audit_declares_runtime_compositor_libs_and_omits_cargo_core(self) -> None:
         audit_sh = REPO_ROOT / "installer" / "lib" / "audit.sh"
-        expected_cargo = {"fedora": "cargo", "arch": "rust", "debian": "cargo", "ubuntu": "cargo"}
-        expected_cc = {"fedora": "gcc", "arch": "gcc", "debian": "build-essential", "ubuntu": "build-essential"}
-        for os_id, expected_pkg in expected_cargo.items():
+        expected_libseat = {"fedora": "libseat", "arch": "seatd", "debian": "libseat1", "ubuntu": "libseat1"}
+        expected_libgbm = {"fedora": "mesa-libgbm", "arch": "mesa", "debian": "libgbm1", "ubuntu": "libgbm1"}
+        for os_id, seat_pkg in expected_libseat.items():
             env = dict(os.environ, PAITHOSH_MOCK_OS=os_id)
             out = subprocess.check_output(["bash", str(audit_sh), "--json"], env=env, text=True)
             data = json.loads(out)
             pkgs = {p["id"]: p for p in data["packages"]}
-            self.assertIn("cargo", pkgs, os_id)
-            self.assertEqual(pkgs["cargo"]["group"], "core", os_id)
-            self.assertTrue(pkgs["cargo"]["required"], os_id)
-            self.assertEqual(pkgs["cargo"]["pkg"], expected_pkg, os_id)
-            self.assertIn("cc", pkgs, os_id)
-            self.assertEqual(pkgs["cc"]["group"], "core", os_id)
-            self.assertTrue(pkgs["cc"]["required"], os_id)
-            self.assertEqual(pkgs["cc"]["pkg"], expected_cc[os_id], os_id)
-
-    def test_audit_detects_missing_cargo_and_rustup_in_home(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            td_p = Path(td)
-            bin_dir = td_p / "bin"
-            bin_dir.mkdir()
-            for tool in ("bash", "python3", "grep", "awk", "sed", "tr", "cut", "head", "wc", "find", "id", "pgrep", "dirname", "readlink", "cat", "git"):
-                p = shutil.which(tool)
-                if p:
-                    (bin_dir / tool).symlink_to(p)
-            env = {"HOME": td, "PATH": str(bin_dir), "PAITHOSH_MOCK_OS": "fedora"}
-            out = subprocess.check_output(
-                ["bash", str(REPO_ROOT / "installer" / "lib" / "audit.sh"), "--json"],
-                env=env, text=True,
-            )
-            pkgs = {p["id"]: p for p in json.loads(out)["packages"]}
-            self.assertFalse(pkgs["cargo"]["installed"], "cargo must be reported missing when absent from PATH")
-
-            # Now place cargo in ~/.cargo/bin (rustup style) without adding it to PATH
-            cargo_home_bin = td_p / ".cargo" / "bin"
-            cargo_home_bin.mkdir(parents=True)
-            self._mk_stub(cargo_home_bin, "cargo", "echo 'cargo 1.90.0'\n")
-            out2 = subprocess.check_output(
-                ["bash", str(REPO_ROOT / "installer" / "lib" / "audit.sh"), "--json"],
-                env=env, text=True,
-            )
-            pkgs2 = {p["id"]: p for p in json.loads(out2)["packages"]}
-            self.assertTrue(pkgs2["cargo"]["installed"], "~/.cargo/bin/cargo must be detected by audit.sh")
+            for removed in ("cargo", "cc", "pkg-config", "libseat-dev", "libgbm-dev", "libdrm-dev", "libinput-dev", "libxkbcommon-dev", "libudev-dev"):
+                self.assertNotIn(removed, pkgs, f"{removed} must not be mandatory on {os_id}")
+            for rt in ("libseat", "libgbm", "libdrm", "libinput", "libxkbcommon", "libudev"):
+                self.assertIn(rt, pkgs, f"{rt} missing on {os_id}")
+                self.assertEqual(pkgs[rt]["group"], "core", os_id)
+                self.assertTrue(pkgs[rt]["required"], os_id)
+            self.assertEqual(pkgs["libseat"]["pkg"], seat_pkg, os_id)
+            self.assertEqual(pkgs["libgbm"]["pkg"], expected_libgbm[os_id], os_id)
 
     def test_build_native_guards_and_fingerprint_staleness(self) -> None:
         build_sh_path = REPO_ROOT / "installer" / "lib" / "build-native.sh"
@@ -585,7 +557,8 @@ class Test03InstallerAndUpdaterCargoEnforcement(unittest.TestCase):
         self.assertLess(txt.index("Checked out release tag"), txt.index("backend/Cargo.toml"))
         self.assertIn("ln -sfn", txt)
         self.assertIn("TARGET_USER", txt)
-        self.assertIn("cargo is required to build the paithosh core backend", txt)
+        self.assertIn("Failed to install required paithosh core backend", txt)
+        self.assertIn("native-release.py", txt)
 
     def test_hypr_diff_mouse_ctl_and_wallpaper_color(self) -> None:
         with tempfile.TemporaryDirectory() as td:

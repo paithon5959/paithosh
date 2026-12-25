@@ -1032,5 +1032,305 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             self.assertFalse((share_b / "paithosh-modules").exists())
 
 
+class TestPrebuiltManifestUpdater(UpdaterTestMixin, unittest.TestCase):
+    """End-to-end verification of CI manifest-gated updates & prebuilt binaries."""
+
+    BUILD_SH = REPO_ROOT / "installer" / "lib" / "build-native.sh"
+    NATIVE_PY = REPO_ROOT / "installer" / "lib" / "native-release.py"
+
+    def _no_cargo_path(self, base: Path) -> str:
+        bin_dir = base / "nocargo_bin"
+        bin_dir.mkdir(exist_ok=True)
+        for tool in (
+            "bash", "sh", "python3", "git", "dirname", "basename", "mkdir", "ln", "chmod",
+            "find", "head", "tail", "tr", "mv", "rm", "mktemp", "mkfifo", "timeout", "grep",
+            "sed", "awk", "cat", "id", "cmp", "readlink", "sha256sum", "diff", "cp", "install",
+            "pgrep", "wc", "cut",
+        ):
+            p = shutil.which(tool)
+            if p and not (bin_dir / tool).exists():
+                (bin_dir / tool).symlink_to(p)
+        return str(bin_dir)
+
+    def _setup_prebuilt_repo(self, base: Path) -> tuple[Path, Path, Path, Path]:
+        origin, work, local = self._create_repo_pair(base, with_music_module=False)
+        shutil.copy2(self.BUILD_SH, work / "installer" / "lib" / "build-native.sh")
+        shutil.copy2(self.NATIVE_PY, work / "installer" / "lib" / "native-release.py")
+        (work / "shell" / "commands.json").write_text('{"commands":[]}\n', encoding="utf-8")
+        (work / "paisho" / "blackspace").mkdir(parents=True, exist_ok=True)
+        (work / "paisho" / "blackspace" / "alert-9note.wav").write_bytes(b"RIFFdemo")
+        (work / "backend" / "Cargo.toml").write_text('[package]\nname = "paithosh"\nversion = "0.1.0"\nedition = "2024"\n', encoding="utf-8")
+        (work / "backend" / "src" / "main.rs").write_text("fn main() { /* v1 */ }\n", encoding="utf-8")
+        (work / "paisho" / "Cargo.toml").write_text('[package]\nname = "paisho"\nversion = "0.1.0"\nedition = "2024"\n', encoding="utf-8")
+        (work / "paisho" / "Cargo.lock").write_text("# paisho lock v1\n", encoding="utf-8")
+        (work / "paisho" / "src" / "main.rs").write_text("fn main() { /* paisho v1 */ }\n", encoding="utf-8")
+        (work / "paisho" / "compositor" / "src").mkdir(parents=True, exist_ok=True)
+        (work / "paisho" / "compositor" / ".gitignore").write_text("/target/\n", encoding="utf-8")
+        (work / "paisho" / "compositor" / "Cargo.toml").write_text('[package]\nname = "paisho-compositor"\nversion = "0.1.0"\nedition = "2024"\n', encoding="utf-8")
+        (work / "paisho" / "compositor" / "Cargo.lock").write_text("# comp lock v1\n", encoding="utf-8")
+        (work / "paisho" / "compositor" / "src" / "main.rs").write_text("fn main() { /* comp v1 */ }\n", encoding="utf-8")
+        git(work, "add", ".")
+        git(work, "commit", "-q", "-m", "add native crates v1")
+        git(work, "push", "-q", "origin", "master")
+        git(local, "pull", "-q", "--ff-only", "origin", "master")
+
+        rel_root = base / "mock_releases"
+        rel_root.mkdir(parents=True, exist_ok=True)
+        return origin, work, local, rel_root
+
+    def _publish_mock_manifest(
+        self,
+        rel_root: Path,
+        work: Path,
+        stream: str,
+        commit: str,
+        tag: str,
+        version_marker: str,
+        changelog: str = "",
+        corrupt_paithosh: bool = False,
+    ) -> dict[str, object]:
+        import hashlib
+
+        fps = json.loads(subprocess.check_output(["python3", str(self.NATIVE_PY), "fingerprint", str(work)], text=True))
+        if stream == "release":
+            dl_dir = rel_root / "releases" / "latest" / "download"
+        else:
+            dl_dir = rel_root / "releases" / "download" / "nightly"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+
+        bins_map = {}
+        for key in ("paithosh", "paisho", "paisho-compositor"):
+            fp = fps[key]
+            asset = f"{key}-linux-x86_64-{fp[:12]}" if stream == "main" else f"{key}-linux-x86_64"
+            p = dl_dir / asset
+            p.write_text(f"#!/usr/bin/env bash\necho '{key} {version_marker}'\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            if corrupt_paithosh and key == "paithosh":
+                p.write_text("#!/usr/bin/env bash\necho tampered\n", encoding="utf-8")
+            bins_map[key] = {
+                "asset": asset,
+                "url": p.resolve().as_uri(),
+                "sha256": sha,
+                "source_fingerprint": fp,
+            }
+
+        manifest = {
+            "schema": 1,
+            "stream": stream,
+            "tag": tag,
+            "commit": commit,
+            "built_at": "2026-12-25T15:00:00Z",
+            "arch": "x86_64",
+            "changelog": changelog,
+            "binaries": bins_map,
+        }
+        (dl_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return manifest
+
+    def test_37_main_stream_mid_build_guard_and_green_light_zero_cargo(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local, rel_root = self._setup_prebuilt_repo(base)
+            commit_a = git(work, "rev-parse", "HEAD").stdout.strip()
+            self._publish_mock_manifest(rel_root, work, "main", commit_a, "nightly", "v1")
+
+            # Push commit B to master while nightly manifest STILL points to commit A (CI mid-build!)
+            commit_b = self._commit_upstream(
+                work,
+                {
+                    "shell/shell.qml": "// shell v2\n",
+                    "backend/src/main.rs": "fn main() { /* v2 */ }\n",
+                },
+                "feat: v2 backend & shell",
+            )
+
+            extra = {
+                "PATH": self._no_cargo_path(base),
+                "PAITHOSH_RELEASE_BASE_URL": rel_root.resolve().as_uri(),
+                "PAITHOSH_MOCK_ARCH": "x86_64",
+            }
+            res_mid, kv_mid = self._run_check(base, local, "main", extra_env=extra)
+            self.assertEqual(res_mid.returncode, 0, res_mid.stderr + res_mid.stdout)
+            self.assertEqual(kv_mid.get("BEHIND"), "0", f"Must NOT report update while CI is building B: {kv_mid}")
+
+            # Now CI finishes building commit B and atomically updates nightly/manifest.json (green light!)
+            self._publish_mock_manifest(rel_root, work, "main", commit_b, "nightly", "v2")
+
+            res_ready, kv_ready = self._run_check(base, local, "main", extra_env=extra)
+            self.assertEqual(res_ready.returncode, 0, res_ready.stderr + res_ready.stdout)
+            self.assertEqual(kv_ready.get("BEHIND"), "1", kv_ready)
+
+            # Apply update with ZERO cargo/rustc in PATH -> downloads prebuilt binaries cleanly!
+            upd = self._run_update(base, local, "main", extra_env=extra)
+            self.assertEqual(upd.returncode, 0, upd.stderr + upd.stdout)
+            self.assertNotIn("NEEDS_CARGO=1", upd.stdout)
+            self.assertNotIn("PAITHOSH_BUILD_WARN=1", upd.stdout)
+            self.assertNotIn("PAISHO_BUILD_WARN=1", upd.stdout)
+            self._assert_clean_at(local, commit_b)
+
+            # Verify all 3 prebuilt binaries installed & executable, and build-native --status-json reports fresh!
+            for rel, bname in (("backend", "paithosh"), ("paisho", "paisho"), ("paisho/compositor", "paisho-compositor")):
+                bp = local / rel / "target" / "release" / bname
+                self.assertTrue(bp.is_file() and os.access(bp, os.X_OK), f"missing {bp}")
+                out = subprocess.check_output([str(bp), "--help"], text=True).strip()
+                self.assertEqual(out, f"{bname} v2")
+
+            st = json.loads(subprocess.check_output(
+                ["bash", str(local / "installer" / "lib" / "build-native.sh"), "--repo-root", str(local), "--status-json"],
+                env=self._build_env(base, extra),
+                text=True,
+            ))
+            self.assertTrue(st["paithoshOk"])
+            self.assertFalse(st["paithoshNeedsRebuild"], st)
+            self.assertTrue(st["paishoOk"])
+            self.assertTrue(st["compositorOk"])
+            self.assertFalse(st["paishoNeedsRebuild"], st)
+
+    def test_38_main_stream_qml_only_skips_binary_redownload(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local, rel_root = self._setup_prebuilt_repo(base)
+            commit_a = git(work, "rev-parse", "HEAD").stdout.strip()
+            self._publish_mock_manifest(rel_root, work, "main", commit_a, "nightly", "v1")
+            extra = {
+                "PATH": self._no_cargo_path(base),
+                "PAITHOSH_RELEASE_BASE_URL": rel_root.resolve().as_uri(),
+                "PAITHOSH_MOCK_ARCH": "x86_64",
+            }
+            upd1 = self._run_update(base, local, "main", extra_env=extra)
+            self.assertEqual(upd1.returncode, 0, upd1.stderr + upd1.stdout)
+
+            # Commit C touches only QML -> manifest reuses same binary SHA256
+            commit_c = self._commit_upstream(work, {"shell/shell.qml": "// shell v3\n"}, "ui: qml tweak")
+            self._publish_mock_manifest(rel_root, work, "main", commit_c, "nightly", "v1")
+
+            upd2 = self._run_update(base, local, "main", extra_env=extra)
+            self.assertEqual(upd2.returncode, 0, upd2.stderr + upd2.stdout)
+            self._assert_clean_at(local, commit_c)
+            self.assertNotIn("Downloading core backend", upd2.stdout)
+            self.assertNotIn("Downloading session supervisor", upd2.stdout)
+
+    def test_39_release_stream_draft_guard_and_published_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local, rel_root = self._setup_prebuilt_repo(base)
+            commit_1 = git(work, "rev-parse", "HEAD").stdout.strip()
+            git(work, "tag", "2026.12.25")
+            git(work, "push", "-q", "origin", "2026.12.25")
+            git(local, "fetch", "-q", "--tags", "origin")
+            git(local, "checkout", "-q", "--detach", "2026.12.25")
+            self._publish_mock_manifest(rel_root, work, "release", commit_1, "2026.12.25", "r1", changelog="Release 1 notes")
+
+            # Push new tag 2026.12.26 while CI Draft Release is still building (latest/download/manifest.json still 2026.12.25!)
+            commit_2 = self._commit_upstream(
+                work,
+                {"backend/src/main.rs": "fn main() { /* r2 */ }\n"},
+                "release 2026.12.26",
+                tag="2026.12.26",
+            )
+            extra = {
+                "PATH": self._no_cargo_path(base),
+                "PAITHOSH_RELEASE_BASE_URL": rel_root.resolve().as_uri(),
+                "PAITHOSH_MOCK_ARCH": "x86_64",
+            }
+            res_draft, kv_draft = self._run_check(base, local, "release", extra_env=extra)
+            self.assertEqual(res_draft.returncode, 0, res_draft.stderr + res_draft.stdout)
+            self.assertEqual(kv_draft.get("TARGET"), "2026.12.25")
+            self.assertEqual(kv_draft.get("BEHIND"), "0", "Must NOT expose unpublished Draft release tag")
+
+            # Now CI publishes 2026.12.26 -> latest/download/manifest.json flips atomically
+            self._publish_mock_manifest(rel_root, work, "release", commit_2, "2026.12.26", "r2", changelog="- Added CI prebuilt binaries")
+
+            res_pub, kv_pub = self._run_check(base, local, "release", extra_env=extra)
+            self.assertEqual(res_pub.returncode, 0, res_pub.stderr + res_pub.stdout)
+            self.assertEqual(kv_pub.get("TARGET"), "2026.12.26")
+            self.assertEqual(kv_pub.get("BEHIND"), "1")
+            self.assertIn("CHANGELOG=- Added CI prebuilt binaries", res_pub.stdout)
+
+            upd = self._run_update(base, local, "release", extra_env=extra)
+            self.assertEqual(upd.returncode, 0, upd.stderr + upd.stdout)
+            self._assert_clean_at(local, commit_2)
+            out = subprocess.check_output([str(local / "backend" / "target" / "release" / "paithosh"), "--help"], text=True).strip()
+            self.assertEqual(out, "paithosh r2")
+
+    def test_40_sha256_tamper_rejected_and_local_cargo_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local, rel_root = self._setup_prebuilt_repo(base)
+            commit_a = git(work, "rev-parse", "HEAD").stdout.strip()
+            self._publish_mock_manifest(rel_root, work, "main", commit_a, "nightly", "v1", corrupt_paithosh=True)
+
+            # 1. Without cargo: tampered binary fails cleanly (exit 1, NOT exit 10 NEEDS_CARGO)
+            extra = {
+                "PATH": self._no_cargo_path(base),
+                "PAITHOSH_RELEASE_BASE_URL": rel_root.resolve().as_uri(),
+                "PAITHOSH_MOCK_ARCH": "x86_64",
+            }
+            res_fail = subprocess.run(
+                ["bash", str(local / "installer" / "lib" / "build-native.sh"), "--repo-root", str(local), "--target", "paithosh", "--stream", "main"],
+                env=self._build_env(base, extra),
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_fail.returncode, 1, res_fail.stderr)
+            self.assertIn("SHA256 mismatch", res_fail.stderr)
+
+            # 2. With cargo/rustc/cc available: falls back to local cargo build automatically
+            fb_bin = base / "with_cargo_bin"
+            fb_bin.mkdir()
+            for name, body in (
+                ("rustc", "echo 'rustc 1.90.0 (test)'\n"),
+                ("cc", "exit 0\n"),
+                (
+                    "cargo",
+                    'm=""; while [ $# -gt 0 ]; do [ "$1" = "--manifest-path" ] && { m="$2"; shift 2; continue; }; shift; done\n'
+                    'd="$(dirname "$m")/target/release"; mkdir -p "$d"\n'
+                    'printf "#!/usr/bin/env bash\\necho local-fallback\\nexit 0\\n" > "$d/paithosh"\n'
+                    'chmod +x "$d/paithosh"\n',
+                ),
+            ):
+                p = fb_bin / name
+                p.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+                p.chmod(0o755)
+            extra_fb = dict(extra, PATH=f"{fb_bin}:{extra['PATH']}")
+            res_fb = subprocess.run(
+                ["bash", str(local / "installer" / "lib" / "build-native.sh"), "--repo-root", str(local), "--target", "paithosh", "--stream", "main"],
+                env=self._build_env(base, extra_fb),
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_fb.returncode, 0, res_fb.stderr + res_fb.stdout)
+            self.assertIn("falling back to local cargo build", res_fb.stderr)
+            out = subprocess.check_output([str(local / "backend" / "target" / "release" / "paithosh"), "--help"], text=True).strip()
+            self.assertEqual(out, "local-fallback")
+
+    def test_41_local_rust_edit_invalidates_prebuilt_stamp(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, work, local, rel_root = self._setup_prebuilt_repo(base)
+            commit_a = git(work, "rev-parse", "HEAD").stdout.strip()
+            self._publish_mock_manifest(rel_root, work, "main", commit_a, "nightly", "v1")
+            extra = {
+                "PATH": self._no_cargo_path(base),
+                "PAITHOSH_RELEASE_BASE_URL": rel_root.resolve().as_uri(),
+                "PAITHOSH_MOCK_ARCH": "x86_64",
+            }
+            res = subprocess.run(
+                ["bash", str(local / "installer" / "lib" / "build-native.sh"), "--repo-root", str(local), "--target", "paithosh", "--stream", "main"],
+                env=self._build_env(base, extra),
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+            # Edit shell/commands.json (embedded via include_str! in backend) -> must mark paithosh outdated!
+            (local / "shell" / "commands.json").write_text('{"commands":["new"]}\n', encoding="utf-8")
+            st = json.loads(subprocess.check_output(
+                ["bash", str(local / "installer" / "lib" / "build-native.sh"), "--repo-root", str(local), "--status-json"],
+                env=self._build_env(base, extra),
+                text=True,
+            ))
+            self.assertTrue(st["paithoshNeedsRebuild"], st)
+            self.assertEqual(st["paithoshStaleReason"], "outdated")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

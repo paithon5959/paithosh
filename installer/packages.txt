@@ -37,9 +37,6 @@ xdg-desktop-portal-gtk # Bat buoc de dong bo color-scheme & accent cho app GTK4/
 gsettings-desktop-schemas # Bat buoc cho GSettings GTK sync & proxy
 python
 git
-rust                  # Bat buoc de build paithosh & paisho
-gcc                   # Bat buoc lam C linker (cc) cho Rust build
-pkgconf               # Bat buoc cho Rust native builds (pkg-config)
 tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland] Screenshot, clipboard, quay man hinh, XDG Portal
@@ -83,7 +80,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo pacman -S --needed --noconfirm \
-  quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git rust gcc pkgconf tailscale \
+  quickshell hyprland hyprland-guiutils hyprcursor python-cairo librsvg python-gobject python-pillow qt6-svg qt6-multimedia qt6-multimedia-ffmpeg seatd mesa libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python git tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python-dbus python-gobject \
   wireplumber pipewire-audio libpulse brightnessctl networkmanager upower power-profiles-daemon \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kdeconnect
@@ -111,12 +108,12 @@ python3-gobject       # Bat buoc cho `gi` (Rsvg bindings) & file portal
 python3-pillow        # Bat buoc cho Wallpaper Color Engine
 qt6-qtsvg             # Bat buoc de Qt6 render icon .svg
 qt6-qtmultimedia      # Bat buoc de phat video trong File Manager (QtMultimedia)
-libseat-devel         # Bat buoc cho Blackspace Compositor (libseat)
-mesa-libgbm-devel     # Bat buoc cho Blackspace Compositor (GBM)
-libdrm-devel          # Bat buoc cho Blackspace Compositor (libdrm)
-libinput-devel        # Bat buoc cho Blackspace Compositor (libinput)
-libxkbcommon-devel    # Bat buoc cho Blackspace Compositor (xkbcommon)
-systemd-devel         # Bat buoc cho Blackspace Compositor (libudev)
+libseat               # Bat buoc cho Blackspace Compositor (libseat runtime)
+mesa-libgbm           # Bat buoc cho Blackspace Compositor (GBM runtime)
+libdrm                # Bat buoc cho Blackspace Compositor (libdrm runtime)
+libinput              # Bat buoc cho Blackspace Compositor (libinput runtime)
+libxkbcommon          # Bat buoc cho Blackspace Compositor (xkbcommon runtime)
+systemd-libs          # Bat buoc cho Blackspace Compositor (libudev runtime)
 qt6ct                 # Bat buoc de dong bo mau Qt6 voi shell
 qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 adw-gtk3-theme        # Bat buoc de dong bo mau GTK3/libadwaita
@@ -125,9 +122,6 @@ gsettings-desktop-schemas # Bat buoc cho GSettings GTK sync & proxy
 hyprlock              # (COPR lionheartp/Hyprland)
 python3
 git
-cargo                 # Bat buoc de build paithosh & paisho
-gcc                   # Bat buoc lam C linker (cc) cho Rust build
-pkgconf-pkg-config    # Bat buoc cho Rust native builds (pkg-config)
 tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland]
@@ -170,7 +164,7 @@ libnotify
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo dnf5 install -y \
-  quickshell hyprland hyprland-guiutils hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia libseat-devel mesa-libgbm-devel libdrm-devel libinput-devel libxkbcommon-devel systemd-devel qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git cargo gcc pkgconf-pkg-config tailscale \
+  quickshell hyprland hyprland-guiutils hyprcursor python3-cairo librsvg2 python3-gobject python3-pillow qt6-qtsvg qt6-qtmultimedia libseat mesa-libgbm libdrm libinput libxkbcommon systemd-libs qt6ct qt5ct adw-gtk3-theme xdg-desktop-portal-gtk gsettings-desktop-schemas hyprlock python3 git tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gobject \
   wireplumber pipewire-utils pulseaudio-utils brightnessctl NetworkManager upower tuned-ppd \
   polkit hyprpolkitagent xdg-utils unzip pciutils gtk3 wireguard-tools zenity kde-connect
@@ -198,12 +192,12 @@ python3-gi            # Bat buoc cho `gi` (Rsvg bindings) & file portal
 python3-pillow        # Bat buoc cho Wallpaper Color Engine
 qt6-svg-plugins       # Bat buoc de Qt6 render icon .svg
 qml6-module-qtmultimedia # Bat buoc de phat video trong File Manager (QtMultimedia)
-libseat-dev           # Bat buoc cho Blackspace Compositor (libseat)
-libgbm-dev            # Bat buoc cho Blackspace Compositor (GBM)
-libdrm-dev            # Bat buoc cho Blackspace Compositor (libdrm)
-libinput-dev          # Bat buoc cho Blackspace Compositor (libinput)
-libxkbcommon-dev      # Bat buoc cho Blackspace Compositor (xkbcommon)
-libudev-dev           # Bat buoc cho Blackspace Compositor (libudev)
+libseat1              # Bat buoc cho Blackspace Compositor (libseat runtime)
+libgbm1               # Bat buoc cho Blackspace Compositor (GBM runtime)
+libdrm2               # Bat buoc cho Blackspace Compositor (libdrm runtime)
+libinput10            # Bat buoc cho Blackspace Compositor (libinput runtime)
+libxkbcommon0         # Bat buoc cho Blackspace Compositor (xkbcommon runtime)
+libudev1              # Bat buoc cho Blackspace Compositor (libudev runtime)
 qt6ct                 # Bat buoc de dong bo mau Qt6 voi shell
 qt5ct                 # Bat buoc de dong bo mau Qt5 voi shell
 xdg-desktop-portal-gtk # Bat buoc de dong bo color-scheme & accent cho app GTK4/Libadwaita
@@ -211,9 +205,6 @@ libglib2.0-bin        # Bat buoc cho lenh `gsettings`
 gsettings-desktop-schemas # Bat buoc cho GSettings GTK sync & proxy
 python3
 git
-cargo                 # Bat buoc de build paithosh & paisho (can Rust >= 1.88 / rustup)
-build-essential       # Bat buoc lam C linker (cc) cho Rust build
-pkg-config            # Bat buoc cho Rust native builds (pkg-config)
 tailscale             # Bat buoc cho Remote Access VPN (Tailscale)
 
 # [wayland]
@@ -255,7 +246,7 @@ libnotify-bin
 
 # Lenh cai dat nhanh (Recommended = core + wayland + system):
 sudo apt-get update && sudo apt-get install -y \
-  hyprland hyprland-guiutils hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia libseat-dev libgbm-dev libdrm-dev libinput-dev libxkbcommon-dev libudev-dev qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git cargo build-essential pkg-config tailscale \
+  hyprland hyprland-guiutils hyprcursor-util python3-cairo gir1.2-rsvg-2.0 python3-gi python3-pillow qt6-svg-plugins qml6-module-qtmultimedia libseat1 libgbm1 libdrm2 libinput10 libxkbcommon0 libudev1 qt6ct qt5ct xdg-desktop-portal-gtk libglib2.0-bin gsettings-desktop-schemas hyprlock python3 git tailscale \
   grim slurp wl-clipboard cliphist wf-recorder xdg-desktop-portal-hyprland python3-dbus python3-gi \
   wireplumber pipewire-bin pulseaudio-utils brightnessctl network-manager upower power-profiles-daemon \
   pkexec polkit-kde-agent-1 xdg-utils unzip pciutils libgtk-3-bin \

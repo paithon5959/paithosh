@@ -64,13 +64,12 @@ ColumnLayout {
         let backendDetail = "paithosh & paisho ready";
         if (!BackendService.available) {
             backendStatus = "error";
-            if (!BackendService.cargoAvailable) backendDetail = "paithosh missing • cargo not installed";
-            else if (!BackendService.msrvOk) backendDetail = "paithosh missing • Rust 1.88+ required";
-            else if (!BackendService.linkerOk) backendDetail = "paithosh missing • C linker (cc/gcc) missing";
-            else backendDetail = "paithosh binary missing — click Rebuild in Updates";
+            if (BackendService.cargoAvailable && !BackendService.msrvOk) backendDetail = "paithosh missing • Rust 1.88+ required for local build";
+            else if (BackendService.cargoAvailable && !BackendService.linkerOk) backendDetail = "paithosh missing • C linker (cc/gcc) missing for local build";
+            else backendDetail = "paithosh binary missing — click Sync in Updates";
         } else if (BackendService.needsRebuild || BackendService.paishoNeedsRebuild) {
             backendStatus = "warn";
-            backendDetail = "Outdated binary (" + (BackendService.needsRebuild ? "paithosh" : "paisho") + ") — rebuild in Updates";
+            backendDetail = "Outdated binary (" + (BackendService.needsRebuild ? "paithosh" : "paisho") + ") — sync in Updates";
         } else if (BackendService.sysBinOutdated) {
             backendStatus = "warn";
             backendDetail = "Active • stale copy in /usr/local/bin";

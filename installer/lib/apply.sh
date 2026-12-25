@@ -536,19 +536,44 @@ with open(pkg_path, "w", encoding="utf-8") as f:
     f.write("\n")
 print(f"[paithosh] Saved {pkg_path} (shellUpdateStream={pkg_data['shellUpdateStream']})")
 PY
-    if [[ "$UPDATE_STREAM" == "release" ]] && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    APPLY_MANIFEST_TMP=""
+    APPLY_MANIFEST_COMMIT=""
+    if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         remote="$(git -C "$REPO_ROOT" remote 2>/dev/null | head -n1 || true)"
         remote="${remote:-origin}"
-        if [[ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null || echo false)" == "true" ]]; then
-            GIT_TERMINAL_PROMPT=0 timeout 45 git -C "$REPO_ROOT" fetch --unshallow --tags --force --quiet "$remote" 2>/dev/null || true
-        else
-            GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$REPO_ROOT" fetch --tags --force --quiet "$remote" 2>/dev/null || true
+        if [[ -f "${SCRIPT_DIR}/native-release.py" ]]; then
+            APPLY_MANIFEST_TMP="$(mktemp /tmp/paithosh-apply-manifest.XXXXXX.json)"
+            m_out="$(python3 "${SCRIPT_DIR}/native-release.py" manifest --repo "$REPO_ROOT" --stream "$UPDATE_STREAM" --remote "$remote" --out "$APPLY_MANIFEST_TMP" --kv 2>/dev/null)" || { rm -f "$APPLY_MANIFEST_TMP"; APPLY_MANIFEST_TMP=""; m_out=""; }
+            if [[ -n "$m_out" ]]; then
+                while IFS='=' read -r mk mv; do
+                    case "$mk" in
+                        MANIFEST_COMMIT) APPLY_MANIFEST_COMMIT="$mv" ;;
+                        MANIFEST_TAG) [[ "$UPDATE_STREAM" == "release" ]] && LATEST_RELEASE_TAG="$mv" ;;
+                    esac
+                done <<< "$m_out"
+            fi
         fi
-        LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        if [[ "$DEFER_RELEASE_CHECKOUT" == "true" && -n "$LATEST_RELEASE_TAG" ]]; then
-            echo "[paithosh] Release tag $LATEST_RELEASE_TAG ready — checkout deferred until installer finishes."
+        if [[ "$UPDATE_STREAM" == "release" ]]; then
+            if [[ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null || echo false)" == "true" ]]; then
+                GIT_TERMINAL_PROMPT=0 timeout 45 git -C "$REPO_ROOT" fetch --unshallow --tags --force --quiet "$remote" 2>/dev/null || true
+            else
+                GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$REPO_ROOT" fetch --tags --force --quiet "$remote" 2>/dev/null || true
+            fi
+            if [[ -z "${LATEST_RELEASE_TAG:-}" ]]; then
+                LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+                [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+                [[ -z "$LATEST_RELEASE_TAG" ]] && LATEST_RELEASE_TAG="$(git -C "$REPO_ROOT" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
+            fi
+            if [[ "$DEFER_RELEASE_CHECKOUT" == "true" && -n "$LATEST_RELEASE_TAG" ]]; then
+                echo "[paithosh] Release tag $LATEST_RELEASE_TAG ready — checkout deferred until installer finishes."
+            fi
+        elif [[ -n "$APPLY_MANIFEST_COMMIT" && "$DEFER_RELEASE_CHECKOUT" != "true" ]]; then
+            if git -C "$REPO_ROOT" rev-parse --verify "${APPLY_MANIFEST_COMMIT}^{commit}" >/dev/null 2>&1 \
+                && [[ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || echo dirty)" ]]; then
+                cur_b="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo master)"
+                git -C "$REPO_ROOT" checkout --force -B "$cur_b" "$APPLY_MANIFEST_COMMIT" --quiet 2>/dev/null || true
+                echo "[paithosh] Aligned main checkout to published build ${APPLY_MANIFEST_COMMIT:0:7}"
+            fi
         fi
     fi
 fi
@@ -572,23 +597,23 @@ if [[ "$DRY_RUN" != "true" && "$UPDATE_STREAM" == "release" && "$DEFER_RELEASE_C
     fi
 fi
 
-# 4. Build mandatory paithosh core Rust backend before sync-hypr / theme-sync / SDDM sync
-emit_step "4/9" "Building Paithosh core backend..."
+# 4. Install prebuilt (or fallback-built) paithosh core backend before sync-hypr / theme-sync / SDDM sync
+emit_step "4/9" "Installing Paithosh core backend..."
 if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     PAITHOSH_BIN="${REPO_ROOT}/backend/target/release/paithosh"
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Build paithosh backend (cargo build --release --locked --manifest-path ${REPO_ROOT}/backend/Cargo.toml)"
+        echo "[dry-run] Download prebuilt paithosh backend (or build locally if cargo is present)"
         echo "[dry-run] Symlink ${LOCAL_BIN}/paithosh -> ${PAITHOSH_BIN}"
     elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
-        echo "[paithosh] Building paithosh core backend..."
+        echo "[paithosh] Installing paithosh core backend..."
         b_rc=0
-        bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paithosh --stage-range 32:52 || b_rc=$?
-        if [[ "$b_rc" -eq 10 ]]; then
-            echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
-            exit 1
-        elif [[ "$b_rc" -ne 0 ]]; then
-            echo "[paithosh] ERROR: Failed to build required paithosh core backend." >&2
+        b_args=(--repo-root "$REPO_ROOT" --target paithosh --stream "$UPDATE_STREAM" --stage-range 32:52)
+        [[ -n "${APPLY_MANIFEST_TMP:-}" && -f "${APPLY_MANIFEST_TMP:-}" ]] && b_args+=(--manifest-file "$APPLY_MANIFEST_TMP")
+        bash "${SCRIPT_DIR}/build-native.sh" "${b_args[@]}" || b_rc=$?
+        if [[ "$b_rc" -ne 0 ]]; then
+            echo "[paithosh] ERROR: Failed to install required paithosh core backend." >&2
+            [[ -n "${APPLY_MANIFEST_TMP:-}" ]] && rm -f "$APPLY_MANIFEST_TMP"
             exit 1
         fi
     elif command -v cargo >/dev/null 2>&1; then
@@ -603,7 +628,7 @@ if [[ -f "${REPO_ROOT}/backend/Cargo.toml" ]]; then
             exit 1
         fi
     else
-        echo "[paithosh] ERROR: cargo is required to build the paithosh core backend. Install cargo/rust and re-run." >&2
+        echo "[paithosh] ERROR: Failed to obtain paithosh core backend." >&2
         exit 1
     fi
 fi
@@ -699,19 +724,21 @@ EOF
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 fi
 
-# 7. Build paisho supervisor + Blackspace compositor (system install batched in Step 8)
-emit_step "7/9" "Building Paisho supervisor & Blackspace compositor..."
+# 7. Install prebuilt (or fallback-built) paisho supervisor + Blackspace compositor (system install batched in Step 8)
+emit_step "7/9" "Installing Paisho supervisor & Blackspace compositor..."
 PAISHO_BIN="${REPO_ROOT}/paisho/target/release/paisho"
 PAISHO_COMP_BIN="${REPO_ROOT}/paisho/compositor/target/release/paisho-compositor"
 if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; then
     LOCAL_BIN="${HOME}/.local/bin"
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] Build paisho & paisho-compositor"
+        echo "[dry-run] Download prebuilt paisho & paisho-compositor (or build locally if cargo is present)"
         echo "[dry-run] Symlink ${LOCAL_BIN}/paisho -> ${PAISHO_BIN} and ${LOCAL_BIN}/paisho-compositor -> ${PAISHO_COMP_BIN}"
     elif [[ -f "${SCRIPT_DIR}/build-native.sh" ]]; then
-        echo "[paithosh] Building paisho supervisor & Blackspace compositor..."
-        if ! bash "${SCRIPT_DIR}/build-native.sh" --repo-root "$REPO_ROOT" --target paisho --stage-range 62:88; then
-            echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
+        echo "[paithosh] Installing paisho supervisor & Blackspace compositor..."
+        p_args=(--repo-root "$REPO_ROOT" --target paisho --stream "$UPDATE_STREAM" --stage-range 62:88)
+        [[ -n "${APPLY_MANIFEST_TMP:-}" && -f "${APPLY_MANIFEST_TMP:-}" ]] && p_args+=(--manifest-file "$APPLY_MANIFEST_TMP")
+        if ! bash "${SCRIPT_DIR}/build-native.sh" "${p_args[@]}"; then
+            echo "[paithosh] Warning: paisho install failed (continuing without paisho binary)." >&2
         fi
     elif command -v cargo >/dev/null 2>&1; then
         echo "[paithosh] Building paisho supervisor..."
@@ -724,9 +751,10 @@ if [[ "$INSTALL_PAISHO" == "true" && -f "${REPO_ROOT}/paisho/Cargo.toml" ]]; the
             echo "[paithosh] Warning: paisho build failed (continuing without paisho binary)." >&2
         fi
     else
-        echo "[paithosh] Note: cargo not found; skipping paisho build."
+        echo "[paithosh] Note: paisho binary unavailable; skipping."
     fi
 fi
+[[ -n "${APPLY_MANIFEST_TMP:-}" ]] && rm -f "$APPLY_MANIFEST_TMP"
 
 # 8. Batched system-wide install: /usr/local/bin/{paisho,paisho-compositor,paithosh}, paisho.desktop & SDDM theme
 emit_step "8/9" "Installing system binaries & SDDM login theme..."

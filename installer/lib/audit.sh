@@ -164,12 +164,12 @@ audit_json() {
         "core|all|pillow|py:pillow|Wallpaper Color Engine (Pillow)"
         "core|all|qt6-svg|glob:/usr/lib*/qt6/plugins/imageformats/libqsvg.so;/usr/lib/*/qt6/plugins/imageformats/libqsvg.so|Qt6 SVG Plugin (Icons)"
         "core|all|qt6-multimedia|glob:/usr/lib*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so;/usr/lib/*/qt6/qml/QtMultimedia/libquickmultimediaplugin.so|Qt6 Multimedia (Video Viewer)"
-        "core|all|libseat-dev|glob:/usr/lib*/pkgconfig/libseat.pc;/usr/lib/*/pkgconfig/libseat.pc|libseat Dev (Blackspace Compositor)"
-        "core|all|libgbm-dev|glob:/usr/lib*/pkgconfig/gbm.pc;/usr/lib/*/pkgconfig/gbm.pc|GBM Dev (Blackspace Compositor)"
-        "core|all|libdrm-dev|glob:/usr/lib*/pkgconfig/libdrm.pc;/usr/lib/*/pkgconfig/libdrm.pc|libdrm Dev (Blackspace Compositor)"
-        "core|all|libinput-dev|glob:/usr/lib*/pkgconfig/libinput.pc;/usr/lib/*/pkgconfig/libinput.pc|libinput Dev (Blackspace Compositor)"
-        "core|all|libxkbcommon-dev|glob:/usr/lib*/pkgconfig/xkbcommon.pc;/usr/lib/*/pkgconfig/xkbcommon.pc|xkbcommon Dev (Blackspace Compositor)"
-        "core|all|libudev-dev|glob:/usr/lib*/pkgconfig/libudev.pc;/usr/lib/*/pkgconfig/libudev.pc|libudev Dev (Blackspace Compositor)"
+        "core|all|libseat|glob:/usr/lib*/libseat.so.*;/usr/lib/*/libseat.so.*|libseat (Blackspace Compositor)"
+        "core|all|libgbm|glob:/usr/lib*/libgbm.so.*;/usr/lib/*/libgbm.so.*|GBM (Blackspace Compositor)"
+        "core|all|libdrm|glob:/usr/lib*/libdrm.so.*;/usr/lib/*/libdrm.so.*|libdrm (Blackspace Compositor)"
+        "core|all|libinput|glob:/usr/lib*/libinput.so.*;/usr/lib/*/libinput.so.*|libinput (Blackspace Compositor)"
+        "core|all|libxkbcommon|glob:/usr/lib*/libxkbcommon.so.*;/usr/lib/*/libxkbcommon.so.*|libxkbcommon (Blackspace Compositor)"
+        "core|all|libudev|glob:/usr/lib*/libudev.so.*;/usr/lib/*/libudev.so.*|libudev (Blackspace Compositor)"
         "core|all|qt6ct|bin:qt6ct|Qt6CT (Qt6 Theme Sync)"
         "core|all|qt5ct|bin:qt5ct|Qt5CT (Qt5 Theme Sync)"
         "core|all|adw-gtk3|glob:/usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css;/usr/local/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css|adw-gtk3 (GTK3 Theme Sync)"
@@ -177,9 +177,6 @@ audit_json() {
         "core|all|gsettings-proxy|gsettings:org.gnome.desktop.interface|GSettings Schemas (GTK Sync & Proxy)"
         "core|all|python3|bin:python3|Python 3"
         "core|all|git|bin:git|Git"
-        "core|all|cargo|bin:cargo|Rust / Cargo (paithosh & paisho)"
-        "core|all|cc|bin:cc,gcc,clang|C Linker (Rust Builds)"
-        "core|all|pkg-config|bin:pkg-config,pkgconf|pkg-config (Rust Native Builds)"
         "core|all|tailscale|bin:tailscale|Tailscale (Remote Access VPN)"
         "core|all|ladspa-swh|glob:/usr/lib*/ladspa/sc4_1882.so;/usr/lib/*/ladspa/sc4_1882.so|Audio Limiter (swh-plugins)"
         "wayland|all|grim|bin:grim|Grim (Screenshots)"
@@ -265,12 +262,12 @@ def pkg_name(fam, mgr, item_id):
         "pillow": {"arch": "python-pillow", "fedora": "python3-pillow", "debian": "python3-pillow"},
         "qt6-svg": {"arch": "qt6-svg", "fedora": "qt6-qtsvg", "debian": "qt6-svg-plugins"},
         "qt6-multimedia": {"arch": "qt6-multimedia qt6-multimedia-ffmpeg", "fedora": "qt6-qtmultimedia", "debian": "qml6-module-qtmultimedia"},
-        "libseat-dev": {"arch": "seatd", "fedora": "libseat-devel", "debian": "libseat-dev"},
-        "libgbm-dev": {"arch": "mesa", "fedora": "mesa-libgbm-devel", "debian": "libgbm-dev"},
-        "libdrm-dev": {"arch": "libdrm", "fedora": "libdrm-devel", "debian": "libdrm-dev"},
-        "libinput-dev": {"arch": "libinput", "fedora": "libinput-devel", "debian": "libinput-dev"},
-        "libxkbcommon-dev": {"arch": "libxkbcommon", "fedora": "libxkbcommon-devel", "debian": "libxkbcommon-dev"},
-        "libudev-dev": {"arch": "systemd-libs", "fedora": "systemd-devel", "debian": "libudev-dev"},
+        "libseat": {"arch": "seatd", "fedora": "libseat", "debian": "libseat1"},
+        "libgbm": {"arch": "mesa", "fedora": "mesa-libgbm", "debian": "libgbm1"},
+        "libdrm": {"arch": "libdrm", "fedora": "libdrm", "debian": "libdrm2"},
+        "libinput": {"arch": "libinput", "fedora": "libinput", "debian": "libinput10"},
+        "libxkbcommon": {"arch": "libxkbcommon", "fedora": "libxkbcommon", "debian": "libxkbcommon0"},
+        "libudev": {"arch": "systemd-libs", "fedora": "systemd-libs", "debian": "libudev1"},
         "qt6ct": {"arch": "qt6ct", "fedora": "qt6ct", "debian": "qt6ct"},
         "qt5ct": {"arch": "qt5ct", "fedora": "qt5ct", "debian": "qt5ct"},
         "adw-gtk3": {"arch": "adw-gtk-theme", "fedora": "adw-gtk3-theme"},
@@ -278,9 +275,6 @@ def pkg_name(fam, mgr, item_id):
         "hyprlock": {"arch": "hyprlock", "fedora": "hyprlock", "debian": "hyprlock"},
         "python3": {"arch": "python", "fedora": "python3", "debian": "python3"},
         "git": {"arch": "git", "fedora": "git", "debian": "git"},
-        "cargo": {"arch": "rust", "fedora": "cargo", "debian": "cargo"},
-        "cc": {"arch": "gcc", "fedora": "gcc", "debian": "build-essential"},
-        "pkg-config": {"arch": "pkgconf", "fedora": "pkgconf-pkg-config", "debian": "pkg-config"},
         "tailscale": {"arch": "tailscale", "fedora": "tailscale", "debian": "tailscale"},
         "sunshine": {"arch": "sunshine" if mgr in ("paru", "yay") else ""},
         "grim": {"arch": "grim", "fedora": "grim", "debian": "grim"},

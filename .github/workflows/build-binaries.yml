@@ -1,0 +1,486 @@
+name: Build & Release Binaries
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Build stream (main = rolling nightly pre-release, release = tagged release)'
+        type: choice
+        default: main
+        options:
+          - main
+          - release
+      tag:
+        description: 'Release tag to build/publish (release mode only; defaults to current ref)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ ((github.event_name == 'push' && github.ref_type == 'branch') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'main')) && 'build-main' || format('release-{0}', inputs.tag || github.ref_name) }}
+  cancel-in-progress: ${{ (github.event_name == 'push' && github.ref_type == 'branch') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'main') }}
+
+jobs:
+  plan:
+    name: Plan build matrix
+    runs-on: ubuntu-22.04
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+      commit: ${{ steps.plan.outputs.commit }}
+      build_paithosh: ${{ steps.plan.outputs.build_paithosh }}
+      build_paisho: ${{ steps.plan.outputs.build_paisho }}
+      build_compositor: ${{ steps.plan.outputs.build_compositor }}
+      build_installer: ${{ steps.plan.outputs.build_installer }}
+      fp_paithosh: ${{ steps.plan.outputs.fp_paithosh }}
+      fp_paisho: ${{ steps.plan.outputs.fp_paisho }}
+      fp_compositor: ${{ steps.plan.outputs.fp_compositor }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release' && inputs.tag) || github.ref }}
+          fetch-depth: 0
+
+      - name: Compute fingerprints and decide rebuilds
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            MODE="$INPUT_MODE"
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            MODE="release"
+          else
+            MODE="main"
+          fi
+
+          if [[ "$MODE" == "release" ]]; then
+            TAG="${INPUT_TAG:-$REF_NAME}"
+          else
+            TAG="nightly"
+          fi
+
+          COMMIT="$(git rev-parse HEAD)"
+          FPS_JSON="$(python3 installer/lib/native-release.py fingerprint .)"
+          echo "Fingerprints: $FPS_JSON"
+
+          # For release mode, ensure a Draft release exists before building so clients never see a half-built release
+          if [[ "$MODE" == "release" ]]; then
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --draft --title "$TAG" --generate-notes
+            fi
+          fi
+
+          # For main mode, inspect existing nightly manifest + asset list to skip unchanged crates
+          PREV_MANIFEST=""
+          NIGHTLY_ASSETS="[]"
+          if [[ "$MODE" == "main" ]]; then
+            if gh release download nightly -p manifest.json -O /tmp/prev-manifest.json >/dev/null 2>&1; then
+              PREV_MANIFEST="/tmp/prev-manifest.json"
+              NIGHTLY_ASSETS="$(gh release view nightly --json assets -q '[.assets[].name]' 2>/dev/null || echo '[]')"
+            fi
+          fi
+
+          python3 - "$MODE" "$TAG" "$COMMIT" "$FPS_JSON" "$PREV_MANIFEST" "$NIGHTLY_ASSETS" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+
+          mode, tag, commit, fps_raw, prev_path, assets_raw = sys.argv[1:7]
+          fps = json.loads(fps_raw)
+          assets = set(json.loads(assets_raw or "[]"))
+          prev_bins = {}
+          if prev_path and os.path.isfile(prev_path):
+              try:
+                  prev_bins = json.loads(open(prev_path, encoding="utf-8").read()).get("binaries", {})
+              except Exception:
+                  prev_bins = {}
+
+          def needs_build(key):
+              if mode == "release":
+                  return True
+              entry = prev_bins.get(key)
+              if not isinstance(entry, dict):
+                  return True
+              if entry.get("source_fingerprint") != fps.get(key):
+                  return True
+              asset_name = entry.get("asset") or ""
+              return not asset_name or asset_name not in assets
+
+          print(f"mode={mode}")
+          print(f"tag={tag}")
+          print(f"commit={commit}")
+          print(f"fp_paithosh={fps.get('paithosh', '')}")
+          print(f"fp_paisho={fps.get('paisho', '')}")
+          print(f"fp_compositor={fps.get('paisho-compositor', '')}")
+          print(f"build_paithosh={'true' if needs_build('paithosh') else 'false'}")
+          print(f"build_paisho={'true' if needs_build('paisho') else 'false'}")
+          print(f"build_compositor={'true' if needs_build('paisho-compositor') else 'false'}")
+          print(f"build_installer={'true' if mode == 'release' else 'false'}")
+          PY
+
+  build-core:
+    name: Build core binaries (linux-x86_64)
+    needs: plan
+    if: ${{ needs.plan.outputs.build_paithosh == 'true' || needs.plan.outputs.build_paisho == 'true' || needs.plan.outputs.build_compositor == 'true' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+
+      - name: Install compositor system libraries
+        if: ${{ needs.plan.outputs.build_compositor == 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libseat-dev \
+            libgbm-dev \
+            libdrm-dev \
+            libinput-dev \
+            libxkbcommon-dev \
+            libudev-dev \
+            libwayland-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            backend
+            paisho
+            paisho/compositor
+
+      - name: Build paithosh backend
+        if: ${{ needs.plan.outputs.build_paithosh == 'true' }}
+        run: |
+          cargo build --release --locked --manifest-path backend/Cargo.toml
+          ./backend/target/release/paithosh --help >/dev/null
+
+      - name: Build paisho supervisor
+        if: ${{ needs.plan.outputs.build_paisho == 'true' }}
+        run: |
+          cargo build --release --locked --manifest-path paisho/Cargo.toml
+          ./paisho/target/release/paisho --help >/dev/null
+
+      - name: Build paisho-compositor
+        if: ${{ needs.plan.outputs.build_compositor == 'true' }}
+        run: |
+          cargo build --release --locked --manifest-path paisho/compositor/Cargo.toml
+          ./paisho/compositor/target/release/paisho-compositor --help >/dev/null
+
+      - name: Stage built binaries
+        run: |
+          mkdir -p dist-core
+          if [[ "${{ needs.plan.outputs.build_paithosh }}" == "true" ]]; then
+            cp backend/target/release/paithosh dist-core/paithosh
+            chmod +x dist-core/paithosh
+          fi
+          if [[ "${{ needs.plan.outputs.build_paisho }}" == "true" ]]; then
+            cp paisho/target/release/paisho dist-core/paisho
+            chmod +x dist-core/paisho
+          fi
+          if [[ "${{ needs.plan.outputs.build_compositor }}" == "true" ]]; then
+            cp paisho/compositor/target/release/paisho-compositor dist-core/paisho-compositor
+            chmod +x dist-core/paisho-compositor
+          fi
+
+      - name: Upload core binaries artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-binaries-linux-x86_64
+          path: dist-core/
+          retention-days: 1
+
+  build-installer:
+    name: Build paithosh-installer (linux-x86_64)
+    needs: plan
+    if: ${{ needs.plan.outputs.build_installer == 'true' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: installer/gui
+
+      - name: Build GUI installer
+        run: |
+          cargo build --release --locked --manifest-path installer/gui/Cargo.toml
+          mkdir -p dist-installer
+          cp installer/gui/target/release/paithosh-installer dist-installer/paithosh-installer-linux-x86_64
+          chmod +x dist-installer/paithosh-installer-linux-x86_64
+          (cd dist-installer && sha256sum paithosh-installer-linux-x86_64 > paithosh-installer-linux-x86_64.sha256)
+
+      - name: Upload GUI installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-x86_64
+          path: dist-installer/
+          retention-days: 1
+
+  publish:
+    name: Atomic publish (${{ needs.plan.outputs.mode }})
+    needs: [plan, build-core, build-installer]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build-core.result == 'success' || needs.build-core.result == 'skipped') && (needs.build-installer.result == 'success' || needs.build-installer.result == 'skipped') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0
+
+      - name: Download core binaries artifact
+        if: ${{ needs.build-core.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: core-binaries-linux-x86_64
+          path: dist-core
+
+      - name: Download GUI installer artifact
+        if: ${{ needs.build-installer.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-linux-x86_64
+          path: dist-installer
+
+      - name: Publish main stream (nightly pre-release)
+        if: ${{ needs.plan.outputs.mode == 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          FP_PAITHOSH: ${{ needs.plan.outputs.fp_paithosh }}
+          FP_PAISHO: ${{ needs.plan.outputs.fp_paisho }}
+          FP_COMPOSITOR: ${{ needs.plan.outputs.fp_compositor }}
+        run: |
+          set -euo pipefail
+
+          # Ensure rolling nightly pre-release exists
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly \
+              --prerelease \
+              --target master \
+              --title "Paithosh Nightly (Main Stream)" \
+              --notes "Rolling prebuilt Linux x86_64 binaries for the main update stream. Published atomically by GitHub Actions."
+          fi
+
+          PREV_MANIFEST=""
+          if gh release download nightly -p manifest.json -O /tmp/prev-manifest.json >/dev/null 2>&1; then
+            PREV_MANIFEST="/tmp/prev-manifest.json"
+          fi
+
+          mkdir -p stage-upload
+          python3 - "$REPO" "$COMMIT" "$PREV_MANIFEST" "$FP_PAITHOSH" "$FP_PAISHO" "$FP_COMPOSITOR" <<'PY'
+          import datetime, hashlib, json, os, shutil, sys
+
+          repo, commit, prev_path, fp_paithosh, fp_paisho, fp_comp = sys.argv[1:7]
+          fps = {
+              "paithosh": fp_paithosh,
+              "paisho": fp_paisho,
+              "paisho-compositor": fp_comp,
+          }
+          prev_bins = {}
+          if prev_path and os.path.isfile(prev_path):
+              try:
+                  prev_bins = json.loads(open(prev_path, encoding="utf-8").read()).get("binaries", {})
+              except Exception:
+                  prev_bins = {}
+
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          bins = {}
+          upload_list = []
+          for key, fp in fps.items():
+              built_path = os.path.join("dist-core", key)
+              if os.path.isfile(built_path):
+                  asset = f"{key}-linux-x86_64-{fp[:12]}"
+                  dst = os.path.join("stage-upload", asset)
+                  shutil.copy2(built_path, dst)
+                  os.chmod(dst, 0o755)
+                  sha = sha256_file(dst)
+                  bins[key] = {
+                      "asset": asset,
+                      "url": f"https://github.com/{repo}/releases/download/nightly/{asset}",
+                      "sha256": sha,
+                      "source_fingerprint": fp,
+                  }
+                  upload_list.append(dst)
+              else:
+                  entry = prev_bins.get(key)
+                  if not isinstance(entry, dict):
+                      raise SystemExit(f"Missing built binary and no previous manifest entry for {key}")
+                  bins[key] = entry
+
+          manifest = {
+              "schema": 1,
+              "stream": "main",
+              "tag": "nightly",
+              "commit": commit,
+              "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "arch": "x86_64",
+              "changelog": "",
+              "binaries": bins,
+          }
+          with open("stage-upload/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          with open("stage-upload/.upload-assets", "w", encoding="utf-8") as f:
+              for p in upload_list:
+                  f.write(p + "\n")
+          PY
+
+          # 1. Upload immutable binary assets FIRST (old manifest still points to previous assets)
+          if [[ -s stage-upload/.upload-assets ]]; then
+            mapfile -t ASSETS < stage-upload/.upload-assets
+            gh release upload nightly "${ASSETS[@]}" --clobber
+          fi
+
+          # 2. Atomic green light: publish manifest.json ONLY after every binary is uploaded
+          gh release upload nightly stage-upload/manifest.json --clobber
+
+          # 3. Prune stale binary assets (keep current + previous manifest's assets to avoid 404s mid-download)
+          ALL_ASSETS="$(gh release view nightly --json assets -q '[.assets[].name]')"
+          python3 - "$ALL_ASSETS" "$PREV_MANIFEST" stage-upload/manifest.json <<'PY' | while IFS= read -r stale; do
+          import json, os, sys
+
+          all_assets = json.loads(sys.argv[1] or "[]")
+          keep = {"manifest.json"}
+          for path in (sys.argv[2], sys.argv[3]):
+              if path and os.path.isfile(path):
+                  try:
+                      bins = json.loads(open(path, encoding="utf-8").read()).get("binaries", {})
+                      for entry in bins.values():
+                          if isinstance(entry, dict) and entry.get("asset"):
+                              keep.add(entry["asset"])
+                  except Exception:
+                      pass
+
+          prefixes = ("paithosh-linux-x86_64-", "paisho-linux-x86_64-", "paisho-compositor-linux-x86_64-")
+          for name in all_assets:
+              if name not in keep and name.startswith(prefixes):
+                  print(name)
+          PY
+            [[ -n "$stale" ]] && gh release delete-asset nightly "$stale" --yes >/dev/null 2>&1 || true
+          done
+
+      - name: Publish release stream (Draft -> Published)
+        if: ${{ needs.plan.outputs.mode == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          FP_PAITHOSH: ${{ needs.plan.outputs.fp_paithosh }}
+          FP_PAISHO: ${{ needs.plan.outputs.fp_paisho }}
+          FP_COMPOSITOR: ${{ needs.plan.outputs.fp_compositor }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p stage-release
+          cp dist-core/paithosh stage-release/paithosh-linux-x86_64
+          cp dist-core/paisho stage-release/paisho-linux-x86_64
+          cp dist-core/paisho-compositor stage-release/paisho-compositor-linux-x86_64
+          cp dist-installer/paithosh-installer-linux-x86_64 stage-release/paithosh-installer-linux-x86_64
+          cp dist-installer/paithosh-installer-linux-x86_64.sha256 stage-release/paithosh-installer-linux-x86_64.sha256
+          chmod +x stage-release/*-linux-x86_64
+
+          (cd stage-release && sha256sum \
+            paithosh-linux-x86_64 \
+            paisho-linux-x86_64 \
+            paisho-compositor-linux-x86_64 \
+            paithosh-installer-linux-x86_64 > SHA256SUMS)
+
+          REL_BODY="$(gh release view "$TAG" --json body -q '.body' 2>/dev/null || true)"
+          if [[ -z "${REL_BODY// }" ]]; then
+            REL_BODY="$(git tag -l --format='%(contents)' "$TAG" 2>/dev/null || true)"
+          fi
+
+          python3 - "$REPO" "$TAG" "$COMMIT" "$FP_PAITHOSH" "$FP_PAISHO" "$FP_COMPOSITOR" "$REL_BODY" <<'PY'
+          import datetime, hashlib, json, os, sys
+          from urllib.parse import quote
+
+          repo, tag, commit, fp_paithosh, fp_paisho, fp_comp, changelog = sys.argv[1:8]
+          tag_q = quote(tag, safe="")
+          specs = [
+              ("paithosh", "paithosh-linux-x86_64", fp_paithosh),
+              ("paisho", "paisho-linux-x86_64", fp_paisho),
+              ("paisho-compositor", "paisho-compositor-linux-x86_64", fp_comp),
+          ]
+
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          bins = {}
+          for key, asset, fp in specs:
+              p = os.path.join("stage-release", asset)
+              bins[key] = {
+                  "asset": asset,
+                  "url": f"https://github.com/{repo}/releases/download/{tag_q}/{asset}",
+                  "sha256": sha256_file(p),
+                  "source_fingerprint": fp,
+              }
+
+          manifest = {
+              "schema": 1,
+              "stream": "release",
+              "tag": tag,
+              "commit": commit,
+              "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "arch": "x86_64",
+              "changelog": changelog.strip(),
+              "binaries": bins,
+          }
+          with open("stage-release/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+
+          # 1. Upload all binaries, checksums, and manifest.json while release is still Draft
+          gh release upload "$TAG" \
+            stage-release/paithosh-linux-x86_64 \
+            stage-release/paisho-linux-x86_64 \
+            stage-release/paisho-compositor-linux-x86_64 \
+            stage-release/paithosh-installer-linux-x86_64 \
+            stage-release/paithosh-installer-linux-x86_64.sha256 \
+            stage-release/SHA256SUMS \
+            stage-release/manifest.json \
+            --clobber
+
+          # 2. Atomic green light: publish release ONLY after every binary + manifest is uploaded
+          gh release edit "$TAG" --draft=false --latest

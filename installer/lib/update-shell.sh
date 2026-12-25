@@ -191,6 +191,8 @@ main() {
     fi
 
     local target="" target_branch="" target_commit=""
+    local manifest_tmp=""
+    local native_release_py="${dir}/installer/lib/native-release.py"
     local labwc_cap="2026.12.21.1"
     local running_wm="${PAISHO_COMPOSITOR:-}"
     running_wm="${running_wm,,}"
@@ -210,40 +212,102 @@ main() {
         target_commit="$(git -C "$dir" rev-parse "${labwc_cap}^{commit}")"
         stream="release"
         printf 'STAGE|30|Labwc capped at final release %s...\n' "$labwc_cap"
-    elif [[ "$stream" == "release" ]]; then
-        run_git_fetch --tags --force --prune --quiet || return 1
-        local latest_tag
-        latest_tag="$(git -C "$dir" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
-        if [[ -z "$latest_tag" ]] || ! git -C "$dir" rev-parse --verify "${latest_tag}^{commit}" >/dev/null 2>&1; then
-            echo "error: No release tags found in repository" >&2
-            return 1
-        fi
-        target="$latest_tag"
-        target_commit="$(git -C "$dir" rev-parse "${latest_tag}^{commit}")"
     else
-        run_git_fetch --prune --quiet || return 1
-        local head_ref=""
-        if git -C "$dir" rev-parse --verify "${remote}/HEAD" >/dev/null 2>&1; then
-            head_ref="$(git -C "$dir" symbolic-ref --short "refs/remotes/${remote}/HEAD" 2>/dev/null || true)"
-            if [[ -n "$head_ref" ]] && git -C "$dir" rev-parse --verify "${head_ref}^{commit}" >/dev/null 2>&1; then
-                target="$head_ref"
-                target_branch="${head_ref#${remote}/}"
+        local manifest_commit="" manifest_tag="" use_manifest=0
+        if [[ -f "$native_release_py" ]]; then
+            manifest_tmp="$(mktemp /tmp/paithosh-manifest.XXXXXX.json)"
+            local m_out="" m_err_file m_rc=0
+            m_err_file="$(mktemp /tmp/paithosh-manifest-err.XXXXXX)"
+            m_out="$(python3 "$native_release_py" manifest --repo "$dir" --stream "$stream" --remote "$remote" --out "$manifest_tmp" --kv 2>"$m_err_file")" || m_rc=$?
+            if [[ "$m_rc" -eq 0 ]]; then
+                use_manifest=1
+                while IFS='=' read -r mk mv; do
+                    case "$mk" in
+                        MANIFEST_COMMIT) manifest_commit="$mv" ;;
+                        MANIFEST_TAG) manifest_tag="$mv" ;;
+                    esac
+                done <<< "$m_out"
+            elif [[ "$m_rc" -eq 3 ]]; then
+                # Non-GitHub remote (e.g. local file:// test repo) without PAITHOSH_RELEASE_BASE_URL
+                rm -f "$manifest_tmp"
+                manifest_tmp=""
+            else
+                if [[ -s "$m_err_file" ]]; then
+                    cat "$m_err_file" >&2 || true
+                else
+                    echo "error: Failed to fetch published ${stream} build manifest" >&2
+                fi
+                rm -f "$m_err_file" "$manifest_tmp"
+                return 1
+            fi
+            rm -f "$m_err_file"
+        fi
+
+        if [[ "$stream" == "release" ]]; then
+            run_git_fetch --tags --force --prune --quiet || { rm -f "${manifest_tmp:-}"; return 1; }
+            if [[ "$use_manifest" -eq 1 && -n "$manifest_tag" ]]; then
+                if ! git -C "$dir" rev-parse --verify "${manifest_tag}^{commit}" >/dev/null 2>&1; then
+                    echo "error: Published release tag ${manifest_tag} not found in repository" >&2
+                    rm -f "${manifest_tmp:-}"
+                    return 1
+                fi
+                target="$manifest_tag"
+                target_commit="$(git -C "$dir" rev-parse "${manifest_tag}^{commit}")"
+                if [[ -n "$manifest_commit" && "$target_commit" != "$manifest_commit" ]]; then
+                    echo "error: Release tag ${manifest_tag} commit mismatch against published manifest" >&2
+                    rm -f "${manifest_tmp:-}"
+                    return 1
+                fi
+            else
+                local latest_tag
+                latest_tag="$(git -C "$dir" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+                [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1 || true)"
+                [[ -z "$latest_tag" ]] && latest_tag="$(git -C "$dir" tag -l --sort=-v:refname 2>/dev/null | head -n1 || true)"
+                if [[ -z "$latest_tag" ]] || ! git -C "$dir" rev-parse --verify "${latest_tag}^{commit}" >/dev/null 2>&1; then
+                    echo "error: No release tags found in repository" >&2
+                    rm -f "${manifest_tmp:-}"
+                    return 1
+                fi
+                target="$latest_tag"
+                target_commit="$(git -C "$dir" rev-parse "${latest_tag}^{commit}")"
+            fi
+        else
+            run_git_fetch --prune --quiet || { rm -f "${manifest_tmp:-}"; return 1; }
+            local head_ref=""
+            if git -C "$dir" rev-parse --verify "${remote}/HEAD" >/dev/null 2>&1; then
+                head_ref="$(git -C "$dir" symbolic-ref --short "refs/remotes/${remote}/HEAD" 2>/dev/null || true)"
+                if [[ -n "$head_ref" ]] && git -C "$dir" rev-parse --verify "${head_ref}^{commit}" >/dev/null 2>&1; then
+                    target="$head_ref"
+                    target_branch="${head_ref#${remote}/}"
+                fi
+            fi
+            if [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/master^{commit}" >/dev/null 2>&1; then
+                target_branch="master"
+                target="${remote}/master"
+            elif [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/main^{commit}" >/dev/null 2>&1; then
+                target_branch="main"
+                target="${remote}/main"
+            fi
+            if [[ -z "$target" ]]; then
+                echo "error: Remote default branch not found on $remote" >&2
+                rm -f "${manifest_tmp:-}"
+                return 1
+            fi
+            if [[ "$use_manifest" -eq 1 && -n "$manifest_commit" ]]; then
+                if ! git -C "$dir" rev-parse --verify "${manifest_commit}^{commit}" >/dev/null 2>&1; then
+                    GIT_TERMINAL_PROMPT=0 timeout "$fetch_timeout" git -C "$dir" fetch --quiet "$remote" "$manifest_commit" 2>/dev/null || true
+                fi
+                if ! git -C "$dir" rev-parse --verify "${manifest_commit}^{commit}" >/dev/null 2>&1; then
+                    echo "error: Published build commit ${manifest_commit:0:7} not found in repository" >&2
+                    rm -f "${manifest_tmp:-}"
+                    return 1
+                fi
+                target="$manifest_commit"
+                target_commit="$manifest_commit"
+            else
+                target_commit="$(git -C "$dir" rev-parse "${target}^{commit}")"
             fi
         fi
-        if [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/master^{commit}" >/dev/null 2>&1; then
-            target_branch="master"
-            target="${remote}/master"
-        elif [[ -z "$target" ]] && git -C "$dir" rev-parse --verify "${remote}/main^{commit}" >/dev/null 2>&1; then
-            target_branch="main"
-            target="${remote}/main"
-        fi
-        if [[ -z "$target" ]]; then
-            echo "error: Remote default branch not found on $remote" >&2
-            return 1
-        fi
-        target_commit="$(git -C "$dir" rev-parse "${target}^{commit}")"
     fi
 
     hard_reset_to_target() {
@@ -258,7 +322,7 @@ main() {
         else
             git -C "$dir" checkout --force -B "$target_branch" "$target" --quiet
             git -C "$dir" reset --hard --quiet "$target"
-            git -C "$dir" branch --set-upstream-to="$target" "$target_branch" >/dev/null 2>&1 || true
+            git -C "$dir" branch --set-upstream-to="${remote}/${target_branch}" "$target_branch" >/dev/null 2>&1 || true
         fi
         git -C "$dir" clean -ffd --quiet -e backend/target -e paisho/target -e paisho/compositor/target -e installer/gui/target
         local cur_head
@@ -318,14 +382,16 @@ main() {
     [[ -f "$pbin" ]] && paisho_hash_before="$(sha256sum "$pbin" 2>/dev/null | awk '{print $1}' || true)"
     [[ -f "$cbin" ]] && comp_hash_before="$(sha256sum "$cbin" 2>/dev/null | awk '{print $1}' || true)"
 
-    # Build Rust binaries BEFORE sync-hypr.sh so hypr-diff uses the updated paithosh binary!
+    # Install prebuilt (or fallback-built) Rust binaries BEFORE sync-hypr.sh so hypr-diff uses the updated paithosh binary!
     local need_cargo=0
     local build_script="${dir}/installer/lib/build-native.sh"
+    local -a bn_extra_args=(--stream "$stream")
+    [[ -n "$manifest_tmp" && -f "$manifest_tmp" ]] && bn_extra_args+=(--manifest-file "$manifest_tmp")
     if [[ -f "$build_script" ]]; then
         if [[ -f "${dir}/backend/Cargo.toml" ]]; then
             local b_err_file b_rc=0
             b_err_file="$(mktemp /tmp/paithosh-build-err.XXXXXX)"
-            bash "$build_script" --repo-root "$dir" --target paithosh --stage-range 55:75 --quiet-ok 2>"$b_err_file" || b_rc=$?
+            bash "$build_script" --repo-root "$dir" --target paithosh "${bn_extra_args[@]}" --stage-range 55:75 --quiet-ok 2>"$b_err_file" || b_rc=$?
             if [[ "$b_rc" -eq 10 ]]; then
                 need_cargo=1
                 echo "NEEDS_CARGO=1"
@@ -341,7 +407,7 @@ main() {
         if [[ "$need_cargo" -eq 0 && -f "${dir}/paisho/Cargo.toml" ]]; then
             local p_err_file p_rc=0
             p_err_file="$(mktemp /tmp/paithosh-paisho-err.XXXXXX)"
-            bash "$build_script" --repo-root "$dir" --target paisho --stage-range 75:82 --quiet-ok 2>"$p_err_file" || p_rc=$?
+            bash "$build_script" --repo-root "$dir" --target paisho "${bn_extra_args[@]}" --stage-range 75:82 --quiet-ok 2>"$p_err_file" || p_rc=$?
             if [[ "$p_rc" -eq 10 ]]; then
                 need_cargo=1
                 echo "NEEDS_CARGO=1"
@@ -357,6 +423,7 @@ main() {
     elif [[ -f "${dir}/backend/Cargo.toml" || -f "${dir}/paisho/Cargo.toml" ]]; then
         fallback_build_native "$dir"
     fi
+    [[ -n "$manifest_tmp" ]] && rm -f "$manifest_tmp"
 
     local active_wm="hyprland"
     local session_json="${XDG_CONFIG_HOME:-$HOME/.config}/paithosh/session.json"

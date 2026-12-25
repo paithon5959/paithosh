@@ -7,6 +7,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 TARGET="all"
+STREAM="main"
+MANIFEST_FILE=""
+LOCAL_ONLY="false"
 STATUS_JSON="false"
 FORCE_BUILD="false"
 QUIET_OK="false"
@@ -47,6 +50,21 @@ while [[ $# -gt 0 ]]; do
             STAGE_RANGE="$2"
             shift 2
             ;;
+        --stream)
+            require_arg $# "${2:-}" "$1"
+            STREAM="${2,,}"
+            [[ "$STREAM" != "release" ]] && STREAM="main"
+            shift 2
+            ;;
+        --manifest-file)
+            require_arg $# "${2:-}" "$1"
+            MANIFEST_FILE="$2"
+            shift 2
+            ;;
+        --local-only)
+            LOCAL_ONLY="true"
+            shift
+            ;;
         --force)
             FORCE_BUILD="true"
             shift
@@ -61,7 +79,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             cat <<'EOF'
-Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|installer|all] [--status-json] [--stage-range start:end] [--force] [--quiet-ok] [--progress-text]
+Usage: build-native.sh [--repo-root <dir>] [--target paithosh|paisho|installer|all] [--stream main|release] [--manifest-file <path>] [--local-only] [--status-json] [--stage-range start:end] [--force] [--quiet-ok] [--progress-text]
 EOF
             exit 0
             ;;
@@ -142,10 +160,11 @@ trap cleanup_build_tmp EXIT INT TERM
 compute_fingerprint() {
     local crate_dir="$1"
     local rustc_ver="$2"
-    python3 - "$crate_dir" "$rustc_ver" <<'PY'
+    local extra_csv="${3:-}"
+    python3 - "$REPO_ROOT" "$crate_dir" "$rustc_ver" "$extra_csv" <<'PY'
 import hashlib, os, sys
 
-crate_dir, rustc_ver = sys.argv[1], sys.argv[2]
+repo_root, crate_dir, rustc_ver, extra_csv = sys.argv[1:5]
 h = hashlib.sha256()
 h.update(f"rustc:{rustc_ver}\n".encode("utf-8"))
 
@@ -185,6 +204,20 @@ for rel, full in rel_files:
             h.update(chunk)
     h.update(b"\n")
 
+for extra_rel in sorted(x for x in extra_csv.split(",") if x):
+    ep = os.path.join(repo_root, extra_rel)
+    if os.path.isfile(ep):
+        h.update(f"EXTRA:{extra_rel}\n".encode("utf-8"))
+        with open(ep, "rb") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        h.update(b"\n")
+    else:
+        h.update(f"MISSING_EXTRA:{extra_rel}\n".encode("utf-8"))
+
 print(h.hexdigest())
 PY
 }
@@ -222,7 +255,7 @@ def bin_runs_ok(path):
     except Exception:
         return False
 
-def crate_fingerprint(crate_dir):
+def crate_fingerprint(crate_dir, extra_files=()):
     h = hashlib.sha256()
     h.update(f"rustc:{rustc_ver}\n".encode("utf-8"))
     for fn in ("Cargo.toml", "Cargo.lock"):
@@ -258,9 +291,73 @@ def crate_fingerprint(crate_dir):
                     break
                 h.update(c)
         h.update(b"\n")
+    for extra_rel in sorted(extra_files):
+        ep = os.path.join(repo_root, extra_rel)
+        if os.path.isfile(ep):
+            h.update(f"EXTRA:{extra_rel}\n".encode("utf-8"))
+            with open(ep, "rb") as f:
+                while True:
+                    c = f.read(65536)
+                    if not c:
+                        break
+                    h.update(c)
+            h.update(b"\n")
+        else:
+            h.update(f"MISSING_EXTRA:{extra_rel}\n".encode("utf-8"))
     return h.hexdigest()
 
-def latest_source_mtime(crate_dir):
+def source_fingerprint(crate_rel, crate_dir, extra_files=()):
+    h = hashlib.sha256()
+    h.update(f"crate:{crate_rel}\n".encode("utf-8"))
+    for fn in ("Cargo.toml", "Cargo.lock"):
+        p = os.path.join(crate_dir, fn)
+        if os.path.isfile(p):
+            h.update(f"FILE:{fn}\n".encode("utf-8"))
+            with open(p, "rb") as f:
+                while True:
+                    c = f.read(65536)
+                    if not c:
+                        break
+                    h.update(c)
+            h.update(b"\n")
+        else:
+            h.update(f"MISSING:{fn}\n".encode("utf-8"))
+    src_dir = os.path.join(crate_dir, "src")
+    rel_files = []
+    if os.path.isdir(src_dir):
+        for base, dirs, files in os.walk(src_dir):
+            dirs.sort()
+            for fn in sorted(files):
+                full = os.path.join(base, fn)
+                if os.path.isfile(full):
+                    rel = os.path.relpath(full, crate_dir).replace(os.sep, "/")
+                    rel_files.append((rel, full))
+    rel_files.sort(key=lambda x: x[0])
+    for rel, full in rel_files:
+        h.update(f"SRC:{rel}\n".encode("utf-8"))
+        with open(full, "rb") as f:
+            while True:
+                c = f.read(65536)
+                if not c:
+                    break
+                h.update(c)
+        h.update(b"\n")
+    for extra_rel in sorted(extra_files):
+        ep = os.path.join(repo_root, extra_rel)
+        if os.path.isfile(ep):
+            h.update(f"EXTRA:{extra_rel}\n".encode("utf-8"))
+            with open(ep, "rb") as f:
+                while True:
+                    c = f.read(65536)
+                    if not c:
+                        break
+                    h.update(c)
+            h.update(b"\n")
+        else:
+            h.update(f"MISSING_EXTRA:{extra_rel}\n".encode("utf-8"))
+    return h.hexdigest()
+
+def latest_source_mtime(crate_dir, extra_files=()):
     latest = 0.0
     for fn in ("Cargo.toml", "Cargo.lock"):
         p = os.path.join(crate_dir, fn)
@@ -273,9 +370,13 @@ def latest_source_mtime(crate_dir):
                 full = os.path.join(base, fn)
                 if os.path.isfile(full):
                     latest = max(latest, os.path.getmtime(full))
+    for extra_rel in extra_files:
+        ep = os.path.join(repo_root, extra_rel)
+        if os.path.isfile(ep):
+            latest = max(latest, os.path.getmtime(ep))
     return latest
 
-def inspect_crate(crate_rel, bin_name):
+def inspect_crate(crate_rel, bin_name, extra_files=()):
     crate_dir = os.path.join(repo_root, crate_rel)
     manifest = os.path.join(crate_dir, "Cargo.toml")
     bin_path = os.path.join(crate_dir, "target", "release", bin_name)
@@ -284,7 +385,6 @@ def inspect_crate(crate_rel, bin_name):
     if not has_manifest:
         return False, False, False, "", bin_path
 
-    exists_exec = os.path.isfile(bin_path) and os.access(bin_path, os.X_OK)
     ok = bin_runs_ok(bin_path)
     if not ok:
         reason = "broken" if os.path.lexists(bin_path) else "missing"
@@ -299,18 +399,23 @@ def inspect_crate(crate_rel, bin_name):
                 saved = open(stamp_path, "r", encoding="utf-8").read().strip()
             except OSError:
                 saved = ""
-            cur = crate_fingerprint(crate_dir)
+            if saved.startswith("prebuilt:"):
+                want_fp = source_fingerprint(crate_rel, crate_dir, extra_files)
+                if saved[len("prebuilt:"):] != want_fp:
+                    return True, True, True, "outdated", bin_path
+                return True, True, False, "", bin_path
+            cur = crate_fingerprint(crate_dir, extra_files)
             if saved != cur:
                 return True, True, True, "outdated", bin_path
             return True, True, False, "", bin_path
 
-    if latest_source_mtime(crate_dir) > bin_mtime:
+    if latest_source_mtime(crate_dir, extra_files) > bin_mtime:
         return True, True, True, "outdated", bin_path
     return True, True, False, "", bin_path
 
-b_has, b_ok, b_stale, b_reason, repo_bbin = inspect_crate("backend", "paithosh")
-p_has, p_ok, p_stale, p_reason, repo_pbin = inspect_crate("paisho", "paisho")
-c_has, c_ok, c_stale, c_reason, repo_cbin = inspect_crate("paisho/compositor", "paisho-compositor")
+b_has, b_ok, b_stale, b_reason, repo_bbin = inspect_crate("backend", "paithosh", ("shell/commands.json",))
+p_has, p_ok, p_stale, p_reason, repo_pbin = inspect_crate("paisho", "paisho", ("paisho/blackspace/alert-9note.wav",))
+c_has, c_ok, c_stale, c_reason, repo_cbin = inspect_crate("paisho/compositor", "paisho-compositor", ())
 
 local_bin = os.path.join(home_dir, ".local", "bin", "paithosh")
 sys_bin = "/usr/local/bin/paithosh"
@@ -396,9 +501,57 @@ if [[ "$STATUS_JSON" == "true" ]]; then
     exit 0
 fi
 
-# For actual builds, verify cargo, MSRV, and C linker upfront
+# Prebuilt-first path for core binaries (paithosh, paisho, paisho-compositor).
+# Automatically falls back to local cargo build only when cargo + MSRV + cc are already installed.
 CARGO_BIN="${PAITHOSH_CARGO_BIN:-cargo}"
 RUSTC_BIN="${PAITHOSH_RUSTC_BIN:-rustc}"
+NATIVE_RELEASE_PY="${SCRIPT_DIR}/native-release.py"
+
+can_local_cargo_build() {
+    command -v "$CARGO_BIN" >/dev/null 2>&1 || return 1
+    command -v "$RUSTC_BIN" >/dev/null 2>&1 || return 1
+    local rv
+    rv="$(get_rustc_version)"
+    check_msrv "$rv" >/dev/null 2>&1 || return 1
+    find_linker >/dev/null 2>&1 || return 1
+    return 0
+}
+
+if [[ "$TARGET" != "installer" && "$LOCAL_ONLY" != "true" && "${PAITHOSH_FORCE_LOCAL_BUILD:-0}" != "1" && -f "$NATIVE_RELEASE_PY" ]]; then
+    pre_err="$(mktemp /tmp/paithosh-prebuilt-err.XXXXXX)"
+    _CLEANUP_PATHS+=("$pre_err")
+    pre_args=(install --repo "$REPO_ROOT" --stream "$STREAM" --target "$TARGET")
+    [[ -n "$MANIFEST_FILE" ]] && pre_args+=(--manifest "$MANIFEST_FILE")
+    [[ -n "$STAGE_RANGE" ]] && pre_args+=(--stage-range "$STAGE_RANGE")
+    [[ "$FORCE_BUILD" == "true" ]] && pre_args+=(--force)
+    [[ "$QUIET_OK" == "true" ]] && pre_args+=(--quiet-ok)
+    [[ "$PROGRESS_TEXT" == "true" ]] && pre_args+=(--progress-text)
+
+    pre_rc=0
+    python3 "$NATIVE_RELEASE_PY" "${pre_args[@]}" 2>"$pre_err" || pre_rc=$?
+    if [[ "$pre_rc" -eq 0 ]]; then
+        rm -f "$pre_err"
+        exit 0
+    elif [[ "$pre_rc" -ne 3 ]]; then
+        pre_msg="$(tail -n1 "$pre_err" 2>/dev/null | tr '\r' ' ' || true)"
+        if can_local_cargo_build; then
+            echo "[paithosh] Prebuilt binary unavailable (${pre_msg:-exit ${pre_rc}}); falling back to local cargo build..." >&2
+            rm -f "$pre_err"
+        else
+            if [[ -s "$pre_err" ]]; then
+                cat "$pre_err" >&2
+            else
+                echo "error: Failed to install prebuilt binaries (exit ${pre_rc})" >&2
+            fi
+            rm -f "$pre_err"
+            exit 1
+        fi
+    else
+        rm -f "$pre_err"
+    fi
+fi
+
+# Local cargo build path (fallback when cargo is installed, --local-only, or non-GitHub test repos)
 if ! command -v "$CARGO_BIN" >/dev/null 2>&1 || ! command -v "$RUSTC_BIN" >/dev/null 2>&1; then
     echo "error: cargo is required to build paithosh core backend" >&2
     exit 10
@@ -600,8 +753,10 @@ build_one_crate() {
     local bin_path="${target_dir}/release/${bin_name}"
     local stamp_path="${target_dir}/release/.paithosh-build-stamp"
 
-    local cur_fp
-    cur_fp="$(compute_fingerprint "$crate_dir" "$RUSTC_VER")"
+    local cur_fp extra_csv=""
+    [[ "$crate_rel" == "backend" ]] && extra_csv="shell/commands.json"
+    [[ "$crate_rel" == "paisho" ]] && extra_csv="paisho/blackspace/alert-9note.wav"
+    cur_fp="$(compute_fingerprint "$crate_dir" "$RUSTC_VER" "$extra_csv")"
 
     local bin_valid="false"
     if [[ -f "$bin_path" && -x "$bin_path" && -s "$bin_path" ]] && "$bin_path" --help >/dev/null 2>&1; then

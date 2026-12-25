@@ -89,9 +89,10 @@ assert "qt6ct" in pkgs and pkgs["qt6ct"]["group"] == "core" and pkgs["qt6ct"].ge
 assert "qt5ct" in pkgs and pkgs["qt5ct"]["group"] == "core" and pkgs["qt5ct"].get("required") is True, pkgs.get("qt5ct")
 assert "xdg-portal-gtk" in pkgs and pkgs["xdg-portal-gtk"]["group"] == "core" and pkgs["xdg-portal-gtk"].get("required") is True, pkgs.get("xdg-portal-gtk")
 assert "gsettings-proxy" in pkgs and pkgs["gsettings-proxy"]["group"] == "core" and pkgs["gsettings-proxy"].get("required") is True, pkgs.get("gsettings-proxy")
-assert "cargo" in pkgs and pkgs["cargo"]["group"] == "core" and pkgs["cargo"].get("required") is True, pkgs.get("cargo")
-assert "cc" in pkgs and pkgs["cc"]["group"] == "core" and pkgs["cc"].get("required") is True, pkgs.get("cc")
-assert "pkg-config" in pkgs and pkgs["pkg-config"]["group"] == "core" and pkgs["pkg-config"].get("required") is True, pkgs.get("pkg-config")
+for rt_lib in ("libseat", "libgbm", "libdrm", "libinput", "libxkbcommon", "libudev"):
+    assert rt_lib in pkgs and pkgs[rt_lib]["group"] == "core" and pkgs[rt_lib].get("required") is True, (rt_lib, pkgs.get(rt_lib))
+for dev_dep in ("cargo", "cc", "pkg-config", "libseat-dev"):
+    assert dev_dep not in pkgs, (dev_dep, pkgs.get(dev_dep))
 assert "qt6-wayland-compositor" not in pkgs, pkgs.get("qt6-wayland-compositor")
 assert pkgs["wg-quick"]["group"] == "system", pkgs["wg-quick"]
 assert "kdeconnectd" not in all_pkg_strs, all_pkg_strs

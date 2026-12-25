@@ -105,7 +105,7 @@ Singleton {
         if (shellUpdating) return (shellUpdateStage !== "" ? shellUpdateStage : "Updating shell...") + (shellUpdateProgress > 0 ? (" " + shellUpdateProgress + "%") : "");
         if (hyprSyncing) return "Syncing " + CompositorService.compositorLabel + "...";
         if (installingDeps) return "Installing required packages...";
-        if (buildingCoreBackends) return "Building core backend...";
+        if (buildingCoreBackends) return "Updating core backend...";
         if (otdBusy) return otdInstalled ? "Updating tablet driver..." : "Installing tablet driver...";
         if (StorageService.activeOpText !== "") return StorageService.activeOpText;
         return "";
@@ -991,13 +991,13 @@ Singleton {
         if (shellChecking || shellUpdating || hyprSyncing || installingDeps || buildingCoreBackends) return;
         shellUpdateFailed = false;
 
-        // If no git update or release rollback is pending, only check deps / rebuild local Rust binaries
+        // If no git update or release rollback is pending, only check deps / sync native binaries
         if (shellUpdateBehind === 0 && !canSwitchToRelease) {
             shellUpdating = true;
             shellUpdateProgress = 15;
-            shellUpdateStage = "Checking build dependencies...";
+            shellUpdateStage = "Checking dependencies...";
             shellUpdateError = "";
-            triggerStatusEvent("Building Paithosh backends...", "info", false);
+            triggerStatusEvent("Syncing Paithosh backends...", "info", false);
             const paishoWasStale = BackendService.paishoNeedsRebuild;
             checkRequiredDeps((hasMissing) => {
                 if (hasMissing) {
@@ -1014,15 +1014,15 @@ Singleton {
                     });
                 } else {
                     root.shellUpdateProgress = 65;
-                    root.shellUpdateStage = "Building Rust backends...";
+                    root.shellUpdateStage = "Updating core backends...";
                     root.ensureNativeBackends((buildOk, buildErr) => {
                         if (!buildOk) {
-                            root._finishShellUpdate(false, buildErr || "Failed to build Rust backends", false, 0, "Backend build failed", "danger");
+                            root._finishShellUpdate(false, buildErr || "Failed to update core backends", false, 0, "Backend update failed", "danger");
                             return;
                         }
                         if (paishoWasStale) root._pendingReloginAfterUpdate = true;
                         const needReload = root._pendingShellReloadAfterUpdate;
-                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh updated — reloading..." : "Core backends rebuilt", "ok");
+                        root._finishShellUpdate(true, "", needReload, 400, needReload ? "Paithosh updated — reloading..." : "Core backends updated", "ok");
                     });
                 }
             });
@@ -1438,13 +1438,33 @@ Singleton {
                 "exit 0; " +
             "fi; " +
             "if [ \"$stream\" = \"release\" ]; then " +
+                "m_commit=''; m_tag=''; m_changelog=''; use_manifest=0; " +
+                "if [ -f \"$dir/installer/lib/native-release.py\" ]; then " +
+                    "m_err=$(mktemp /tmp/paithosh-chk-m.XXXXXX); m_rc=0; " +
+                    "m_out=$(python3 \"$dir/installer/lib/native-release.py\" manifest --repo \"$dir\" --stream release --remote \"$remote\" --kv --with-changelog 2>\"$m_err\") || m_rc=$?; " +
+                    "if [ \"$m_rc\" -eq 0 ]; then " +
+                        "use_manifest=1; " +
+                        "m_commit=$(printf '%s\\n' \"$m_out\" | sed -n 's/^MANIFEST_COMMIT=//p' | head -n1); " +
+                        "m_tag=$(printf '%s\\n' \"$m_out\" | sed -n 's/^MANIFEST_TAG=//p' | head -n1); " +
+                        "m_changelog=$(printf '%s\\n' \"$m_out\" | sed -n 's/^CHANGELOG=//p'); " +
+                    "elif [ \"$m_rc\" -ne 3 ]; then " +
+                        "m_msg=$(tail -n1 \"$m_err\" 2>/dev/null | sed 's/^error:[[:space:]]*//'); rm -f \"$m_err\"; " +
+                        "echo \"ERR=${m_msg:-Failed to check published release manifest}\"; exit 1; " +
+                    "fi; " +
+                    "rm -f \"$m_err\"; " +
+                "fi; " +
                 "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --tags --force --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
                 "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching releases from $remote\"; exit 1; }; " +
                 "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch releases from $remote\"; exit 1; }; " +
-                "latest_tag=$(git -C \"$dir\" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1); " +
-                "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
-                "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
-                "[ -n \"$latest_tag\" ] || { echo 'ERR=No release tags found in repository'; exit 1; }; " +
+                "if [ \"$use_manifest\" -eq 1 ] && [ -n \"$m_tag\" ]; then " +
+                    "latest_tag=\"$m_tag\"; " +
+                    "git -C \"$dir\" rev-parse --verify \"${latest_tag}^{commit}\" >/dev/null 2>&1 || { echo \"ERR=Published release tag ${latest_tag} not found in repository\"; exit 1; }; " +
+                "else " +
+                    "latest_tag=$(git -C \"$dir\" tag -l '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*' --sort=-v:refname 2>/dev/null | head -n1); " +
+                    "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -n1); " +
+                    "[ -z \"$latest_tag\" ] && latest_tag=$(git -C \"$dir\" tag -l --sort=-v:refname 2>/dev/null | head -n1); " +
+                    "[ -n \"$latest_tag\" ] || { echo 'ERR=No release tags found in repository'; exit 1; }; " +
+                "fi; " +
                 "head_full=$(git -C \"$dir\" rev-parse HEAD 2>/dev/null || echo ''); " +
                 "tag_full=$(git -C \"$dir\" rev-parse \"${latest_tag}^{commit}\" 2>/dev/null || echo ''); " +
                 "if [ \"$head_full\" = \"$tag_full\" ]; then behind=0; ahead=0; " +
@@ -1453,37 +1473,60 @@ Singleton {
                 "summary=''; [ \"$behind\" -gt 0 ] 2>/dev/null && summary=$(git -C \"$dir\" log -1 --pretty=%s \"$latest_tag\" 2>/dev/null || echo ''); " +
                 "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$latest_tag\" \"$behind\" \"$ahead\" \"$summary\"; " +
                 "if ([ \"$behind\" -gt 0 ] || [ \"$ahead\" -gt 0 ]) 2>/dev/null; then " +
-                    "remote_url=$(git -C \"$dir\" remote get-url \"$remote\" 2>/dev/null || echo ''); " +
-                    "gh_body=$(python3 -c 'import json, re, sys, urllib.parse, urllib.request\n" +
-                    "url_raw, tag = sys.argv[1], sys.argv[2]\n" +
-                    "m = re.search(r\"github\\.com[:/]([^/]+/[^/]+?)(?:\\.git)?/?$\", url_raw.strip())\n" +
-                    "if not m: sys.exit(1)\n" +
-                    "api_url = \"https://api.github.com/repos/\" + m.group(1) + \"/releases/tags/\" + urllib.parse.quote(tag, safe=\"\")\n" +
-                    "req = urllib.request.Request(api_url, headers={\"Accept\": \"application/vnd.github+json\", \"User-Agent\": \"paithosh-shell\"})\n" +
-                    "with urllib.request.urlopen(req, timeout=5) as resp:\n" +
-                    "    body = (json.loads(resp.read().decode(\"utf-8\")).get(\"body\") or \"\").strip()\n" +
-                    "if not body: sys.exit(1)\n" +
-                    "print(body)\n' \"$remote_url\" \"$latest_tag\" 2>/dev/null || true); " +
-                    "if [ -n \"$gh_body\" ]; then printf '%s\\n' \"$gh_body\" | sed 's/^/CHANGELOG=/'; " +
-                    "else git -C \"$dir\" tag -l --format='%(contents)' \"$latest_tag\" 2>/dev/null | sed 's/^/CHANGELOG=/' || true; fi; " +
+                    "if [ -n \"$m_changelog\" ]; then printf '%s\\n' \"$m_changelog\" | sed 's/^/CHANGELOG=/'; " +
+                    "else " +
+                        "remote_url=$(git -C \"$dir\" remote get-url \"$remote\" 2>/dev/null || echo ''); " +
+                        "gh_body=$(python3 -c 'import json, re, sys, urllib.parse, urllib.request\n" +
+                        "url_raw, tag = sys.argv[1], sys.argv[2]\n" +
+                        "m = re.search(r\"github\\.com[:/]([^/]+/[^/]+?)(?:\\.git)?/?$\", url_raw.strip())\n" +
+                        "if not m: sys.exit(1)\n" +
+                        "api_url = \"https://api.github.com/repos/\" + m.group(1) + \"/releases/tags/\" + urllib.parse.quote(tag, safe=\"\")\n" +
+                        "req = urllib.request.Request(api_url, headers={\"Accept\": \"application/vnd.github+json\", \"User-Agent\": \"paithosh-shell\"})\n" +
+                        "with urllib.request.urlopen(req, timeout=5) as resp:\n" +
+                        "    body = (json.loads(resp.read().decode(\"utf-8\")).get(\"body\") or \"\").strip()\n" +
+                        "if not body: sys.exit(1)\n" +
+                        "print(body)\n' \"$remote_url\" \"$latest_tag\" 2>/dev/null || true); " +
+                        "if [ -n \"$gh_body\" ]; then printf '%s\\n' \"$gh_body\" | sed 's/^/CHANGELOG=/'; " +
+                        "else git -C \"$dir\" tag -l --format='%(contents)' \"$latest_tag\" 2>/dev/null | sed 's/^/CHANGELOG=/' || true; fi; " +
+                    "fi; " +
                 "fi; " +
             "else " +
+                "m_commit=''; use_manifest=0; " +
+                "if [ -f \"$dir/installer/lib/native-release.py\" ]; then " +
+                    "m_err=$(mktemp /tmp/paithosh-chk-m.XXXXXX); m_rc=0; " +
+                    "m_out=$(python3 \"$dir/installer/lib/native-release.py\" manifest --repo \"$dir\" --stream main --remote \"$remote\" --kv 2>\"$m_err\") || m_rc=$?; " +
+                    "if [ \"$m_rc\" -eq 0 ]; then " +
+                        "use_manifest=1; " +
+                        "m_commit=$(printf '%s\\n' \"$m_out\" | sed -n 's/^MANIFEST_COMMIT=//p' | head -n1); " +
+                    "elif [ \"$m_rc\" -ne 3 ]; then " +
+                        "m_msg=$(tail -n1 \"$m_err\" 2>/dev/null | sed 's/^error:[[:space:]]*//'); rm -f \"$m_err\"; " +
+                        "echo \"ERR=${m_msg:-Failed to check published main build manifest}\"; exit 1; " +
+                    "fi; " +
+                    "rm -f \"$m_err\"; " +
+                "fi; " +
                 "rc=0; GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --prune --quiet \"$remote\" 2>/dev/null || rc=$?; " +
                 "[ \"$rc\" -eq 124 ] && { echo \"ERR=Timed out fetching from $remote\"; exit 1; }; " +
                 "[ \"$rc\" -eq 0 ] || { echo \"ERR=Failed to fetch from $remote\"; exit 1; }; " +
-                "target=''; " +
+                "target_label=''; " +
                 "if git -C \"$dir\" rev-parse --verify \"${remote}/HEAD\" >/dev/null 2>&1; then " +
                     "hr=$(git -C \"$dir\" symbolic-ref --short \"refs/remotes/${remote}/HEAD\" 2>/dev/null || true); " +
-                    "[ -n \"$hr\" ] && git -C \"$dir\" rev-parse --verify \"$hr\" >/dev/null 2>&1 && target=\"$hr\"; " +
+                    "[ -n \"$hr\" ] && git -C \"$dir\" rev-parse --verify \"$hr\" >/dev/null 2>&1 && target_label=\"$hr\"; " +
                 "fi; " +
-                "if [ -z \"$target\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target=\"${remote}/master\"; " +
-                "elif [ -z \"$target\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/main\" >/dev/null 2>&1; then target=\"${remote}/main\"; " +
-                "elif [ -z \"$target\" ]; then echo \"ERR=Remote default branch not found on $remote\"; exit 1; fi; " +
-                "behind=$(git -C \"$dir\" rev-list --count \"HEAD..${target}\" 2>/dev/null || echo 0); " +
-                "ahead=$(git -C \"$dir\" rev-list --count \"${target}..HEAD\" 2>/dev/null || echo 0); " +
-                "summary=''; [ \"$behind\" -gt 0 ] 2>/dev/null && summary=$(git -C \"$dir\" log -1 --pretty=%s \"$target\" 2>/dev/null || echo ''); " +
-                "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$target\" \"$behind\" \"$ahead\" \"$summary\"; " +
-                "[ \"$behind\" -gt 0 ] 2>/dev/null && git -C \"$dir\" log --pretty=format:'COMMIT=%h %s' -n 30 \"HEAD..${target}\" 2>/dev/null || true; " +
+                "if [ -z \"$target_label\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/master\" >/dev/null 2>&1; then target_label=\"${remote}/master\"; " +
+                "elif [ -z \"$target_label\" ] && git -C \"$dir\" rev-parse --verify \"${remote}/main\" >/dev/null 2>&1; then target_label=\"${remote}/main\"; " +
+                "elif [ -z \"$target_label\" ]; then echo \"ERR=Remote default branch not found on $remote\"; exit 1; fi; " +
+                "if [ \"$use_manifest\" -eq 1 ] && [ -n \"$m_commit\" ]; then " +
+                    "if ! git -C \"$dir\" rev-parse --verify \"${m_commit}^{commit}\" >/dev/null 2>&1; then " +
+                        "GIT_TERMINAL_PROMPT=0 timeout \"${PAITHOSH_GIT_TIMEOUT:-30}\" git -C \"$dir\" fetch --quiet \"$remote\" \"$m_commit\" 2>/dev/null || true; " +
+                    "fi; " +
+                    "git -C \"$dir\" rev-parse --verify \"${m_commit}^{commit}\" >/dev/null 2>&1 || { echo \"ERR=Published build commit ${m_commit} not found in repository\"; exit 1; }; " +
+                    "target_ref=\"$m_commit\"; " +
+                "else target_ref=\"$target_label\"; fi; " +
+                "behind=$(git -C \"$dir\" rev-list --count \"HEAD..${target_ref}\" 2>/dev/null || echo 0); " +
+                "ahead=$(git -C \"$dir\" rev-list --count \"${target_ref}..HEAD\" 2>/dev/null || echo 0); " +
+                "summary=''; [ \"$behind\" -gt 0 ] 2>/dev/null && summary=$(git -C \"$dir\" log -1 --pretty=%s \"$target_ref\" 2>/dev/null || echo ''); " +
+                "printf 'BRANCH=%s\\nLOCAL=%s\\nCUR_TAG=%s\\nTARGET=%s\\nBEHIND=%s\\nAHEAD=%s\\nSUMMARY=%s\\n' \"$branch\" \"$local_hash\" \"$cur_tag\" \"$target_label\" \"$behind\" \"$ahead\" \"$summary\"; " +
+                "[ \"$behind\" -gt 0 ] 2>/dev/null && git -C \"$dir\" log --pretty=format:'COMMIT=%h %s' -n 30 \"HEAD..${target_ref}\" 2>/dev/null || true; " +
             "fi",
             "sh", root.shellProjectRoot, root.shellUpdateStream, CompositorService.compositorId
         ]
@@ -1965,6 +2008,7 @@ Singleton {
             "bash", root.shellProjectRoot + "/installer/lib/build-native.sh",
             "--repo-root", root.shellProjectRoot,
             "--target", "all",
+            "--stream", root.shellUpdateStream,
             "--stage-range", "65:95"
         ]
 
