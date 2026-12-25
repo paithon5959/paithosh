@@ -20,19 +20,23 @@ Item {
     property bool settingsOpen: false
     property bool stateOpen: false
     property bool pageOpen: false
+    property bool deletePageOpen: false
     property bool customOpen: false
     property bool importOpen: false
     property bool exportOpen: false
+    property bool unsavedCloseOpen: false
 
-    readonly property bool anyOpen: settingsOpen || stateOpen || pageOpen || customOpen || importOpen || exportOpen
+    readonly property bool anyOpen: settingsOpen || stateOpen || pageOpen || deletePageOpen || customOpen || importOpen || exportOpen || unsavedCloseOpen
 
     function closeAll() {
         settingsOpen = false;
         stateOpen = false;
         pageOpen = false;
+        deletePageOpen = false;
         customOpen = false;
         importOpen = false;
         exportOpen = false;
+        unsavedCloseOpen = false;
     }
 
     // --- App Settings state ---
@@ -140,14 +144,38 @@ Item {
                 title: t,
                 icon: root.newPageIcon,
                 kind: root.newPageKind,
+                modalSubtitle: "",
                 modalWidth: 420,
                 modalCancelText: "Close",
                 modalConfirmText: "",
+                modalConfirmDanger: false,
+                modalDismissOnBackdrop: true,
                 root: Schema.createNode("column", { name: t + " Root" })
             });
         }, true);
         service.selectPage(pid);
         pageOpen = false;
+    }
+
+    property string deletePageTargetId: ""
+    property string deletePageTargetTitle: ""
+
+    function openDeletePage(page) {
+        if (!page || !service || !service.activeProject || !Array.isArray(service.activeProject.pages)) return;
+        if (service.activeProject.pages.length <= 1) {
+            if (api) api.notifyStatus("Cannot delete the last page");
+            return;
+        }
+        deletePageTargetId = String(page.id || "");
+        deletePageTargetTitle = String(page.title || page.id || "this page");
+        deletePageOpen = true;
+    }
+
+    function confirmDeletePage() {
+        if (service && deletePageTargetId) {
+            service.deletePage(deletePageTargetId);
+        }
+        deletePageOpen = false;
     }
 
     // --- Custom QML Editor ---
@@ -270,6 +298,28 @@ Item {
         service.exportProject(exportDest.trim(), function(ok, res) {
             if (ok && res && res.targetDir) {
                 root.exportResultDir = res.targetDir;
+            }
+        });
+    }
+
+    // --- Unsaved Close Confirmation ---
+    function openUnsavedClose() {
+        unsavedCloseOpen = true;
+    }
+
+    function discardAndClose() {
+        unsavedCloseOpen = false;
+        if (service) service.closeRoom();
+    }
+
+    function saveAndClose() {
+        if (!service) return;
+        service.saveProject(function(ok) {
+            if (ok) {
+                root.unsavedCloseOpen = false;
+                root.service.closeRoom();
+            } else {
+                unsavedCloseModal.shake();
             }
         });
     }
@@ -496,6 +546,19 @@ Item {
         }
     }
 
+    // 3b. Delete Page Confirmation Modal
+    UI.Modal {
+        open: root.deletePageOpen
+        title: "Delete Page"
+        subtitle: "Remove \"" + root.deletePageTargetTitle + "\" and all its layers? You can undo this with Ctrl+Z."
+        cardWidth: 380
+        cancelText: "Cancel"
+        confirmText: "Delete Page"
+        confirmDanger: true
+        onClosed: root.deletePageOpen = false
+        onConfirmed: root.confirmDeletePage()
+    }
+
     // 4. Custom QML Editor Modal
     UI.Modal {
         id: customModal
@@ -626,6 +689,45 @@ Item {
                 iconName: "external-link"
                 fixedHeight: 28
                 onClicked: if (root.api) root.api.openFiles(root.exportResultDir)
+            }
+        }
+    }
+
+    // 6. Unsaved Changes Exit Confirmation Modal
+    UI.Modal {
+        id: unsavedCloseModal
+        open: root.unsavedCloseOpen
+        title: "Unsaved Changes"
+        subtitle: "You have unsaved changes in \"" + ((root.service && root.service.activeProject && root.service.activeProject.meta && root.service.activeProject.meta.name) ? root.service.activeProject.meta.name : "this project") + "\". Save before closing the Room?"
+        cardWidth: 420
+        onClosed: root.unsavedCloseOpen = false
+
+        footer: RowLayout {
+            width: parent.width
+            spacing: Theme.controlSpacing
+
+            UI.Button {
+                variant: "danger"
+                text: "Discard"
+                enabled: Boolean(!root.service || !root.service.busy)
+                onClicked: root.discardAndClose()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            UI.Button {
+                variant: "secondary"
+                text: "Cancel"
+                enabled: Boolean(!root.service || !root.service.busy)
+                onClicked: root.unsavedCloseOpen = false
+            }
+
+            UI.Button {
+                variant: "primary"
+                text: (root.service && root.service.busy) ? "Saving..." : "Save & Exit"
+                active: true
+                enabled: Boolean(!root.service || !root.service.busy)
+                onClicked: root.saveAndClose()
             }
         }
     }

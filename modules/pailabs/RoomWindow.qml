@@ -42,6 +42,11 @@ FloatingWindow {
         return project.pages.length > 0 ? project.pages[0] : null;
     }
 
+    readonly property bool isDesigningModal: {
+        if (service) void service.propRevision;
+        return Boolean(!isPreview && displayedPage && displayedPage.kind === "modal");
+    }
+
     readonly property var previewModalPage: {
         if (!isPreview || !service || !service.previewModalId || !project || !Array.isArray(project.pages)) return null;
         for (let i = 0; i < project.pages.length; ++i) {
@@ -59,6 +64,12 @@ FloatingWindow {
 
     property bool disclaimerOpen: true
     property string _lastDisclaimerProjId: ""
+
+    function requestCloseRoom() {
+        if (!service) return;
+        if (service.dirty) modals.openUnsavedClose();
+        else service.closeRoom();
+    }
 
     onVisibleChanged: {
         if (!visible && service && service.roomOpen) {
@@ -263,6 +274,16 @@ FloatingWindow {
                             onClicked: modals.openNewPage()
                         }
 
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "trash"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            enabled: win.pageOptions.length > 1
+                            onClicked: modals.openDeletePage(win.displayedPage)
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         // Center: Viewport Presets + Design/Preview + Undo/Redo
@@ -318,8 +339,15 @@ FloatingWindow {
                             fixedHeight: 30
                             onClicked: {
                                 if (!win.service) return;
-                                win.service.canvasMode = win.isPreview ? "design" : "preview";
-                                if (win.service.canvasMode === "preview") win.service.resetPreviewState();
+                                const nextMode = win.isPreview ? "design" : "preview";
+                                const curPage = win.displayedPage;
+                                win.service.canvasMode = nextMode;
+                                if (nextMode === "preview") {
+                                    win.service.resetPreviewState();
+                                    if (curPage && curPage.kind === "modal") {
+                                        win.service.previewModalId = curPage.id;
+                                    }
+                                }
                             }
                         }
 
@@ -400,7 +428,7 @@ FloatingWindow {
                             fixedWidth: 28
                             fixedHeight: 28
                             horizontalPadding: 0
-                            onClicked: if (win.service) win.service.closeRoom()
+                            onClicked: win.requestCloseRoom()
                         }
                     }
                 }
@@ -585,7 +613,7 @@ FloatingWindow {
                                                 font.pixelSize: 11
                                             }
                                             Text {
-                                                text: win.isPreview ? "Preview" : "Design"
+                                                text: win.isPreview ? "Preview" : (win.isDesigningModal ? "Modal Overlay" : "Design")
                                                 color: Theme.textMuted
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: 10
@@ -622,6 +650,7 @@ FloatingWindow {
 
                                         Flickable {
                                             id: canvasFlick
+                                            visible: !win.isDesigningModal
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             Layout.margins: 18
@@ -632,6 +661,7 @@ FloatingWindow {
 
                                             Loader {
                                                 id: rootCanvasLoader
+                                                active: !win.isDesigningModal
                                                 width: parent.width
                                                 height: Math.max(canvasFlick.height, item ? item.implicitHeight : 0)
                                                 source: "CanvasNodeRenderer.qml"
@@ -656,6 +686,170 @@ FloatingWindow {
                                                 }
                                             }
                                         }
+
+                                        // Modal Overlay Design Stage (mirrors UI.Modal styling with live editable canvas)
+                                        Rectangle {
+                                            id: modalDesignStage
+                                            visible: win.isDesigningModal
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            color: Qt.rgba(0, 0, 0, 0.56)
+                                            clip: true
+
+                                            readonly property int liveModalWidth: {
+                                                if (win.service) void win.service.propRevision;
+                                                return win.displayedPage ? Math.max(280, Number(win.displayedPage.modalWidth || 420)) : 420;
+                                            }
+                                            readonly property string liveTitle: {
+                                                if (win.service) void win.service.propRevision;
+                                                return win.displayedPage ? String(win.displayedPage.title || "Dialog") : "Dialog";
+                                            }
+                                            readonly property string liveSubtitle: {
+                                                if (win.service) void win.service.propRevision;
+                                                return win.displayedPage ? String(win.displayedPage.modalSubtitle || "") : "";
+                                            }
+                                            readonly property string liveCancelText: {
+                                                if (win.service) void win.service.propRevision;
+                                                return win.displayedPage ? String(win.displayedPage.modalCancelText !== undefined ? win.displayedPage.modalCancelText : "Close") : "Close";
+                                            }
+                                            readonly property string liveConfirmText: {
+                                                if (win.service) void win.service.propRevision;
+                                                return win.displayedPage ? String(win.displayedPage.modalConfirmText || "") : "";
+                                            }
+                                            readonly property bool liveConfirmDanger: {
+                                                if (win.service) void win.service.propRevision;
+                                                return Boolean(win.displayedPage && win.displayedPage.modalConfirmDanger);
+                                            }
+
+                                            // Click dimmed backdrop to select page root
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                onClicked: {
+                                                    if (win.service && win.displayedPage && win.displayedPage.root) {
+                                                        win.service.selectNode(win.displayedPage.root.id);
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                id: modalDesignCard
+                                                anchors.centerIn: parent
+                                                width: Math.min(Math.max(260, parent.width - 48), modalDesignStage.liveModalWidth)
+                                                height: Math.min(Math.max(140, parent.height - 48), modalCardCol.implicitHeight + Theme.modalPadding * 2)
+                                                radius: Theme.radiusModal
+                                                clip: true
+                                                color: Theme.surfaceRaised
+                                                border.width: 1
+                                                border.color: Theme.borderSubtle
+
+                                                ThemeGradientFill {
+                                                    anchors.fill: parent
+                                                    anchors.margins: 1
+                                                    enabled: Theme.effectiveSurfaceGradient
+                                                    color1: Theme.surfaceRaised
+                                                    colorMid: Theme.surfaceBgMid
+                                                    color2: Theme.surfaceBg2
+                                                    cornerRadius: Math.max(2, Theme.radiusModal - 1)
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    onClicked: {
+                                                        if (win.service && win.displayedPage && win.displayedPage.root) {
+                                                            win.service.selectNode(win.displayedPage.root.id);
+                                                        }
+                                                    }
+                                                }
+
+                                                ColumnLayout {
+                                                    id: modalCardCol
+                                                    anchors.fill: parent
+                                                    anchors.margins: Theme.modalPadding
+                                                    spacing: 12
+
+                                                    Text {
+                                                        visible: modalDesignStage.liveTitle !== ""
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: modalDesignStage.liveTitle
+                                                        color: Theme.text
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 15
+                                                        font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Text {
+                                                        visible: modalDesignStage.liveSubtitle !== ""
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: modalDesignStage.liveSubtitle
+                                                        color: Theme.textSub
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 12
+                                                        wrapMode: Text.WordWrap
+                                                    }
+
+                                                    Flickable {
+                                                        id: modalCanvasFlick
+                                                        Layout.fillWidth: true
+                                                        Layout.preferredHeight: modalCanvasLoader.item ? Math.max(48, modalCanvasLoader.item.implicitHeight) : 48
+                                                        Layout.maximumHeight: Math.max(120, modalDesignStage.height - 220)
+                                                        clip: true
+                                                        contentWidth: width
+                                                        contentHeight: modalCanvasLoader.item ? Math.max(height, modalCanvasLoader.item.implicitHeight) : height
+                                                        boundsBehavior: Flickable.StopAtBounds
+
+                                                        Loader {
+                                                            id: modalCanvasLoader
+                                                            active: win.isDesigningModal
+                                                            width: parent.width
+                                                            height: item ? Math.max(48, item.implicitHeight) : 48
+                                                            source: "CanvasNodeRenderer.qml"
+                                                            onLoaded: {
+                                                                if (item) {
+                                                                    item.node = win.displayedPage ? win.displayedPage.root : null;
+                                                                    item.service = win.service;
+                                                                    item.menuHost = keyScope;
+                                                                    item.previewMode = false;
+                                                                }
+                                                            }
+                                                            Connections {
+                                                                target: win
+                                                                function onDisplayedPageChanged() {
+                                                                    if (modalCanvasLoader.item) {
+                                                                        modalCanvasLoader.item.node = win.displayedPage ? win.displayedPage.root : null;
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        visible: modalDesignStage.liveCancelText !== "" || modalDesignStage.liveConfirmText !== ""
+                                                        Layout.fillWidth: true
+                                                        spacing: Theme.controlSpacing
+
+                                                        Item { Layout.fillWidth: true }
+
+                                                        UI.Button {
+                                                            visible: modalDesignStage.liveCancelText !== ""
+                                                            variant: "secondary"
+                                                            text: modalDesignStage.liveCancelText
+                                                            enabled: false
+                                                        }
+
+                                                        UI.Button {
+                                                            visible: modalDesignStage.liveConfirmText !== ""
+                                                            variant: modalDesignStage.liveConfirmDanger ? "danger" : "primary"
+                                                            text: modalDesignStage.liveConfirmText
+                                                            active: true
+                                                            enabled: false
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
@@ -663,10 +857,14 @@ FloatingWindow {
                                 UI.Modal {
                                     open: Boolean(win.previewModalPage)
                                     title: win.previewModalPage ? (win.previewModalPage.title || "Dialog") : ""
+                                    subtitle: win.previewModalPage ? String(win.previewModalPage.modalSubtitle || "") : ""
                                     cardWidth: win.previewModalPage ? Number(win.previewModalPage.modalWidth || 420) : 420
-                                    cancelText: win.previewModalPage ? (win.previewModalPage.modalCancelText || "Close") : "Close"
-                                    confirmText: ""
+                                    cancelText: win.previewModalPage ? (win.previewModalPage.modalCancelText !== undefined ? String(win.previewModalPage.modalCancelText) : "Close") : "Close"
+                                    confirmText: win.previewModalPage ? String(win.previewModalPage.modalConfirmText || "") : ""
+                                    confirmDanger: Boolean(win.previewModalPage && win.previewModalPage.modalConfirmDanger)
+                                    dismissOnBackdrop: Boolean(!win.previewModalPage || win.previewModalPage.modalDismissOnBackdrop !== false)
                                     onClosed: if (win.service) win.service.previewModalId = ""
+                                    onConfirmed: if (win.service) win.service.previewModalId = ""
 
                                     Loader {
                                         Layout.fillWidth: true
@@ -977,7 +1175,7 @@ FloatingWindow {
                 onClosed: {
                     if (win.disclaimerOpen) {
                         win.disclaimerOpen = false;
-                        if (win.service) win.service.closeRoom();
+                        win.requestCloseRoom();
                     }
                 }
 

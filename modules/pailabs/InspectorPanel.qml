@@ -21,6 +21,13 @@ Rectangle {
         if (service) void service.treeRevision;
         return service ? service.selectedNode : null;
     }
+    readonly property var activePage: {
+        if (service) {
+            void service.treeRevision;
+            void service.propRevision;
+        }
+        return service ? service.activePage : null;
+    }
     readonly property string nodeId: node ? String(node.id || "") : ""
     readonly property bool isRoot: Boolean(service && service.activePage && service.activePage.root && nodeId === service.activePage.root.id)
     readonly property var parentNode: {
@@ -307,6 +314,113 @@ Rectangle {
                         UI.Button {
                             variant: "danger"; iconName: "trash"; fixedWidth: 28; fixedHeight: 26; horizontalPadding: 0
                             onClicked: root.service.deleteSelectedNode(root.nodeId)
+                        }
+                    }
+                }
+            }
+
+            // Page & Modal Overlay Settings (shown when page root is selected)
+            UI.SectionLabel {
+                visible: root.isRoot && Boolean(root.activePage)
+                text: (root.activePage && root.activePage.kind === "modal") ? "Modal Overlay" : "Page"
+            }
+            ColumnLayout {
+                visible: root.isRoot && Boolean(root.activePage)
+                Layout.fillWidth: true
+                spacing: 8
+
+                PropInput {
+                    label: "Page title"
+                    value: root.activePage ? String(root.activePage.title || "") : ""
+                    resetKey: root.activePage ? String(root.activePage.id || "") : ""
+                    onEdited: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "title", v); }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text { text: "Page type"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 10 }
+                    UI.Dropdown {
+                        Layout.fillWidth: true
+                        options: [
+                            { value: "screen", label: "Screen Page", iconName: "layout" },
+                            { value: "modal", label: "Modal Overlay", iconName: "square-rounded" }
+                        ]
+                        currentValue: (root.activePage && root.activePage.kind === "modal") ? "modal" : "screen"
+                        menuHost: root.menuHost
+                        onSelected: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "kind", String(v)); }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: Boolean(root.activePage && root.activePage.kind === "modal")
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    PropInput {
+                        label: "Subtitle"
+                        placeholder: "Optional dialog subtitle"
+                        value: root.activePage ? String(root.activePage.modalSubtitle || "") : ""
+                        resetKey: root.activePage ? String(root.activePage.id || "") : ""
+                        onEdited: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalSubtitle", v); }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text { text: "Width"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                        UI.Slider {
+                            Layout.fillWidth: true
+                            from: 280
+                            to: 760
+                            stepSize: 10
+                            value: root.activePage ? Number(root.activePage.modalWidth || 420) : 420
+                            onMoved: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalWidth", Math.round(v)); }
+                        }
+                        Text {
+                            text: (root.activePage ? Math.round(Number(root.activePage.modalWidth || 420)) : 420) + "px"
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        PropInput {
+                            label: "Cancel button"
+                            placeholder: "Close"
+                            value: root.activePage ? String(root.activePage.modalCancelText !== undefined ? root.activePage.modalCancelText : "Close") : "Close"
+                            resetKey: root.activePage ? String(root.activePage.id || "") : ""
+                            onEdited: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalCancelText", v); }
+                        }
+                        PropInput {
+                            label: "Confirm button"
+                            placeholder: "Hidden"
+                            value: root.activePage ? String(root.activePage.modalConfirmText || "") : ""
+                            resetKey: root.activePage ? String(root.activePage.id || "") : ""
+                            onEdited: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalConfirmText", v); }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Text { Layout.fillWidth: true; text: "Danger confirm"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                        UI.Toggle {
+                            checked: Boolean(root.activePage && root.activePage.modalConfirmDanger)
+                            onToggled: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalConfirmDanger", v); }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Text { Layout.fillWidth: true; text: "Dismiss on backdrop"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                        UI.Toggle {
+                            checked: Boolean(!root.activePage || root.activePage.modalDismissOnBackdrop !== false)
+                            onToggled: (v) => { if (root.service && root.activePage) root.service.updatePageField(root.activePage.id, "modalDismissOnBackdrop", v); }
                         }
                     }
                 }

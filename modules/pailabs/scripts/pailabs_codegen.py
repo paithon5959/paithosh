@@ -1065,18 +1065,24 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
     for mp in modal_pages:
         mid = str(mp.get("id") or "modal")
         mtitle = str(mp.get("title") or "Dialog")
-        mwidth = max(300, int(mp.get("modalWidth") or 420))
-        mcancel = str(mp.get("modalCancelText") or "Close")
+        msubtitle = str(mp.get("modalSubtitle") or "")
+        mwidth = max(280, int(mp.get("modalWidth") or 420))
+        mcancel = str(mp.get("modalCancelText") if mp.get("modalCancelText") is not None else "Close")
         mconfirm = str(mp.get("modalConfirmText") or "")
+        mdanger = bool(mp.get("modalConfirmDanger", False))
+        mdismiss = bool(mp.get("modalDismissOnBackdrop", True))
         root_node = mp.get("root") or {"id": f"root_{mid}", "kind": "frame", "type": "column", "children": []}
         emitted_modal_body = _emit_node(root_node, 8, True, custom_names)
         modal_blocks.append(
             f"""    UI.Modal {{
         open: root.activeModalId === {_qstr(mid)}
         title: {_qstr(mtitle)}
+        subtitle: {_qstr(msubtitle)}
         cardWidth: {mwidth}
         cancelText: {_qstr(mcancel)}
         confirmText: {_qstr(mconfirm)}
+        confirmDanger: {"true" if mdanger else "false"}
+        dismissOnBackdrop: {"true" if mdismiss else "false"}
         onClosed: root.closeModal()
         onConfirmed: root.closeModal()
 {emitted_modal_body}

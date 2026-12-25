@@ -532,6 +532,52 @@ Scope {
         treeRevision += 1;
     }
 
+    function updatePageField(pageId, key, value) {
+        if (!activeProject || !Array.isArray(activeProject.pages) || !key) return;
+        const pid = String(pageId || selectedPageId || "");
+        const pg = activeProject.pages.find(function(p) { return p && p.id === pid; });
+        if (!pg) return;
+        pg[key] = value;
+        dirty = true;
+        propRevision += 1;
+        if (key === "kind" || key === "title" || key === "icon") {
+            treeRevision += 1;
+        }
+    }
+
+    function deletePage(pageId) {
+        if (!activeProject || !Array.isArray(activeProject.pages)) return false;
+        const pid = String(pageId || selectedPageId || "");
+        if (activeProject.pages.length <= 1) {
+            if (api) api.notifyStatus("Cannot delete the last page");
+            return false;
+        }
+        const idx = activeProject.pages.findIndex(function(p) { return p && p.id === pid; });
+        if (idx === -1) return false;
+        const deletedTitle = String(activeProject.pages[idx].title || pid);
+        mutateActiveProject(function(p) {
+            p.pages = (p.pages || []).filter(function(it) { return it && it.id !== pid; });
+        }, true);
+        const remaining = (activeProject && Array.isArray(activeProject.pages)) ? activeProject.pages : [];
+        if (remaining.length > 0) {
+            const nextIdx = Math.min(idx, remaining.length - 1);
+            const nextPg = remaining[nextIdx];
+            if (selectedPageId === pid) {
+                selectedPageId = nextPg.id;
+                selectedNodeId = (nextPg.root && nextPg.root.id) ? nextPg.root.id : "";
+                drillScopeId = "";
+            }
+            if (previewPageId === pid) {
+                const firstScreen = remaining.find(function(it) { return (it.kind || "screen") === "screen"; });
+                previewPageId = firstScreen ? firstScreen.id : nextPg.id;
+            }
+        }
+        if (previewModalId === pid) previewModalId = "";
+        treeRevision += 1;
+        if (api) api.notifyStatus("Deleted page: " + deletedTitle);
+        return true;
+    }
+
     function selectNode(nodeId) {
         const nid = String(nodeId || "");
         selectedNodeId = nid;
