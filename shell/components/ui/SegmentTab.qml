@@ -10,7 +10,7 @@ Rectangle {
     property var options: []
     property var currentValue: ""
     property int tabHeight: Theme.segmentHeight
-    property int radius: Theme.radiusControl + 1
+    radius: Theme.radiusControl + 1
     property int trackPadding: 2
     property int segmentSpacing: 0
     property int fontSize: 12
