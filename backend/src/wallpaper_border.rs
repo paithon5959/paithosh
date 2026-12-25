@@ -321,13 +321,13 @@ fn build_set_prop_lua(addr: &str, c: &BorderColors, gradient_mode: bool) -> Stri
     };
     let inactive_val = format!("rgba({inact}58)");
     format!(
-        "hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"border_color\", value = \"{active_val} {inactive_val}\" }}))"
+        "hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"active_border_color\", value = \"{active_val}\" }})); hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"inactive_border_color\", value = \"{inactive_val}\" }}))"
     )
 }
 
 fn build_unset_prop_lua(addr: &str) -> String {
     format!(
-        "hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"border_color\", value = \"unset\" }}))"
+        "hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"active_border_color\", value = \"unset\" }})); hl.dispatch(hl.dsp.window.set_prop({{ window = \"address:{addr}\", prop = \"inactive_border_color\", value = \"unset\" }}))"
     )
 }
 
@@ -373,7 +373,11 @@ fn apply_all_borders(
 
     if !lua_cmds.is_empty() {
         let batch = format!("eval {}", lua_cmds.join("; "));
-        let _ = hypr_query(sock1, batch.as_bytes());
+        if let Some(resp) = hypr_query(sock1, batch.as_bytes()) {
+            if resp.contains("error:") {
+                eprintln!("paithosh wallpaper-border: hypr eval failed: {}", resp.trim());
+            }
+        }
     }
 }
 
@@ -619,5 +623,25 @@ mod tests {
             "Expected deeper active border on bright snow, got L={:.3}",
             b.active_lab.0
         );
+    }
+
+    #[test]
+    fn lua_commands_use_valid_hyprland_border_props() {
+        let colors = BorderColors {
+            active_a: "#ff0000".into(),
+            active_b: "#00ff00".into(),
+            inactive: "#333333".into(),
+            active_lab: (0.0, 0.0, 0.0),
+            inactive_lab: (0.0, 0.0, 0.0),
+        };
+        let set_lua = build_set_prop_lua("0x123", &colors, true);
+        assert!(set_lua.contains("prop = \"active_border_color\""));
+        assert!(set_lua.contains("prop = \"inactive_border_color\""));
+        assert!(!set_lua.contains("prop = \"border_color\""));
+
+        let unset_lua = build_unset_prop_lua("0x123");
+        assert!(unset_lua.contains("prop = \"active_border_color\""));
+        assert!(unset_lua.contains("prop = \"inactive_border_color\""));
+        assert!(!unset_lua.contains("prop = \"border_color\""));
     }
 }
