@@ -1334,7 +1334,7 @@ Item {
             Layout.fillHeight: true
             clip: true
 
-            Flickable {
+            SmoothFlickable {
                 id: pageFlick
                 anchors.fill: parent
                 anchors.leftMargin: 22
