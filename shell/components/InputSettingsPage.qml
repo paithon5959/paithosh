@@ -165,9 +165,9 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
-        visible: root.activeTab === "keyboard"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        opacity: root.activeTab === "keyboard" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Tier 1: Typing Speed Presets
         RowLayout {
@@ -560,9 +560,9 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
-        visible: root.activeTab === "mouse"
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        opacity: root.activeTab === "mouse" ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Tier 1: Mouse Feel Presets
         RowLayout {

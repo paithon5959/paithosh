@@ -614,9 +614,9 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
-        visible: root.tabletConnected
-        opacity: visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        opacity: root.tabletConnected ? 1.0 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Draft / Undo / Apply Strip
         Item {
