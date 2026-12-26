@@ -32,8 +32,23 @@ jobs:
           workspaces: |
             backend
             paisho
+            paisho/compositor
             modules/downloads/backend
             installer/gui
+
+      - name: Install compositor system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libseat-dev \
+            libsystemd-dev \
+            libgbm-dev \
+            libdrm-dev \
+            libinput-dev \
+            libxkbcommon-dev \
+            libudev-dev \
+            libwayland-dev
 
       - name: Test paithosh backend
         env:
@@ -45,13 +60,20 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo test --all-targets --manifest-path paisho/Cargo.toml
 
+      - name: Test paisho-compositor
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --all-targets --manifest-path paisho/compositor/Cargo.toml
+
       - name: Test downloads module backend
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo test --all-targets --manifest-path modules/downloads/backend/Cargo.toml
 
-      - name: Check GUI installer
-        run: cargo check --all-targets --manifest-path installer/gui/Cargo.toml
+      - name: Test GUI installer
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --all-targets --manifest-path installer/gui/Cargo.toml
 
       - name: Build release backend for Python E2E tests
         run: cargo build --release --manifest-path backend/Cargo.toml
@@ -97,6 +119,43 @@ jobs:
 
       - name: Translator script self-test
         run: python3 modules/translator/scripts/paithosh-translate.py --self-test
+
+      - name: Pailabs script tests
+        run: python3 -m unittest modules/pailabs/scripts/test_pailabs.py -v
+
+      - name: Cursor generator self-test
+        run: python3 shell/scripts/paithosh-cursor-gen.py --self-test
+
+      - name: Quickshell IO default-property check
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          NO_DEFAULT = {"Process", "FileView", "StdioCollector", "SplitParser", "Socket", "SocketServer"}
+          TOKEN = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/|[{}])')
+          hits = []
+          for pattern in ("shell/**/*.qml", "modules/**/*.qml"):
+              for p in sorted(glob.glob(pattern, recursive=True)):
+                  s = open(p, encoding="utf-8").read()
+                  stack = []
+                  for m in TOKEN.finditer(s):
+                      tok = m.group(0)
+                      if tok == "{":
+                          before = s[max(0, m.start()-80):m.start()].splitlines()[-1] if m.start() > 0 else ""
+                          bm = re.search(r"([A-Za-z_]\w*)\s*$", before)
+                          is_prop = bool(re.search(r":\s*[A-Za-z_]\w*\s*$", before))
+                          name = bm.group(1) if bm else "_"
+                          if name and name[0].isupper() and not is_prop and stack and stack[-1] in NO_DEFAULT:
+                              ln = s.count("\n", 0, m.start()) + 1
+                              hits.append(f"{p}:{ln}: bare {name} inside {stack[-1]}")
+                          stack.append(name if not is_prop else "prop:" + name)
+                      elif tok == "}":
+                          if stack:
+                              stack.pop()
+          if hits:
+              print("\n".join(hits), file=sys.stderr)
+              sys.exit(1)
+          print("Quickshell IO default-property check OK")
+          PY
 
       - name: Visual test scene catalog static check
         run: |
