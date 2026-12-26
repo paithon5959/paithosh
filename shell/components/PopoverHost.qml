@@ -29,7 +29,7 @@ PanelWindow {
         right: true
     }
     color: "transparent"
-    visible: Theme.reduceMotion ? true : (showCard || cardBox.opacity > 0.01)
+    visible: showCard || cardBox.opacity > 0.01
 
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Top
@@ -122,24 +122,27 @@ PanelWindow {
         }
         y: (root.isBottom ? (root.height - height - baseMargin) : baseMargin) + slideOffset
         width: {
-            if (root.displayMode === "launcher") return (launcherLoader.item ? launcherLoader.item.implicitWidth : 520) + 32;
-            if (root.displayMode === "clipboard") return (clipboardLoader.item ? clipboardLoader.item.implicitWidth : 440) + 32;
-            if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitWidth : 420) + 32;
-            if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitWidth : 520) + 32;
-            if (root.displayMode === "cheatsheet") return (cheatsheetLoader.item ? cheatsheetLoader.item.implicitWidth : 560) + 32;
-            if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitWidth : 760) + 32;
-            if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitWidth : 300) + 40;
-            return 420;
+            let w = 420;
+            if (root.displayMode === "launcher") w = (launcherLoader.item ? launcherLoader.item.implicitWidth : 520) + 32;
+            else if (root.displayMode === "clipboard") w = (clipboardLoader.item ? clipboardLoader.item.implicitWidth : 440) + 32;
+            else if (root.displayMode === "dashboard") w = (dashboardLoader.item ? dashboardLoader.item.implicitWidth : 420) + 32;
+            else if (root.displayMode === "search") w = (searchResultsLoader.item ? searchResultsLoader.item.implicitWidth : 520) + 32;
+            else if (root.displayMode === "cheatsheet") w = (cheatsheetLoader.item ? cheatsheetLoader.item.implicitWidth : 560) + 32;
+            else if (root.displayMode === "overview") w = (overviewLoader.item ? overviewLoader.item.implicitWidth : 760) + 32;
+            else if (root.displayMode === "toast") w = (toastLoader.item ? toastLoader.item.implicitWidth : 300) + 40;
+            return root.width > 32 ? Math.min(w, root.width - 32) : w;
         }
         height: {
-            if (root.displayMode === "launcher") return (launcherLoader.item ? launcherLoader.item.implicitHeight : 420) + 32;
-            if (root.displayMode === "clipboard") return (clipboardLoader.item ? clipboardLoader.item.implicitHeight : 420) + 32;
-            if (root.displayMode === "dashboard") return (dashboardLoader.item ? dashboardLoader.item.implicitHeight : 460) + 32;
-            if (root.displayMode === "search") return (searchResultsLoader.item ? searchResultsLoader.item.implicitHeight : 360) + 32;
-            if (root.displayMode === "cheatsheet") return (cheatsheetLoader.item ? cheatsheetLoader.item.implicitHeight : 380) + 32;
-            if (root.displayMode === "overview") return (overviewLoader.item ? overviewLoader.item.implicitHeight : 420) + 32;
-            if (root.displayMode === "toast") return (toastLoader.item ? toastLoader.item.implicitHeight : 52) + 32;
-            return 200;
+            let h = 200;
+            if (root.displayMode === "launcher") h = (launcherLoader.item ? launcherLoader.item.implicitHeight : 420) + 32;
+            else if (root.displayMode === "clipboard") h = (clipboardLoader.item ? clipboardLoader.item.implicitHeight : 420) + 32;
+            else if (root.displayMode === "dashboard") h = (dashboardLoader.item ? dashboardLoader.item.implicitHeight : 460) + 32;
+            else if (root.displayMode === "search") h = (searchResultsLoader.item ? searchResultsLoader.item.implicitHeight : 360) + 32;
+            else if (root.displayMode === "cheatsheet") h = (cheatsheetLoader.item ? cheatsheetLoader.item.implicitHeight : 380) + 32;
+            else if (root.displayMode === "overview") h = (overviewLoader.item ? overviewLoader.item.implicitHeight : 420) + 32;
+            else if (root.displayMode === "toast") h = (toastLoader.item ? toastLoader.item.implicitHeight : 52) + 32;
+            const maxH = root.height - baseMargin - 24;
+            return maxH > 0 ? Math.min(h, maxH) : h;
         }
         radius: root.displayMode === "toast" ? 22 : 26
         color: Theme.pillBg

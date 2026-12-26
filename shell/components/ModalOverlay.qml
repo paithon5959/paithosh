@@ -184,7 +184,7 @@ PanelWindow {
         right: true
     }
     color: "transparent"
-    visible: Theme.reduceMotion ? true : (isOpen || backdrop.opacity > 0.01)
+    visible: isOpen || backdrop.opacity > 0.01
 
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
@@ -361,6 +361,7 @@ PanelWindow {
 
                 Text {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: root.kind !== "new-display"
                     text: {
                         if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptTitle || "Administrator Authentication";
@@ -381,6 +382,7 @@ PanelWindow {
 
                 Text {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: root.kind !== "new-display" && text !== ""
                     text: {
                         if (root.isSudoAuth && root.activeAuthService) return root.activeAuthService.authPromptDesc || "Enter your sudo password to continue.";
@@ -432,19 +434,22 @@ PanelWindow {
                     spacing: 6
 
                     Repeater {
+                        readonly property var _mons: CompositorService.monitorsList() || []
+                        readonly property var _priMon: _mons.length > 0 ? _mons[0] : null
+                        readonly property var _extMon: _mons.length > 1 ? _mons[1] : _priMon
                         model: [
-                            { title: "Presentation (Mirror)", sub: "1920×1080", mode: "mirror" },
-                            { title: "Extend Workspace", sub: "2560×1600", mode: "extend-right" },
-                            { title: "External Monitor Only", sub: "165Hz", mode: "ext-only" }
+                            { title: "Presentation (Mirror)", sub: _extMon ? (_extMon.width + "×" + _extMon.height) : "Mirror", mode: "mirror" },
+                            { title: "Extend Workspace", sub: _priMon ? (_priMon.width + "×" + _priMon.height) : "Extend", mode: "extend-right" },
+                            { title: "External Monitor Only", sub: _extMon ? (Math.round(_extMon.refreshRate || 60) + "Hz") : "External", mode: "ext-only" }
                         ]
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
                             height: 42
                             radius: 12
-                            color: optMouse.containsMouse ? Theme.cardHover : Qt.rgba(1, 1, 1, 0.07)
+                            color: optMouse.containsMouse ? Theme.cardHover : Theme.cardBg
                             border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, 0.08)
+                            border.color: Theme.borderSubtle
                             scale: optMouse.pressed ? 0.97 : 1.0
 
                             Behavior on color { ColorAnimation { duration: 150 } }
@@ -456,6 +461,7 @@ PanelWindow {
                                 anchors.rightMargin: 14
                                 Text {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: modelData.title
                                     color: Theme.text
                                     font.family: Theme.fontSans
@@ -500,9 +506,9 @@ PanelWindow {
                             Layout.fillWidth: true
                             height: 110
                             radius: 14
-                            color: "#060607"
+                            color: Theme.pillBg
                             border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, 0.12)
+                            border.color: Theme.borderSubtle
                             clip: true
 
                             readonly property var mons: CompositorService.monitorsList()
@@ -516,9 +522,9 @@ PanelWindow {
                                 width: 108
                                 height: 64
                                 radius: 8
-                                color: Qt.rgba(1, 1, 1, 0.10)
+                                color: Theme.cardBg
                                 border.width: 1.5
-                                border.color: Qt.rgba(1, 1, 1, 0.45)
+                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
                                 anchors.verticalCenter: parent.verticalCenter
                                 x: {
                                     if (root.monitorMode === "extend-left") return 260;
@@ -545,7 +551,7 @@ PanelWindow {
                                 width: 118
                                 height: 68
                                 radius: 8
-                                color: Qt.rgba(1, 1, 1, 0.18)
+                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.18)
                                 border.width: 1.5
                                 border.color: Theme.text
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1127,7 +1133,7 @@ PanelWindow {
                         Layout.fillWidth: true
                         height: 6
                         radius: 3
-                        color: Qt.rgba(1, 1, 1, 0.14)
+                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
                         clip: true
 
                         Rectangle {
