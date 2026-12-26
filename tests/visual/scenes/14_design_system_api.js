@@ -8,10 +8,11 @@ var SUITE = {
             id: "design.kitchen-sink-controls",
             title: "Design System Kitchen Sink (Controls, Grids & Modals)",
             source: "tests/visual/sandbox/DesignSystemTestApp.qml",
-            description: "Opens the live DesignSystemTestApp and exercises UI.Button, Toggle, Slider, Dropdown, MultiSelect, InputField + shake, ProgressBar, LargeButton grids, and UI.Modal.",
+            description: "Opens the live DesignSystemTestApp and exercises UI.Button (incl. danger at rest), Checkbox, HubCard (with embedded Toggle click isolation), Toggle, Slider (incl. decimals: 2, stepSize: 0), Dropdown, MultiSelect, InputField + shake, ProgressBar (incl. value: 1, maxValue: 100), LargeButton grids, and UI.Modal.",
             steps: [
                 { type: "setup", label: "Reset stage & open DesignSystemTestApp", cmds: [{ target: "visualtest", fn: "resetAll" }, { target: "visualtest", fn: "openDesignSystemTest", args: ["controls"] }], afterMs: 600 },
                 { type: "assert", label: "Verify DesignSystemTestApp open", prop: "dsAppOpen", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Toggle Checkbox, fractional Slider & HubCard Toggle", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["checkbox", "false"] }, { target: "visualtest", fn: "dsappAction", args: ["fine-slider", "2.75"] }, { target: "visualtest", fn: "dsappAction", args: ["hub-toggle", "true"] }], afterMs: 420 },
                 { type: "action", label: "Type & shake InputField", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["input", "Paithosh UI Kit"] }, { target: "visualtest", fn: "dsappAction", args: ["input-shake", ""] }], afterMs: 450 },
                 { type: "action", label: "Switch → Preset Grids (3×2 & Dwindle)", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["section", "presets"] }], afterMs: 420 },
                 { type: "action", label: "Switch → Modals & open UI.Modal", cmds: [{ target: "visualtest", fn: "dsappAction", args: ["section", "modals"] }, { target: "visualtest", fn: "dsappAction", args: ["modal-open", "true"] }], afterMs: 450 },

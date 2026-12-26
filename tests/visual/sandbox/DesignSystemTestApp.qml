@@ -14,7 +14,11 @@ FocusScope {
     property bool modalOpen: false
     property string modalError: ""
     property bool toggleVal: true
+    property bool checkboxVal: true
     property real sliderVal: 72
+    property real fineSliderVal: 1.25
+    property bool hubToggleVal: false
+    property int hubCardClicks: 0
     property string dropdownVal: "balanced"
     property var multiDropVals: ["notifications", "sounds"]
     property var multiChipVals: ["bluetooth", "wifi"]
@@ -40,8 +44,14 @@ FocusScope {
             currentSection = String(arg || "controls");
         } else if (action === "toggle") {
             toggleVal = (arg === "true" || arg === true);
+        } else if (action === "checkbox") {
+            checkboxVal = (arg === "true" || arg === true);
+        } else if (action === "hub-toggle") {
+            hubToggleVal = (arg === "true" || arg === true);
         } else if (action === "slider") {
             sliderVal = Number(arg || 0);
+        } else if (action === "fine-slider") {
+            fineSliderVal = Number(arg || 0);
         } else if (action === "dropdown") {
             dropdownVal = String(arg || "balanced");
         } else if (action === "input") {
@@ -278,6 +288,18 @@ FocusScope {
                                     }
                                 }
                             }
+                            UI.SettingRow {
+                                iconName: "activity"
+                                title: "Explicit Scale Progress"
+                                subtitle: "UI.ProgressBar with value: 1, maxValue: 100"
+                                UI.ProgressBar {
+                                    Layout.preferredWidth: 230
+                                    label: "Step 1 of 100"
+                                    showPercent: true
+                                    value: 1
+                                    maxValue: 100
+                                }
+                            }
                         }
 
                         UI.SectionLabel { text: "Interactive Inputs" }
@@ -293,6 +315,15 @@ FocusScope {
                                 }
                             }
                             UI.SettingRow {
+                                iconName: "check"
+                                title: "Checkbox Control"
+                                subtitle: "Standalone UI.Checkbox (" + (root.checkboxVal ? "checked" : "unchecked") + ")"
+                                UI.Checkbox {
+                                    checked: root.checkboxVal
+                                    onToggled: (v) => root.checkboxVal = v
+                                }
+                            }
+                            UI.SettingRow {
                                 iconName: "volume"
                                 title: "Slider Control"
                                 subtitle: "Smooth track + mono value"
@@ -301,6 +332,19 @@ FocusScope {
                                     value: root.sliderVal
                                     unit: "%"
                                     onMoved: (v) => root.sliderVal = v
+                                }
+                            }
+                            UI.SettingRow {
+                                iconName: "sliders"
+                                title: "Fractional Slider"
+                                subtitle: "UI.Slider with decimals: 2, stepSize: 0"
+                                UI.Slider {
+                                    from: 0; to: 5
+                                    value: root.fineSliderVal
+                                    decimals: 2
+                                    stepSize: 0
+                                    unit: "x"
+                                    onMoved: (v) => root.fineSliderVal = v
                                 }
                             }
                             UI.SettingRow {
@@ -386,6 +430,29 @@ FocusScope {
                                             demoInput.shake();
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        UI.SectionLabel { text: "Hub Cards" }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.controlSpacing
+                            UI.HubCard {
+                                iconName: "sliders"
+                                title: "Interactive HubCard"
+                                subtitle: "Click anywhere on the card body"
+                                pillText: root.hubCardClicks + " clicks"
+                                onClicked: root.hubCardClicks += 1
+                            }
+                            UI.HubCard {
+                                iconName: "shield"
+                                title: "HubCard with Embedded Toggle"
+                                subtitle: "Card clicks: " + root.hubCardClicks + " • Toggle must not trigger card click"
+                                onClicked: root.hubCardClicks += 1
+                                UI.Toggle {
+                                    checked: root.hubToggleVal
+                                    onToggled: (v) => root.hubToggleVal = v
                                 }
                             }
                         }
