@@ -141,6 +141,29 @@ Rectangle {
         }, true);
     }
 
+    function setVisibleWhen(field, val) {
+        patchNode(function(n) {
+            if (field === "stateKey") {
+                const k = String(val || "").trim();
+                if (!k) {
+                    delete n.visibleWhen;
+                } else {
+                    const prev = (n.visibleWhen && typeof n.visibleWhen === "object") ? n.visibleWhen : {};
+                    n.visibleWhen = {
+                        stateKey: k,
+                        op: prev.op || "eq",
+                        value: prev.value !== undefined ? prev.value : ""
+                    };
+                }
+                return;
+            }
+            if (!n.visibleWhen || !n.visibleWhen.stateKey) return;
+            const next = Object.assign({}, n.visibleWhen);
+            next[field] = val;
+            n.visibleWhen = next;
+        }, true);
+    }
+
     function addAction(evName) {
         patchNode(function(n) {
             if (!n.events) n.events = {};
@@ -171,9 +194,11 @@ Rectangle {
         if (ntype === "toggle" || ntype === "checkbox") return "checked";
         if (ntype === "slider" || ntype === "progressBar") return "value";
         if (ntype === "dropdown" || ntype === "segmentTab") return "currentValue";
+        if (ntype === "tabView") return "activeTab";
         if (ntype === "multiSelect") return "selectedValues";
+        if (ntype === "advancedSection") return "expanded";
         if (ntype === "heading" || ntype === "text" || ntype === "sectionLabel" || ntype === "button" || ntype === "inputField") return "text";
-        if (ntype === "largeButton" || ntype === "hubCard" || ntype === "settingRow" || ntype === "advancedSection") return "title";
+        if (ntype === "largeButton" || ntype === "hubCard" || ntype === "settingRow") return "title";
         return "";
     }
 
@@ -533,7 +558,7 @@ Rectangle {
                 }
 
                 ColumnLayout {
-                    visible: root.isFrame && ["column", "row", "grid", "card", "split"].indexOf(root.ntype) !== -1
+                    visible: root.isFrame && ["column", "row", "grid", "card", "split", "tabView"].indexOf(root.ntype) !== -1
                     Layout.fillWidth: true
                     spacing: 4
                     Text { text: "Spacing (4px grid)"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 10 }
@@ -546,7 +571,7 @@ Rectangle {
                 }
 
                 ColumnLayout {
-                    visible: root.isFrame && ["column", "row", "card", "scroll"].indexOf(root.ntype) !== -1
+                    visible: root.isFrame && ["column", "row", "card", "scroll", "tabView"].indexOf(root.ntype) !== -1
                     Layout.fillWidth: true
                     spacing: 4
                     Text { text: "Padding (4px grid)"; color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 10 }
@@ -699,8 +724,201 @@ Rectangle {
                     }
                 }
 
+                RowLayout {
+                    visible: root.ntype === "largeButton"
+                    Layout.fillWidth: true
+                    Text { Layout.fillWidth: true; text: "Active state"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                    UI.Toggle {
+                        checked: Boolean(root.props.active)
+                        onToggled: (v) => root.setProp("active", v)
+                    }
+                }
+
+                RowLayout {
+                    visible: root.ntype === "advancedSection"
+                    Layout.fillWidth: true
+                    Text { Layout.fillWidth: true; text: "Expanded by default"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                    UI.Toggle {
+                        checked: Boolean(root.props.expanded)
+                        onToggled: (v) => root.setProp("expanded", v)
+                    }
+                }
+
+                // Rich Segment/Tab Editor (Label + Icon + optional Tag) matching Settings UI.SegmentTab
+                ColumnLayout {
+                    visible: root.ntype === "segmentTab" || root.ntype === "tabView"
+                    Layout.fillWidth: true
+                    spacing: 6
+                    readonly property string optKey: root.ntype === "tabView" ? "tabs" : "options"
+                    readonly property var rawList: {
+                        const r = root.props[optKey];
+                        return (Array.isArray(r) && r.length > 0) ? r : ["Tab 1", "Tab 2", "Tab 3"];
+                    }
+
+                    function normalizeList(src) {
+                        const out = [];
+                        for (let i = 0; i < src.length; ++i) {
+                            const it = src[i];
+                            if (it !== null && typeof it === "object") {
+                                const lbl = String(it.label !== undefined ? it.label : (it.value !== undefined ? it.value : ""));
+                                const val = String(it.value !== undefined ? it.value : lbl);
+                                const o = { value: val, label: lbl };
+                                if (it.iconName) o.iconName = String(it.iconName);
+                                if (it.tag) o.tag = String(it.tag);
+                                out.push(o);
+                            } else {
+                                const s = String(it || "");
+                                out.push({ value: s, label: s });
+                            }
+                        }
+                        return out;
+                    }
+
+                    function commitList(nextList) {
+                        if (root.ntype === "tabView") {
+                            root.patchNode(function(n) { Schema.syncTabViewChildren(n, nextList); }, true);
+                        } else {
+                            root.setProp("options", nextList);
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.ntype === "tabView" ? "Tabs (label • icon • tag)" : "Options (label • icon • tag)"
+                            color: Theme.textMuted
+                            font.family: Theme.fontSans
+                            font.pixelSize: 10
+                        }
+                        UI.Button {
+                            variant: "secondary"
+                            text: "Add"
+                            iconName: "plus"
+                            fixedHeight: 22
+                            fontSize: 10
+                            onClicked: {
+                                const list = parent.parent.normalizeList(parent.parent.rawList);
+                                const n = list.length + 1;
+                                list.push({ value: "Tab " + n, label: "Tab " + n });
+                                parent.parent.commitList(list);
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: parent.rawList.length
+                        delegate: Rectangle {
+                            id: tabRowCard
+                            required property int index
+                            readonly property var ed: parent
+                            readonly property var rawItem: ed.rawList[index]
+                            readonly property bool isObj: rawItem !== null && typeof rawItem === "object"
+                            readonly property string itemLabel: isObj ? String(rawItem.label !== undefined ? rawItem.label : (rawItem.value || "")) : String(rawItem || "")
+                            readonly property string itemIcon: isObj ? String(rawItem.iconName || "") : ""
+                            readonly property string itemTag: isObj ? String(rawItem.tag || "") : ""
+                            Layout.fillWidth: true
+                            implicitHeight: tabRowCol.implicitHeight + 12
+                            radius: Theme.radiusControl
+                            color: Theme.cardBg
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            ColumnLayout {
+                                id: tabRowCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 6
+                                spacing: 4
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    PropInput {
+                                        placeholder: "Tab label"
+                                        resetKey: root.nodeId + ":" + tabRowCard.index
+                                        value: tabRowCard.itemLabel
+                                        onEdited: (v) => {
+                                            const list = tabRowCard.ed.normalizeList(tabRowCard.ed.rawList);
+                                            if (!list[tabRowCard.index]) return;
+                                            const lbl = String(v || "").trim() || ("Tab " + (tabRowCard.index + 1));
+                                            list[tabRowCard.index].label = lbl;
+                                            list[tabRowCard.index].value = lbl;
+                                            tabRowCard.ed.commitList(list);
+                                        }
+                                    }
+                                    UI.Button {
+                                        variant: "subtle"
+                                        iconName: "close"
+                                        fixedWidth: 24
+                                        fixedHeight: 24
+                                        horizontalPadding: 0
+                                        enabled: tabRowCard.ed.rawList.length > 1
+                                        onClicked: {
+                                            const list = tabRowCard.ed.normalizeList(tabRowCard.ed.rawList);
+                                            if (list.length <= 1) return;
+                                            list.splice(tabRowCard.index, 1);
+                                            tabRowCard.ed.commitList(list);
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    UI.Dropdown {
+                                        Layout.fillWidth: true
+                                        options: root.iconOptions
+                                        currentValue: tabRowCard.itemIcon
+                                        placeholder: "Icon"
+                                        menuHost: root.menuHost
+                                        onSelected: (v) => {
+                                            const list = tabRowCard.ed.normalizeList(tabRowCard.ed.rawList);
+                                            if (!list[tabRowCard.index]) return;
+                                            const ic = String(v || "");
+                                            if (ic) list[tabRowCard.index].iconName = ic;
+                                            else delete list[tabRowCard.index].iconName;
+                                            tabRowCard.ed.commitList(list);
+                                        }
+                                    }
+                                    PropInput {
+                                        Layout.preferredWidth: 72
+                                        Layout.fillWidth: false
+                                        mono: true
+                                        placeholder: "Tag"
+                                        resetKey: root.nodeId + ":tag:" + tabRowCard.index
+                                        value: tabRowCard.itemTag
+                                        onEdited: (v) => {
+                                            const list = tabRowCard.ed.normalizeList(tabRowCard.ed.rawList);
+                                            if (!list[tabRowCard.index]) return;
+                                            const tg = String(v || "").trim();
+                                            if (tg) list[tabRowCard.index].tag = tg;
+                                            else delete list[tabRowCard.index].tag;
+                                            tabRowCard.ed.commitList(list);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    UI.Button {
+                        visible: root.ntype === "segmentTab"
+                        Layout.fillWidth: true
+                        variant: "secondary"
+                        iconName: "layers"
+                        text: "Use as Tab Panels"
+                        onClicked: {
+                            root.patchNode(function(n) {
+                                Schema.convertSegmentTabToTabView(n);
+                            }, true);
+                        }
+                    }
+                }
+
                 PropInput {
-                    visible: root.ntype === "dropdown" || root.ntype === "multiSelect" || root.ntype === "segmentTab"
+                    visible: root.ntype === "dropdown" || root.ntype === "multiSelect"
                     label: "Options (comma-separated)"
                     mono: true
                     value: Array.isArray(root.props.options) ? root.props.options.join(", ") : String(root.props.options || "")
@@ -711,7 +929,7 @@ Rectangle {
                 }
 
                 RowLayout {
-                    visible: root.ntype === "segmentTab"
+                    visible: root.ntype === "segmentTab" || root.ntype === "tabView"
                     Layout.fillWidth: true
                     Text { Layout.fillWidth: true; text: "Accent thumb border"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
                     UI.Toggle {
@@ -800,6 +1018,56 @@ Rectangle {
                 }
             }
 
+            // Conditional Visibility Section
+            ColumnLayout {
+                visible: !root.isRoot
+                Layout.fillWidth: true
+                spacing: 6
+                readonly property var vw: (root.node && root.node.visibleWhen) ? root.node.visibleWhen : null
+                readonly property string vwKey: vw ? String(vw.stateKey || "") : ""
+                readonly property string vwOp: vw ? String(vw.op || "eq") : "eq"
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+                UI.SectionLabel { text: "Visibility" }
+                Text {
+                    text: "Show when App State:"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 10
+                }
+                UI.Dropdown {
+                    Layout.fillWidth: true
+                    options: [{ value: "", label: "(Always visible)" }].concat(root.stateOptions.slice(1))
+                    currentValue: parent.vwKey
+                    menuHost: root.menuHost
+                    onSelected: (v) => root.setVisibleWhen("stateKey", String(v))
+                }
+                RowLayout {
+                    visible: parent.vwKey !== ""
+                    Layout.fillWidth: true
+                    spacing: 6
+                    UI.Dropdown {
+                        Layout.preferredWidth: 104
+                        options: [
+                            { value: "eq", label: "Equals" },
+                            { value: "neq", label: "Not equals" },
+                            { value: "truthy", label: "Is true" },
+                            { value: "falsy", label: "Is false" }
+                        ]
+                        currentValue: parent.parent.vwOp
+                        menuHost: root.menuHost
+                        onSelected: (v) => root.setVisibleWhen("op", String(v))
+                    }
+                    PropInput {
+                        visible: parent.parent.vwOp === "eq" || parent.parent.vwOp === "neq"
+                        mono: true
+                        placeholder: "Tab A"
+                        value: parent.parent.vw && parent.parent.vw.value !== undefined ? String(parent.parent.vw.value) : ""
+                        onEdited: (v) => root.setVisibleWhen("value", v)
+                    }
+                }
+            }
+
             // State Binding Section
             ColumnLayout {
                 visible: root.bindPropKeyForNode() !== ""
@@ -820,6 +1088,21 @@ Rectangle {
                     currentValue: String(root.bindings[root.bindPropKeyForNode()] || "")
                     menuHost: root.menuHost
                     onSelected: (v) => root.setBinding(root.bindPropKeyForNode(), String(v))
+                }
+                Text {
+                    visible: root.ntype === "largeButton"
+                    text: "Bind 'active' to App State:"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 10
+                }
+                UI.Dropdown {
+                    visible: root.ntype === "largeButton"
+                    Layout.fillWidth: true
+                    options: root.stateOptions
+                    currentValue: String(root.bindings.active || "")
+                    menuHost: root.menuHost
+                    onSelected: (v) => root.setBinding("active", String(v))
                 }
             }
 

@@ -302,6 +302,105 @@ Item {
         self.assertIn("Item { Layout.fillWidth: true; implicitWidth: 16; implicitHeight: 1 }", view)
         self.assertIn("Item { Layout.fillWidth: true; implicitHeight: 16 }", view)
 
+    def test_tab_view_and_conditional_visibility(self) -> None:
+        project = {
+            "meta": {"id": "tab-cond-app", "name": "Tab Cond App", "version": "1.0.0"},
+            "island": {"attachable": True, "detachable": True, "preferredWidth": 920, "preferredHeight": 626},
+            "state": [
+                {"key": "mode", "type": "string", "defaultValue": "General", "persist": False},
+                {"key": "showExtra", "type": "bool", "defaultValue": False, "persist": False},
+            ],
+            "pages": [
+                {
+                    "id": "home",
+                    "title": "Home",
+                    "kind": "screen",
+                    "root": {
+                        "id": "root_col",
+                        "kind": "frame",
+                        "type": "column",
+                        "children": [
+                            {
+                                "id": "tv1",
+                                "kind": "frame",
+                                "type": "tabView",
+                                "props": {"tabs": ["General", "Network"], "activeTab": "General", "accentThumb": True},
+                                "bindings": {"activeTab": "mode"},
+                                "children": [
+                                    {
+                                        "id": "pane_0",
+                                        "kind": "frame",
+                                        "type": "column",
+                                        "children": [
+                                            {"id": "t_gen", "kind": "component", "type": "text", "props": {"text": "Gen Content"}}
+                                        ],
+                                    },
+                                    {
+                                        "id": "pane_1",
+                                        "kind": "frame",
+                                        "type": "column",
+                                        "children": [
+                                            {"id": "t_net", "kind": "component", "type": "text", "props": {"text": "Net Content"}}
+                                        ],
+                                    },
+                                ],
+                            },
+                            {
+                                "id": "cond_card",
+                                "kind": "frame",
+                                "type": "card",
+                                "visibleWhen": {"stateKey": "showExtra", "op": "truthy"},
+                                "children": [
+                                    {
+                                        "id": "cond_txt",
+                                        "kind": "component",
+                                        "type": "text",
+                                        "props": {"text": "Only when Network"},
+                                        "visibleWhen": {"stateKey": "mode", "op": "eq", "value": "Network"},
+                                    }
+                                ],
+                            },
+                            {
+                                "id": "adv1",
+                                "kind": "frame",
+                                "type": "advancedSection",
+                                "bindings": {"expanded": "showExtra"},
+                                "children": [],
+                            },
+                            {
+                                "id": "lb1",
+                                "kind": "component",
+                                "type": "largeButton",
+                                "props": {"title": "Mode Card"},
+                                "bindings": {"active": "showExtra"},
+                            },
+                        ],
+                    },
+                }
+            ],
+        }
+        files = codegen.generate_module(project, {})
+        view = files["TabCondAppView.qml"]
+        self.assertIn('visible: String(root.stateVal("mode", "General")) === "General"', view)
+        self.assertIn('visible: String(root.stateVal("mode", "General")) === "Network"', view)
+        self.assertIn('visible: Boolean(root.stateVal("showExtra", false))', view)
+        self.assertIn('visible: String(root.stateVal("mode", "")) === "Network"', view)
+        self.assertIn('expanded: Boolean(root.stateVal("showExtra", false))', view)
+        self.assertIn('active: Boolean(root.stateVal("showExtra", false))', view)
+
+        # Object options with iconName and mono tag (Settings parity)
+        project["pages"][0]["root"]["children"][0]["props"]["tabs"] = [
+            {"value": "general", "label": "General", "iconName": "settings"},
+            {"value": "tablet", "label": "Tablet", "iconName": "tablet", "tag": "osu!"},
+        ]
+        project["pages"][0]["root"]["children"][0]["props"]["activeTab"] = "general"
+        files2 = codegen.generate_module(project, {})
+        view2 = files2["TabCondAppView.qml"]
+        self.assertIn('"iconName": "settings"', view2)
+        self.assertIn('"tag": "osu!"', view2)
+        self.assertIn('visible: String(root.stateVal("mode", "general")) === "general"', view2)
+        self.assertIn('visible: String(root.stateVal("mode", "general")) === "tablet"', view2)
+
     def test_schema_smart_drop_matrix(self) -> None:
         schema_path = SCRIPT_DIR.parent / "PailabsSchema.js"
         schema_src = schema_path.read_text(encoding="utf-8")

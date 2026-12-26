@@ -559,7 +559,49 @@ def _actions_js(node: dict[str, Any], event_name: str, arg_expr: str = "null") -
     return f"root.executeActions({_qval(actions)}, {arg_expr})"
 
 
+def _visible_when_expr(node: dict[str, Any]) -> str:
+    vw = node.get("visibleWhen")
+    if not isinstance(vw, dict):
+        return ""
+    key = str(vw.get("stateKey") or "").strip()
+    if not key:
+        return ""
+    op = str(vw.get("op") or "eq")
+    if op == "truthy":
+        return f"Boolean(root.stateVal({_qstr(key)}, false))"
+    if op == "falsy":
+        return f"!Boolean(root.stateVal({_qstr(key)}, false))"
+    val = _qstr(vw.get("value", ""))
+    cmp_op = "!==" if op == "neq" else "==="
+    return f'String(root.stateVal({_qstr(key)}, "")) {cmp_op} {val}'
+
+
+def _inject_visible(block: str, node: dict[str, Any], indent: int) -> str:
+    vis_expr = _visible_when_expr(node)
+    if not vis_expr or not block:
+        return block
+    brace = block.find("{")
+    if brace == -1:
+        return block
+    if "\n" not in block:
+        return block[: brace + 1] + f" visible: {vis_expr};" + block[brace + 1 :]
+    return block[: brace + 1] + f"\n{' ' * (indent + 4)}visible: {vis_expr}" + block[brace + 1 :]
+
+
 def _emit_node(
+    node: dict[str, Any],
+    indent: int,
+    in_layout: bool,
+    custom_names: set[str],
+    parent_type: str = "",
+    child_index: int = 0,
+    split_ratio: float = 0.5,
+) -> str:
+    raw = _emit_node_inner(node, indent, in_layout, custom_names, parent_type, child_index, split_ratio)
+    return _inject_visible(raw, node, indent)
+
+
+def _emit_node_inner(
     node: dict[str, Any],
     indent: int,
     in_layout: bool,
@@ -738,13 +780,67 @@ def _emit_node(
         if ntype == "advancedSection":
             title = _expr_for_string(node, "title", "Advanced Settings")
             subtitle = _expr_for_string(node, "subtitle", "Fine-tune options")
-            expanded = "true" if bool(_safe_prop(props, "expanded", False)) else "false"
+            expanded = _expr_for_bool(node, "expanded", False)
             return (
                 f"{pad}UI.AdvancedSection {{\n"
                 f"{pad}    title: {title}\n"
                 f"{pad}    subtitle: {subtitle}\n"
                 f"{pad}    expanded: {expanded}\n"
                 f"{joined_children}\n"
+                f"{pad}}}"
+            )
+
+        if ntype == "tabView":
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
+            la_str = "".join(f"\n{pad}    {line}" for line in la)
+            nid = _safe_id(node)
+            raw_tabs = _safe_prop(props, "tabs", ["Tab 1", "Tab 2", "Tab 3"])
+            tabs = raw_tabs if isinstance(raw_tabs, list) and raw_tabs else ["Tab 1"]
+
+            def _tab_val(t: Any) -> str:
+                if isinstance(t, dict):
+                    return str(t.get("value") if t.get("value") is not None else t.get("label") or "")
+                return str(t)
+
+            tab_vals = [_tab_val(t) for t in tabs]
+            default_tab = str(_safe_prop(props, "activeTab", tab_vals[0]))
+            if default_tab not in tab_vals:
+                default_tab = tab_vals[0]
+            accent_thumb = "true" if _safe_prop(props, "accentThumb", False) else "false"
+            bkey = str(bindings.get("activeTab") or bindings.get("currentValue") or "").strip()
+            cur_expr = f"String(root.stateVal({_qstr(bkey)}, {_qstr(default_tab)}))" if bkey else f"tabView_{nid}.activeTab"
+            sel_parts = [f"root.setStateVal({_qstr(bkey)}, value)"] if bkey else [f"tabView_{nid}.activeTab = String(value)"]
+            ev = _actions_js(node, "onSelected", "value")
+            if ev:
+                sel_parts.append(ev)
+            state_prop = "" if bkey else f"\n{pad}    property string activeTab: {_qstr(default_tab)}"
+            pane_blocks: list[str] = []
+            for idx, tab_val in enumerate(tab_vals):
+                if idx >= len(children):
+                    continue
+                pane_child = _emit_node(children[idx], indent + 8, True, custom_names, parent_type="tabView", child_index=idx)
+                if not pane_child:
+                    continue
+                pane_blocks.append(
+                    f"{pad}    ColumnLayout {{\n"
+                    f"{pad}        Layout.fillWidth: true\n"
+                    f"{pad}        visible: {cur_expr} === {_qstr(tab_val)}\n"
+                    f"{pane_child}\n"
+                    f"{pad}    }}"
+                )
+            joined_panes = "\n\n".join(pane_blocks)
+            return (
+                f"{pad}ColumnLayout {{\n"
+                f"{pad}    id: tabView_{nid}{la_str}{state_prop}\n"
+                f"{pad}    spacing: {spacing}\n"
+                f"{pad}    UI.SegmentTab {{\n"
+                f"{pad}        Layout.fillWidth: true\n"
+                f"{pad}        options: {_qval(tabs)}\n"
+                f"{pad}        currentValue: {cur_expr}\n"
+                f"{pad}        accentThumb: {accent_thumb}\n"
+                f"{pad}        onSelected: (value, label) => {{ {'; '.join(sel_parts)}; }}\n"
+                f"{pad}    }}\n"
+                f"{joined_panes}\n"
                 f"{pad}}}"
             )
 

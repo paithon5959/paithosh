@@ -9,7 +9,8 @@ var FRAMES = [
     { type: "settingGroup", label: "Setting Group", icon: "list", desc: "Grouped setting rows card" },
     { type: "settingRow", label: "Setting Row", icon: "sliders", desc: "Row with label & control slot" },
     { type: "advancedSection", label: "Advanced Section", icon: "settings", desc: "Collapsible section container" },
-    { type: "split", label: "Split Pane", icon: "layout", desc: "Two-column split layout" }
+    { type: "split", label: "Split Pane", icon: "layout", desc: "Two-column split layout" },
+    { type: "tabView", label: "Tab View", icon: "layers", desc: "Segmented tabs with per-tab layouts" }
 ];
 
 var COMPONENTS = [
@@ -121,6 +122,7 @@ var INTERACTIVE_EVENTS = {
     dropdown: ["onSelected"],
     multiSelect: ["onSelectionChanged"],
     segmentTab: ["onSelected"],
+    tabView: ["onSelected"],
     inputField: ["onAccepted"]
 };
 
@@ -158,7 +160,7 @@ function isFrameNode(node) {
 }
 
 function eventsForNode(node) {
-    if (!node || node.kind !== "component") return [];
+    if (!node || node.kind === "custom") return [];
     return INTERACTIVE_EVENTS[node.type] || [];
 }
 
@@ -184,7 +186,78 @@ function defaultPropsFor(type) {
     if (type === "settingRow") return { title: "Setting", subtitle: "Description", iconName: "sliders", showDivider: true, monoSubtitle: false };
     if (type === "advancedSection") return { title: "Advanced Settings", subtitle: "Fine-tune raw options", expanded: false };
     if (type === "split") return { splitRatio: 0.5 };
+    if (type === "tabView") return { tabs: ["Tab 1", "Tab 2", "Tab 3"], activeTab: "Tab 1", accentThumb: false };
     return {};
+}
+
+function tabOptionValue(opt) {
+    if (opt !== null && typeof opt === "object") {
+        if (opt.value !== undefined) return String(opt.value);
+        if (opt.label !== undefined) return String(opt.label);
+        return "";
+    }
+    return String(opt === undefined || opt === null ? "" : opt);
+}
+
+function tabOptionLabel(opt) {
+    if (opt !== null && typeof opt === "object") {
+        if (opt.label !== undefined) return String(opt.label);
+        if (opt.value !== undefined) return String(opt.value);
+        return "";
+    }
+    return String(opt === undefined || opt === null ? "" : opt);
+}
+
+function syncTabViewChildren(node, tabs) {
+    if (!node || node.type !== "tabView") return;
+    var list = Array.isArray(tabs) && tabs.length > 0 ? tabs : ["Tab 1"];
+    var existing = Array.isArray(node.children) ? node.children : [];
+    var next = [];
+    var vals = [];
+    for (var i = 0; i < list.length; ++i) {
+        var label = tabOptionLabel(list[i]) || ("Tab " + (i + 1));
+        var val = tabOptionValue(list[i]) || label;
+        vals.push(val);
+        if (i < existing.length && existing[i]) {
+            existing[i].name = label;
+            next.push(existing[i]);
+        } else {
+            next.push(createNode("column", {
+                name: label,
+                layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false }
+            }));
+        }
+    }
+    node.children = next;
+    if (!node.props) node.props = {};
+    node.props.tabs = list;
+    if (vals.indexOf(String(node.props.activeTab || "")) === -1) {
+        node.props.activeTab = vals[0];
+    }
+}
+
+function convertSegmentTabToTabView(node) {
+    if (!node || node.type !== "segmentTab") return;
+    var p = node.props || {};
+    var opts = Array.isArray(p.options) && p.options.length > 0 ? cloneDeep(p.options) : ["Tab 1", "Tab 2", "Tab 3"];
+    var cur = p.currentValue !== undefined ? String(p.currentValue) : tabOptionValue(opts[0]);
+    node.kind = "frame";
+    node.type = "tabView";
+    if (!node.name || node.name === "Segment Tab") node.name = "Tab View";
+    node.props = {
+        tabs: opts,
+        activeTab: cur,
+        accentThumb: Boolean(p.accentThumb)
+    };
+    if (!node.layout) node.layout = {};
+    node.layout.fillWidth = true;
+    if (node.layout.spacing === undefined) node.layout.spacing = 12;
+    if (node.bindings && node.bindings.currentValue) {
+        node.bindings.activeTab = node.bindings.currentValue;
+        delete node.bindings.currentValue;
+    }
+    node.children = [];
+    syncTabViewChildren(node, opts);
 }
 
 function createNode(type, extra) {
@@ -208,14 +281,14 @@ function createNode(type, extra) {
     var props = isCustom ? cloneDeep(ex.props || {}) : Object.assign(defaultPropsFor(type), ex.props || {});
     if (isCustom && props.componentName === undefined) props.componentName = type;
 
-    return {
+    var node = {
         id: ex.id || genId(isCustom ? "cst" : (isFrame ? "frm" : "cmp")),
         kind: isCustom ? "custom" : (isFrame ? "frame" : "component"),
         type: type,
         name: label,
         hidden: false,
         layout: Object.assign({
-            spacing: (type === "column" || type === "card" || type === "scroll") ? 12 : 8,
+            spacing: (type === "column" || type === "card" || type === "scroll" || type === "tabView") ? 12 : 8,
             padding: type === "card" ? 14 : 0,
             fillWidth: fillW,
             fillHeight: type === "scroll",
@@ -227,6 +300,11 @@ function createNode(type, extra) {
         events: cloneDeep(ex.events || {}),
         children: cloneDeep(ex.children || [])
     };
+    if (ex.visibleWhen) node.visibleWhen = cloneDeep(ex.visibleWhen);
+    if (type === "tabView") {
+        syncTabViewChildren(node, node.props.tabs);
+    }
+    return node;
 }
 
 function createPreset(presetId) {
@@ -399,16 +477,56 @@ function createPreset(presetId) {
             layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
             children: [
                 createNode("heading", { props: { text: "Section Title", fontSize: 20 } }),
-                createNode("segmentTab", { props: { options: ["Tab A", "Tab B", "Tab C", "Tab D"], currentValue: "Tab A", accentThumb: false } }),
-                createNode("settingGroup", {
+                createNode("tabView", {
+                    name: "Tab View",
+                    props: { tabs: ["General", "Appearance", "Advanced"], activeTab: "General", accentThumb: false },
                     children: [
-                        createNode("settingRow", {
-                            props: { title: "Selection", subtitle: "Choose one option from the menu", iconName: "list", showDivider: false },
-                            children: [createNode("dropdown", { props: { options: ["Option A", "Option B", "Option C"], currentValue: "Option A" } })]
+                        createNode("column", {
+                            name: "General",
+                            children: [
+                                createNode("settingGroup", {
+                                    children: [
+                                        createNode("settingRow", {
+                                            props: { title: "Selection", subtitle: "Choose one option from the menu", iconName: "list", showDivider: false },
+                                            children: [createNode("dropdown", { props: { options: ["Option A", "Option B", "Option C"], currentValue: "Option A" } })]
+                                        }),
+                                        createNode("settingRow", {
+                                            props: { title: "Alignment", subtitle: "Switch between two modes", iconName: "layout", showDivider: true },
+                                            children: [createNode("segmentTab", { props: { options: ["Left", "Right"], currentValue: "Left", accentThumb: false } })]
+                                        })
+                                    ]
+                                })
+                            ]
                         }),
-                        createNode("settingRow", {
-                            props: { title: "Alignment", subtitle: "Switch between two modes", iconName: "layout", showDivider: true },
-                            children: [createNode("segmentTab", { props: { options: ["Left", "Right"], currentValue: "Left", accentThumb: false } })]
+                        createNode("column", {
+                            name: "Appearance",
+                            children: [
+                                createNode("settingGroup", {
+                                    children: [
+                                        createNode("settingRow", {
+                                            props: { title: "Compact Mode", subtitle: "Reduce spacing between rows", iconName: "sliders", showDivider: false },
+                                            children: [createNode("toggle", { props: { checked: false } })]
+                                        }),
+                                        createNode("settingRow", {
+                                            props: { title: "Scale", subtitle: "Adjust interface density", iconName: "sliders", showDivider: true },
+                                            children: [createNode("slider", { props: { from: 50, to: 150, stepSize: 10, value: 100, unit: "%" } })]
+                                        })
+                                    ]
+                                })
+                            ]
+                        }),
+                        createNode("column", {
+                            name: "Advanced",
+                            children: [
+                                createNode("settingGroup", {
+                                    children: [
+                                        createNode("settingRow", {
+                                            props: { title: "Debug Logging", subtitle: "Capture detailed diagnostic output", iconName: "terminal", showDivider: false },
+                                            children: [createNode("toggle", { props: { checked: false } })]
+                                        })
+                                    ]
+                                })
+                            ]
                         })
                     ]
                 })
@@ -1512,6 +1630,27 @@ function planDrop(root, dragInfo, targetId, side) {
 
     var isBefore = (normSide === "top" || normSide === "left" || normSide === "before");
 
+    // Inside a Tab View -> route into the active tab's panel
+    if (normSide === "inside" && target.type === "tabView" && Array.isArray(target.children) && target.children.length > 0) {
+        var tvTabs = (target.props && Array.isArray(target.props.tabs)) ? target.props.tabs : [];
+        var tvVals = tvTabs.map(tabOptionValue);
+        var tvCur = (target.props && target.props.activeTab !== undefined) ? String(target.props.activeTab) : (tvVals[0] || "");
+        var tvIdx = tvVals.indexOf(tvCur);
+        if (tvIdx < 0 || tvIdx >= target.children.length) tvIdx = 0;
+        var tvPane = target.children[tvIdx];
+        var tvName = (tvTabs[tvIdx] !== undefined ? tabOptionLabel(tvTabs[tvIdx]) : "") || _nodeLabel(tvPane);
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "insert-inside",
+            previewMode: "inside",
+            targetId: tvPane.id,
+            receiverId: tvPane.id,
+            side: "inside",
+            badgeText: "Into " + tvName + " • " + _nodeLabel(target)
+        };
+    }
+
     // Inside a Split pane with 2+ children -> route into left or right pane
     if (normSide === "inside" && target.type === "split" && Array.isArray(target.children) && target.children.length >= 2) {
         var paneIdx = (dragInfo.relX !== undefined && dragInfo.relX >= 0.5) ? 1 : 0;
@@ -1944,6 +2083,7 @@ var TWO_WAY_CONTROL_TYPES = {
     dropdown: true,
     multiSelect: true,
     segmentTab: true,
+    tabView: true,
     inputField: true
 };
 
@@ -2030,6 +2170,22 @@ function analyzeStateUsage(project) {
             var bindings = node.bindings || {};
             var boundKeys = [];
             var propKeys = Object.keys(bindings);
+
+            if (node.visibleWhen && node.visibleWhen.stateKey) {
+                var vwKey = String(node.visibleWhen.stateKey).trim();
+                if (vwKey) {
+                    addUse(vwKey, {
+                        pageId: pageId,
+                        pageTitle: pageTitle,
+                        nodeId: nodeId,
+                        nodeName: nodeName,
+                        nodeType: nodeType,
+                        mode: "read",
+                        source: "visibility",
+                        detail: "Controls visibility (" + String(node.visibleWhen.op || "eq") + ")"
+                    });
+                }
+            }
 
             for (var bi = 0; bi < propKeys.length; ++bi) {
                 var propKey = propKeys[bi];

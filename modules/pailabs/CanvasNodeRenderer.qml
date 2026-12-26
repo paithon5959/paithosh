@@ -55,6 +55,31 @@ Item {
     readonly property var bindings: (node && node.bindings) ? node.bindings : ({})
     readonly property var events: (node && node.events) ? node.events : ({})
     readonly property var kids: (node && node.children && typeof node.children.length === "number") ? node.children : []
+    readonly property var visibleWhen: {
+        if (service) {
+            void service.propRevision;
+            void service.treeRevision;
+        }
+        if (service && node) {
+            const live = service.getNode(node.id);
+            if (live && live.visibleWhen) return live.visibleWhen;
+        }
+        return (node && node.visibleWhen) ? node.visibleWhen : null;
+    }
+    readonly property bool hasVisibleWhen: Boolean(visibleWhen && visibleWhen.stateKey && String(visibleWhen.stateKey).trim() !== "")
+    readonly property bool previewConditionMet: {
+        if (!previewMode || !hasVisibleWhen || !service) return true;
+        void service.previewStateRev;
+        const key = String(visibleWhen.stateKey).trim();
+        const op = String(visibleWhen.op || "eq");
+        const val = service.getPreviewState(key, undefined);
+        if (op === "truthy") return Boolean(val);
+        if (op === "falsy") return !Boolean(val);
+        const target = String(visibleWhen.value !== undefined ? visibleWhen.value : "");
+        const actual = (val === undefined || val === null) ? "" : String(val);
+        if (op === "neq") return actual !== target;
+        return actual === target;
+    }
 
     readonly property bool isSelected: Boolean(service && node && service.selectedNodeId === node.id && !previewMode)
     readonly property bool isEnteredScope: Boolean(isFrame && service && node && !previewMode && service.isNodeInOpenScope(node.id))
@@ -121,7 +146,7 @@ Item {
     Layout.minimumWidth: 0
     opacity: isBeingDragged ? 0.35 : 1.0
     Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-    visible: node ? !Boolean(node.hidden) : false
+    visible: node ? (!Boolean(node.hidden) && previewConditionMet) : false
     implicitWidth: {
         if (settingRowDefaultWidth > 0) return settingRowDefaultWidth;
         if (ntype === "inputField") return Math.max(180, contentHolder.implicitWidth);
@@ -223,6 +248,7 @@ Item {
                     if (root.ntype === "settingRow") return compSettingRow;
                     if (root.ntype === "advancedSection") return compAdvancedSection;
                     if (root.ntype === "split") return compSplit;
+                    if (root.ntype === "tabView") return compTabView;
                     return compColumn;
                 }
                 if (root.ntype === "heading") return compHeading;
@@ -500,8 +526,132 @@ Item {
         UI.AdvancedSection {
             title: root.resolveBoundString("title", "Advanced Settings")
             subtitle: root.resolveBoundString("subtitle", "Fine-tune raw options")
-            expanded: root.previewMode ? Boolean(root.props.expanded) : true
+            expanded: root.previewMode ? root.resolveBoundBool("expanded", false) : true
             Repeater { model: root.kids; delegate: childSlotComp }
+        }
+    }
+
+    Component {
+        id: compTabView
+        Item {
+            id: tvWrap
+            property string localPreviewTab: ""
+            readonly property var tabList: (root.props.tabs && typeof root.props.tabs.length === "number" && root.props.tabs.length > 0)
+                ? root.props.tabs : ["Tab 1", "Tab 2", "Tab 3"]
+            readonly property var tabValues: {
+                const out = [];
+                for (let i = 0; i < tabList.length; ++i) out.push(Schema.tabOptionValue(tabList[i]));
+                return out;
+            }
+            readonly property string currentTab: {
+                const fallbackVal = String(tabValues[0] || "Tab 1");
+                if (root.previewMode) {
+                    if (root.bindings.activeTab && root.service) {
+                        return root.resolveBoundString("activeTab", fallbackVal);
+                    }
+                    if (localPreviewTab !== "" && tabValues.indexOf(localPreviewTab) !== -1) return localPreviewTab;
+                }
+                const cur = String(root.props.activeTab || "");
+                return tabValues.indexOf(cur) !== -1 ? cur : fallbackVal;
+            }
+            readonly property int activeTabIdx: Math.max(0, Math.min(Math.max(0, root.kids.length - 1), tabValues.indexOf(currentTab)))
+            implicitHeight: Math.max(64, tvCol.implicitHeight + Number(root.layoutCfg.padding || 0) * 2)
+
+            ColumnLayout {
+                id: tvCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: Number(root.layoutCfg.padding || 0)
+                spacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 12)
+
+                UI.SegmentTab {
+                    Layout.fillWidth: true
+                    options: tvWrap.tabList
+                    currentValue: tvWrap.currentTab
+                    accentThumb: Boolean(root.props.accentThumb)
+                    onSelected: (v) => {
+                        const val = String(v);
+                        if (root.previewMode) {
+                            if (root.bindings.activeTab && root.service) {
+                                root.service.setPreviewState(root.bindings.activeTab, val);
+                            } else {
+                                tvWrap.localPreviewTab = val;
+                            }
+                            if (root.service) root.service.previewExecuteActions(root.events.onSelected, val);
+                        } else if (root.service && root.node) {
+                            root.service.updateNodeField(root.node.id, "prop", "activeTab", val);
+                            root.service.selectNode(root.node.id);
+                        }
+                    }
+                }
+
+                Item {
+                    id: tabPanelHost
+                    Layout.fillWidth: true
+                    clip: true
+                    readonly property real targetPanelH: {
+                        for (let i = 0; i < panelRepeater.count; ++i) {
+                            const it = panelRepeater.itemAt(i);
+                            if (it && it.isCurrent) return Math.max(44, it.panelH);
+                        }
+                        return 44;
+                    }
+                    implicitHeight: targetPanelH
+                    Behavior on implicitHeight {
+                        enabled: root.previewMode && !Theme.reduceMotion
+                        NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Repeater {
+                        id: panelRepeater
+                        model: root.kids
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isCurrent: index === tvWrap.activeTabIdx
+                            readonly property real panelH: paneLoader.item ? paneLoader.item.implicitHeight : 44
+                            onModelDataChanged: if (paneLoader.item) paneLoader.item.node = modelData
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            implicitHeight: panelH
+                            opacity: isCurrent ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: isCurrent
+                            Behavior on opacity {
+                                enabled: root.previewMode && !Theme.reduceMotion
+                                NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                            }
+
+                            Loader {
+                                id: paneLoader
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                active: parent.isCurrent || parent.opacity > 0.01
+                                source: "CanvasNodeRenderer.qml"
+                                onLoaded: {
+                                    if (item) {
+                                        item.node = modelData;
+                                        item.service = root.service;
+                                        item.menuHost = root.menuHost;
+                                        item.previewMode = root.previewMode;
+                                        item.parentType = "tabView";
+                                        item.childIndex = index;
+                                    }
+                                }
+                                Connections {
+                                    target: root
+                                    function onServiceChanged() { if (paneLoader.item) paneLoader.item.service = root.service; }
+                                    function onPreviewModeChanged() { if (paneLoader.item) paneLoader.item.previewMode = root.previewMode; }
+                                    function onMenuHostChanged() { if (paneLoader.item) paneLoader.item.menuHost = root.menuHost; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -713,10 +863,17 @@ Item {
         UI.MultiSelect {
             mode: String(root.props.mode || "chips")
             options: (root.props.options && typeof root.props.options.length === "number") ? root.props.options : ["Tag 1", "Tag 2"]
-            selectedValues: (root.props.selectedValues && typeof root.props.selectedValues.length === "number") ? root.props.selectedValues : []
+            selectedValues: {
+                if (root.previewMode && root.service && root.bindings.selectedValues) {
+                    const v = root.service.getPreviewState(root.bindings.selectedValues, root.props.selectedValues || []);
+                    return (v && typeof v.length === "number") ? v : [];
+                }
+                return (root.props.selectedValues && typeof root.props.selectedValues.length === "number") ? root.props.selectedValues : [];
+            }
             menuHost: root.menuHost
             onSelectionChanged: (vals) => {
                 if (root.previewMode && root.service) {
+                    if (root.bindings.selectedValues) root.service.setPreviewState(root.bindings.selectedValues, vals);
                     root.service.previewExecuteActions(root.events.onSelectionChanged, vals);
                 }
             }
@@ -937,7 +1094,7 @@ Item {
                 Text {
                     Layout.maximumWidth: 118
                     Layout.minimumWidth: 0
-                    text: root.node ? (root.node.name || root.node.type) : ""
+                    text: (root.hasVisibleWhen ? "if • " : "") + (root.node ? (root.node.name || root.node.type) : "")
                     color: root.isSelected ? Theme.accentFg : Theme.text
                     font.family: Theme.fontMono
                     font.pixelSize: 9
