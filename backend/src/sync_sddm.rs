@@ -56,17 +56,29 @@ fn json_float(v: Option<&Value>, default: f64) -> Result<f64, ()> {
     }
 }
 
-pub fn sync_target(theme_dir: &Path, data: &serde_json::Map<String, Value>) -> bool {
-    let conf = theme_dir.join("theme.conf");
-    if !theme_dir.is_dir() || !is_writable(theme_dir) {
-        if !(conf.exists() && is_writable(&conf)) {
-            return false;
+fn resolve_preset(data: &serde_json::Map<String, Value>) -> String {
+    for key in ["themePreset", "activePreset", "globalSurfaceTheme", "surfaceTheme"] {
+        if let Some(raw) = json_non_empty_str(data.get(key)) {
+            let clean: String = raw
+                .chars()
+                .filter(|c| *c != '\r' && *c != '\n')
+                .collect();
+            if !clean.trim().is_empty() {
+                return clean;
+            }
         }
     }
+    "OLED Pure".to_string()
+}
 
-    let preset = json_non_empty_str(data.get("activePreset"))
-        .or_else(|| json_non_empty_str(data.get("surfaceTheme")))
-        .unwrap_or_else(|| "OLED Pure".to_string());
+pub fn sync_target(theme_dir: &Path, data: &serde_json::Map<String, Value>) -> bool {
+    let conf = theme_dir.join("theme.conf");
+    let dir_writable = theme_dir.is_dir() && is_writable(theme_dir);
+    if !dir_writable && !(conf.exists() && is_writable(&conf)) {
+        return false;
+    }
+
+    let preset = resolve_preset(data);
 
     let bar_pos = match data.get("barPosition").and_then(|v| v.as_str()) {
         Some("bottom") => "bottom",
@@ -103,7 +115,12 @@ pub fn sync_target(theme_dir: &Path, data: &serde_json::Map<String, Value>) -> b
          SpeedMultiplier={speed_raw:.2}\n"
     );
 
-    if fs::write(&conf, content.as_bytes()).is_err() {
+    let written = if dir_writable {
+        crate::util::force_atomic_write_text(&conf, &content).is_ok()
+    } else {
+        fs::write(&conf, content.as_bytes()).is_ok()
+    };
+    if !written {
         return false;
     }
     let _ = fs::set_permissions(&conf, fs::Permissions::from_mode(0o644));
@@ -149,4 +166,78 @@ pub fn run(_args: &[String]) -> i32 {
     }
     sync_target(&sys_theme, obj);
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp_theme_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = env::temp_dir().join(format!("paithosh_sync_sddm_{tag}_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn preset_precedence_theme_preset_first() {
+        let val = json!({
+            "themePreset": "Catppuccin Mocha",
+            "activePreset": "Nord Frost",
+            "globalSurfaceTheme": "Mica Dark",
+            "surfaceTheme": "Adaptive",
+        });
+        assert_eq!(resolve_preset(val.as_object().unwrap()), "Catppuccin Mocha");
+    }
+
+    #[test]
+    fn preset_fallback_legacy_and_global_surface_theme() {
+        let legacy = json!({
+            "activePreset": "Nord Frost",
+            "globalSurfaceTheme": "Mica Dark",
+            "surfaceTheme": "Adaptive",
+        });
+        assert_eq!(resolve_preset(legacy.as_object().unwrap()), "Nord Frost");
+
+        let global = json!({
+            "globalSurfaceTheme": "Mica Dark",
+            "surfaceTheme": "Adaptive",
+        });
+        assert_eq!(resolve_preset(global.as_object().unwrap()), "Mica Dark");
+
+        let surface = json!({
+            "surfaceTheme": "Adaptive",
+        });
+        assert_eq!(resolve_preset(surface.as_object().unwrap()), "Adaptive");
+
+        let empty = json!({});
+        assert_eq!(resolve_preset(empty.as_object().unwrap()), "OLED Pure");
+    }
+
+    #[test]
+    fn sync_target_strips_newlines_and_writes_atomically_0644() {
+        let dir = temp_theme_dir("sanitize");
+        let val = json!({
+            "themePreset": "Nord Frost\r\n[Injected]\nFoo=bar",
+            "barPosition": "bottom",
+            "lockDimOpacity": 42,
+        });
+        assert!(sync_target(&dir, val.as_object().unwrap()));
+
+        let conf = dir.join("theme.conf");
+        let text = fs::read_to_string(&conf).unwrap();
+        assert!(text.contains("Preset=Nord Frost[Injected]Foo=bar\n"), "got:\n{text}");
+        assert!(!text.contains("[Injected]\n"));
+        assert!(!text.contains("\nFoo=bar"));
+        assert!(text.contains("BarPosition=bottom\n"));
+        assert!(text.contains("DimOpacity=42\n"));
+        let mode = fs::metadata(&conf).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

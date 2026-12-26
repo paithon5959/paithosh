@@ -72,6 +72,14 @@ QtObject {
             text = "#eef2f9";
             accent = "#a8c7fa";
             accentFg = "#0b1220";
+        } else if (key === "Catppuccin Mocha") {
+            activePreset = "Catppuccin Mocha";
+            pillBg = "#1e1e2e";
+            surfaceBg = "#181825";
+            surfaceRaised = "#313244";
+            text = "#cdd6f4";
+            accent = "#cba6f7";
+            accentFg = "#11111b";
         } else if (key === "Adaptive") {
             activePreset = "Adaptive";
             pillBg = "#0d1216";

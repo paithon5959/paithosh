@@ -443,10 +443,10 @@ main() {
 
     # Auto-sync already-installed internal modules when dependencies are satisfied (zero pkexec)
     local bbin="${dir}/backend/target/release/paithosh"
-    if [[ -x "$bbin" ]] && "$bbin" software --help >/dev/null 2>&1; then
+    if [[ -x "$bbin" ]] && "$bbin" __internal software --help >/dev/null 2>&1; then
         printf 'STAGE|90|Syncing installed modules...\n'
         local mod_json
-        mod_json="$("$bbin" software modules --repo "$dir" 2>/dev/null || echo "[]")"
+        mod_json="$("$bbin" __internal software modules --repo "$dir" 2>/dev/null || echo "[]")"
         python3 - "$bbin" "$dir" "$mod_json" <<'PY' || true
 import json, os, stat, subprocess, sys
 
@@ -499,7 +499,7 @@ for m in mods:
         continue
     if m.get("updateAvailable") or tree_signature(cat_dir) != tree_signature(inst_dir):
         r = subprocess.run(
-            [bbin, "software", "install", "--source", "modules", mid, "--no-deps", "--repo", repo_root],
+            [bbin, "__internal", "software", "install", "--source", "modules", mid, "--no-deps", "--repo", repo_root],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -613,7 +613,7 @@ fi
     fi
 
     if [[ -d "$sddm_dir" && -x "$bbin" ]]; then
-        PAITHOSH_SDDM_SYS_DIR="$sddm_dir" "$bbin" sync-sddm || true
+        PAITHOSH_SDDM_SYS_DIR="$sddm_dir" "$bbin" __internal sync-sddm || true
     fi
 
     printf 'STAGE|98|Finalizing update...\n'

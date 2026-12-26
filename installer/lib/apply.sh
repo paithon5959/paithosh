@@ -827,7 +827,7 @@ fi
             "$do_sddm" "${REPO_ROOT}/sddm/paithosh" "$TARGET_USER"; then
             if [[ "$do_sddm" -eq 1 ]]; then
                 if [[ -x "$PAITHOSH_BIN" ]]; then
-                    "$PAITHOSH_BIN" sync-sddm || true
+                    "$PAITHOSH_BIN" __internal sync-sddm || true
                 fi
                 echo "[paithosh] Installed Whitespace SDDM theme (/usr/share/sddm/themes/paithosh)."
             fi

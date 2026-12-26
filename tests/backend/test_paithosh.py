@@ -115,7 +115,7 @@ class Test02CoreSubcommands(unittest.TestCase):
             cfg = home / ".config" / "paithosh"
             cfg.mkdir(parents=True)
             (cfg / "settings.json").write_text(
-                json.dumps({"activePreset": "Nord Frost", "barPosition": "bottom"}),
+                json.dumps({"themePreset": "Nord Frost", "globalSurfaceTheme": "Graphite", "barPosition": "bottom"}),
                 encoding="utf-8",
             )
             sys_dir = home / "sys_sddm"
@@ -138,6 +138,37 @@ class Test02CoreSubcommands(unittest.TestCase):
                 repo_conf_before,
                 "sync-sddm must not modify tracked repo sddm/paithosh/theme.conf by default",
             )
+
+            # globalSurfaceTheme fallback when themePreset is absent
+            (cfg / "settings.json").write_text(
+                json.dumps({"globalSurfaceTheme": "Graphite", "barPosition": "top"}),
+                encoding="utf-8",
+            )
+            res_surf = run_rust("sync-sddm", [], env=env)
+            self.assertEqual(res_surf.returncode, 0, res_surf.stderr)
+            surf_conf = (sys_dir / "theme.conf").read_text(encoding="utf-8")
+            self.assertIn("Preset=Graphite", surf_conf)
+            self.assertIn("BarPosition=top", surf_conf)
+
+            # Legacy activePreset fallback
+            (cfg / "settings.json").write_text(
+                json.dumps({"activePreset": "Legacy Ocean", "barPosition": "bottom"}),
+                encoding="utf-8",
+            )
+            res_legacy = run_rust("sync-sddm", [], env=env)
+            self.assertEqual(res_legacy.returncode, 0, res_legacy.stderr)
+            self.assertIn("Preset=Legacy Ocean", (sys_dir / "theme.conf").read_text(encoding="utf-8"))
+
+            # Newline sanitization: CR/LF inside themePreset must not inject INI keys
+            (cfg / "settings.json").write_text(
+                json.dumps({"themePreset": "Nord\nInjected=true\r\nFoo=Bar", "barPosition": "bottom"}),
+                encoding="utf-8",
+            )
+            res_san = run_rust("sync-sddm", [], env=env)
+            self.assertEqual(res_san.returncode, 0, res_san.stderr)
+            san_lines = (sys_dir / "theme.conf").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(san_lines), 7, f"Unexpected injected lines: {san_lines!r}")
+            self.assertFalse(any(line.startswith(("Injected=", "Foo=")) for line in san_lines), san_lines)
 
             # Explicit PAITHOSH_SDDM_REPO_DIR override should still work
             explicit_repo = home / "explicit_repo_sddm"
