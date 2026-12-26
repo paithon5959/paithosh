@@ -112,7 +112,10 @@ pub(crate) fn norm_hex(val: Option<&Value>, fallback: &str) -> String {
 }
 
 fn hex_to_rgb(hx: &str) -> (u8, u8, u8) {
-    let s = hx.trim_start_matches('#');
+    let s = hx.trim().trim_start_matches('#');
+    if !s.is_ascii() || s.len() < 6 {
+        return (0, 0, 0);
+    }
     let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(0);
     let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(0);
     let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(0);

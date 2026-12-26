@@ -200,6 +200,9 @@ pub(crate) fn srgb_to_hex(rgb: Rgb) -> String {
 
 pub(crate) fn hex_to_rgb(hx: &str) -> Rgb {
     let s = hx.trim().trim_start_matches('#');
+    if !s.is_ascii() || s.len() < 6 {
+        return (0.0, 0.0, 0.0);
+    }
     let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(0) as f64 / 255.0;
     let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(0) as f64 / 255.0;
     let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(0) as f64 / 255.0;
@@ -948,11 +951,11 @@ fn build_gradient_palette(clusters: &[Cluster], stats: &ImageStats, angle: i32) 
     let grad_clusters = merge_and_bound_clusters(clusters, 0.03, 10, 12, 0.004);
     let mut extracted = cluster_hexes(&grad_clusters);
     let mut idx = 0usize;
-    while extracted.len() < 10 && !grad_clusters.is_empty() {
+    while extracted.len() < 10 && !grad_clusters.is_empty() && idx < 64 {
         let c0 = grad_clusters[idx % grad_clusters.len()];
         let (_, c, h) = oklab_to_oklch(c0.l, c0.a, c0.b);
-        let cand_l = clamp(0.12 + 0.075 * extracted.len() as f64, 0.08, 0.94);
-        let cand_h = (h + 18.0 * extracted.len() as f64).rem_euclid(360.0);
+        let cand_l = clamp(0.10 + 0.08 * ((idx % 11) as f64) + 0.015 * ((idx / 11) as f64), 0.08, 0.94);
+        let cand_h = (h + 18.0 * idx as f64).rem_euclid(360.0);
         let hx = srgb_to_hex(oklch_to_srgb_gamut(cand_l, c, cand_h));
         if !extracted.contains(&hx) {
             extracted.push(hx);
@@ -1291,6 +1294,14 @@ mod tests {
         let mono_pixels = vec![[128u8, 128, 128]; 32 * 32];
         let mono = analyze_pixels(32, 32, &mono_pixels, "Solid");
         assert!(mono.monochrome);
+
+        let mono_grad = analyze_pixels(32, 32, &mono_pixels, "Gradient");
+        assert!(mono_grad.monochrome);
+        assert!((10..=12).contains(&mono_grad.extracted_colors.len()));
+
+        assert_eq!(hex_to_rgb(""), (0.0, 0.0, 0.0));
+        assert_eq!(hex_to_rgb("#abc"), (0.0, 0.0, 0.0));
+        assert_eq!(hex_to_rgb("#ééé"), (0.0, 0.0, 0.0));
     }
 
     #[test]
