@@ -49,6 +49,20 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
+pub fn expand_tilde(path: &str) -> PathBuf {
+    expand_tilde_with_home(path, &home_dir())
+}
+
+fn expand_tilde_with_home(path: &str, home: &Path) -> PathBuf {
+    if path == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return home.join(rest);
+    }
+    PathBuf::from(path)
+}
+
 fn current_uid() -> Option<u32> {
     let status = fs::read_to_string("/proc/self/status").ok()?;
     for line in status.lines() {
@@ -77,7 +91,7 @@ fn repo_root_from_paithosh_marker_in(cfg_home: &Path) -> Option<PathBuf> {
     if trimmed.is_empty() {
         return None;
     }
-    let pb = PathBuf::from(trimmed);
+    let pb = expand_tilde(trimmed);
     if has_shell_qml(&pb) { Some(pb) } else { None }
 }
 
@@ -85,8 +99,8 @@ fn repo_root_from_paithosh_marker() -> Option<PathBuf> {
     repo_root_from_paithosh_marker_in(&config_home())
 }
 
-fn repo_root_from_hypr_lua() -> Option<PathBuf> {
-    let lua_path = config_home().join("hypr/config/paithosh.lua");
+fn repo_root_from_hypr_lua_in(cfg_home: &Path, home: &Path) -> Option<PathBuf> {
+    let lua_path = cfg_home.join("hypr/config/paithosh.lua");
     let content = fs::read_to_string(lua_path).ok()?;
     for line in content.lines() {
         let trimmed = line.trim();
@@ -99,7 +113,7 @@ fn repo_root_from_hypr_lua() -> Option<PathBuf> {
                     .and_then(|s| s.strip_suffix('"'))
                     .or_else(|| val.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
                 if let Some(p) = unquoted {
-                    let pb = PathBuf::from(p);
+                    let pb = expand_tilde_with_home(p, home);
                     if has_shell_qml(&pb) {
                         return Some(pb);
                     }
@@ -108,6 +122,10 @@ fn repo_root_from_hypr_lua() -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn repo_root_from_hypr_lua() -> Option<PathBuf> {
+    repo_root_from_hypr_lua_in(&config_home(), &home_dir())
 }
 
 pub fn resolve_paths(explicit_repo: Option<&Path>) -> Paths {
@@ -427,6 +445,34 @@ mod tests {
         fs::write(cfg.join("paithosh/repo.path"), format!("{}\n", repo.display())).unwrap();
 
         assert_eq!(repo_root_from_paithosh_marker_in(&cfg), Some(repo));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_expand_tilde_and_hypr_lua_tilde() {
+        let dir = temp_dir("tilde");
+        let fake_home = dir.join("home");
+        let cfg = fake_home.join(".config");
+        let repo = fake_home.join("Projects/paithosh");
+        fs::create_dir_all(cfg.join("hypr/config")).unwrap();
+        fs::create_dir_all(repo.join("shell")).unwrap();
+        fs::write(repo.join("shell/shell.qml"), "ShellRoot {}").unwrap();
+        fs::write(
+            cfg.join("hypr/config/paithosh.lua"),
+            "return {\n  root = \"~/Projects/paithosh\",\n}\n",
+        )
+        .unwrap();
+
+        assert_eq!(expand_tilde_with_home("~", &fake_home), fake_home);
+        assert_eq!(
+            expand_tilde_with_home("~/Projects/paithosh", &fake_home),
+            repo
+        );
+        assert_eq!(
+            expand_tilde_with_home("/abs/path", &fake_home),
+            PathBuf::from("/abs/path")
+        );
+        assert_eq!(repo_root_from_hypr_lua_in(&cfg, &fake_home), Some(repo));
         let _ = fs::remove_dir_all(&dir);
     }
 }

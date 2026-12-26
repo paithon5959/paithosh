@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -196,8 +197,13 @@ fn write_temp_wav(cache_dir: &Path) -> Option<PathBuf> {
 }
 
 pub fn silence_all_audio() {
-    for proc_name in ["pw-play", "paplay", "aplay"] {
-        let _ = Command::new("pkill").args(["-9", "-x", proc_name]).status();
+    if let Some(uid) = fs::metadata("/proc/self").ok().map(|m| m.uid()) {
+        let uid_str = uid.to_string();
+        for proc_name in ["pw-play", "paplay", "aplay"] {
+            let _ = Command::new("pkill")
+                .args(["-9", "-u", &uid_str, "-x", proc_name])
+                .status();
+        }
     }
 
     // ponytail: destroys active PipeWire stream nodes directly instead of muting; add process-level kill if apps auto-recreate streams.

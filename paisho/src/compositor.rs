@@ -11,6 +11,76 @@ use crate::env::{Paths, find_blackspace_compositor};
 use crate::wm::WmKind;
 
 const MAX_LOG_BYTES: usize = 16 * 1024;
+const MAX_LINE_BYTES: usize = 4096;
+const READY_PREFIX: &str = "PAISHO_COMPOSITOR_READY=";
+const STOP_GRACE: Duration = Duration::from_millis(1500);
+
+pub(crate) const SIGTERM: i32 = 15;
+
+pub const SOFTWARE_FALLBACK_ENV: &[(&str, &str)] = &[
+    ("LIBGL_ALWAYS_SOFTWARE", "1"),
+    ("GALLIUM_DRIVER", "llvmpipe"),
+    ("WLR_RENDERER_ALLOW_SOFTWARE", "1"),
+];
+
+pub type ReadyLatch = Arc<Mutex<Option<String>>>;
+
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+pub(crate) fn send_signal(pid: u32, sig: i32) -> bool {
+    let Ok(p) = i32::try_from(pid) else {
+        return false;
+    };
+    unsafe { kill(p, sig) == 0 }
+}
+
+pub fn apply_software_fallback_env(cmd: &mut Command) {
+    for (k, v) in SOFTWARE_FALLBACK_ENV {
+        cmd.env(k, v);
+    }
+}
+
+fn new_ready_latch() -> ReadyLatch {
+    Arc::new(Mutex::new(None))
+}
+
+fn latch_ready_line(line: &str, latch: &ReadyLatch) {
+    if let Some(rest) = line.trim().strip_prefix(READY_PREFIX) {
+        let sock = rest.trim();
+        if !sock.is_empty()
+            && let Ok(mut guard) = latch.lock()
+            && guard.is_none()
+        {
+            *guard = Some(sock.to_string());
+        }
+    }
+}
+
+fn feed_ready_latch(chunk: &[u8], pending: &mut String, latch: &ReadyLatch) {
+    if latch.lock().ok().is_some_and(|g| g.is_some()) {
+        return;
+    }
+    pending.push_str(&String::from_utf8_lossy(chunk));
+    while let Some(pos) = pending.find('\n') {
+        let line = pending[..pos].to_string();
+        pending.drain(..=pos);
+        latch_ready_line(&line, latch);
+        if latch.lock().ok().is_some_and(|g| g.is_some()) {
+            pending.clear();
+            return;
+        }
+    }
+    if pending.len() > MAX_LINE_BYTES {
+        let excess = pending.len() - MAX_LINE_BYTES;
+        let mut cut = excess;
+        while cut < pending.len() && !pending.is_char_boundary(cut) {
+            cut += 1;
+        }
+        pending.drain(..cut);
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct LogBuffer {
@@ -46,29 +116,49 @@ impl LogBuffer {
     }
 }
 
-pub fn spawn_drain<R: Read + Send + 'static>(
+pub fn spawn_drain_with_ready<R: Read + Send + 'static>(
     mut reader: R,
     buf: LogBuffer,
     mut tee_file: Option<File>,
+    ready: Option<ReadyLatch>,
 ) {
     thread::spawn(move || {
         let mut chunk = [0u8; 4096];
+        let mut pending = String::new();
         loop {
             match reader.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     let slice = &chunk[..n];
                     buf.push(slice);
+                    if let Some(ref latch) = ready {
+                        feed_ready_latch(slice, &mut pending, latch);
+                    }
                     if let Some(ref mut f) = tee_file {
                         let _ = f.write_all(slice);
                     }
                 }
             }
         }
+        if let Some(ref latch) = ready
+            && !pending.is_empty()
+        {
+            latch_ready_line(&pending, latch);
+        }
     });
 }
 
-pub fn pipe_and_drain(child: &mut Child, log_file_path: Option<&Path>) -> LogBuffer {
+#[allow(dead_code)]
+pub fn spawn_drain<R: Read + Send + 'static>(reader: R, buf: LogBuffer, tee_file: Option<File>) {
+    spawn_drain_with_ready(reader, buf, tee_file, None);
+}
+
+fn pipe_and_drain_inner(
+    child: &mut Child,
+    log_file_path: Option<&Path>,
+    append: bool,
+    ready: Option<ReadyLatch>,
+) -> LogBuffer {
     let buf = LogBuffer::new();
     let tee_out = log_file_path.and_then(|p| {
         if let Some(parent) = p.parent() {
@@ -77,19 +167,34 @@ pub fn pipe_and_drain(child: &mut Child, log_file_path: Option<&Path>) -> LogBuf
         OpenOptions::new()
             .create(true)
             .write(true)
-            .truncate(true)
+            .truncate(!append)
+            .append(append)
             .open(p)
             .ok()
     });
     let tee_err = tee_out.as_ref().and_then(|f| f.try_clone().ok());
 
     if let Some(stdout) = child.stdout.take() {
-        spawn_drain(stdout, buf.clone(), tee_out);
+        spawn_drain_with_ready(stdout, buf.clone(), tee_out, ready.clone());
     }
     if let Some(stderr) = child.stderr.take() {
-        spawn_drain(stderr, buf.clone(), tee_err);
+        spawn_drain_with_ready(stderr, buf.clone(), tee_err, ready);
     }
     buf
+}
+
+pub fn pipe_and_drain(child: &mut Child, log_file_path: Option<&Path>) -> LogBuffer {
+    pipe_and_drain_inner(child, log_file_path, false, None)
+}
+
+pub fn pipe_and_drain_with_ready(
+    child: &mut Child,
+    log_file_path: Option<&Path>,
+    append: bool,
+) -> (LogBuffer, ReadyLatch) {
+    let latch = new_ready_latch();
+    let buf = pipe_and_drain_inner(child, log_file_path, append, Some(latch.clone()));
+    (buf, latch)
 }
 
 pub struct RunningCompositor {
@@ -103,6 +208,17 @@ pub struct RunningCompositor {
 
 impl RunningCompositor {
     pub fn stop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let _ = send_signal(self.child.id(), SIGTERM);
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -226,11 +342,17 @@ pub fn parse_ready_socket(log: &str) -> Option<String> {
     None
 }
 
-pub fn start_compositor_bin(
+enum StartFailure {
+    Spawn(String),
+    Runtime(String),
+}
+
+fn start_compositor_bin_once(
     comp_bin: &Path,
     paths: &Paths,
     force_winit: bool,
-) -> Result<RunningCompositor, String> {
+    software_fallback: bool,
+) -> Result<RunningCompositor, StartFailure> {
     let sock_name = format!("paisho-blackspace-{}", std::process::id());
     let sock_path = paths.runtime_dir.join(&sock_name);
     let _ = fs::remove_file(&sock_path);
@@ -241,29 +363,38 @@ pub fn start_compositor_bin(
     if force_winit {
         cmd.arg("--winit");
     }
+    if software_fallback {
+        apply_software_fallback_env(&mut cmd);
+    }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to spawn {}: {e}", comp_bin.display()))?;
-    let logs = pipe_and_drain(&mut child, Some(&fallback_log));
+        .map_err(|e| StartFailure::Spawn(format!("Failed to spawn {}: {e}", comp_bin.display())))?;
+    let (logs, ready_latch) =
+        pipe_and_drain_with_ready(&mut child, Some(&fallback_log), software_fallback);
 
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
         if let Ok(Some(status)) = child.try_wait() {
             let log_tail = logs.snapshot();
-            return Err(format!(
+            return Err(StartFailure::Runtime(format!(
                 "paisho-compositor exited early ({status})\n{}",
                 log_tail.trim()
-            ));
+            )));
         }
 
-        let snap = logs.snapshot();
-        if let Some(ready_sock) = parse_ready_socket(&snap)
+        let latched = ready_latch.lock().ok().and_then(|g| g.clone());
+        let ready_sock = latched.or_else(|| parse_ready_socket(&logs.snapshot()));
+        if let Some(ready_sock) = ready_sock
             && paths.runtime_dir.join(&ready_sock).exists()
         {
             return Ok(RunningCompositor {
-                name: "paisho-compositor (Smithay)".to_string(),
+                name: if software_fallback {
+                    "paisho-compositor (Smithay, llvmpipe)".to_string()
+                } else {
+                    "paisho-compositor (Smithay)".to_string()
+                },
                 wm_kind: None,
                 child,
                 wayland_display: ready_sock,
@@ -275,13 +406,45 @@ pub fn start_compositor_bin(
         thread::sleep(Duration::from_millis(50));
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
+    let _ = send_signal(child.id(), SIGTERM);
+    let kill_deadline = Instant::now() + STOP_GRACE;
+    while Instant::now() < kill_deadline {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     let log_tail = logs.snapshot();
-    Err(format!(
+    Err(StartFailure::Runtime(format!(
         "paisho-compositor timed out waiting for PAISHO_COMPOSITOR_READY\n{}",
         log_tail.trim()
-    ))
+    )))
+}
+
+pub fn start_compositor_bin(
+    comp_bin: &Path,
+    paths: &Paths,
+    force_winit: bool,
+) -> Result<RunningCompositor, String> {
+    match start_compositor_bin_once(comp_bin, paths, force_winit, false) {
+        Ok(comp) => Ok(comp),
+        Err(StartFailure::Spawn(err)) => Err(err),
+        Err(StartFailure::Runtime(hw_err)) => {
+            eprintln!(
+                "[paisho] Hardware EGL launch failed; retrying paisho-compositor with software EGL fallback (llvmpipe)..."
+            );
+            match start_compositor_bin_once(comp_bin, paths, force_winit, true) {
+                Ok(comp) => Ok(comp),
+                Err(StartFailure::Spawn(sw_err)) | Err(StartFailure::Runtime(sw_err)) => Err(format!(
+                    "{hw_err}\n\nSoftware EGL fallback retry also failed:\n{sw_err}"
+                )),
+            }
+        }
+    }
 }
 
 pub fn start_builtin_blackspace_compositor(
@@ -401,6 +564,119 @@ mod tests {
             .expect("expected immediate error on early exit");
         assert!(err.contains("exited early"), "unexpected error: {err}");
         assert!(err.contains("DRM Open failed"), "missing stderr log: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ready_latch_survives_split_chunks_and_log_eviction() {
+        let buf = LogBuffer::new();
+        let latch = new_ready_latch();
+        let mut pending = String::new();
+
+        let part1 = b"booting...\nPAISHO_COMPOSITOR_REA";
+        let part2 = b"DY=paisho-bs-42\n";
+        buf.push(part1);
+        feed_ready_latch(part1, &mut pending, &latch);
+        assert_eq!(*latch.lock().unwrap(), None);
+
+        buf.push(part2);
+        feed_ready_latch(part2, &mut pending, &latch);
+        assert_eq!(
+            *latch.lock().unwrap(),
+            Some("paisho-bs-42".to_string())
+        );
+
+        let spam = vec![b'X'; 32 * 1024];
+        buf.push(&spam);
+        feed_ready_latch(&spam, &mut pending, &latch);
+        assert_eq!(parse_ready_socket(&buf.snapshot()), None);
+        assert_eq!(
+            *latch.lock().unwrap(),
+            Some("paisho-bs-42".to_string())
+        );
+    }
+
+    #[test]
+    fn test_software_fallback_retries_with_egl_env_vars() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("sw-fallback");
+        let run_dir = dir.join("run");
+        fs::create_dir_all(&run_dir).unwrap();
+        let script = dir.join("fake-sw-comp.sh");
+        let sock_file = run_dir.join(format!("paisho-blackspace-{}", std::process::id()));
+        fs::write(
+            &script,
+            format!(
+                "#!/usr/bin/env bash\n\
+                 if [[ \"${{LIBGL_ALWAYS_SOFTWARE:-}}\" != \"1\" || \"${{GALLIUM_DRIVER:-}}\" != \"llvmpipe\" || \"${{WLR_RENDERER_ALLOW_SOFTWARE:-}}\" != \"1\" ]]; then\n\
+                   echo 'EGL init failed on hardware GPU' >&2\n\
+                   exit 1\n\
+                 fi\n\
+                 : > '{}'\n\
+                 echo 'PAISHO_COMPOSITOR_READY=paisho-blackspace-{}'\n\
+                 sleep 5\n",
+                sock_file.display(),
+                std::process::id()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let paths = Paths {
+            repo_root: dir.clone(),
+            shell_dir: dir.join("shell"),
+            blackspace_dir: dir.join("blackspace"),
+            cache_dir: dir.join("cache"),
+            runtime_dir: run_dir,
+        };
+        let mut comp = start_compositor_bin(&script, &paths, false)
+            .expect("expected software fallback retry to succeed");
+        assert!(comp.name.contains("llvmpipe"));
+        assert_eq!(
+            comp.wayland_display,
+            format!("paisho-blackspace-{}", std::process::id())
+        );
+        comp.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_running_compositor_stop_sends_sigterm_gracefully() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("stop-sigterm");
+        let marker = dir.join("got-sigterm");
+        let script = dir.join("term-trap.sh");
+        fs::write(
+            &script,
+            format!(
+                "#!/usr/bin/env bash\n\
+                 trap 'echo TERM > \"{}\"; exit 0' TERM\n\
+                 while true; do sleep 0.1; done\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let child = Command::new(&script)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        thread::sleep(Duration::from_millis(120));
+
+        let mut comp = RunningCompositor {
+            name: "test".to_string(),
+            wm_kind: None,
+            child,
+            wayland_display: "wayland-test".to_string(),
+            hypr_sig: None,
+            logs: LogBuffer::new(),
+        };
+        comp.stop();
+        assert!(marker.exists(), "expected SIGTERM trap to run before SIGKILL");
         let _ = fs::remove_dir_all(&dir);
     }
 }

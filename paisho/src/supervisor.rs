@@ -4,6 +4,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,91 @@ use crate::rollback::{
 use crate::wm::{WmKind, parse_wm_id};
 
 pub const EXIT_RETRY_NORMAL: i32 = 42;
+
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGTERM: i32 = 15;
+const BACKOFF_BASE_MS: u64 = 500;
+const BACKOFF_MAX_MS: u64 = 4000;
+const HEALTHY_RESET_SECS: u64 = 30;
+
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+#[repr(C)]
+struct SigAction {
+    sa_handler: usize,
+    sa_mask: [u64; 16],
+    sa_flags: i32,
+    sa_restorer: usize,
+}
+
+unsafe extern "C" {
+    fn sigaction(signum: i32, act: *const SigAction, oldact: *mut SigAction) -> i32;
+}
+
+extern "C" fn handle_shutdown_signal(_sig: i32) {
+    SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+fn install_shutdown_handler() {
+    SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
+    let act = SigAction {
+        sa_handler: handle_shutdown_signal as *const () as usize,
+        sa_mask: [0u64; 16],
+        sa_flags: 0, // No SA_RESTART so blocking syscalls wake cleanly
+        sa_restorer: 0,
+    };
+    unsafe {
+        let _ = sigaction(SIGTERM, &act, std::ptr::null_mut());
+        let _ = sigaction(SIGINT, &act, std::ptr::null_mut());
+        let _ = sigaction(SIGHUP, &act, std::ptr::null_mut());
+    }
+}
+
+fn shutdown_requested() -> bool {
+    SHUTDOWN_REQUESTED.load(Ordering::SeqCst)
+}
+
+fn sleep_or_shutdown(dur: Duration) -> bool {
+    let deadline = Instant::now() + dur;
+    while Instant::now() < deadline {
+        if shutdown_requested() {
+            return true;
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        thread::sleep(rem.min(Duration::from_millis(100)));
+    }
+    shutdown_requested()
+}
+
+fn terminate_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[derive(Debug, Default)]
+struct CrashBackoff {
+    failures: u32,
+}
+
+impl CrashBackoff {
+    fn new() -> Self {
+        Self { failures: 0 }
+    }
+
+    fn record_failure(&mut self) -> Duration {
+        let shift = self.failures.min(4);
+        let ms = (BACKOFF_BASE_MS.saturating_mul(1u64 << shift)).min(BACKOFF_MAX_MS);
+        self.failures = self.failures.saturating_add(1);
+        Duration::from_millis(ms)
+    }
+
+    fn maybe_reset_after(&mut self, uptime: Duration) {
+        if uptime >= Duration::from_secs(HEALTHY_RESET_SECS) {
+            self.failures = 0;
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitKind {
@@ -373,13 +459,17 @@ fn run_blackspace_on_builtin_compositor(
     };
 
     loop {
+        if shutdown_requested() {
+            terminate_child(&mut bs_child);
+            comp.stop();
+            return Ok(false);
+        }
         if let Ok(Some(_)) = bs_child.try_wait() {
             comp.stop();
             break;
         }
         if let Ok(Some(_)) = comp.child.try_wait() {
-            let _ = bs_child.kill();
-            let _ = bs_child.wait();
+            terminate_child(&mut bs_child);
             break;
         }
         thread::sleep(Duration::from_millis(120));
@@ -525,30 +615,22 @@ fn recover_shell_on_compositor(
 
     let mut comp_opt = comp_child;
     loop {
+        if shutdown_requested() {
+            terminate_child(&mut bs_child);
+            return ShellRecoveryOutcome::CompositorExited(ExitKind::Clean);
+        }
         if let Some(ref mut h) = comp_opt
             && let Ok(Some(status)) = h.try_wait()
         {
-            let _ = bs_child.kill();
-            let _ = bs_child.wait();
+            terminate_child(&mut bs_child);
             return ShellRecoveryOutcome::CompositorExited(classify_exit(status));
         }
         if let Ok(Some(_)) = bs_child.try_wait() {
             if take_retry_marker(paths) {
                 return ShellRecoveryOutcome::RetryNormal;
             }
-            // User closed Blackspace without requesting retry; if no compositor is owned, exit cleanly.
-            if comp_opt.is_none() {
-                return ShellRecoveryOutcome::CompositorExited(ExitKind::Clean);
-            }
-            // Keep compositor alive until it exits, or respawn if needed; sleep here.
-            loop {
-                if let Some(ref mut h) = comp_opt
-                    && let Ok(Some(status)) = h.try_wait()
-                {
-                    return ShellRecoveryOutcome::CompositorExited(classify_exit(status));
-                }
-                thread::sleep(Duration::from_millis(200));
-            }
+            // User closed Blackspace without requesting retry; exit cleanly instead of idling on a blank compositor.
+            return ShellRecoveryOutcome::CompositorExited(ExitKind::Clean);
         }
         thread::sleep(Duration::from_millis(150));
     }
@@ -616,9 +698,14 @@ fn ensure_shell_on_compositor(
     qs_bin: &Path,
     comp: &mut RunningCompositor,
     shell_log_path: &Path,
+    backoff: &mut CrashBackoff,
     mut initial_failure: Option<String>,
 ) -> SessionLoopOutcome {
     loop {
+        if shutdown_requested() {
+            cleanup_rollback_worktree(paths);
+            return SessionLoopOutcome::Exit(0);
+        }
         let err = match initial_failure.take() {
             Some(e) => e,
             None => match launch_and_verify_shell(
@@ -655,7 +742,14 @@ fn ensure_shell_on_compositor(
             ShellRecoveryOutcome::Running { shell, notice } => {
                 return SessionLoopOutcome::Active { shell, notice };
             }
-            ShellRecoveryOutcome::RetryNormal => continue,
+            ShellRecoveryOutcome::RetryNormal => {
+                let delay = backoff.record_failure();
+                if sleep_or_shutdown(delay) {
+                    cleanup_rollback_worktree(paths);
+                    return SessionLoopOutcome::Exit(0);
+                }
+                continue;
+            }
             ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => {
                 cleanup_rollback_worktree(paths);
                 return SessionLoopOutcome::Exit(0);
@@ -672,7 +766,13 @@ fn ensure_shell_on_compositor(
 }
 
 pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
+    install_shutdown_handler();
+    let mut session_backoff = CrashBackoff::new();
     loop {
+        if shutdown_requested() {
+            cleanup_rollback_worktree(paths);
+            return 0;
+        }
         let preflight = run_preflight(paths, wm_override, true);
         if !preflight.runtime_ok {
             return tty_emergency_shell(
@@ -707,6 +807,10 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                 log: preflight.wm_config_err,
             };
             if enter_blackspace_with_temp_display(paths, &qs_bin, report) {
+                if sleep_or_shutdown(session_backoff.record_failure()) {
+                    cleanup_rollback_worktree(paths);
+                    return 0;
+                }
                 continue;
             }
             return 1;
@@ -729,33 +833,67 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                     log: err,
                 };
                 if enter_blackspace_with_temp_display(paths, &qs_bin, report) {
+                    if sleep_or_shutdown(session_backoff.record_failure()) {
+                        cleanup_rollback_worktree(paths);
+                        return 0;
+                    }
                     continue;
                 }
                 return 1;
             }
         };
 
+        let session_started = Instant::now();
+        let mut shell_backoff = CrashBackoff::new();
         let shell_log_path = paths.cache_dir.join("shell.log");
-        let (mut active_shell, mut notice_child) =
-            match ensure_shell_on_compositor(paths, &qs_bin, &mut comp, &shell_log_path, None) {
-                SessionLoopOutcome::Active { shell, notice } => (shell, notice),
-                SessionLoopOutcome::RetrySession => continue,
-                SessionLoopOutcome::Exit(code) => return code,
-            };
+        let (mut active_shell, mut notice_child) = match ensure_shell_on_compositor(
+            paths,
+            &qs_bin,
+            &mut comp,
+            &shell_log_path,
+            &mut shell_backoff,
+            None,
+        ) {
+            SessionLoopOutcome::Active { shell, notice } => (shell, notice),
+            SessionLoopOutcome::RetrySession => {
+                comp.stop();
+                session_backoff.maybe_reset_after(session_started.elapsed());
+                if sleep_or_shutdown(session_backoff.record_failure()) {
+                    cleanup_rollback_worktree(paths);
+                    return 0;
+                }
+                continue;
+            }
+            SessionLoopOutcome::Exit(code) => {
+                comp.stop();
+                cleanup_rollback_worktree(paths);
+                return code;
+            }
+        };
+        let mut shell_started = Instant::now();
         let mut shell_replaced = false;
         let mut shell_suspended = false;
 
         // Runtime supervision loop
         let mut last_ipc_check = Instant::now();
         loop {
-            if let Ok(Some(status)) = comp.child.try_wait() {
+            if shutdown_requested() {
                 if let Some(mut s) = active_shell.take() {
-                    let _ = s.child.kill();
-                    let _ = s.child.wait();
+                    terminate_child(&mut s.child);
                 }
                 if let Some(mut n) = notice_child.take() {
-                    let _ = n.kill();
-                    let _ = n.wait();
+                    terminate_child(&mut n);
+                }
+                comp.stop();
+                cleanup_rollback_worktree(paths);
+                return 0;
+            }
+            if let Ok(Some(status)) = comp.child.try_wait() {
+                if let Some(mut s) = active_shell.take() {
+                    terminate_child(&mut s.child);
+                }
+                if let Some(mut n) = notice_child.take() {
+                    terminate_child(&mut n);
                 }
                 match classify_exit(status) {
                     ExitKind::Clean => {
@@ -763,11 +901,16 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                         return 0;
                     }
                     ExitKind::Failed(reason) => {
+                        session_backoff.maybe_reset_after(session_started.elapsed());
                         let summary = format!(
                             "{} crashed during your session. Entered Blackspace on a temporary Wayland display.",
                             comp.name
                         );
                         if handle_compositor_crash(paths, &qs_bin, &comp, &reason, &summary) {
+                            if sleep_or_shutdown(session_backoff.record_failure()) {
+                                cleanup_rollback_worktree(paths);
+                                return 0;
+                            }
                             break; // outer loop restarts full session
                         }
                         return 1;
@@ -804,23 +947,37 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                         }
                     };
                     if let Some(mut n) = notice_child.take() {
-                        let _ = n.kill();
-                        let _ = n.wait();
+                        terminate_child(&mut n);
+                    }
+                    shell_backoff.maybe_reset_after(shell_started.elapsed());
+                    if sleep_or_shutdown(shell_backoff.record_failure()) {
+                        comp.stop();
+                        cleanup_rollback_worktree(paths);
+                        return 0;
                     }
                     match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
                         &mut comp,
                         &shell_log_path,
+                        &mut shell_backoff,
                         Some(err_msg),
                     ) {
                         SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
+                            shell_started = Instant::now();
                             shell_replaced = false;
                         }
-                        SessionLoopOutcome::RetrySession => break,
-                        SessionLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => {
+                            comp.stop();
+                            break;
+                        }
+                        SessionLoopOutcome::Exit(code) => {
+                            comp.stop();
+                            cleanup_rollback_worktree(paths);
+                            return code;
+                        }
                     }
                 }
             } else if shell_replaced && last_ipc_check.elapsed() >= Duration::from_secs(2) {
@@ -837,22 +994,36 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                         continue;
                     }
                     if let Some(mut n) = notice_child.take() {
-                        let _ = n.kill();
-                        let _ = n.wait();
+                        terminate_child(&mut n);
+                    }
+                    shell_backoff.maybe_reset_after(shell_started.elapsed());
+                    if sleep_or_shutdown(shell_backoff.record_failure()) {
+                        comp.stop();
+                        cleanup_rollback_worktree(paths);
+                        return 0;
                     }
                     match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
                         &mut comp,
                         &shell_log_path,
+                        &mut shell_backoff,
                         Some("Replaced Quickshell instance disappeared".to_string()),
                     ) {
                         SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
+                            shell_started = Instant::now();
                         }
-                        SessionLoopOutcome::RetrySession => break,
-                        SessionLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => {
+                            comp.stop();
+                            break;
+                        }
+                        SessionLoopOutcome::Exit(code) => {
+                            comp.stop();
+                            cleanup_rollback_worktree(paths);
+                            return code;
+                        }
                     }
                 }
             } else if shell_suspended && !is_shell_suspended(paths) {
@@ -867,23 +1038,31 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
                     last_ipc_check = Instant::now();
                 } else {
                     if let Some(mut n) = notice_child.take() {
-                        let _ = n.kill();
-                        let _ = n.wait();
+                        terminate_child(&mut n);
                     }
                     match ensure_shell_on_compositor(
                         paths,
                         &qs_bin,
                         &mut comp,
                         &shell_log_path,
+                        &mut shell_backoff,
                         None,
                     ) {
                         SessionLoopOutcome::Active { shell, notice } => {
                             active_shell = shell;
                             notice_child = notice;
+                            shell_started = Instant::now();
                             shell_replaced = false;
                         }
-                        SessionLoopOutcome::RetrySession => break,
-                        SessionLoopOutcome::Exit(code) => return code,
+                        SessionLoopOutcome::RetrySession => {
+                            comp.stop();
+                            break;
+                        }
+                        SessionLoopOutcome::Exit(code) => {
+                            comp.stop();
+                            cleanup_rollback_worktree(paths);
+                            return code;
+                        }
                     }
                 }
             }
@@ -900,6 +1079,7 @@ pub fn run_session(paths: &Paths, wm_override: Option<WmKind>) -> i32 {
 }
 
 pub fn run_shell_only(paths: &Paths) -> i32 {
+    install_shutdown_handler();
     let preflight = run_preflight(paths, None, false);
     let Some(qs_bin) = preflight.qs_bin else {
         eprintln!("[paisho] Quickshell (qs) not found in PATH.");
@@ -937,8 +1117,17 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Wayland".to_string());
     let shell_log_path = paths.cache_dir.join("shell.log");
+    let mut backoff = CrashBackoff::new();
+    let mut notice_child: Option<Child> = None;
 
     loop {
+        if shutdown_requested() {
+            if let Some(mut n) = notice_child.take() {
+                terminate_child(&mut n);
+            }
+            cleanup_rollback_worktree(paths);
+            return 0;
+        }
         let mut active_shell = match launch_and_verify_shell(
             &qs_bin,
             &paths.shell_dir,
@@ -966,34 +1155,109 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
                 ) {
                     ShellRecoveryOutcome::Running {
                         shell: Some(s),
-                        notice: _,
-                    } => s,
+                        notice,
+                    } => {
+                        if let Some(mut prev) = notice_child.take() {
+                            terminate_child(&mut prev);
+                        }
+                        notice_child = notice;
+                        s
+                    }
                     ShellRecoveryOutcome::Running {
                         shell: None,
-                        notice: _,
-                    } => return 0,
-                    ShellRecoveryOutcome::RetryNormal => continue,
-                    ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => return 0,
-                    ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(_)) => return 1,
+                        notice,
+                    } => {
+                        if let Some(mut n) = notice {
+                            terminate_child(&mut n);
+                        }
+                        if let Some(mut n) = notice_child.take() {
+                            terminate_child(&mut n);
+                        }
+                        return 0;
+                    }
+                    ShellRecoveryOutcome::RetryNormal => {
+                        if sleep_or_shutdown(backoff.record_failure()) {
+                            if let Some(mut n) = notice_child.take() {
+                                terminate_child(&mut n);
+                            }
+                            return 0;
+                        }
+                        continue;
+                    }
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => {
+                        if let Some(mut n) = notice_child.take() {
+                            terminate_child(&mut n);
+                        }
+                        return 0;
+                    }
+                    ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(_)) => {
+                        if let Some(mut n) = notice_child.take() {
+                            terminate_child(&mut n);
+                        }
+                        return 1;
+                    }
                 }
             }
         };
 
-        let status = match active_shell.child.wait() {
-            Ok(s) => s,
-            Err(_) => return 1,
+        let shell_started = Instant::now();
+        let status = loop {
+            if shutdown_requested() {
+                terminate_child(&mut active_shell.child);
+                if let Some(mut n) = notice_child.take() {
+                    terminate_child(&mut n);
+                }
+                cleanup_rollback_worktree(paths);
+                return 0;
+            }
+            if let Some(ref mut n) = notice_child
+                && let Ok(Some(_)) = n.try_wait()
+            {
+                notice_child = None;
+            }
+            match active_shell.child.try_wait() {
+                Ok(Some(s)) => break s,
+                Ok(None) => thread::sleep(Duration::from_millis(150)),
+                Err(_) => {
+                    if let Some(mut n) = notice_child.take() {
+                        terminate_child(&mut n);
+                    }
+                    return 1;
+                }
+            }
         };
 
         if is_shell_suspended(paths) {
             while is_shell_suspended(paths) {
+                if shutdown_requested() {
+                    if let Some(mut n) = notice_child.take() {
+                        terminate_child(&mut n);
+                    }
+                    cleanup_rollback_worktree(paths);
+                    return 0;
+                }
+                if let Some(ref mut n) = notice_child
+                    && let Ok(Some(_)) = n.try_wait()
+                {
+                    notice_child = None;
+                }
                 thread::sleep(Duration::from_millis(150));
             }
             continue;
         }
 
         match classify_exit(status) {
-            ExitKind::Clean => return 0,
+            ExitKind::Clean => {
+                if let Some(mut n) = notice_child.take() {
+                    terminate_child(&mut n);
+                }
+                return 0;
+            }
             ExitKind::Failed(reason) => {
+                backoff.maybe_reset_after(shell_started.elapsed());
+                if let Some(mut n) = notice_child.take() {
+                    terminate_child(&mut n);
+                }
                 let err_msg = format!(
                     "Quickshell crashed ({reason})\n{}",
                     active_shell.logs.snapshot()
@@ -1010,16 +1274,48 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
                 ) {
                     ShellRecoveryOutcome::Running {
                         shell: Some(mut rolled),
-                        notice: _,
+                        notice,
                     } => {
-                        let _ = rolled.child.wait();
+                        let mut rolled_notice = notice;
+                        loop {
+                            if shutdown_requested() {
+                                terminate_child(&mut rolled.child);
+                                if let Some(mut n) = rolled_notice.take() {
+                                    terminate_child(&mut n);
+                                }
+                                cleanup_rollback_worktree(paths);
+                                return 0;
+                            }
+                            if let Some(ref mut n) = rolled_notice
+                                && let Ok(Some(_)) = n.try_wait()
+                            {
+                                rolled_notice = None;
+                            }
+                            match rolled.child.try_wait() {
+                                Ok(Some(_)) | Err(_) => break,
+                                Ok(None) => thread::sleep(Duration::from_millis(150)),
+                            }
+                        }
+                        if let Some(mut n) = rolled_notice.take() {
+                            terminate_child(&mut n);
+                        }
                         return 0;
                     }
                     ShellRecoveryOutcome::Running {
                         shell: None,
-                        notice: _,
-                    } => return 0,
-                    ShellRecoveryOutcome::RetryNormal => continue,
+                        notice,
+                    } => {
+                        if let Some(mut n) = notice {
+                            terminate_child(&mut n);
+                        }
+                        return 0;
+                    }
+                    ShellRecoveryOutcome::RetryNormal => {
+                        if sleep_or_shutdown(backoff.record_failure()) {
+                            return 0;
+                        }
+                        continue;
+                    }
                     ShellRecoveryOutcome::CompositorExited(ExitKind::Clean) => return 0,
                     ShellRecoveryOutcome::CompositorExited(ExitKind::Failed(_)) => return 1,
                 }
@@ -1029,6 +1325,7 @@ pub fn run_shell_only(paths: &Paths) -> i32 {
 }
 
 pub fn run_blackspace_cli(paths: &Paths, mode: &str, incident_override: Option<&Path>) -> i32 {
+    install_shutdown_handler();
     let preflight = run_preflight(paths, None, false);
     let Some(qs_bin) = preflight.qs_bin else {
         eprintln!("[paisho] Quickshell (qs) not found in PATH.");
@@ -1213,5 +1510,37 @@ UNRELATED=foo=bar
         assert!(!is_shell_suspended(&paths));
         assert!(!sentinel.exists());
         let _ = fs::remove_dir_all(&paths.repo_root);
+    }
+
+    #[test]
+    fn test_crash_backoff_exponential_cap_and_healthy_reset() {
+        let mut backoff = CrashBackoff::new();
+        assert_eq!(backoff.record_failure(), Duration::from_millis(500));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(1000));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(2000));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(4000));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(4000));
+
+        // Short uptime does not reset
+        backoff.maybe_reset_after(Duration::from_secs(10));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(4000));
+
+        // Healthy uptime >= 30s resets back to 500ms
+        backoff.maybe_reset_after(Duration::from_secs(30));
+        assert_eq!(backoff.record_failure(), Duration::from_millis(500));
+    }
+
+    #[test]
+    fn test_install_shutdown_handler_registers_safely() {
+        let act = SigAction {
+            sa_handler: handle_shutdown_signal as *const () as usize,
+            sa_mask: [0u64; 16],
+            sa_flags: 0,
+            sa_restorer: 0,
+        };
+        let rc = unsafe { sigaction(SIGTERM, &act, std::ptr::null_mut()) };
+        assert_eq!(rc, 0);
+        SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
+        assert!(!shutdown_requested());
     }
 }
