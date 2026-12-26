@@ -63,17 +63,27 @@ Singleton {
     property int sectionSpacing: 12
     property int gridGap: 10
     property int controlSpacing: 8
-    property int hoverMs: 140
+    property int hoverMs: reduceMotion ? 90 : Math.max(50, Math.round(140 / Math.max(0.1, speedMultiplier)))
     property real pressScaleBtn: 0.94
     property real pressScaleCard: 0.98
 
     // Motion Curves (Zero Dead Animations)
     property bool reduceMotion: false
     property real speedMultiplier: 1.0
-    property int springMs: reduceMotion ? 110 : Math.max(80, Math.round(420 / speedMultiplier))
-    property int smoothMs: reduceMotion ? 90 : Math.max(60, Math.round(320 / speedMultiplier))
+    property int springMs: reduceMotion ? 110 : Math.max(80, Math.round(420 / Math.max(0.1, speedMultiplier)))
+    property int smoothMs: reduceMotion ? 90 : Math.max(60, Math.round(320 / Math.max(0.1, speedMultiplier)))
     property real springOvershoot: reduceMotion ? 0.0 : 1.35
     readonly property int motionEasing: reduceMotion ? Easing.OutCubic : Easing.OutBack
+
+    function animMs(baseMs, reducedMs) {
+        return reduceMotion
+            ? (reducedMs !== undefined ? reducedMs : 90)
+            : Math.max(40, Math.round(baseMs / Math.max(0.1, speedMultiplier)));
+    }
+
+    function fgOn(c) {
+        return computeLuminance(c) > 0.55 ? "#000000" : "#ffffff";
+    }
 
     // Visual Features
     property bool gooeyEnabled: true
