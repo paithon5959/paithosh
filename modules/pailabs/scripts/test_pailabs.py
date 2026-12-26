@@ -812,6 +812,64 @@ class TestPailabsSfxAssets(unittest.TestCase):
         self.assertIn("footerNavItems:", view)
         self.assertIn('"System Updates"', view)
         self.assertIn('"Discover"', view)
+        self.assertNotIn("footer: ColumnLayout", view)
+
+    def test_sidebar_component_slots_codegen(self):
+        proj = {
+            "meta": {"id": "sb-slots", "name": "Sidebar Slots", "icon": "layers"},
+            "island": {"attachable": True, "detachable": True},
+            "layout": {
+                "sharedSidebar": True,
+                "sidebarCompact": True,
+                "sidebarShowHeader": True,
+                "sidebarTitle": "Slots App",
+                "sidebarCustomBody": True,
+                "sidebarHeaderRoot": {
+                    "id": "sidebar_header_root",
+                    "kind": "frame",
+                    "type": "column",
+                    "props": {"spacing": 6},
+                    "children": [
+                        {"id": "hdr_btn", "kind": "component", "type": "button", "props": {"text": "Quick Add"}}
+                    ],
+                },
+                "sidebarBodyRoot": {
+                    "id": "sidebar_body_root",
+                    "kind": "frame",
+                    "type": "column",
+                    "props": {"spacing": 6},
+                    "children": [
+                        {"id": "body_txt", "kind": "component", "type": "text", "props": {"text": "Custom Nav Body"}}
+                    ],
+                },
+                "sidebarFooterRoot": {
+                    "id": "sidebar_footer_root",
+                    "kind": "frame",
+                    "type": "column",
+                    "props": {"spacing": 6},
+                    "children": [
+                        {"id": "ftr_btn", "kind": "component", "type": "button", "props": {"text": "Sign Out"}}
+                    ],
+                },
+            },
+            "pages": [
+                {
+                    "id": "home",
+                    "title": "Home",
+                    "kind": "screen",
+                    "root": {"id": "r_home", "kind": "frame", "type": "column", "children": []},
+                }
+            ],
+        }
+        view = codegen.generate_module(proj, {})["SbSlotsView.qml"]
+        self.assertIn("UI.Sidebar", view)
+        self.assertIn("header: ColumnLayout", view)
+        self.assertIn('text: "Quick Add"', view)
+        self.assertIn("body: Flickable", view)
+        self.assertIn('text: "Custom Nav Body"', view)
+        self.assertIn("footer: ColumnLayout", view)
+        self.assertIn('text: "Sign Out"', view)
+        self.assertNotIn("navItems:", view)
 
 
 if __name__ == "__main__":

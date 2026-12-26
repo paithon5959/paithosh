@@ -29,11 +29,13 @@ Rectangle {
         return service ? service.activePage : null;
     }
     readonly property string nodeId: node ? String(node.id || "") : ""
-    readonly property bool isRoot: Boolean(service && service.activePage && service.activePage.root && nodeId === service.activePage.root.id)
+    readonly property bool isPageRoot: Boolean(service && service.activePage && service.activePage.root && nodeId === service.activePage.root.id)
+    readonly property bool isRoot: Boolean(service && nodeId && service.isRootNodeId(nodeId))
     readonly property var parentNode: {
         if (service) void service.treeRevision;
-        if (!service || !service.activePage || !service.activePage.root || !nodeId) return null;
-        const info = Schema.findParent(service.activePage.root, nodeId);
+        if (!service || !nodeId) return null;
+        const r = service.rootForNode(nodeId);
+        const info = r ? Schema.findParent(r, nodeId) : null;
         return info ? info.parent : null;
     }
     readonly property string parentLabel: parentNode ? String(parentNode.name || parentNode.type || "Parent") : "Parent"
@@ -413,11 +415,11 @@ Rectangle {
 
             // Page & Modal Overlay Settings (shown when page root is selected)
             UI.SectionLabel {
-                visible: root.isRoot && Boolean(root.activePage)
+                visible: root.isPageRoot && Boolean(root.activePage)
                 text: (root.activePage && root.activePage.kind === "modal") ? "Modal Overlay" : "Page"
             }
             ColumnLayout {
-                visible: root.isRoot && Boolean(root.activePage)
+                visible: root.isPageRoot && Boolean(root.activePage)
                 Layout.fillWidth: true
                 spacing: 8
 

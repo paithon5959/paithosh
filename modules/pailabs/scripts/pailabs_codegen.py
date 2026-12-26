@@ -1255,6 +1255,10 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
     sidebar_icon = str(layout_cfg.get("sidebarIcon") or meta.get("icon") or "layers")
     sidebar_search = bool(layout_cfg.get("sidebarSearchable", False))
     sidebar_search_placeholder = str(layout_cfg.get("sidebarSearchPlaceholder") or "Search")
+    sidebar_custom_body = bool(layout_cfg.get("sidebarCustomBody", False))
+    sidebar_header_root = layout_cfg.get("sidebarHeaderRoot") if isinstance(layout_cfg.get("sidebarHeaderRoot"), dict) else None
+    sidebar_body_root = layout_cfg.get("sidebarBodyRoot") if isinstance(layout_cfg.get("sidebarBodyRoot"), dict) else None
+    sidebar_footer_root = layout_cfg.get("sidebarFooterRoot") if isinstance(layout_cfg.get("sidebarFooterRoot"), dict) else None
     pref_w = max(480, int(island.get("preferredWidth") or 920))
     pref_h = max(360, int(island.get("preferredHeight") or 626))
 
@@ -1328,19 +1332,45 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
             if sidebar_search
             else ""
         )
+        nav_items_line = "" if sidebar_custom_body else f"            navItems: {_qval(top_nav_items)}\n"
         footer_nav_line = (
             f"            footerNavItems: {_qval(bottom_nav_items)}\n"
-            if bottom_nav_items
+            if (bottom_nav_items and not sidebar_custom_body)
             else ""
         )
-        header_block = ""
+        hdr_children = (sidebar_header_root.get("children") or []) if sidebar_header_root else []
+        body_children = (sidebar_body_root.get("children") or []) if sidebar_body_root else []
+        ftr_children = (sidebar_footer_root.get("children") or []) if sidebar_footer_root else []
+
+        title_row_block = ""
         if sidebar_show_header:
             if sidebar_subtitle:
-                title_block = f"""                ColumnLayout {{
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 1
-                    Text {{
+                title_block = f"""                    ColumnLayout {{
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+                        Text {{
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: {_qstr(sidebar_title)}
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }}
+                        Text {{
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: {_qstr(sidebar_subtitle)}
+                            color: Theme.textMuted
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }}
+                    }}"""
+            else:
+                title_block = f"""                    Text {{
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: {_qstr(sidebar_title)}
@@ -1349,51 +1379,76 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
-                    }}
-                    Text {{
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: {_qstr(sidebar_subtitle)}
-                        color: Theme.textMuted
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }}
-                }}"""
-            else:
-                title_block = f"""                Text {{
+                    }}"""
+            title_row_block = f"""                RowLayout {{
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: {_qstr(sidebar_title)}
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }}"""
-            header_block = f"""            header: RowLayout {{
+                    spacing: 8
+                    Rectangle {{
+                        width: 30; height: 30; radius: Theme.radiusControl
+                        color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
+                        SvgIcon {{
+                            anchors.centerIn: parent
+                            sourceName: {_qstr(sidebar_icon)}
+                            iconSize: 15
+                            color: Theme.text
+                        }}
+                    }}
+{title_block}
+                }}
+"""
+
+        hdr_custom_block = ""
+        if hdr_children:
+            emitted_hdr = _emit_node(sidebar_header_root, 16, False, custom_names)
+            hdr_custom_block = f"{emitted_hdr}\n"
+
+        header_block = ""
+        if title_row_block or hdr_custom_block:
+            header_block = f"""            header: ColumnLayout {{
                 Layout.fillWidth: true
                 spacing: 8
-                Rectangle {{
-                    width: 30; height: 30; radius: Theme.radiusControl
-                    color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
-                    SvgIcon {{
-                        anchors.centerIn: parent
-                        sourceName: {_qstr(sidebar_icon)}
-                        iconSize: 15
-                        color: Theme.text
-                    }}
+{title_row_block}{hdr_custom_block}            }}
+"""
+
+        body_block = ""
+        if sidebar_custom_body:
+            emitted_body = (
+                _emit_node(sidebar_body_root, 20, False, custom_names)
+                if body_children
+                else "                    Item { Layout.fillWidth: true }"
+            )
+            body_block = f"""            body: Flickable {{
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: sbBodyCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ColumnLayout {{
+                    id: sbBodyCol
+                    width: parent.width
+                    spacing: 6
+{emitted_body}
                 }}
-{title_block}
             }}
 """
+
+        footer_block = ""
+        if ftr_children:
+            emitted_ftr = _emit_node(sidebar_footer_root, 16, False, custom_names)
+            footer_block = f"""            footer: ColumnLayout {{
+                Layout.fillWidth: true
+                spacing: 6
+{emitted_ftr}
+            }}
+"""
+
         sidebar_qml = f"""        UI.Sidebar {{
             compact: {"true" if sidebar_compact else "false"}
             currentKey: root.currentPageId
             searchable: {"true" if sidebar_search else "false"}
-{search_ph_line}            navItems: {_qval(top_nav_items)}
-{footer_nav_line}            onItemClicked: (it) => {{ if (it && it.key) root.navigate(it.key); }}
-{header_block}        }}
+{search_ph_line}{nav_items_line}{footer_nav_line}            onItemClicked: (it) => {{ if (it && it.key) root.navigate(it.key); }}
+{header_block}{body_block}{footer_block}        }}
 """
 
     joined_screens = "\n\n".join(screen_blocks)

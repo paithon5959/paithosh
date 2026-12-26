@@ -20,15 +20,16 @@ Item {
 
     readonly property bool isFrame: Boolean(node && node.kind === "frame")
     readonly property bool isCustom: Boolean(node && node.kind === "custom")
-    readonly property bool isRootNode: Boolean(service && service.activePage && service.activePage.root && node && node.id === service.activePage.root.id)
+    readonly property bool isRootNode: Boolean(service && node && service.isRootNodeId(node.id))
     readonly property bool isBeingDragged: Boolean(service && node && service.dragging && service.dragKind === "tree" && service.dragNodeId === node.id)
     readonly property bool isHorizontalParent: parentType === "row" || parentType === "split" || parentType === "settingRow"
     readonly property var parentNodeInfo: {
         if (service) void service.treeRevision;
-        if (!service || !service.activePage || !service.activePage.root || !node || isRootNode) return null;
-        return Schema.findParent(service.activePage.root, node.id);
+        if (!service || !node || isRootNode) return null;
+        const r = service.rootForNode(node.id);
+        return r ? Schema.findParent(r, node.id) : null;
     }
-    readonly property bool canSelectParent: Boolean(parentNodeInfo && parentNodeInfo.parent && service && service.activePage && service.activePage.root && parentNodeInfo.parent.id !== service.activePage.root.id)
+    readonly property bool canSelectParent: Boolean(parentNodeInfo && parentNodeInfo.parent && service && !service.isRootNodeId(parentNodeInfo.parent.id))
     readonly property string ntype: node ? String(node.type || "") : ""
     readonly property var props: {
         if (service) {

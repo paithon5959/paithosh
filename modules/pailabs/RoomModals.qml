@@ -55,6 +55,7 @@ Item {
     property string cfgSidebarIcon: "layers"
     property bool cfgSidebarSearchable: false
     property string cfgSidebarSearchPlaceholder: "Search"
+    property bool cfgSidebarCustomBody: false
     property var cfgPagePositions: []
     property bool cfgAttachable: true
     property bool cfgDetachable: true
@@ -78,6 +79,7 @@ Item {
         cfgSidebarIcon = String((p.layout && p.layout.sidebarIcon) || p.meta.icon || "layers");
         cfgSidebarSearchable = Boolean(p.layout && p.layout.sidebarSearchable);
         cfgSidebarSearchPlaceholder = String((p.layout && p.layout.sidebarSearchPlaceholder) || "Search");
+        cfgSidebarCustomBody = Boolean(p.layout && p.layout.sidebarCustomBody);
         const pages = Array.isArray(p.pages) ? p.pages : [];
         cfgPagePositions = pages.filter(function(pg) { return pg && (pg.kind || "screen") === "screen"; }).map(function(pg) {
             return {
@@ -118,6 +120,10 @@ Item {
             p.layout.sidebarIcon = root.cfgSidebarIcon || p.meta.icon;
             p.layout.sidebarSearchable = root.cfgSidebarSearchable;
             p.layout.sidebarSearchPlaceholder = root.cfgSidebarSearchPlaceholder.trim() || "Search";
+            p.layout.sidebarCustomBody = root.cfgSidebarCustomBody;
+            if (root.service && typeof root.service.ensureSidebarRoots === "function") {
+                root.service.ensureSidebarRoots(p);
+            }
             if (Array.isArray(p.pages) && Array.isArray(root.cfgPagePositions)) {
                 const posMap = {};
                 for (let i = 0; i < root.cfgPagePositions.length; ++i) {
@@ -800,10 +806,22 @@ Item {
                                     onTextChanged: root.cfgSidebarSearchPlaceholder = text
                                 }
                             }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "layout"
+                                title: "Custom Body"
+                                subtitle: "Replace page nav list with custom sidebar components"
+
+                                UI.Toggle {
+                                    checked: root.cfgSidebarCustomBody
+                                    onToggled: (v) => root.cfgSidebarCustomBody = v
+                                }
+                            }
                         }
 
                         ColumnLayout {
-                            visible: Array.isArray(root.cfgPagePositions) && root.cfgPagePositions.length > 0
+                            visible: !root.cfgSidebarCustomBody && Array.isArray(root.cfgPagePositions) && root.cfgPagePositions.length > 0
                             Layout.fillWidth: true
                             spacing: 6
 

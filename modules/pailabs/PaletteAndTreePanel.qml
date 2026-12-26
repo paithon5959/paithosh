@@ -53,7 +53,17 @@ Rectangle {
     readonly property var treeRows: {
         if (service) void service.treeRevision;
         if (!service || !service.activePage || !service.activePage.root) return [];
-        return Schema.flattenTree(service.activePage.root, service.collapsedNodes);
+        let rows = Schema.flattenTree(service.activePage.root, service.collapsedNodes);
+        if (service.sidebarHeaderRoot) {
+            rows = rows.concat(Schema.flattenTree(service.sidebarHeaderRoot, service.collapsedNodes));
+        }
+        if (service.sidebarBodyRoot) {
+            rows = rows.concat(Schema.flattenTree(service.sidebarBodyRoot, service.collapsedNodes));
+        }
+        if (service.sidebarFooterRoot) {
+            rows = rows.concat(Schema.flattenTree(service.sidebarFooterRoot, service.collapsedNodes));
+        }
+        return rows;
     }
 
     // Right divider

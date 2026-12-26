@@ -19,6 +19,8 @@ Rectangle {
     property var isItemActiveFn: null  // optional function(item, currentKey) -> bool
     property int bottomLeftCorner: 0
     property int topLeftCorner: 0
+    property bool customBodyEnabled: true
+    readonly property bool _useCustomBody: customBodyEnabled && customBodySlot.children.length > 0
 
     property alias header: headerSlot.data
     property alias body: customBodySlot.data
@@ -96,7 +98,7 @@ Rectangle {
         // Custom content slot when caller manages its own body list
         ColumnLayout {
             id: customBodySlot
-            visible: children.length > 0
+            visible: root._useCustomBody
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 6
@@ -105,7 +107,7 @@ Rectangle {
         // Standard Settings-style Tree Navigation List
         ListView {
             id: navList
-            visible: customBodySlot.children.length === 0
+            visible: !root._useCustomBody
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -278,7 +280,7 @@ Rectangle {
         }
 
         Rectangle {
-            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && customBodySlot.children.length === 0
+            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && !root._useCustomBody
             Layout.fillWidth: true
             height: 1
             color: Theme.borderSubtle
@@ -286,7 +288,7 @@ Rectangle {
 
         ColumnLayout {
             id: footerNavList
-            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && customBodySlot.children.length === 0
+            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && !root._useCustomBody
             Layout.fillWidth: true
             spacing: 0
 

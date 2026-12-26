@@ -119,6 +119,7 @@ Scope {
     property var _treeDropTargets: ({})
     property var _trashDropItem: null
     property var _canvasFlick: null
+    property var _sidebarDropClip: null
     property var _treeFlick: null
     property var _lastDragRoot: null
     property real _lastDragX: 0
@@ -178,8 +179,132 @@ Scope {
 
     readonly property var selectedNode: {
         void treeRevision;
-        if (!activePage || !activePage.root || !selectedNodeId) return null;
-        return Schema.findNode(activePage.root, selectedNodeId);
+        if (!selectedNodeId) return null;
+        const r = rootForNode(selectedNodeId);
+        return r ? Schema.findNode(r, selectedNodeId) : null;
+    }
+
+    function _defaultSidebarRoot(slot) {
+        if (slot === "header") {
+            return {
+                id: "sidebar_header_root",
+                kind: "frame",
+                type: "column",
+                name: "Sidebar Header",
+                layout: { fillWidth: true, fillHeight: false, padding: 0 },
+                props: { spacing: 6 },
+                children: []
+            };
+        }
+        if (slot === "body") {
+            return {
+                id: "sidebar_body_root",
+                kind: "frame",
+                type: "column",
+                name: "Sidebar Body",
+                layout: { fillWidth: true, fillHeight: true, padding: 0 },
+                props: { spacing: 6 },
+                children: []
+            };
+        }
+        return {
+            id: "sidebar_footer_root",
+            kind: "frame",
+            type: "column",
+            name: "Sidebar Footer",
+            layout: { fillWidth: true, fillHeight: false, padding: 0 },
+            props: { spacing: 6 },
+            children: []
+        };
+    }
+
+    function ensureSidebarRoots(proj) {
+        if (!proj || typeof proj !== "object") return;
+        if (!proj.layout || typeof proj.layout !== "object") proj.layout = {};
+        const defs = [
+            ["sidebarHeaderRoot", "header"],
+            ["sidebarBodyRoot", "body"],
+            ["sidebarFooterRoot", "footer"]
+        ];
+        for (let i = 0; i < defs.length; ++i) {
+            const key = defs[i][0];
+            const slot = defs[i][1];
+            if (!proj.layout[key] || typeof proj.layout[key] !== "object") {
+                proj.layout[key] = _defaultSidebarRoot(slot);
+            } else {
+                if (!proj.layout[key].kind) proj.layout[key].kind = "frame";
+                if (!proj.layout[key].type) proj.layout[key].type = "column";
+                if (!Array.isArray(proj.layout[key].children)) proj.layout[key].children = [];
+            }
+        }
+    }
+
+    readonly property var sidebarHeaderRoot: {
+        void treeRevision;
+        if (!activeProject || !activeProject.layout || !activeProject.layout.sharedSidebar) return null;
+        return activeProject.layout.sidebarHeaderRoot || null;
+    }
+
+    readonly property var sidebarBodyRoot: {
+        void treeRevision;
+        if (!activeProject || !activeProject.layout || !activeProject.layout.sharedSidebar || !activeProject.layout.sidebarCustomBody) return null;
+        return activeProject.layout.sidebarBodyRoot || null;
+    }
+
+    readonly property var sidebarFooterRoot: {
+        void treeRevision;
+        if (!activeProject || !activeProject.layout || !activeProject.layout.sharedSidebar) return null;
+        return activeProject.layout.sidebarFooterRoot || null;
+    }
+
+    function allActiveRoots(proj) {
+        const p = proj || activeProject;
+        if (!p) return [];
+        const out = [];
+        const pg = Array.isArray(p.pages)
+            ? (p.pages.find(function(it) { return it && it.id === root.selectedPageId; }) || p.pages[0])
+            : null;
+        if (pg && pg.root) out.push(pg.root);
+        if (p.layout && p.layout.sharedSidebar) {
+            if (p.layout.sidebarHeaderRoot) out.push(p.layout.sidebarHeaderRoot);
+            if (p.layout.sidebarCustomBody && p.layout.sidebarBodyRoot) out.push(p.layout.sidebarBodyRoot);
+            if (p.layout.sidebarFooterRoot) out.push(p.layout.sidebarFooterRoot);
+        }
+        return out;
+    }
+
+    function rootForNode(nodeId, proj) {
+        const p = proj || activeProject;
+        const roots = allActiveRoots(p);
+        if (nodeId) {
+            for (let i = 0; i < roots.length; ++i) {
+                if (Schema.findNode(roots[i], nodeId)) return roots[i];
+            }
+        }
+        return roots.length > 0 ? roots[0] : null;
+    }
+
+    function isRootNodeId(nodeId) {
+        if (!nodeId) return false;
+        const roots = allActiveRoots();
+        for (let i = 0; i < roots.length; ++i) {
+            if (roots[i] && roots[i].id === nodeId) return true;
+        }
+        return false;
+    }
+
+    function isSidebarNode(nodeId, proj) {
+        const p = proj || activeProject;
+        if (!nodeId || !p || !p.layout || !p.layout.sharedSidebar) return false;
+        const sRoots = [p.layout.sidebarHeaderRoot, p.layout.sidebarBodyRoot, p.layout.sidebarFooterRoot];
+        for (let i = 0; i < sRoots.length; ++i) {
+            if (sRoots[i] && Schema.findNode(sRoots[i], nodeId)) return true;
+        }
+        return false;
+    }
+
+    function registerSidebarDropClip(item) {
+        _sidebarDropClip = item || null;
     }
 
     Component.onCompleted: {
@@ -394,7 +519,9 @@ Scope {
     }
 
     function _activateLoadedProject(proj, dir) {
-        activeProject = Schema.cloneDeep(proj);
+        const cloned = Schema.cloneDeep(proj);
+        ensureSidebarRoots(cloned);
+        activeProject = cloned;
         activeProjectId = (proj && proj.meta && proj.meta.id) ? String(proj.meta.id) : "";
         activeProjectDir = String(dir || "");
         dirty = false;
@@ -442,9 +569,11 @@ Scope {
     }
 
     function closeRoom() {
+        const wasOpen = roomOpen;
         cancelDrag();
         roomOpen = false;
         refreshProjects();
+        if (wasOpen && api) api.openModule("pailabs");
     }
 
     function saveProject(cb) {
@@ -528,13 +657,15 @@ Scope {
     function getNode(nodeId) {
         void propRevision;
         void treeRevision;
-        if (!activePage || !activePage.root || !nodeId) return null;
-        return Schema.findNode(activePage.root, nodeId);
+        if (!nodeId) return null;
+        const r = rootForNode(nodeId);
+        return r ? Schema.findNode(r, nodeId) : null;
     }
 
     function updateNodeField(nodeId, section, key, value) {
-        if (!activeProject || !activePage || !activePage.root || !nodeId) return;
-        const n = Schema.findNode(activePage.root, nodeId);
+        if (!activeProject || !nodeId) return;
+        const r = rootForNode(nodeId);
+        const n = r ? Schema.findNode(r, nodeId) : null;
         if (!n) return;
         if (section === "name") {
             n.name = value;
@@ -759,19 +890,20 @@ Scope {
         let resolvedId = newNode.id;
         let appliedAction = "insert-inside";
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            const targetNode = Schema.findNode(pg.root, preferredTarget);
+            ensureSidebarRoots(proj);
+            const targetRoot = rootForNode(preferredTarget, proj);
+            if (!targetRoot) return;
+            const targetNode = Schema.findNode(targetRoot, preferredTarget);
             const side = position || ((targetNode && Schema.isFrameNode(targetNode)) ? "inside" : "bottom");
             const dragInfo = { kind: "palette", type: newNode.type, surface: "tree", relX: 0.5 };
-            const plan = Schema.planDrop(pg.root, dragInfo, preferredTarget, side);
+            const plan = Schema.planDrop(targetRoot, dragInfo, preferredTarget, side);
             if (plan && plan.valid) {
                 appliedAction = plan.actionKind || "insert-sibling";
-                const applied = Schema.applyPlannedDrop(pg.root, dragInfo, plan, newNode);
+                const applied = Schema.applyPlannedDrop(targetRoot, dragInfo, plan, newNode);
                 if (applied) resolvedId = applied;
             } else {
-                Schema.insertNode(pg.root, preferredTarget, "inside", newNode);
-                Schema.cleanupAutoWrappers(pg.root);
+                Schema.insertNode(targetRoot, preferredTarget, "inside", newNode);
+                Schema.cleanupAutoWrappers(targetRoot);
             }
         }, true);
         selectedNodeId = resolvedId;
@@ -781,16 +913,17 @@ Scope {
 
     function deleteSelectedNode(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
-        let nextSel = activePage.root.id;
+        if (!tid || isRootNodeId(tid)) return;
+        let nextSel = activePage && activePage.root ? activePage.root.id : "";
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            const info = Schema.findParent(pg.root, tid);
+            const targetRoot = rootForNode(tid, proj);
+            if (!targetRoot) return;
+            nextSel = targetRoot.id;
+            const info = Schema.findParent(targetRoot, tid);
             if (info) nextSel = info.parent.id;
-            Schema.removeNode(pg.root, tid);
-            Schema.cleanupAutoWrappers(pg.root);
-            if (!Schema.findNode(pg.root, nextSel)) nextSel = pg.root.id;
+            Schema.removeNode(targetRoot, tid);
+            Schema.cleanupAutoWrappers(targetRoot);
+            if (!Schema.findNode(targetRoot, nextSel)) nextSel = targetRoot.id;
         }, true);
         selectedNodeId = nextSel;
         treeRevision += 1;
@@ -799,12 +932,12 @@ Scope {
 
     function wrapSelectedNode(wrapperType, nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        if (!tid || isRootNodeId(tid)) return;
         let wrapId = tid;
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            const created = Schema.wrapNode(pg.root, tid, wrapperType);
+            const targetRoot = rootForNode(tid, proj);
+            if (!targetRoot) return;
+            const created = Schema.wrapNode(targetRoot, tid, wrapperType);
             if (created) wrapId = created;
         }, true);
         selectedNodeId = wrapId;
@@ -814,15 +947,16 @@ Scope {
 
     function unwrapSelectedFrame(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
-        let nextSel = activePage.root.id;
+        if (!tid || isRootNodeId(tid)) return;
+        let nextSel = activePage && activePage.root ? activePage.root.id : "";
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            const info = Schema.findParent(pg.root, tid);
+            const targetRoot = rootForNode(tid, proj);
+            if (!targetRoot) return;
+            nextSel = targetRoot.id;
+            const info = Schema.findParent(targetRoot, tid);
             if (info) nextSel = info.parent.id;
-            Schema.unwrapFrame(pg.root, tid);
-            if (!Schema.findNode(pg.root, nextSel)) nextSel = pg.root.id;
+            Schema.unwrapFrame(targetRoot, tid);
+            if (!Schema.findNode(targetRoot, nextSel)) nextSel = targetRoot.id;
         }, true);
         selectedNodeId = nextSel;
         treeRevision += 1;
@@ -831,12 +965,12 @@ Scope {
 
     function duplicateSelectedNode(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        if (!tid || isRootNodeId(tid)) return;
         let dupId = tid;
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            const dup = Schema.duplicateNode(pg.root, tid);
+            const targetRoot = rootForNode(tid, proj);
+            if (!targetRoot) return;
+            const dup = Schema.duplicateNode(targetRoot, tid);
             if (dup) dupId = dup.id;
         }, true);
         selectedNodeId = dupId;
@@ -845,11 +979,11 @@ Scope {
     }
 
     function moveSelectedSibling(delta) {
-        if (!activePage || !activePage.root || !selectedNodeId) return;
+        if (!selectedNodeId || isRootNodeId(selectedNodeId)) return;
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            Schema.moveSibling(pg.root, root.selectedNodeId, delta);
+            const targetRoot = rootForNode(root.selectedNodeId, proj);
+            if (!targetRoot) return;
+            Schema.moveSibling(targetRoot, root.selectedNodeId, delta);
         }, true);
         playLabsSfx("hover-snap", 0.55);
     }
@@ -870,8 +1004,9 @@ Scope {
 
     function copyNode(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid) return false;
-        const n = Schema.findNode(activePage.root, tid);
+        if (!tid) return false;
+        const r = rootForNode(tid);
+        const n = r ? Schema.findNode(r, tid) : null;
         if (!n) return false;
         _clipboardNode = Schema.cloneDeep(n);
         clipboardRevision += 1;
@@ -882,7 +1017,7 @@ Scope {
 
     function cutNode(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return false;
+        if (!tid || isRootNodeId(tid)) return false;
         if (!copyNode(tid)) return false;
         deleteSelectedNode(tid);
         if (api) api.notifyStatus("Cut node");
@@ -893,12 +1028,14 @@ Scope {
         if (!_clipboardNode || !activePage || !activePage.root) return false;
         const cloned = _regenNodeIds(_clipboardNode);
         const preferred = targetId || selectedNodeId || activePage.root.id;
-        const targetNode = Schema.findNode(activePage.root, preferred);
+        const curRoot = rootForNode(preferred);
+        const targetNode = curRoot ? Schema.findNode(curRoot, preferred) : null;
         const pos = (targetNode && Schema.isFrameNode(targetNode)) ? "inside" : "after";
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
-            Schema.insertNode(pg.root, preferred, pos, cloned);
+            ensureSidebarRoots(proj);
+            const targetRoot = rootForNode(preferred, proj);
+            if (!targetRoot) return;
+            Schema.insertNode(targetRoot, preferred, pos, cloned);
         }, true);
         selectedNodeId = cloned.id;
         treeRevision += 1;
@@ -909,11 +1046,11 @@ Scope {
 
     function toggleNodeHidden(nodeId) {
         const tid = nodeId || selectedNodeId;
-        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        if (!tid || isRootNodeId(tid)) return;
         let nowHidden = false;
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            const n = pg ? Schema.findNode(pg.root, tid) : null;
+            const targetRoot = rootForNode(tid, proj);
+            const n = targetRoot ? Schema.findNode(targetRoot, tid) : null;
             if (n) {
                 n.hidden = !n.hidden;
                 nowHidden = Boolean(n.hidden);
@@ -1418,7 +1555,10 @@ Scope {
                 }
             }
             if (treeBestId && treeBestRect) {
-                const isRoot = (treeBestId === pageRoot.id);
+                const targetRoot = rootForNode(treeBestId) || pageRoot;
+                const srcRoot = (dragKind === "tree" && dragNodeId) ? rootForNode(dragNodeId) : null;
+                const crossRoot = Boolean(dragKind === "tree" && srcRoot && srcRoot.id !== targetRoot.id);
+                const isRoot = isRootNodeId(treeBestId);
                 const relY = (gy - treeBestRect.y) / treeBestRect.h;
                 let side = "inside";
                 if (!isRoot) {
@@ -1431,13 +1571,13 @@ Scope {
                     }
                 }
                 const treeDragInfo = {
-                    kind: dragKind,
-                    nodeId: dragNodeId,
+                    kind: crossRoot ? "palette" : dragKind,
+                    nodeId: crossRoot ? "" : dragNodeId,
                     type: incomingType,
                     surface: "tree",
                     relX: 0.5
                 };
-                const tPlan = Schema.planDrop(pageRoot, treeDragInfo, treeBestId, side);
+                const tPlan = Schema.planDrop(targetRoot, treeDragInfo, treeBestId, side);
                 dropTargetId = tPlan.targetId || treeBestId;
                 dropPosition = tPlan.side || side;
                 dropSurface = "tree";
@@ -1445,7 +1585,7 @@ Scope {
                 dropActionText = String(tPlan.badgeText || "");
                 dropPreviewMode = String(tPlan.previewMode || "");
                 dropReceiverId = String(tPlan.receiverId || "");
-                const tRecvNode = tPlan.receiverId ? Schema.findNode(pageRoot, tPlan.receiverId) : null;
+                const tRecvNode = tPlan.receiverId ? Schema.findNode(targetRoot, tPlan.receiverId) : null;
                 dropReceiverLabel = tRecvNode ? String(tRecvNode.name || tRecvNode.type || "") : "";
                 dropRect = treeBestRect;
                 dropReceiverRect = null;
@@ -1455,9 +1595,14 @@ Scope {
             }
         }
 
-        // 3. 2D Canvas Hit-Testing (viewport-clipped, depth-sorted, gap & rim aware, Alt-parent)
+        // 3. 2D Canvas Hit-Testing (Page Canvas + Shared Sidebar slots)
         const canvasClip = _canvasFlick ? _itemRect(_canvasFlick, rootItem) : null;
-        if (canvasClip && !_pointInRect(gx, gy, canvasClip)) {
+        const sidebarClip = (_sidebarDropClip && activeProject && activeProject.layout && activeProject.layout.sharedSidebar)
+            ? _itemRect(_sidebarDropClip, rootItem)
+            : null;
+        const inCanvas = Boolean(!canvasClip || _pointInRect(gx, gy, canvasClip));
+        const inSidebar = Boolean(sidebarClip && _pointInRect(gx, gy, sidebarClip));
+        if (!inCanvas && !inSidebar) {
             _resetDropFeedback();
             return;
         }
@@ -1466,17 +1611,22 @@ Scope {
         const cKeys = Object.keys(_canvasDropTargets);
         for (let i = 0; i < cKeys.length; ++i) {
             const nid = cKeys[i];
-            if (dragKind === "tree" && dragNodeId && Schema.isDescendant(pageRoot, dragNodeId, nid)) continue;
+            const nRoot = rootForNode(nid);
+            if (!nRoot) continue;
+            if (dragKind === "tree" && dragNodeId && Schema.isDescendant(nRoot, dragNodeId, nid)) continue;
             const entry = _canvasDropTargets[nid];
             if (!entry || !entry.item) continue;
+            const clipRect = isSidebarNode(nid) ? sidebarClip : canvasClip;
+            if (clipRect && !_pointInRect(gx, gy, clipRect)) continue;
             const r = _itemRect(entry.item, rootItem);
-            if (!r || !_rectIntersects(r, canvasClip)) continue;
+            if (!r || (clipRect && !_rectIntersects(r, clipRect))) continue;
             if (_pointInRect(gx, gy, r)) {
                 hits.push({
                     id: nid,
                     rect: r,
                     entry: entry,
-                    depth: Schema.getNodeDepth(pageRoot, nid, 0)
+                    rootTree: nRoot,
+                    depth: Schema.getNodeDepth(nRoot, nid, 0)
                 });
             }
         }
@@ -1492,15 +1642,16 @@ Scope {
         });
 
         let picked = hits[0];
-        let pickedNode = Schema.findNode(pageRoot, picked.id);
+        const targetRoot = picked.rootTree || pageRoot;
+        let pickedNode = Schema.findNode(targetRoot, picked.id);
 
-        if (dragAltParent && picked.id !== pageRoot.id) {
-            const pInfo = Schema.findParent(pageRoot, picked.id);
-            if (pInfo && pInfo.parent && pInfo.parent.id !== pageRoot.id) {
+        if (dragAltParent && picked.id !== targetRoot.id) {
+            const pInfo = Schema.findParent(targetRoot, picked.id);
+            if (pInfo && pInfo.parent && pInfo.parent.id !== targetRoot.id) {
                 const pEntry = _canvasDropTargets[pInfo.parent.id];
                 const pRect = pEntry ? _itemRect(pEntry.item, rootItem) : null;
                 if (pRect) {
-                    picked = { id: pInfo.parent.id, rect: pRect, entry: pEntry, depth: Math.max(0, picked.depth - 1) };
+                    picked = { id: pInfo.parent.id, rect: pRect, entry: pEntry, rootTree: targetRoot, depth: Math.max(0, picked.depth - 1) };
                     pickedNode = pInfo.parent;
                 }
             }
@@ -1517,10 +1668,10 @@ Scope {
         const dyBottom = (r.y + r.h) - gy;
         let side = "inside";
 
-        if (picked.id === pageRoot.id) {
+        if (picked.id === targetRoot.id) {
             const snapRoot = _snapGapToSibling(pickedNode, rootItem, gx, gy);
             if (snapRoot) {
-                picked = { id: snapRoot.id, rect: snapRoot.rect, entry: _canvasDropTargets[snapRoot.id], depth: picked.depth + 1 };
+                picked = { id: snapRoot.id, rect: snapRoot.rect, entry: _canvasDropTargets[snapRoot.id], rootTree: targetRoot, depth: picked.depth + 1 };
                 pickedNode = snapRoot.node;
                 side = snapRoot.side;
             } else {
@@ -1551,7 +1702,7 @@ Scope {
                 else if (!isEmpty && !isSettingGroup) {
                     const snapIn = _snapGapToSibling(pickedNode, rootItem, gx, gy);
                     if (snapIn) {
-                        picked = { id: snapIn.id, rect: snapIn.rect, entry: _canvasDropTargets[snapIn.id], depth: picked.depth + 1 };
+                        picked = { id: snapIn.id, rect: snapIn.rect, entry: _canvasDropTargets[snapIn.id], rootTree: targetRoot, depth: picked.depth + 1 };
                         pickedNode = snapIn.node;
                         side = snapIn.side;
                     } else {
@@ -1562,7 +1713,7 @@ Scope {
                 }
             }
         } else {
-            const pInfo = Schema.findParent(pageRoot, picked.id);
+            const pInfo = Schema.findParent(targetRoot, picked.id);
             const pAxis = pInfo ? Schema.getContainerAxis(pInfo.parent) : "vertical";
             if (pAxis === "horizontal") {
                 if (dyTop <= sideBandY && dyTop < dyBottom) side = "top";
@@ -1577,15 +1728,17 @@ Scope {
             }
         }
 
+        const srcRootCanvas = (dragKind === "tree" && dragNodeId) ? rootForNode(dragNodeId) : null;
+        const crossRootCanvas = Boolean(dragKind === "tree" && srcRootCanvas && srcRootCanvas.id !== targetRoot.id);
         const dragInfo = {
-            kind: dragKind,
-            nodeId: dragNodeId,
+            kind: crossRootCanvas ? "palette" : dragKind,
+            nodeId: crossRootCanvas ? "" : dragNodeId,
             type: incomingType,
             surface: "canvas",
             relX: relX,
             relY: relY
         };
-        const plan = Schema.planDrop(pageRoot, dragInfo, picked.id, side);
+        const plan = Schema.planDrop(targetRoot, dragInfo, picked.id, side);
         const tEntry = plan.targetId ? _canvasDropTargets[plan.targetId] : null;
         const rEntry = plan.receiverId ? _canvasDropTargets[plan.receiverId] : null;
 
@@ -1596,7 +1749,7 @@ Scope {
         dropActionText = String(plan.badgeText || "");
         dropPreviewMode = String(plan.previewMode || "");
         dropReceiverId = String(plan.receiverId || "");
-        const rNode = plan.receiverId ? Schema.findNode(pageRoot, plan.receiverId) : null;
+        const rNode = plan.receiverId ? Schema.findNode(targetRoot, plan.receiverId) : null;
         dropReceiverLabel = rNode ? String(rNode.name || rNode.type || "") : "";
         dropRect = (tEntry && tEntry.item) ? _itemRect(tEntry.item, rootItem) : picked.rect;
         dropReceiverRect = (rEntry && rEntry.item) ? _itemRect(rEntry.item, rootItem) : null;
@@ -1634,8 +1787,27 @@ Scope {
 
         let focusId = nodeId;
         mutateActiveProject(function(proj) {
-            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-            if (!pg || !pg.root) return;
+            ensureSidebarRoots(proj);
+            const dstRoot = rootForNode(targetId, proj);
+            if (!dstRoot) return;
+            const srcRoot = (kind === "tree" && nodeId) ? rootForNode(nodeId, proj) : null;
+            if (kind === "tree" && srcRoot && srcRoot.id !== dstRoot.id) {
+                const movingNode = Schema.findNode(srcRoot, nodeId);
+                if (!movingNode) return;
+                const movedCopy = Schema.cloneDeep(movingNode);
+                Schema.removeNode(srcRoot, nodeId);
+                Schema.cleanupAutoWrappers(srcRoot);
+                const crossInfo = {
+                    kind: "palette",
+                    nodeId: "",
+                    type: movedCopy.type || "",
+                    surface: surface,
+                    relX: 0.5
+                };
+                const appliedId = Schema.applyPlannedDrop(dstRoot, crossInfo, plan, movedCopy);
+                if (appliedId) focusId = appliedId;
+                return;
+            }
             const dragInfo = {
                 kind: kind,
                 nodeId: nodeId,
@@ -1643,7 +1815,7 @@ Scope {
                 surface: surface,
                 relX: 0.5
             };
-            const appliedId = Schema.applyPlannedDrop(pg.root, dragInfo, plan, newNode);
+            const appliedId = Schema.applyPlannedDrop(dstRoot, dragInfo, plan, newNode);
             if (appliedId) focusId = appliedId;
         }, true);
         if (focusId) selectedNodeId = focusId;

@@ -703,14 +703,24 @@ FloatingWindow {
                                         spacing: 0
 
                                         UI.Sidebar {
+                                            id: canvasSidebar
                                             readonly property var sbLayout: (win.project && win.project.layout) ? win.project.layout : ({})
                                             readonly property bool sbShowHeader: sbLayout.sidebarShowHeader !== false
                                             readonly property string sbTitle: String(sbLayout.sidebarTitle || (win.project && win.project.meta && win.project.meta.name) || "App")
                                             readonly property string sbSubtitle: String(sbLayout.sidebarSubtitle || "").trim()
                                             readonly property string sbIcon: String(sbLayout.sidebarIcon || (win.project && win.project.meta && win.project.meta.icon) || "layers")
+                                            readonly property bool sbCustomBody: Boolean(sbLayout.sidebarCustomBody)
+
+                                            Component.onCompleted: {
+                                                if (win.service) win.service.registerSidebarDropClip(canvasSidebar);
+                                            }
+                                            Component.onDestruction: {
+                                                if (win.service) win.service.registerSidebarDropClip(null);
+                                            }
 
                                             visible: Boolean(sbLayout.sharedSidebar)
                                             compact: sbLayout.sidebarCompact !== false
+                                            customBodyEnabled: sbCustomBody
                                             searchable: Boolean(sbLayout.sidebarSearchable)
                                             searchPlaceholder: String(sbLayout.sidebarSearchPlaceholder || "Search")
                                             currentKey: win.displayedPage ? win.displayedPage.id : ""
@@ -736,52 +746,159 @@ FloatingWindow {
                                                 else win.service.selectPage(it.key);
                                             }
 
-                                            header: RowLayout {
-                                                visible: Boolean(win.project && win.project.layout && win.project.layout.sidebarShowHeader !== false)
+                                            header: ColumnLayout {
+                                                readonly property var hdrRoot: win.service ? win.service.sidebarHeaderRoot : null
+                                                readonly property bool hasHdrKids: Boolean(hdrRoot && Array.isArray(hdrRoot.children) && hdrRoot.children.length > 0)
+                                                readonly property bool showTitleRow: Boolean(win.project && win.project.layout && win.project.layout.sidebarShowHeader !== false)
+                                                visible: showTitleRow || !win.isPreview || hasHdrKids
                                                 Layout.fillWidth: true
                                                 spacing: 8
 
-                                                Rectangle {
-                                                    width: 30
-                                                    height: 30
-                                                    radius: Theme.radiusControl
-                                                    color: Theme.surfaceRaised
-                                                    border.width: 1
-                                                    border.color: Theme.borderSubtle
-                                                    SvgIcon {
-                                                        anchors.centerIn: parent
-                                                        sourceName: String((win.project && win.project.layout && win.project.layout.sidebarIcon) || (win.project && win.project.meta && win.project.meta.icon) || "layers")
-                                                        iconSize: 15
-                                                        color: Theme.text
+                                                RowLayout {
+                                                    visible: parent.showTitleRow
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    Rectangle {
+                                                        width: 30
+                                                        height: 30
+                                                        radius: Theme.radiusControl
+                                                        color: Theme.surfaceRaised
+                                                        border.width: 1
+                                                        border.color: Theme.borderSubtle
+                                                        SvgIcon {
+                                                            anchors.centerIn: parent
+                                                            sourceName: String((win.project && win.project.layout && win.project.layout.sidebarIcon) || (win.project && win.project.meta && win.project.meta.icon) || "layers")
+                                                            iconSize: 15
+                                                            color: Theme.text
+                                                        }
+                                                    }
+
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        spacing: 1
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
+                                                            text: String((win.project && win.project.layout && win.project.layout.sidebarTitle) || (win.project && win.project.meta && win.project.meta.name) || "App")
+                                                            color: Theme.text
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 14
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                        }
+
+                                                        Text {
+                                                            readonly property string sub: String((win.project && win.project.layout && win.project.layout.sidebarSubtitle) || "").trim()
+                                                            visible: sub !== ""
+                                                            Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
+                                                            text: sub
+                                                            color: Theme.textMuted
+                                                            font.family: Theme.fontSans
+                                                            font.pixelSize: 11
+                                                            elide: Text.ElideRight
+                                                        }
                                                     }
                                                 }
 
-                                                ColumnLayout {
+                                                Loader {
+                                                    id: sidebarHeaderLoader
+                                                    active: Boolean(canvasSidebar.visible && win.service && win.service.sidebarHeaderRoot)
+                                                    visible: active && (!win.isPreview || parent.hasHdrKids)
                                                     Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    spacing: 1
-
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        Layout.minimumWidth: 0
-                                                        text: String((win.project && win.project.layout && win.project.layout.sidebarTitle) || (win.project && win.project.meta && win.project.meta.name) || "App")
-                                                        color: Theme.text
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 14
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
+                                                    Layout.preferredHeight: item ? Math.max(win.isPreview ? 0 : 28, item.implicitHeight) : (win.isPreview ? 0 : 28)
+                                                    source: "CanvasNodeRenderer.qml"
+                                                    onLoaded: {
+                                                        if (item) {
+                                                            item.node = win.service ? win.service.sidebarHeaderRoot : null;
+                                                            item.service = win.service;
+                                                            item.menuHost = keyScope;
+                                                            item.previewMode = win.isPreview;
+                                                        }
                                                     }
+                                                    Connections {
+                                                        target: win.service
+                                                        function onSidebarHeaderRootChanged() {
+                                                            if (sidebarHeaderLoader.item) sidebarHeaderLoader.item.node = win.service ? win.service.sidebarHeaderRoot : null;
+                                                        }
+                                                    }
+                                                    Connections {
+                                                        target: win
+                                                        function onIsPreviewChanged() {
+                                                            if (sidebarHeaderLoader.item) sidebarHeaderLoader.item.previewMode = win.isPreview;
+                                                        }
+                                                    }
+                                                }
+                                            }
 
-                                                    Text {
-                                                        readonly property string sub: String((win.project && win.project.layout && win.project.layout.sidebarSubtitle) || "").trim()
-                                                        visible: sub !== ""
-                                                        Layout.fillWidth: true
-                                                        Layout.minimumWidth: 0
-                                                        text: sub
-                                                        color: Theme.textMuted
-                                                        font.family: Theme.fontSans
-                                                        font.pixelSize: 11
-                                                        elide: Text.ElideRight
+                                            body: Flickable {
+                                                id: sidebarBodyFlick
+                                                Layout.fillWidth: true
+                                                Layout.fillHeight: true
+                                                clip: true
+                                                contentWidth: width
+                                                contentHeight: sidebarBodyLoader.item ? Math.max(height, sidebarBodyLoader.item.implicitHeight + 8) : height
+                                                boundsBehavior: Flickable.StopAtBounds
+
+                                                Loader {
+                                                    id: sidebarBodyLoader
+                                                    active: Boolean(canvasSidebar.visible && canvasSidebar.sbCustomBody && win.service && win.service.sidebarBodyRoot)
+                                                    width: parent.width
+                                                    height: Math.max(sidebarBodyFlick.height, item ? item.implicitHeight : 0)
+                                                    source: "CanvasNodeRenderer.qml"
+                                                    onLoaded: {
+                                                        if (item) {
+                                                            item.node = win.service ? win.service.sidebarBodyRoot : null;
+                                                            item.service = win.service;
+                                                            item.menuHost = keyScope;
+                                                            item.previewMode = win.isPreview;
+                                                        }
+                                                    }
+                                                    Connections {
+                                                        target: win.service
+                                                        function onSidebarBodyRootChanged() {
+                                                            if (sidebarBodyLoader.item) sidebarBodyLoader.item.node = win.service ? win.service.sidebarBodyRoot : null;
+                                                        }
+                                                    }
+                                                    Connections {
+                                                        target: win
+                                                        function onIsPreviewChanged() {
+                                                            if (sidebarBodyLoader.item) sidebarBodyLoader.item.previewMode = win.isPreview;
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            footer: Loader {
+                                                id: sidebarFooterLoader
+                                                readonly property var ftrRoot: win.service ? win.service.sidebarFooterRoot : null
+                                                readonly property bool hasFtrKids: Boolean(ftrRoot && Array.isArray(ftrRoot.children) && ftrRoot.children.length > 0)
+                                                active: Boolean(canvasSidebar.visible && win.service && win.service.sidebarFooterRoot)
+                                                visible: active && (!win.isPreview || hasFtrKids)
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: item ? Math.max(win.isPreview ? 0 : 32, item.implicitHeight) : (win.isPreview ? 0 : 32)
+                                                source: "CanvasNodeRenderer.qml"
+                                                onLoaded: {
+                                                    if (item) {
+                                                        item.node = win.service ? win.service.sidebarFooterRoot : null;
+                                                        item.service = win.service;
+                                                        item.menuHost = keyScope;
+                                                        item.previewMode = win.isPreview;
+                                                    }
+                                                }
+                                                Connections {
+                                                    target: win.service
+                                                    function onSidebarFooterRootChanged() {
+                                                        if (sidebarFooterLoader.item) sidebarFooterLoader.item.node = win.service ? win.service.sidebarFooterRoot : null;
+                                                    }
+                                                }
+                                                Connections {
+                                                    target: win
+                                                    function onIsPreviewChanged() {
+                                                        if (sidebarFooterLoader.item) sidebarFooterLoader.item.previewMode = win.isPreview;
                                                     }
                                                 }
                                             }
