@@ -75,10 +75,15 @@ Singleton {
         function onReadyChanged() {
             if (BackendService.ready) root._syncDaemon();
         }
+        function onDaemonStarted() {
+            if (root.daemonShouldRun && !BackendService.isWorkerRunning("cursor-daemon")) {
+                root._activeDaemonSig = "";
+                root._syncDaemon();
+            }
+        }
         function onBackendUpdated() {
             if (!BackendService.available) return;
             root._activeDaemonSig = "";
-            BackendService.stopWorker("cursor-daemon");
             Qt.callLater(root._syncDaemon);
         }
     }
