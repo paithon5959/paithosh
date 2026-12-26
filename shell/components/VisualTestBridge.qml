@@ -72,7 +72,7 @@ Scope {
         interval: 16
         repeat: true
         onTriggered: {
-            const step = 0.075 * Math.max(0.25, Theme.speedMultiplier);
+            const step = 0.075 * Math.max(0.1, Theme.speedMultiplier);
             bridge._sweepPhase += step;
             const scr = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
             const sw = scr ? scr.width : 1360;

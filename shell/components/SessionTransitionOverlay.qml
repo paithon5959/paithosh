@@ -112,8 +112,8 @@ PanelWindow {
             enabled: !root.shellState.reloadInstantOpaque
             NumberAnimation {
                 duration: root.curtainVisible
-                    ? Math.max(150, Math.round((root.isReloadMode ? 280 : (root.isShutdown ? 460 : 400)) / Math.max(0.5, Theme.speedMultiplier)))
-                    : Math.max(200, Math.round((root.isReloadMode ? 440 : 280) / Math.max(0.5, Theme.speedMultiplier)))
+                    ? Math.max(150, Math.round((root.isReloadMode ? 280 : (root.isShutdown ? 460 : 400)) / Math.max(0.1, Theme.speedMultiplier)))
+                    : Math.max(200, Math.round((root.isReloadMode ? 440 : 280) / Math.max(0.1, Theme.speedMultiplier)))
                 easing.type: root.curtainVisible ? Easing.InOutCubic : Easing.OutCubic
             }
         }
@@ -148,8 +148,8 @@ PanelWindow {
         Behavior on opacity {
             NumberAnimation {
                 duration: root.capsuleVisible
-                    ? Math.max(130, Math.round(240 / Math.max(0.5, Theme.speedMultiplier)))
-                    : Math.max(110, Math.round(180 / Math.max(0.5, Theme.speedMultiplier)))
+                    ? Math.max(130, Math.round(240 / Math.max(0.1, Theme.speedMultiplier)))
+                    : Math.max(110, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
                 easing.type: root.capsuleVisible ? Easing.OutCubic : Easing.InCubic
             }
         }
@@ -157,7 +157,7 @@ PanelWindow {
             NumberAnimation {
                 duration: root.capsuleVisible
                     ? Math.max(160, Math.round(Theme.springMs * 0.85))
-                    : Math.max(110, Math.round(180 / Math.max(0.5, Theme.speedMultiplier)))
+                    : Math.max(110, Math.round(180 / Math.max(0.1, Theme.speedMultiplier)))
                 easing.type: root.capsuleVisible ? Easing.OutBack : Easing.InCubic
                 easing.overshoot: 1.02
             }
@@ -261,7 +261,7 @@ PanelWindow {
                         NumberAnimation {
                             from: progressTrack.width
                             to: -sweepBeam.width
-                            duration: Math.max(460, Math.round(880 / Math.max(0.5, Theme.speedMultiplier)))
+                            duration: Math.max(460, Math.round(880 / Math.max(0.1, Theme.speedMultiplier)))
                             easing.type: Easing.InOutCubic
                         }
                     }
@@ -275,6 +275,7 @@ PanelWindow {
                     radius: 2
                     color: Theme.ok
                     width: root.isReloadDone ? parent.width : 0
+                    clip: true
 
                     Behavior on width {
                         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }

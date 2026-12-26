@@ -1382,7 +1382,7 @@ ShellRoot {
             else if (norm === "reboot") SoundService.playSessionRestart();
             else if (norm === "shutdown") SoundService.playSessionShutdown();
 
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             sessionGraceMs = Math.max(380, Math.round((norm === "shutdown" ? 720 : 620) / speed));
             sessionAction = norm;
             sessionDryRun = Boolean(dryRun);
@@ -1402,7 +1402,7 @@ ShellRoot {
             sessionCommitTimer.stop();
             sessionExitTimer.stop();
             sessionSafetyTimer.stop();
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             SoundService.restoreSessionAudio(Math.max(180, Math.round(320 / speed)));
             sessionPhase = "cancelling";
             sessionCleanupTimer.interval = Math.max(160, Math.round(300 / speed));
@@ -1475,7 +1475,7 @@ ShellRoot {
             reloadSlotOpen = true;
             reloadPhase = "collapsing";
 
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             reloadCollapseTimer.interval = Math.max(90, Math.round((hadExpandedSurface ? 200 : 130) / speed));
             reloadCollapseTimer.restart();
             reloadSafetyTimer.restart();
@@ -2647,7 +2647,7 @@ ShellRoot {
         onTriggered: {
             stateObj.reloadPhase = "exiting";
             // Let the OLED curtain + "Reloading Shell..." dialog fade in and sweep smoothly
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             reloadCommitTimer.interval = bgLayer.exitFadeMs + Math.max(120, Math.round(180 / speed));
             reloadCommitTimer.restart();
         }
@@ -2662,7 +2662,7 @@ ShellRoot {
             // Fade the moving dialog capsule out into pure still OLED black BEFORE calling Quickshell.reload()
             // so zero spinners or progress bars freeze during QML recompilation
             stateObj.reloadPhase = "committing";
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             reloadExecuteTimer.interval = Math.max(150, Math.round(220 / speed));
             reloadExecuteTimer.restart();
         }
@@ -2689,7 +2689,7 @@ ShellRoot {
             // Re-enable smooth opacity Behavior right before fading curtain 1.0 -> 0.0
             stateObj.reloadInstantOpaque = false;
             stateObj.reloadPhase = "clearing";
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             reloadClearTimer.interval = Math.max(260, Math.round(520 / speed));
             reloadClearTimer.restart();
         }
@@ -2730,7 +2730,7 @@ ShellRoot {
         onTriggered: {
             if (stateObj.sessionPhase !== "fading") return;
             stateObj.sessionPhase = "executing";
-            const speed = Math.max(0.5, Theme.speedMultiplier || 1.0);
+            const speed = Math.max(0.1, Theme.speedMultiplier || 1.0);
             if (!stateObj.sessionDryRun) {
                 MediaService.pauseAll();
                 PowerService.closeOpenWindows();

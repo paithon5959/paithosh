@@ -40,7 +40,7 @@ Item {
 
     function _ms(base) {
         if (Theme.reduceMotion) return Math.min(Theme.smoothMs, 110);
-        return Math.max(40, Math.round(base / Math.max(0.5, Theme.speedMultiplier)));
+        return Math.max(40, Math.round(base / Math.max(0.1, Theme.speedMultiplier)));
     }
 
     // Layout footprint in parent Row (grows seamlessly from 0 -> splitGap + targetWidth so stageContainer re-centers smoothly)
