@@ -79,6 +79,7 @@ Item {
         return (node && node.contextHover) ? node.contextHover : null;
     }
     readonly property bool hasContextHover: Boolean(contextHover && contextHover.enabled)
+    readonly property Item _contextHoverExclude: (bodyLoader.item && bodyLoader.item._contextHoverExclude) ? bodyLoader.item._contextHoverExclude : null
     readonly property bool previewConditionMet: {
         if (!previewMode || !hasVisibleWhen || !service) return true;
         void service.previewStateRev;

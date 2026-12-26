@@ -15,6 +15,7 @@ Rectangle {
     property bool spotlightActive: false
     property bool spotlightMatched: true
     default property alias control: ctrlSlot.data
+    readonly property Item _contextHoverExclude: ctrlSlot
 
     readonly property bool hasControl: ctrlSlot.children.length > 0
 

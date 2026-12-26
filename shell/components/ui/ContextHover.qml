@@ -143,12 +143,20 @@ Item {
         }
     }
 
+    function _inExcluded(px, py) {
+        const tgt = root.resolvedTarget;
+        const ex = tgt && tgt._contextHoverExclude ? tgt._contextHoverExclude : null;
+        if (!ex || !ex.visible || ex.width <= 0 || ex.height <= 0) return false;
+        const pt = tgt.mapToItem(ex, px, py);
+        return pt.x >= 0 && pt.y >= 0 && pt.x <= ex.width && pt.y <= ex.height;
+    }
+
     Timer {
         id: openTimer
         interval: Math.max(0, root.delayMs)
         repeat: false
         onTriggered: {
-            if (root.enabled && hoverHandler.hovered && root.hasContent) {
+            if (root.enabled && hoverHandler.hovered && root.hasContent && !root._inExcluded(root._cursorX, root._cursorY)) {
                 root._hoverOpen = true;
             }
         }
@@ -162,6 +170,11 @@ Item {
             if (hovered) {
                 root._cursorX = point.position.x;
                 root._cursorY = point.position.y;
+                if (root._inExcluded(root._cursorX, root._cursorY)) {
+                    openTimer.stop();
+                    root._hoverOpen = false;
+                    return;
+                }
                 if (root.delayMs <= 0) {
                     root._hoverOpen = true;
                 } else {
@@ -178,10 +191,19 @@ Item {
             const dy = point.position.y - root._cursorY;
             root._cursorX = point.position.x;
             root._cursorY = point.position.y;
+            if (root._inExcluded(root._cursorX, root._cursorY)) {
+                openTimer.stop();
+                root._hoverOpen = false;
+                return;
+            }
             if (root.followCursor && root.isOpen) {
                 root._reposition();
-            } else if (!root._hoverOpen && root.delayMs > 0 && (dx * dx + dy * dy) > 4) {
-                openTimer.restart();
+            } else if (!root._hoverOpen) {
+                if (root.delayMs <= 0) {
+                    root._hoverOpen = true;
+                } else if (!openTimer.running || (dx * dx + dy * dy) > 4) {
+                    openTimer.restart();
+                }
             }
         }
     }

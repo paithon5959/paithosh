@@ -19,6 +19,7 @@ Item {
     default property alias control: ctrlSlot.data
 
     readonly property bool isUnsupported: unsupportedReason !== ""
+    readonly property Item _contextHoverExclude: ctrlSlot
 
     Layout.fillWidth: true
     implicitHeight: Math.max(Theme.rowMinHeight, rowLayout.implicitHeight + 20)
