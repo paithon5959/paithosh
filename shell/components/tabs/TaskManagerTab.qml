@@ -13,6 +13,7 @@ Item {
     property string activeSection: "apps" // "apps" | "procs"
     property string sortBy: "cpu" // "cpu" | "ram"
     property bool shellOnly: false
+    property var pendingKillTarget: null
 
     function sortItems(src) {
         const byRam = root.sortBy === "ram";
@@ -651,6 +652,7 @@ Item {
                         anchors.fill: parent
                         visible: parent.parent.activeModel.length > 0
                         clip: true
+                        reuseItems: true
                         spacing: 0
                         boundsBehavior: Flickable.StopAtBounds
                         model: parent.parent.activeModel
@@ -661,6 +663,35 @@ Item {
                             required property int index
                             property bool removing: false
                             property string pendingAction: ""
+                            property string _pendingPruneAddress: ""
+                            property int _pendingPrunePid: 0
+                            property bool _pendingPruneKillTree: false
+
+                            function flushPendingPrune() {
+                                if (killDelay.running && _pendingPrunePid > 0) {
+                                    killDelay.stop();
+                                    const addr = _pendingPruneAddress;
+                                    const pid = _pendingPrunePid;
+                                    const tree = _pendingPruneKillTree;
+                                    _pendingPruneAddress = "";
+                                    _pendingPrunePid = 0;
+                                    _pendingPruneKillTree = false;
+                                    removing = false;
+                                    pendingAction = "";
+                                    TelemetryService.pruneItem(addr, pid, tree);
+                                }
+                            }
+
+                            function resetDelegateState() {
+                                flushPendingPrune();
+                                removing = false;
+                                pendingAction = "";
+                            }
+
+                            Component.onDestruction: flushPendingPrune()
+                            onModelDataChanged: resetDelegateState()
+                            ListView.onPooled: resetDelegateState()
+                            ListView.onReused: resetDelegateState()
 
                             width: procListView.width
                             height: removing ? 0 : 46
@@ -675,11 +706,13 @@ Item {
                                 interval: Theme.reduceMotion ? 10 : 220
                                 repeat: false
                                 onTriggered: {
-                                    TelemetryService.pruneItem(
-                                        procWrap.modelData.address || "",
-                                        procWrap.modelData.pid || 0,
-                                        root.activeSection === "apps" || procWrap.pendingAction === "kill-tree"
-                                    );
+                                    const addr = procWrap._pendingPruneAddress;
+                                    const pid = procWrap._pendingPrunePid;
+                                    const tree = procWrap._pendingPruneKillTree;
+                                    procWrap._pendingPruneAddress = "";
+                                    procWrap._pendingPrunePid = 0;
+                                    procWrap._pendingPruneKillTree = false;
+                                    if (pid > 0) TelemetryService.pruneItem(addr, pid, tree);
                                 }
                             }
 
@@ -769,8 +802,11 @@ Item {
                                         radius: 7
                                         Layout.alignment: Qt.AlignVCenter
                                         onClicked: {
-                                            if (!procWrap.removing) {
+                                            if (!procWrap.removing && procWrap.modelData) {
                                                 procWrap.pendingAction = "close";
+                                                procWrap._pendingPruneAddress = procWrap.modelData.address || "";
+                                                procWrap._pendingPrunePid = procWrap.modelData.pid || 0;
+                                                procWrap._pendingPruneKillTree = true;
                                                 procWrap.removing = true;
                                                 TelemetryService.closeApp(procWrap.modelData.address, procWrap.modelData.pid, true);
                                                 killDelay.restart();
@@ -813,11 +849,14 @@ Item {
                                             hoverEnabled: true
                                             cursorShape: Qt.ArrowCursor
                                             onClicked: {
-                                                if (!procWrap.removing) {
-                                                    procWrap.pendingAction = root.activeSection === "apps" ? "kill-tree" : "kill";
-                                                    procWrap.removing = true;
-                                                    TelemetryService.killProcess(procWrap.modelData.pid, root.activeSection === "apps", true);
-                                                    killDelay.restart();
+                                                if (!procWrap.removing && procWrap.modelData && procWrap.modelData.pid > 0) {
+                                                    root.pendingKillTarget = {
+                                                        pid: procWrap.modelData.pid,
+                                                        name: procWrap.modelData.name || "Process",
+                                                        killTree: root.activeSection === "apps",
+                                                        address: procWrap.modelData.address || ""
+                                                    };
+                                                    killConfirmModal.open = true;
                                                 }
                                             }
                                         }
@@ -828,6 +867,44 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    UI.Modal {
+        id: killConfirmModal
+        z: 200
+        cardWidth: 380
+        title: root.pendingKillTarget
+            ? ("Kill " + root.pendingKillTarget.name + "?")
+            : "Kill process?"
+        subtitle: root.pendingKillTarget && root.pendingKillTarget.killTree
+            ? "Force-terminates this app and its child processes. Unsaved work may be lost."
+            : "Force-terminates this process immediately. Unsaved work may be lost."
+        cancelText: "Cancel"
+        confirmText: "Kill"
+        confirmDanger: true
+        onClosed: {
+            killConfirmModal.open = false;
+            root.pendingKillTarget = null;
+        }
+        onConfirmed: {
+            const t = root.pendingKillTarget;
+            killConfirmModal.open = false;
+            root.pendingKillTarget = null;
+            if (t && t.pid > 0) {
+                TelemetryService.killProcess(t.pid, t.killTree, false);
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: Boolean(root.pendingKillTarget)
+            text: root.pendingKillTarget ? ("PID " + root.pendingKillTarget.pid) : ""
+            color: Theme.textMuted
+            font.family: Theme.fontMono
+            font.pixelSize: 11
+            elide: Text.ElideRight
         }
     }
 }
