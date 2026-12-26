@@ -50,9 +50,36 @@ Singleton {
     readonly property string trackAlbum: useModuleProvider
         ? String(moduleProvider.trackAlbum || "Module")
         : ((mprisPlayer && mprisPlayer.trackAlbum) ? mprisPlayer.trackAlbum : (previewMediaActive ? "Cozy Vinyl" : ""))
-    readonly property url trackArtUrl: useModuleProvider
+    property string _cachedArtKey: ""
+    property url _cachedArtUrl: ""
+    readonly property string _rawTrackKey: active ? (activeSourceName + "|" + trackTitle + "|" + trackArtist) : ""
+    readonly property url _rawTrackArtUrl: useModuleProvider
         ? (moduleProvider.trackArtUrl || "")
         : ((mprisPlayer && mprisPlayer.trackArtUrl) ? mprisPlayer.trackArtUrl : "")
+    readonly property url trackArtUrl: {
+        if (!active) return "";
+        if (String(_rawTrackArtUrl || "") !== "") return _rawTrackArtUrl;
+        return (_rawTrackKey !== "" && _rawTrackKey === _cachedArtKey) ? _cachedArtUrl : "";
+    }
+
+    function _syncCachedArt() {
+        if (!active || _rawTrackKey === "") {
+            _cachedArtKey = "";
+            _cachedArtUrl = "";
+            return;
+        }
+        if (String(_rawTrackArtUrl || "") !== "") {
+            _cachedArtKey = _rawTrackKey;
+            _cachedArtUrl = _rawTrackArtUrl;
+        } else if (_rawTrackKey !== _cachedArtKey) {
+            _cachedArtKey = _rawTrackKey;
+            _cachedArtUrl = "";
+        }
+    }
+
+    on_RawTrackKeyChanged: _syncCachedArt()
+    on_RawTrackArtUrlChanged: _syncCachedArt()
+    onActiveChanged: _syncCachedArt()
     readonly property bool isMixing: useModuleProvider
         ? Boolean(moduleProvider.isMixing)
         : (previewMediaActive && previewMixing)
