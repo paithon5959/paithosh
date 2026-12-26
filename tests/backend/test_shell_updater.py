@@ -941,22 +941,22 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             (base / "sys_bin").mkdir()
             (base / "sys_sddm").mkdir()
 
-            info = json.loads(subprocess.check_output([str(repo_bin), "software", "info"], env=env, text=True))
+            info = json.loads(subprocess.check_output([str(repo_bin), "__internal", "software", "info"], env=env, text=True))
             expected_rt = str(share / "paithosh-modules")
             self.assertEqual(info["runtimeDir"], expected_rt)
             self.assertEqual(info["catalogDir"], str(repo / "modules"))
 
             # Install and remove module -> repo git status stays completely clean
-            inst = subprocess.run([str(repo_bin), "software", "install", "--source", "modules", "music", "--no-deps"], env=env, capture_output=True, text=True, check=True)
+            inst = subprocess.run([str(repo_bin), "__internal", "software", "install", "--source", "modules", "music", "--no-deps"], env=env, capture_output=True, text=True, check=True)
             self.assertTrue((share / "paithosh-modules" / "music" / "MusicView.qml").is_file())
             self.assertEqual(git(repo, "status", "--porcelain").stdout.strip(), "", inst.stdout)
 
-            subprocess.run([str(repo_bin), "software", "remove", "--source", "modules", "music"], env=env, capture_output=True, text=True, check=True)
+            subprocess.run([str(repo_bin), "__internal", "software", "remove", "--source", "modules", "music"], env=env, capture_output=True, text=True, check=True)
             self.assertFalse((share / "paithosh-modules" / "music").exists())
             self.assertEqual(git(repo, "status", "--porcelain").stdout.strip(), "")
 
             # Reinstall, push upstream v2 update, run update-shell.sh -> updates both repo catalog & runtime modules cleanly
-            subprocess.run([str(repo_bin), "software", "install", "--source", "modules", "music", "--no-deps"], env=env, check=True, capture_output=True)
+            subprocess.run([str(repo_bin), "__internal", "software", "install", "--source", "modules", "music", "--no-deps"], env=env, check=True, capture_output=True)
             self._commit_upstream(
                 work,
                 {
@@ -982,14 +982,14 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             })
 
             r_inst = subprocess.run(
-                [str(RUST_BIN), "software", "install", "--source", "modules", "music", "--no-deps", "--repo", str(local)],
+                [str(RUST_BIN), "__internal", "software", "install", "--source", "modules", "music", "--no-deps", "--repo", str(local)],
                 env=env, capture_output=True, text=True, check=False,
             )
             self.assertNotEqual(r_inst.returncode, 0)
             self.assertIn("refusing", r_inst.stdout.lower() + r_inst.stderr.lower())
 
             r_rem = subprocess.run(
-                [str(RUST_BIN), "software", "remove", "--source", "modules", "music", "--repo", str(local)],
+                [str(RUST_BIN), "__internal", "software", "remove", "--source", "modules", "music", "--repo", str(local)],
                 env=env, capture_output=True, text=True, check=False,
             )
             self.assertNotEqual(r_rem.returncode, 0)
@@ -997,7 +997,7 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             self.assertTrue((local / "modules" / "music" / "module.json").is_file(), "catalog must never be deleted")
 
             r_watch = subprocess.run(
-                [str(RUST_BIN), "module-watch", "--repo", str(local)],
+                [str(RUST_BIN), "__internal", "module-watch", "--repo", str(local)],
                 env=env, capture_output=True, text=True, check=False,
             )
             self.assertNotEqual(r_watch.returncode, 0)
@@ -1014,7 +1014,7 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             legacy_a.mkdir(parents=True)
             (legacy_a / "module.json").write_text('{"id":"demo","name":"Demo","version":"1.0.0"}', encoding="utf-8")
             env_a = {"HOME": str(base / "case_a"), "XDG_DATA_HOME": str(share_a), "PATH": MINIMAL_PATH}
-            info_a = json.loads(subprocess.check_output([str(RUST_BIN), "software", "info"], env=env_a, text=True))
+            info_a = json.loads(subprocess.check_output([str(RUST_BIN), "__internal", "software", "info"], env=env_a, text=True))
             self.assertEqual(info_a["runtimeDir"], str(share_a / "paithosh-modules"))
             self.assertTrue((share_a / "paithosh-modules" / "demo" / "module.json").is_file())
             self.assertFalse((share_a / "paithosh" / "modules").exists())
@@ -1026,7 +1026,7 @@ class Test04ModulePathIsolationAndAntiCollision(unittest.TestCase, UpdaterTestMi
             (repo_b / "modules" / "music").mkdir(parents=True)
             (repo_b / "modules" / "music" / "module.json").write_text('{"id":"music","name":"Music","version":"1.0.0"}', encoding="utf-8")
             env_b = {"HOME": str(base / "case_b"), "XDG_DATA_HOME": str(share_b), "PATH": MINIMAL_PATH}
-            info_b = json.loads(subprocess.check_output([str(RUST_BIN), "software", "info"], env=env_b, text=True))
+            info_b = json.loads(subprocess.check_output([str(RUST_BIN), "__internal", "software", "info"], env=env_b, text=True))
             self.assertEqual(info_b["runtimeDir"], str(share_b / "paithosh-modules"))
             self.assertTrue((repo_b / "modules" / "music" / "module.json").is_file())
             self.assertFalse((share_b / "paithosh-modules").exists())
