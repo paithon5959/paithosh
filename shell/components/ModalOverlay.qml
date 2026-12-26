@@ -142,8 +142,9 @@ PanelWindow {
         if (isSunshineVirtual && ndLayout === "mirror") {
             // Hyprland destroys wl_output on mirrored headless displays, breaking Sunshine wlr-screencopy;
             // route Sunshine output_name directly to the primary display instead.
+            const switchingToMirror = RemoteDesktopService.vdLayoutMode !== "mirror";
             RemoteDesktopService.vdLayoutMode = "mirror";
-            RemoteDesktopService.applyConfig(true);
+            RemoteDesktopService.applyConfig(switchingToMirror);
         } else if (switchingFromMirror) {
             root.shellState._suppressVirtualModalUntil = Date.now() + 3000;
             RemoteDesktopService.vdLayoutMode = ndLayout;
