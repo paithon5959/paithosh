@@ -267,7 +267,7 @@ Singleton {
             source: source,
             id: id,
             extraArgs: (extraArgs || []).slice(),
-            onDone: null,
+            onDone: onDone || null,
             opts: Object.assign({}, opts || {}, { sudoPassword: "" })
         } : null;
         busyAction = action;
@@ -290,9 +290,6 @@ Singleton {
         opProc.command = BackendService.internalCmd("software", args);
         opProc.stdinEnabled = sudoPassword !== "";
         opProc.pendingStdin = sudoPassword !== "" ? (sudoPassword + "\n") : "";
-        if (action === "remove" && source === "modules") {
-            ModuleService.onModuleUninstalled(id, ModuleApi.shellStateRef);
-        }
         opProc.running = false;
         opProc.running = true;
 
@@ -488,6 +485,7 @@ Singleton {
             root.busySpeed = "";
 
             if (isBadPwd && root._lastAuthOp) {
+                root._opCallbacks = [];
                 root._pendingAuthOp = root._lastAuthOp;
                 root._lastAuthOp = null;
                 root.authPromptError = "Incorrect sudo password. Please try again.";
@@ -498,6 +496,9 @@ Singleton {
             root._lastAuthOp = null;
 
             if (ok) {
+                if (action === "remove" && source === "modules") {
+                    ModuleService.onModuleUninstalled(targetId, ModuleApi.shellStateRef);
+                }
                 const msg = (action === "install" ? "Installed " : "Removed ") + targetId;
                 root.lastMessage = msg;
                 root.lastError = "";
