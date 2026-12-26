@@ -231,6 +231,211 @@ Item {
         self.assertIn("UI.Checkbox", view)
         self.assertIn("UI.ProgressBar", view)
 
+    def test_codegen_layout_parity(self) -> None:
+        project = {
+            "meta": {"id": "parity-app", "name": "Parity App", "version": "1.0.0"},
+            "island": {"attachable": True, "detachable": True, "preferredWidth": 920, "preferredHeight": 626},
+            "pages": [
+                {
+                    "id": "home",
+                    "title": "Home",
+                    "kind": "screen",
+                    "root": {
+                        "id": "root_col",
+                        "kind": "frame",
+                        "type": "column",
+                        "children": [
+                            {"id": "sp_col", "kind": "component", "type": "spacer"},
+                            {
+                                "id": "row_cards",
+                                "kind": "frame",
+                                "type": "row",
+                                "children": [
+                                    {"id": "card_a", "kind": "frame", "type": "card", "children": []},
+                                    {"id": "card_b", "kind": "frame", "type": "card", "children": []},
+                                    {"id": "sp_row", "kind": "component", "type": "spacer"},
+                                ],
+                            },
+                            {
+                                "id": "split_1",
+                                "kind": "frame",
+                                "type": "split",
+                                "props": {"splitRatio": 0.4},
+                                "children": [
+                                    {"id": "pane_l", "kind": "frame", "type": "card", "children": []},
+                                    {"id": "pane_r", "kind": "frame", "type": "card", "children": []},
+                                ],
+                            },
+                            {
+                                "id": "sg_1",
+                                "kind": "frame",
+                                "type": "settingGroup",
+                                "children": [
+                                    {
+                                        "id": "sr_1",
+                                        "kind": "frame",
+                                        "type": "settingRow",
+                                        "props": {"title": "Controls", "showDivider": False},
+                                        "children": [
+                                            {"id": "c_sld", "kind": "component", "type": "slider"},
+                                            {"id": "c_drp", "kind": "component", "type": "dropdown"},
+                                            {"id": "c_inp", "kind": "component", "type": "inputField"},
+                                            {"id": "c_pb", "kind": "component", "type": "progressBar"},
+                                        ],
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                }
+            ],
+        }
+        files = codegen.generate_module(project, {})
+        view = files["ParityAppView.qml"]
+        self.assertIn("Layout.preferredWidth: 400", view)
+        self.assertIn("Layout.preferredWidth: 600", view)
+        self.assertIn("Layout.preferredWidth: 188", view)
+        self.assertIn("Layout.preferredWidth: 156", view)
+        self.assertIn("Layout.preferredWidth: 184", view)
+        self.assertIn("Layout.preferredWidth: 160", view)
+        self.assertIn("Layout.preferredWidth: 1", view)
+        self.assertIn("Item { Layout.fillWidth: true; implicitWidth: 16; implicitHeight: 1 }", view)
+        self.assertIn("Item { Layout.fillWidth: true; implicitHeight: 16 }", view)
+
+    def test_schema_smart_drop_matrix(self) -> None:
+        schema_path = SCRIPT_DIR.parent / "PailabsSchema.js"
+        schema_src = schema_path.read_text(encoding="utf-8")
+        schema_src = schema_src.replace(".pragma library", "")
+
+        js_harness = schema_src + r"""
+const assert = require("assert");
+
+// 1. Left/right drop in Column -> auto-wrap Row (autoWrapped: true)
+const r1 = createNode("column", { id: "root1", children: [
+    createNode("inputField", { id: "inp1" }),
+    createNode("button", { id: "btn1" })
+]});
+const d1 = { kind: "tree", nodeId: "btn1", type: "button", surface: "canvas" };
+const p1 = planDrop(r1, d1, "inp1", "right");
+assert.strictEqual(p1.valid, true);
+assert.strictEqual(p1.actionKind, "wrap-row");
+applyPlannedDrop(r1, d1, p1, null);
+assert.strictEqual(r1.children.length, 1);
+assert.strictEqual(r1.children[0].type, "row");
+assert.strictEqual(r1.children[0].autoWrapped, true);
+assert.deepStrictEqual(r1.children[0].children.map(c => c.id), ["inp1", "btn1"]);
+
+// 2. Top/bottom drop in Row -> auto-wrap Column (autoWrapped: true)
+const sub = createNode("text", { id: "sub1" });
+r1.children.push(sub);
+const d2 = { kind: "tree", nodeId: "sub1", type: "text", surface: "canvas" };
+const p2 = planDrop(r1, d2, "inp1", "bottom");
+assert.strictEqual(p2.actionKind, "wrap-column");
+applyPlannedDrop(r1, d2, p2, null);
+const rowAfter = r1.children[0];
+assert.strictEqual(rowAfter.children[0].type, "column");
+assert.strictEqual(rowAfter.children[0].autoWrapped, true);
+assert.deepStrictEqual(rowAfter.children[0].children.map(c => c.id), ["inp1", "sub1"]);
+
+// 3. Auto-unwrap: removing child leaving 1 child unwraps autoWrapped frames; explicit Row stays
+const d3 = { kind: "tree", nodeId: "sub1", type: "text", surface: "canvas" };
+const p3 = planDrop(r1, d3, "root1", "inside");
+applyPlannedDrop(r1, d3, p3, null);
+assert.strictEqual(r1.children[0].type, "row");
+assert.strictEqual(r1.children[0].children[0].id, "inp1");
+
+const rExplicit = createNode("column", { id: "rootE", children: [
+    createNode("row", { id: "expRow", children: [
+        createNode("button", { id: "b1" }),
+        createNode("button", { id: "b2" })
+    ]})
+]});
+removeNode(rExplicit, "b2");
+cleanupAutoWrappers(rExplicit);
+assert.strictEqual(rExplicit.children[0].type, "row");
+assert.strictEqual(rExplicit.children[0].children.length, 1);
+
+// 4. Control dropped into SettingGroup -> wraps in SettingRow + syncs showDivider
+const rSg = createNode("column", { id: "rootSg", children: [
+    createNode("settingGroup", { id: "sg", children: [
+        createNode("settingRow", { id: "sr0", props: { title: "First", showDivider: true }, children: [createNode("toggle", { id: "t0" })] })
+    ]}),
+    createNode("slider", { id: "sLoose", props: { label: "Gain" } })
+]});
+const d4 = { kind: "tree", nodeId: "sLoose", type: "slider", surface: "canvas" };
+const p4 = planDrop(rSg, d4, "sg", "inside");
+assert.strictEqual(p4.actionKind, "wrap-setting-row");
+applyPlannedDrop(rSg, d4, p4, null);
+const sgNode = findNode(rSg, "sg");
+assert.strictEqual(sgNode.children.length, 2);
+assert.strictEqual(sgNode.children[0].props.showDivider, false);
+assert.strictEqual(sgNode.children[1].type, "settingRow");
+assert.strictEqual(sgNode.children[1].autoWrapped, true);
+assert.strictEqual(sgNode.children[1].props.showDivider, true);
+
+// 5. SettingRow dropped outside SettingGroup -> wraps in SettingGroup (autoWrapped: true)
+const d5 = { kind: "tree", nodeId: "sr0", type: "settingRow", surface: "canvas" };
+const p5 = planDrop(rSg, d5, "rootSg", "inside");
+assert.strictEqual(p5.actionKind, "wrap-setting-group");
+applyPlannedDrop(rSg, d5, p5, null);
+assert.strictEqual(rSg.children[1].type, "settingGroup");
+assert.strictEqual(rSg.children[1].autoWrapped, true);
+assert.strictEqual(sgNode.children[0].props.showDivider, false);
+
+// 6. 3rd item dropped into 2-child Split -> routes into pane without creating 3rd column
+const rSp = createNode("column", { id: "rootSp", children: [
+    createNode("split", { id: "sp", children: [
+        createNode("text", { id: "leftLeaf" }),
+        createNode("card", { id: "rightCard", children: [] })
+    ]}),
+    createNode("button", { id: "extra" })
+]});
+const d6 = { kind: "tree", nodeId: "extra", type: "button", surface: "canvas", relX: 0.2 };
+const p6 = planDrop(rSp, d6, "sp", "inside");
+assert.strictEqual(p6.actionKind, "route-split-pane");
+assert.strictEqual(p6.paneIndex, 0);
+applyPlannedDrop(rSp, d6, p6, null);
+const spNode = findNode(rSp, "sp");
+assert.strictEqual(spNode.children.length, 2);
+assert.strictEqual(spNode.children[0].type, "column");
+assert.strictEqual(spNode.children[0].autoWrapped, true);
+
+// 7. Cycle rejection
+const pCycle = planDrop(rSp, { kind: "tree", nodeId: "sp", type: "split", surface: "canvas" }, "rightCard", "inside");
+assert.strictEqual(pCycle.valid, false);
+assert.strictEqual(pCycle.reason, "cycle");
+
+// 8. wrapNode & unwrapFrame
+const wid = wrapNode(rExplicit, "b1", "card");
+assert.ok(wid);
+assert.strictEqual(findNode(rExplicit, wid).autoWrapped, false);
+assert.strictEqual(unwrapFrame(rExplicit, wid), true);
+assert.strictEqual(findNode(rExplicit, "expRow").children[0].id, "b1");
+
+// 9. SettingRow dropped onto SettingRow inside SettingGroup redirects into SettingGroup (never nests SettingGroup inside SettingRow)
+const rSr = createNode("column", { id: "rootSr", children: [
+    createNode("settingGroup", { id: "sg2", children: [
+        createNode("settingRow", { id: "srA", props: { title: "A", showDivider: false }, children: [] })
+    ]})
+]});
+const dSrTop = { kind: "palette", type: "settingRow", surface: "canvas", relX: 0.5, relY: 0.25 };
+const pSrTop = planDrop(rSr, dSrTop, "srA", "inside");
+assert.strictEqual(pSrTop.valid, true);
+assert.strictEqual(pSrTop.actionKind, "insert-sibling");
+assert.strictEqual(pSrTop.receiverId, "sg2");
+assert.strictEqual(pSrTop.side, "top");
+applyPlannedDrop(rSr, dSrTop, pSrTop, createNode("settingRow", { id: "srNew", props: { title: "New" } }));
+const sg2Node = findNode(rSr, "sg2");
+assert.deepStrictEqual(sg2Node.children.map(c => c.id), ["srNew", "srA"]);
+assert.strictEqual(sg2Node.children[0].props.showDivider, false);
+assert.strictEqual(sg2Node.children[1].props.showDivider, true);
+
+console.log("SCHEMA_DROP_MATRIX_OK");
+"""
+        proc = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("SCHEMA_DROP_MATRIX_OK", proc.stdout)
+
 
 class TestPailabsCli(PailabsTestBase):
     def test_project_crud_and_templates(self) -> None:

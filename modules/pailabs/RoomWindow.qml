@@ -71,6 +71,14 @@ FloatingWindow {
         else service.closeRoom();
     }
 
+    function syncActiveCanvasFlickable() {
+        if (!service) return;
+        service.registerCanvasFlickable(isDesigningModal ? modalCanvasFlick : canvasFlick);
+    }
+
+    onIsDesigningModalChanged: syncActiveCanvasFlickable()
+    Component.onCompleted: syncActiveCanvasFlickable()
+
     onVisibleChanged: {
         if (!visible && service && service.roomOpen) {
             service.closeRoom();
@@ -78,6 +86,7 @@ FloatingWindow {
             const showDisc = !service || !service.labsSettings || service.labsSettings.showRoomDisclaimer !== false;
             disclaimerOpen = showDisc;
             _lastDisclaimerProjId = service ? service.activeProjectId : "";
+            syncActiveCanvasFlickable();
         }
     }
 
@@ -125,6 +134,10 @@ FloatingWindow {
                     focusItem.hasOwnProperty("cursorPosition") ||
                     focusItem.hasOwnProperty("inputMethodComposing")
                 ));
+
+                if (event.key === Qt.Key_Alt && win.service && win.service.dragging) {
+                    win.service.setDragAltParent(true);
+                }
 
                 if (event.key === Qt.Key_Escape) {
                     if (win.disclaimerOpen) { event.accepted = true; return; }
@@ -199,6 +212,12 @@ FloatingWindow {
                 } else if (!win.isPreview && (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace)) {
                     win.service.deleteSelectedNode();
                     event.accepted = true;
+                }
+            }
+
+            Keys.onReleased: (event) => {
+                if (event.key === Qt.Key_Alt && win.service) {
+                    win.service.setDragAltParent(false);
                 }
             }
 
@@ -1032,34 +1051,213 @@ FloatingWindow {
                 }
             }
 
-            // Floating Drag Ghost
-            Rectangle {
-                readonly property bool isTrashHover: Boolean(win.service && win.service.dropSurface === "trash")
-                visible: Boolean(win.service && win.service.dragging)
-                x: win.service ? win.service.dragX + 12 : 0
-                y: win.service ? win.service.dragY - 14 : 0
-                z: 180
-                height: 28
-                implicitWidth: ghostRow.implicitWidth + 18
-                radius: 8
-                color: isTrashHover ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22) : Theme.surfaceRaised
-                border.width: 1
-                border.color: isTrashHover ? Theme.danger : Theme.accent
-                RowLayout {
-                    id: ghostRow
-                    anchors.centerIn: parent
-                    spacing: 6
-                    SvgIcon {
-                        sourceName: parent.parent.isTrashHover ? "trash" : ((win.service && win.service.dragIcon) ? win.service.dragIcon : "layers")
-                        iconSize: 13
-                        color: parent.parent.isTrashHover ? Theme.dangerText : Theme.accent
+            // Unclipped Canvas Drop Overlay (receiver frame + container tag + split preview + 4-dir insertion beam)
+            Item {
+                id: canvasDropOverlay
+                readonly property bool activeDrop: Boolean(win.service && win.service.dragging && win.service.dropSurface === "canvas" && win.service.dropRect)
+                readonly property var tRect: activeDrop ? win.service.dropRect : null
+                readonly property var rRect: activeDrop ? win.service.dropReceiverRect : null
+                readonly property string rLabel: activeDrop ? String(win.service.dropReceiverLabel || "") : ""
+                readonly property string pMode: activeDrop ? win.service.dropPreviewMode : ""
+                readonly property string dSide: activeDrop ? win.service.dropPosition : ""
+                readonly property bool isValid: activeDrop ? win.service.dropValid : true
+                anchors.fill: parent
+                z: 165
+                visible: activeDrop
+
+                // Receiving container highlight (clearly shows which container will receive the dropped item)
+                Rectangle {
+                    id: receiverBox
+                    visible: Boolean(canvasDropOverlay.rRect)
+                    x: canvasDropOverlay.rRect ? canvasDropOverlay.rRect.x : 0
+                    y: canvasDropOverlay.rRect ? canvasDropOverlay.rRect.y : 0
+                    width: canvasDropOverlay.rRect ? canvasDropOverlay.rRect.w : 0
+                    height: canvasDropOverlay.rRect ? canvasDropOverlay.rRect.h : 0
+                    radius: 8
+                    color: canvasDropOverlay.isValid
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, canvasDropOverlay.pMode === "inside" ? 0.11 : 0.045)
+                        : Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
+                    border.width: 2
+                    border.color: canvasDropOverlay.isValid
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.88)
+                        : Theme.danger
+
+                    Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on width { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on height { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                }
+
+                // Receiver container tag pill anchored to top-left of the receiving container
+                Rectangle {
+                    id: receiverPill
+                    readonly property bool showPill: Boolean(canvasDropOverlay.rRect && canvasDropOverlay.rLabel !== "")
+                    visible: showPill
+                    x: canvasDropOverlay.rRect ? Math.max(8, Math.min(canvasDropOverlay.width - width - 8, canvasDropOverlay.rRect.x + 6)) : 0
+                    y: canvasDropOverlay.rRect ? Math.max(8, canvasDropOverlay.rRect.y - height - 3) : 0
+                    width: receiverPillRow.implicitWidth + 14
+                    height: 20
+                    radius: 5
+                    color: canvasDropOverlay.isValid ? Theme.accent : Theme.danger
+
+                    Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+
+                    RowLayout {
+                        id: receiverPillRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Text {
+                            text: canvasDropOverlay.isValid ? "↳" : "!"
+                            color: Theme.surfaceBg
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                        }
+                        Text {
+                            text: canvasDropOverlay.isValid
+                                ? ("Inside " + canvasDropOverlay.rLabel)
+                                : "Cannot drop here"
+                            color: Theme.surfaceBg
+                            font.family: Theme.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
                     }
+                }
+
+                // Auto-Wrap split preview band
+                Rectangle {
+                    readonly property bool showBand: canvasDropOverlay.isValid && Boolean(canvasDropOverlay.tRect)
+                        && (canvasDropOverlay.pMode === "wrap-left" || canvasDropOverlay.pMode === "wrap-right"
+                            || canvasDropOverlay.pMode === "wrap-top" || canvasDropOverlay.pMode === "wrap-bottom")
+                    readonly property var tr: canvasDropOverlay.tRect
+                    readonly property real bandW: tr ? Math.min(160, Math.max(26, tr.w * 0.42)) : 0
+                    readonly property real bandH: tr ? Math.min(60, Math.max(18, tr.h * 0.45)) : 0
+                    visible: showBand
+                    x: !tr ? 0 : (canvasDropOverlay.pMode === "wrap-right" ? tr.x + tr.w - bandW : tr.x)
+                    y: !tr ? 0 : (canvasDropOverlay.pMode === "wrap-bottom" ? tr.y + tr.h - bandH : tr.y)
+                    width: !tr ? 0 : ((canvasDropOverlay.pMode === "wrap-left" || canvasDropOverlay.pMode === "wrap-right") ? bandW : tr.w)
+                    height: !tr ? 0 : ((canvasDropOverlay.pMode === "wrap-top" || canvasDropOverlay.pMode === "wrap-bottom") ? bandH : tr.h)
+                    radius: 6
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                    border.width: 1.5
+                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.65)
+
+                    Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on width { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on height { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+
                     Text {
-                        text: parent.parent.isTrashHover ? ("Delete " + (win.service ? win.service.dragLabel : "")) : (win.service ? win.service.dragLabel : "")
-                        color: parent.parent.isTrashHover ? Theme.dangerText : Theme.text
-                        font.family: Theme.fontSans
-                        font.pixelSize: 11
+                        anchors.centerIn: parent
+                        text: (canvasDropOverlay.pMode === "wrap-left" || canvasDropOverlay.pMode === "wrap-right") ? "+ Row" : "+ Column"
+                        color: Theme.text
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                         font.weight: Font.DemiBold
+                    }
+                }
+
+                // 4-Directional Insertion Beam + circular end-caps (inset slightly inside receiver for clarity)
+                Item {
+                    id: beamGroup
+                    readonly property bool showBeam: canvasDropOverlay.isValid && Boolean(canvasDropOverlay.tRect) && canvasDropOverlay.pMode !== "inside"
+                    readonly property bool isVert: canvasDropOverlay.dSide === "left" || canvasDropOverlay.dSide === "right"
+                    readonly property var tr: canvasDropOverlay.tRect
+                    readonly property real inset: (!isVert && tr && tr.w > 24) ? 5 : 0
+                    visible: showBeam
+                    x: !tr ? 0 : (isVert ? (canvasDropOverlay.dSide === "left" ? tr.x - 1.5 : tr.x + tr.w - 1.5) : tr.x + inset)
+                    y: !tr ? 0 : (isVert ? tr.y : (canvasDropOverlay.dSide === "top" ? tr.y - 1.5 : tr.y + tr.h - 1.5))
+                    width: !tr ? 0 : (isVert ? 3 : Math.max(8, tr.w - inset * 2))
+                    height: !tr ? 0 : (isVert ? tr.h : 3)
+
+                    Behavior on x { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on width { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+                    Behavior on height { enabled: !Theme.reduceMotion; NumberAnimation { duration: 75; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 2
+                        color: Theme.accent
+                    }
+                    Rectangle {
+                        width: 7; height: 7; radius: 3.5
+                        x: beamGroup.isVert ? -2 : -3.5
+                        y: beamGroup.isVert ? -3.5 : -2
+                        color: Theme.accent
+                        border.width: 1
+                        border.color: Theme.surfaceBg
+                    }
+                    Rectangle {
+                        width: 7; height: 7; radius: 3.5
+                        x: beamGroup.isVert ? -2 : beamGroup.width - 3.5
+                        y: beamGroup.isVert ? beamGroup.height - 3.5 : -2
+                        color: Theme.accent
+                        border.width: 1
+                        border.color: Theme.surfaceBg
+                    }
+                }
+            }
+
+            // Floating Drag Ghost (clamped within window, shows live action badge)
+            Rectangle {
+                id: dragGhost
+                readonly property bool isTrashHover: Boolean(win.service && win.service.dropSurface === "trash")
+                readonly property bool isInvalidDrop: Boolean(win.service && win.service.dragging && !isTrashHover && !win.service.dropValid)
+                readonly property bool isAlert: isTrashHover || isInvalidDrop
+                readonly property string actionHint: win.service ? String(win.service.dropActionText || "") : ""
+                visible: Boolean(win.service && win.service.dragging)
+                x: Math.max(8, Math.min(roomContentRoot.width - width - 8, (win.service ? win.service.dragX : 0) + 14))
+                y: Math.max(8, Math.min(roomContentRoot.height - height - 8, (win.service ? win.service.dragY : 0) + 10))
+                z: 185
+                implicitHeight: ghostCol.implicitHeight + 12
+                implicitWidth: Math.min(260, Math.max(120, ghostCol.implicitWidth + 18))
+                radius: 8
+                color: isAlert ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22) : Theme.surfaceRaised
+                border.width: 1
+                border.color: isAlert ? Theme.danger : Theme.accent
+                clip: true
+
+                ColumnLayout {
+                    id: ghostCol
+                    anchors.fill: parent
+                    anchors.leftMargin: 9
+                    anchors.rightMargin: 9
+                    anchors.topMargin: 6
+                    anchors.bottomMargin: 6
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        SvgIcon {
+                            sourceName: dragGhost.isTrashHover ? "trash" : (dragGhost.isInvalidDrop ? "alert-triangle" : ((win.service && win.service.dragIcon) ? win.service.dragIcon : "layers"))
+                            iconSize: 13
+                            color: dragGhost.isAlert ? Theme.dangerText : Theme.accent
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: dragGhost.isTrashHover ? ("Delete " + (win.service ? win.service.dragLabel : "")) : (win.service ? win.service.dragLabel : "")
+                            color: dragGhost.isAlert ? Theme.dangerText : Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Text {
+                        visible: dragGhost.actionHint !== ""
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: dragGhost.actionHint
+                        color: dragGhost.isAlert ? Theme.dangerText : Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
                     }
                 }
             }
@@ -1088,6 +1286,31 @@ FloatingWindow {
                             iconName: "chevron-right",
                             action: function() { win.service.drillIntoFrame(nodeId, null, 0, 0); }
                         });
+                        items.push({ separator: true });
+                    }
+                    if (!isRootNode) {
+                        items.push({
+                            text: "Wrap in Row",
+                            iconName: "grid-gap",
+                            action: function() { win.service.wrapSelectedNode("row", nodeId); }
+                        });
+                        items.push({
+                            text: "Wrap in Column",
+                            iconName: "layout",
+                            action: function() { win.service.wrapSelectedNode("column", nodeId); }
+                        });
+                        items.push({
+                            text: "Wrap in Card",
+                            iconName: "square-rounded",
+                            action: function() { win.service.wrapSelectedNode("card", nodeId); }
+                        });
+                        if (hasKids) {
+                            items.push({
+                                text: "Unwrap frame",
+                                iconName: "layers",
+                                action: function() { win.service.unwrapSelectedFrame(nodeId); }
+                            });
+                        }
                         items.push({ separator: true });
                     }
                     items.push({

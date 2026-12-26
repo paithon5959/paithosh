@@ -14,9 +14,21 @@ Item {
     property var menuHost: null
     property bool previewMode: false
     property bool inSettingRow: false
+    property string parentType: ""
+    property int childIndex: -1
+    property real parentSplitRatio: 0.5
 
     readonly property bool isFrame: Boolean(node && node.kind === "frame")
     readonly property bool isCustom: Boolean(node && node.kind === "custom")
+    readonly property bool isRootNode: Boolean(service && service.activePage && service.activePage.root && node && node.id === service.activePage.root.id)
+    readonly property bool isBeingDragged: Boolean(service && node && service.dragging && service.dragKind === "tree" && service.dragNodeId === node.id)
+    readonly property bool isHorizontalParent: parentType === "row" || parentType === "split" || parentType === "settingRow"
+    readonly property var parentNodeInfo: {
+        if (service) void service.treeRevision;
+        if (!service || !service.activePage || !service.activePage.root || !node || isRootNode) return null;
+        return Schema.findParent(service.activePage.root, node.id);
+    }
+    readonly property bool canSelectParent: Boolean(parentNodeInfo && parentNodeInfo.parent && service && service.activePage && service.activePage.root && parentNodeInfo.parent.id !== service.activePage.root.id)
     readonly property string ntype: node ? String(node.type || "") : ""
     readonly property var props: {
         if (service) {
@@ -49,10 +61,12 @@ Item {
     readonly property bool isDropTarget: Boolean(service && node && service.dragging && service.dropSurface === "canvas" && service.dropTargetId === node.id && !previewMode)
     readonly property string dropPos: isDropTarget ? service.dropPosition : ""
 
-    readonly property bool isFixedSizeWidget: !isFrame && !isCustom && ["toggle", "checkbox", "icon", "spacer"].indexOf(ntype) !== -1
-    readonly property bool isIntrinsicDefault: !isFrame && !isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown", "multiSelect", "spacer"].indexOf(ntype) !== -1
+    readonly property bool isFixedSizeWidget: !isFrame && !isCustom && ["toggle", "checkbox", "icon"].indexOf(ntype) !== -1
+    readonly property bool isIntrinsicDefault: !isFrame && !isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown", "multiSelect"].indexOf(ntype) !== -1
     readonly property bool fillW: {
+        if (ntype === "spacer") return true;
         if (isFixedSizeWidget || inSettingRow) return false;
+        if (parentType === "split" && (childIndex === 0 || childIndex === 1)) return true;
         if (layoutCfg.fillWidth !== undefined) return Boolean(layoutCfg.fillWidth);
         return isFrame || !isIntrinsicDefault;
     }
@@ -63,6 +77,12 @@ Item {
         if (ntype === "inputField") return 184;
         if (ntype === "progressBar") return 160;
         return -1;
+    }
+    readonly property int splitWeightWidth: {
+        if (parentType !== "split" || (childIndex !== 0 && childIndex !== 1)) return -1;
+        const ratio = Math.max(0.2, Math.min(0.8, Number(parentSplitRatio || 0.5)));
+        const weight = childIndex === 0 ? ratio : (1.0 - ratio);
+        return Math.max(100, Math.round(1000 * weight));
     }
     readonly property bool fillH: Boolean(layoutCfg.fillHeight !== undefined ? layoutCfg.fillHeight : (ntype === "scroll"))
     readonly property int prefW: Number(layoutCfg.width || 0)
@@ -88,18 +108,33 @@ Item {
 
     Layout.fillWidth: fillW
     Layout.fillHeight: fillH
-    Layout.preferredWidth: prefW > 0 ? prefW : (settingRowDefaultWidth > 0 ? settingRowDefaultWidth : (isFixedSizeWidget ? implicitWidth : -1))
+    Layout.preferredWidth: {
+        if (prefW > 0) return prefW;
+        if (settingRowDefaultWidth > 0) return settingRowDefaultWidth;
+        if (splitWeightWidth > 0) return splitWeightWidth;
+        if (isFrame && fillW && parentType === "row") return 1;
+        if (isFixedSizeWidget) return implicitWidth;
+        return -1;
+    }
     Layout.preferredHeight: prefH > 0 ? prefH : -1
     Layout.alignment: qtAlignment !== 0 ? qtAlignment : (inSettingRow ? (Qt.AlignRight | Qt.AlignVCenter) : (Qt.AlignLeft | Qt.AlignVCenter))
     Layout.minimumWidth: 0
+    opacity: isBeingDragged ? 0.35 : 1.0
+    Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
     visible: node ? !Boolean(node.hidden) : false
     implicitWidth: {
         if (settingRowDefaultWidth > 0) return settingRowDefaultWidth;
         if (ntype === "inputField") return Math.max(180, contentHolder.implicitWidth);
         if (ntype === "progressBar") return Math.max(160, contentHolder.implicitWidth);
+        if (ntype === "spacer") return 16;
         return contentHolder.implicitWidth;
     }
     implicitHeight: Math.max(isFrame ? 44 : 20, contentHolder.implicitHeight)
+
+    HoverHandler {
+        id: nodeHover
+        enabled: !root.previewMode
+    }
 
     function resolveBoundString(propKey, fallback) {
         const bkey = bindings[propKey];
@@ -182,6 +217,7 @@ Item {
                 if (root.isFrame) {
                     if (root.ntype === "row") return compRow;
                     if (root.ntype === "grid") return compGrid;
+                    if (root.ntype === "scroll") return compScroll;
                     if (root.ntype === "card") return compCard;
                     if (root.ntype === "settingGroup") return compSettingGroup;
                     if (root.ntype === "settingRow") return compSettingRow;
@@ -216,14 +252,16 @@ Item {
         id: childSlotComp
         Loader {
             required property var modelData
+            required property int index
             property var targetNode: modelData
             readonly property bool _isFrame: Boolean(targetNode && targetNode.kind === "frame")
             readonly property bool _isCustom: Boolean(targetNode && targetNode.kind === "custom")
             readonly property string _t: targetNode ? String(targetNode.type || "") : ""
-            readonly property bool _fixedWidget: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon", "spacer"].indexOf(_t) !== -1
-            readonly property bool _intrinsicDef: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown", "spacer"].indexOf(_t) !== -1
+            readonly property bool _fixedWidget: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon"].indexOf(_t) !== -1
+            readonly property bool _intrinsicDef: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown"].indexOf(_t) !== -1
+            readonly property real _splitRatio: root.ntype === "split" ? Math.max(0.2, Math.min(0.8, Number(root.props.splitRatio || 0.5))) : 0.5
             source: "CanvasNodeRenderer.qml"
-            Layout.fillWidth: item ? item.Layout.fillWidth : (_fixedWidget ? false : Boolean(targetNode && (targetNode.layout && targetNode.layout.fillWidth !== undefined ? targetNode.layout.fillWidth : (_isFrame || !_intrinsicDef))))
+            Layout.fillWidth: item ? item.Layout.fillWidth : (_t === "spacer" ? true : (_fixedWidget ? false : Boolean(targetNode && (targetNode.layout && targetNode.layout.fillWidth !== undefined ? targetNode.layout.fillWidth : (_isFrame || !_intrinsicDef)))))
             Layout.fillHeight: item ? item.Layout.fillHeight : Boolean(targetNode && targetNode.layout && targetNode.layout.fillHeight)
             Layout.alignment: item ? item.Layout.alignment : (Qt.AlignLeft | Qt.AlignVCenter)
             Layout.minimumWidth: 0
@@ -236,14 +274,25 @@ Item {
                     item.menuHost = root.menuHost;
                     item.previewMode = root.previewMode;
                     item.inSettingRow = (root.ntype === "settingRow");
+                    item.parentType = root.ntype;
+                    item.childIndex = index;
+                    item.parentSplitRatio = _splitRatio;
                 }
             }
             onTargetNodeChanged: if (item) item.node = targetNode
+            onIndexChanged: if (item) item.childIndex = index
+            on_SplitRatioChanged: if (item) item.parentSplitRatio = _splitRatio
             Connections {
                 target: root
                 function onServiceChanged() { if (item) item.service = root.service; }
                 function onPreviewModeChanged() { if (item) item.previewMode = root.previewMode; }
                 function onMenuHostChanged() { if (item) item.menuHost = root.menuHost; }
+                function onNtypeChanged() {
+                    if (item) {
+                        item.inSettingRow = (root.ntype === "settingRow");
+                        item.parentType = root.ntype;
+                    }
+                }
             }
         }
     }
@@ -254,7 +303,7 @@ Item {
     Component {
         id: compColumn
         Item {
-            implicitHeight: Math.max(44, innerCol.implicitHeight + Number(root.layoutCfg.padding || 0) * 2)
+            implicitHeight: Math.max(root.kids.length === 0 && !root.previewMode ? 56 : 44, innerCol.implicitHeight + Number(root.layoutCfg.padding || 0) * 2)
             ColumnLayout {
                 id: innerCol
                 anchors.left: parent.left
@@ -279,7 +328,7 @@ Item {
     Component {
         id: compRow
         Item {
-            implicitHeight: Math.max(40, innerRow.implicitHeight + Number(root.layoutCfg.padding || 0) * 2)
+            implicitHeight: Math.max(root.kids.length === 0 && !root.previewMode ? 56 : 40, innerRow.implicitHeight + Number(root.layoutCfg.padding || 0) * 2)
             RowLayout {
                 id: innerRow
                 anchors.left: parent.left
@@ -303,27 +352,83 @@ Item {
 
     Component {
         id: compGrid
-        GridLayout {
-            columns: Math.max(1, Number(root.props.columns || 2))
-            columnSpacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 10)
-            rowSpacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 10)
-            Repeater { model: root.kids; delegate: childSlotComp }
+        Item {
+            implicitHeight: Math.max(root.kids.length === 0 && !root.previewMode ? 56 : 48, gridLayout.implicitHeight)
+            GridLayout {
+                id: gridLayout
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                columns: Math.max(1, Number(root.props.columns || 2))
+                columnSpacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 10)
+                rowSpacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 10)
+                Repeater { model: root.kids; delegate: childSlotComp }
+            }
+            Text {
+                visible: root.kids.length === 0 && !root.previewMode
+                anchors.centerIn: parent
+                text: "Empty grid"
+                color: Theme.textMuted
+                font.family: Theme.fontSans
+                font.pixelSize: 11
+            }
+        }
+    }
+
+    Component {
+        id: compScroll
+        Rectangle {
+            implicitHeight: root.prefH > 0 ? root.prefH : Math.max(120, Math.min(220, scrollCol.implicitHeight + Number(root.layoutCfg.padding || 8) * 2))
+            radius: Theme.radiusControl
+            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.025)
+            border.width: 1
+            border.color: Theme.borderSubtle
+            clip: true
+
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: Number(root.layoutCfg.padding || 8)
+                clip: true
+                contentWidth: width
+                contentHeight: scrollCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+
+                ColumnLayout {
+                    id: scrollCol
+                    width: parent.width
+                    spacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 8)
+                    Repeater { model: root.kids; delegate: childSlotComp }
+                    Text {
+                        visible: root.kids.length === 0 && !root.previewMode
+                        Layout.fillWidth: true
+                        text: "Empty scroll pane"
+                        color: Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+            }
         }
     }
 
     Component {
         id: compSplit
         RowLayout {
+            implicitHeight: root.kids.length === 0 && !root.previewMode ? 56 : -1
             spacing: Number(root.layoutCfg.spacing !== undefined ? root.layoutCfg.spacing : 10)
             Repeater { model: root.kids; delegate: childSlotComp }
-            Text {
+            Item {
                 visible: root.kids.length === 0 && !root.previewMode
                 Layout.fillWidth: true
-                text: "Split pane — drop 2 frames"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 11
-                horizontalAlignment: Text.AlignHCenter
+                implicitHeight: 56
+                Text {
+                    anchors.centerIn: parent
+                    text: "Split pane — drop 2 frames"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                }
             }
         }
     }
@@ -331,7 +436,7 @@ Item {
     Component {
         id: compCard
         Rectangle {
-            implicitHeight: Math.max(52, cardCol.implicitHeight + (Number(root.layoutCfg.padding || 14)) * 2)
+            implicitHeight: Math.max(root.kids.length === 0 && !root.previewMode ? 60 : 52, cardCol.implicitHeight + (Number(root.layoutCfg.padding || 14)) * 2)
             radius: Theme.radiusCard
             color: Theme.cardBg
             border.width: 1
@@ -363,14 +468,17 @@ Item {
         UI.SettingGroup {
             animateHeight: root.previewMode
             Repeater { model: root.kids; delegate: childSlotComp }
-            Text {
+            Item {
                 visible: root.kids.length === 0 && !root.previewMode
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: "Drop Setting Rows here"
-                color: Theme.textMuted
-                font.family: Theme.fontSans
-                font.pixelSize: 11
+                implicitHeight: 56
+                Text {
+                    anchors.centerIn: parent
+                    text: "Drop controls or Setting Rows"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                }
             }
         }
     }
@@ -474,8 +582,23 @@ Item {
     Component {
         id: compSpacer
         Item {
-            implicitHeight: 16
+            implicitHeight: root.isHorizontalParent ? 22 : 20
             implicitWidth: 16
+            Rectangle {
+                visible: !root.previewMode
+                anchors.fill: parent
+                radius: 4
+                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.03)
+                border.width: 1
+                border.color: Theme.borderSubtle
+                Text {
+                    anchors.centerIn: parent
+                    text: "spacer"
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 9
+                }
+            }
         }
     }
 
@@ -701,6 +824,11 @@ Item {
         property real startY: 0
         property bool didDrag: false
         onPressed: (mouse) => {
+            if (mouse.button === Qt.RightButton && didDrag && root.service) {
+                didDrag = false;
+                root.service.cancelDrag();
+                return;
+            }
             if (mouse.button !== Qt.LeftButton) return;
             startX = mouse.x;
             startY = mouse.y;
@@ -743,64 +871,157 @@ Item {
     }
 
     // ------------------------------------------------------------------
-    // DESIGN MODE SELECTION / HOVER / DROP OVERLAY
+    // DESIGN MODE SELECTION / HOVER / DRAG-TIME GUIDES / FLOATING HANDLE
     // ------------------------------------------------------------------
     Rectangle {
+        id: designFrameBox
         visible: !root.previewMode
         anchors.fill: parent
         radius: 6
+        readonly property bool dragActive: Boolean(root.service && root.service.dragging)
+        readonly property bool showEmptyGuide: !dragActive && root.isFrame && !root.isRootNode && root.kids.length === 0
+        readonly property bool showDragGuide: dragActive && root.isFrame && !root.isRootNode
         color: (root.isDropTarget && root.dropPos === "inside")
-            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
             : "transparent"
-        border.width: root.isSelected ? 1.5 : (designMouse.containsMouse || frameBgMouse.containsMouse || (root.isDropTarget && root.dropPos === "inside") ? 1 : 0)
+        border.width: root.isSelected ? 1.5 : ((nodeHover.hovered && !dragActive && !root.isRootNode) || showDragGuide || showEmptyGuide ? 1 : 0)
         border.color: root.isSelected
             ? Theme.accent
-            : ((root.isDropTarget && root.dropPos === "inside") ? Theme.accent : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40))
+            : ((nodeHover.hovered && !dragActive && !root.isRootNode)
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                : (showDragGuide
+                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                    : (showEmptyGuide ? Theme.borderSubtle : "transparent")))
         z: 10
 
         Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
         Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
-        // Type tag pill on selection (top-right so left-aligned headings stay unobstructed)
+        // Floating Drag Handle Pill (allows grabbing filled Frames directly on Canvas)
         Rectangle {
-            visible: root.isSelected
+            id: dragHandlePill
+            readonly property bool showHandle: !root.previewMode
+                && !root.isRootNode
+                && !(root.service && root.service.dragging)
+                && (root.isSelected || nodeHover.hovered || handleMouse.containsMouse || parentBtnMouse.containsMouse)
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 2
             anchors.rightMargin: 4
-            height: 15
-            implicitWidth: selLbl.implicitWidth + 8
-            radius: 4
-            color: Theme.accent
-            Text {
-                id: selLbl
-                anchors.centerIn: parent
-                text: root.node ? (root.node.type || root.node.kind) : ""
-                color: Theme.accentFg
-                font.family: Theme.fontMono
-                font.pixelSize: 9
-                font.weight: Font.DemiBold
-            }
-        }
+            z: 25
+            height: 19
+            implicitWidth: Math.min(180, handleRow.implicitWidth + 10)
+            radius: 5
+            color: root.isSelected ? Theme.accent : Theme.surfaceRaised
+            border.width: root.isSelected ? 0 : 1
+            border.color: Theme.borderSubtle
+            opacity: showHandle ? 1.0 : 0.0
+            visible: opacity > 0.01
+            clip: true
 
-        // Drop insertion hairlines
-        Rectangle {
-            visible: root.isDropTarget && root.dropPos === "before"
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 2
-            radius: 1
-            color: Theme.accent
-        }
-        Rectangle {
-            visible: root.isDropTarget && root.dropPos === "after"
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 2
-            radius: 1
-            color: Theme.accent
+            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+            RowLayout {
+                id: handleRow
+                anchors.fill: parent
+                anchors.leftMargin: 5
+                anchors.rightMargin: 4
+                spacing: 4
+
+                SvgIcon {
+                    sourceName: "grip-vertical"
+                    iconSize: 11
+                    color: root.isSelected ? Theme.accentFg : Theme.textSub
+                }
+
+                Text {
+                    Layout.maximumWidth: 118
+                    Layout.minimumWidth: 0
+                    text: root.node ? (root.node.name || root.node.type) : ""
+                    color: root.isSelected ? Theme.accentFg : Theme.text
+                    font.family: Theme.fontMono
+                    font.pixelSize: 9
+                    font.weight: Font.DemiBold
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    id: selectParentBtn
+                    visible: root.isSelected && root.canSelectParent
+                    width: 14
+                    height: 14
+                    radius: 3
+                    color: parentBtnMouse.containsMouse ? Qt.rgba(Theme.accentFg.r, Theme.accentFg.g, Theme.accentFg.b, 0.22) : "transparent"
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        sourceName: "arrow-up"
+                        iconSize: 9
+                        color: Theme.accentFg
+                    }
+
+                    MouseArea {
+                        id: parentBtnMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (root.parentNodeInfo && root.parentNodeInfo.parent && root.service) {
+                                root.service.selectNode(root.parentNodeInfo.parent.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            MouseArea {
+                id: handleMouse
+                anchors.fill: parent
+                anchors.rightMargin: selectParentBtn.visible ? 18 : 0
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                hoverEnabled: true
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                preventStealing: didDrag
+                property real startX: 0
+                property real startY: 0
+                property bool didDrag: false
+                onPressed: (mouse) => {
+                    if (mouse.button === Qt.RightButton && didDrag && root.service) {
+                        didDrag = false;
+                        root.service.cancelDrag();
+                        return;
+                    }
+                    if (mouse.button !== Qt.LeftButton) return;
+                    startX = mouse.x;
+                    startY = mouse.y;
+                    didDrag = false;
+                    if (root.menuHost && typeof root.menuHost.forceActiveFocus === "function") root.menuHost.forceActiveFocus();
+                }
+                onPositionChanged: (mouse) => {
+                    if (!pressed || (mouse.buttons & Qt.LeftButton) === 0 || !root.service || !root.node || !root.menuHost) return;
+                    const dist = Math.hypot(mouse.x - startX, mouse.y - startY);
+                    const pt = handleMouse.mapToItem(root.menuHost, mouse.x, mouse.y);
+                    if (!didDrag && dist > 6) {
+                        didDrag = true;
+                        root.service.startTreeDrag(root.node.id, root.node.name || root.node.type, root.isFrame ? "layout" : (root.isCustom ? "code" : "square-rounded"), pt.x, pt.y);
+                    }
+                    if (didDrag) root.service.updateDragPointer(root.menuHost, pt.x, pt.y);
+                }
+                onReleased: (mouse) => {
+                    if (mouse.button !== Qt.LeftButton) return;
+                    if (didDrag && root.service) root.service.commitDrag();
+                    didDrag = false;
+                }
+                onClicked: (mouse) => {
+                    if (!root.service || !root.node || didDrag) return;
+                    if (mouse.button === Qt.RightButton && root.menuHost) {
+                        const pt = handleMouse.mapToItem(root.menuHost, mouse.x, mouse.y);
+                        root.service.requestNodeContextMenu(root.node.id, pt.x, pt.y);
+                    } else {
+                        root.service.selectNode(root.node.id);
+                    }
+                }
+            }
         }
 
         // Foreground hit-area ONLY for leaf/custom nodes (frames use frameBgMouse behind children)
@@ -817,6 +1038,11 @@ Item {
             property real startY: 0
             property bool didDrag: false
             onPressed: (mouse) => {
+                if (mouse.button === Qt.RightButton && didDrag && root.service) {
+                    didDrag = false;
+                    root.service.cancelDrag();
+                    return;
+                }
                 if (mouse.button !== Qt.LeftButton) return;
                 startX = mouse.x;
                 startY = mouse.y;
@@ -826,7 +1052,7 @@ Item {
                 if (!pressed || (mouse.buttons & Qt.LeftButton) === 0 || !root.service || !root.node || !root.menuHost) return;
                 const dist = Math.hypot(mouse.x - startX, mouse.y - startY);
                 const pt = designMouse.mapToItem(root.menuHost, mouse.x, mouse.y);
-                if (!didDrag && dist > 8) {
+                if (!didDrag && dist > 6) {
                     didDrag = true;
                     root.service.startTreeDrag(root.node.id, root.node.name || root.node.type, root.isCustom ? "code" : "square-rounded", pt.x, pt.y);
                 }

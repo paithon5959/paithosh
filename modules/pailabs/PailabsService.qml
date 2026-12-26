@@ -93,18 +93,33 @@ Scope {
     // Pointer Drag & Drop Coordinator
     property bool dragging: false
     property string dragKind: "" // "palette" | "tree"
+    property string dragNodeId: ""
     property string dragLabel: ""
     property string dragIcon: "layers"
     property var dragPayload: null
     property real dragX: 0
     property real dragY: 0
+    property bool dragAltParent: false
     property string dropTargetId: ""
-    property string dropPosition: "" // "inside" | "before" | "after"
-    property string dropSurface: "" // "canvas" | "tree"
+    property string dropPosition: "" // "inside" | "before" | "after" | "top" | "bottom" | "left" | "right"
+    property string dropSurface: "" // "canvas" | "tree" | "trash"
+    property bool dropValid: true
+    property string dropActionText: ""
+    property string dropPreviewMode: ""
+    property string dropReceiverId: ""
+    property string dropReceiverLabel: ""
+    property var dropRect: null
+    property var dropReceiverRect: null
+    property var _dropPlan: null
 
     property var _canvasDropTargets: ({})
     property var _treeDropTargets: ({})
     property var _trashDropItem: null
+    property var _canvasFlick: null
+    property var _treeFlick: null
+    property var _lastDragRoot: null
+    property real _lastDragX: 0
+    property real _lastDragY: 0
     property var _activeProcs: []
 
     readonly property var activePage: {
@@ -678,12 +693,23 @@ Scope {
             newNode = Schema.createNode(typeOrPreset);
         }
         const preferredTarget = targetId || selectedNodeId || activePage.root.id;
+        let resolvedId = newNode.id;
         mutateActiveProject(function(proj) {
             const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
             if (!pg || !pg.root) return;
-            Schema.insertNode(pg.root, preferredTarget, position || "inside", newNode);
+            const targetNode = Schema.findNode(pg.root, preferredTarget);
+            const side = position || ((targetNode && Schema.isFrameNode(targetNode)) ? "inside" : "bottom");
+            const dragInfo = { kind: "palette", type: newNode.type, surface: "tree", relX: 0.5 };
+            const plan = Schema.planDrop(pg.root, dragInfo, preferredTarget, side);
+            if (plan && plan.valid) {
+                const applied = Schema.applyPlannedDrop(pg.root, dragInfo, plan, newNode);
+                if (applied) resolvedId = applied;
+            } else {
+                Schema.insertNode(pg.root, preferredTarget, "inside", newNode);
+                Schema.cleanupAutoWrappers(pg.root);
+            }
         }, true);
-        selectedNodeId = newNode.id;
+        selectedNodeId = resolvedId;
         treeRevision += 1;
     }
 
@@ -697,6 +723,38 @@ Scope {
             const info = Schema.findParent(pg.root, tid);
             if (info) nextSel = info.parent.id;
             Schema.removeNode(pg.root, tid);
+            Schema.cleanupAutoWrappers(pg.root);
+            if (!Schema.findNode(pg.root, nextSel)) nextSel = pg.root.id;
+        }, true);
+        selectedNodeId = nextSel;
+        treeRevision += 1;
+    }
+
+    function wrapSelectedNode(wrapperType, nodeId) {
+        const tid = nodeId || selectedNodeId;
+        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        let wrapId = tid;
+        mutateActiveProject(function(proj) {
+            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
+            if (!pg || !pg.root) return;
+            const created = Schema.wrapNode(pg.root, tid, wrapperType);
+            if (created) wrapId = created;
+        }, true);
+        selectedNodeId = wrapId;
+        treeRevision += 1;
+    }
+
+    function unwrapSelectedFrame(nodeId) {
+        const tid = nodeId || selectedNodeId;
+        if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        let nextSel = activePage.root.id;
+        mutateActiveProject(function(proj) {
+            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
+            if (!pg || !pg.root) return;
+            const info = Schema.findParent(pg.root, tid);
+            if (info) nextSel = info.parent.id;
+            Schema.unwrapFrame(pg.root, tid);
+            if (!Schema.findNode(pg.root, nextSel)) nextSel = pg.root.id;
         }, true);
         selectedNodeId = nextSel;
         treeRevision += 1;
@@ -1045,140 +1103,470 @@ Scope {
         _trashDropItem = item || null;
     }
 
+    function registerCanvasFlickable(flick) {
+        _canvasFlick = flick || null;
+    }
+
+    function registerTreeFlickable(flick) {
+        _treeFlick = flick || null;
+    }
+
+    function setDragAltParent(active) {
+        const next = Boolean(active);
+        if (dragAltParent === next) return;
+        dragAltParent = next;
+        if (dragging && _lastDragRoot) {
+            updateDragPointer(_lastDragRoot, _lastDragX, _lastDragY);
+        }
+    }
+
+    Timer {
+        id: dragAutoScrollTimer
+        interval: 16
+        repeat: true
+        running: root.dragging
+        onTriggered: {
+            if (!root.dragging || !root._lastDragRoot) return;
+            let scrolled = false;
+            const flicks = [root._canvasFlick, root._treeFlick];
+            for (let i = 0; i < flicks.length; ++i) {
+                const fl = flicks[i];
+                if (!fl || !fl.visible) continue;
+                const fr = root._itemRect(fl, root._lastDragRoot);
+                if (!fr || fr.h <= 0) continue;
+                if (root._lastDragX < fr.x || root._lastDragX > fr.x + fr.w) continue;
+                const margin = 36;
+                const maxY = Math.max(0, fl.contentHeight - fl.height);
+                if (maxY <= 0) continue;
+                if (root._lastDragY >= fr.y && root._lastDragY < fr.y + margin) {
+                    const step = Math.max(2, Math.round(((fr.y + margin - root._lastDragY) / margin) * 10));
+                    const nextY = Math.max(0, fl.contentY - step);
+                    if (nextY !== fl.contentY) { fl.contentY = nextY; scrolled = true; }
+                } else if (root._lastDragY <= fr.y + fr.h && root._lastDragY > fr.y + fr.h - margin) {
+                    const step = Math.max(2, Math.round(((root._lastDragY - (fr.y + fr.h - margin)) / margin) * 10));
+                    const nextY = Math.min(maxY, fl.contentY + step);
+                    if (nextY !== fl.contentY) { fl.contentY = nextY; scrolled = true; }
+                }
+            }
+            if (scrolled) {
+                root.updateDragPointer(root._lastDragRoot, root._lastDragX, root._lastDragY);
+            }
+        }
+    }
+
+    function _itemRect(item, rootItem) {
+        if (!item || !rootItem || !item.visible) return null;
+        try {
+            const p1 = item.mapToItem(rootItem, 0, 0);
+            const p2 = item.mapToItem(rootItem, item.width, item.height);
+            const w = p2.x - p1.x;
+            const h = p2.y - p1.y;
+            if (w <= 0 || h <= 0) return null;
+            return { x: p1.x, y: p1.y, w: w, h: h };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function _rectIntersects(a, b) {
+        if (!a || !b) return true;
+        return !(a.x + a.w < b.x || a.x > b.x + b.w || a.y + a.h < b.y || a.y > b.y + b.h);
+    }
+
+    function _pointInRect(gx, gy, r) {
+        return Boolean(r && gx >= r.x && gx <= r.x + r.w && gy >= r.y && gy <= r.y + r.h);
+    }
+
+    function _previewNodeForPalette(payload) {
+        if (!payload) return null;
+        if (payload.kind === "preset") {
+            return Schema.createPreset(payload.type);
+        }
+        if (payload.kind === "custom" && payload.customMeta) {
+            const pDefaults = { componentName: payload.customMeta.name };
+            const plist = payload.customMeta.props || [];
+            for (let i = 0; i < plist.length; ++i) {
+                pDefaults[plist[i].name] = plist[i].defaultValue;
+            }
+            return Schema.createNode(payload.customMeta.name, {
+                kind: "custom",
+                name: payload.customMeta.name,
+                props: pDefaults
+            });
+        }
+        return Schema.createNode(payload.type);
+    }
+
+    function _snapGapToSibling(frameNode, rootItem, gx, gy) {
+        if (!frameNode || !Array.isArray(frameNode.children) || frameNode.children.length === 0) return null;
+        const axis = Schema.getContainerAxis(frameNode);
+        let best = null;
+        let bestDist = 1e9;
+        for (let i = 0; i < frameNode.children.length; ++i) {
+            const ch = frameNode.children[i];
+            if (!ch || ch.hidden) continue;
+            if (dragKind === "tree" && dragNodeId && activePage && activePage.root && Schema.isDescendant(activePage.root, dragNodeId, ch.id)) continue;
+            const entry = _canvasDropTargets[ch.id];
+            if (!entry || !entry.item) continue;
+            const r = _itemRect(entry.item, rootItem);
+            if (!r) continue;
+            if (axis === "horizontal") {
+                const d = Math.min(Math.abs(gx - r.x), Math.abs(gx - (r.x + r.w)));
+                if (d < bestDist && gy >= r.y - 16 && gy <= r.y + r.h + 16) {
+                    bestDist = d;
+                    best = { id: ch.id, node: ch, rect: r, side: gx < (r.x + r.w * 0.5) ? "left" : "right" };
+                }
+            } else {
+                const d = Math.min(Math.abs(gy - r.y), Math.abs(gy - (r.y + r.h)));
+                if (d < bestDist && d <= 28) {
+                    bestDist = d;
+                    best = { id: ch.id, node: ch, rect: r, side: gy < (r.y + r.h * 0.5) ? "top" : "bottom" };
+                }
+            }
+        }
+        return best;
+    }
+
+    function _resetDropFeedback() {
+        dropTargetId = "";
+        dropPosition = "";
+        dropSurface = "";
+        dropValid = true;
+        dropActionText = "";
+        dropPreviewMode = "";
+        dropReceiverId = "";
+        dropReceiverLabel = "";
+        dropRect = null;
+        dropReceiverRect = null;
+        _dropPlan = null;
+    }
+
     function startPaletteDrag(kind, typeOrPreset, label, icon, customMeta, startX, startY) {
         dragging = true;
         dragKind = "palette";
+        dragNodeId = "";
         dragLabel = label || typeOrPreset;
         dragIcon = icon || "layers";
         dragPayload = { kind: kind, type: typeOrPreset, customMeta: customMeta || null };
         dragX = startX;
         dragY = startY;
-        dropTargetId = "";
-        dropPosition = "";
-        dropSurface = "";
+        dragAltParent = false;
+        _lastDragX = startX;
+        _lastDragY = startY;
+        _resetDropFeedback();
     }
 
     function startTreeDrag(nodeId, label, icon, startX, startY) {
         if (!activePage || !activePage.root || nodeId === activePage.root.id) return;
         dragging = true;
         dragKind = "tree";
+        dragNodeId = String(nodeId);
         dragLabel = label || nodeId;
         dragIcon = icon || "layers";
         dragPayload = { nodeId: nodeId };
         dragX = startX;
         dragY = startY;
-        dropTargetId = "";
-        dropPosition = "";
-        dropSurface = "";
+        dragAltParent = false;
+        _lastDragX = startX;
+        _lastDragY = startY;
+        _resetDropFeedback();
     }
 
     function updateDragPointer(rootItem, gx, gy) {
         if (!dragging || !rootItem) return;
         dragX = gx;
         dragY = gy;
+        _lastDragRoot = rootItem;
+        _lastDragX = gx;
+        _lastDragY = gy;
 
-        let bestId = "";
-        let bestPos = "";
-        let bestSurface = "";
-        let bestArea = 1e12;
-
-        // Check left-panel trash drop zone first when dragging an existing node
-        if (dragKind === "tree" && _trashDropItem && _trashDropItem.visible) {
-            try {
-                const tp1 = _trashDropItem.mapToItem(rootItem, 0, 0);
-                const tp2 = _trashDropItem.mapToItem(rootItem, _trashDropItem.width, _trashDropItem.height);
-                if (gx >= tp1.x && gx <= tp2.x && gy >= tp1.y && gy <= tp2.y) {
-                    dropTargetId = "__trash__";
-                    dropPosition = "delete";
-                    dropSurface = "trash";
-                    return;
-                }
-            } catch (e) {}
+        if (!activePage || !activePage.root) {
+            _resetDropFeedback();
+            return;
         }
 
-        const surfaces = [
-            { name: "tree", map: _treeDropTargets },
-            { name: "canvas", map: _canvasDropTargets }
-        ];
-        for (let s = 0; s < surfaces.length; ++s) {
-            const surf = surfaces[s];
-            const keys = Object.keys(surf.map);
-            for (let i = 0; i < keys.length; ++i) {
-                const nid = keys[i];
-                const entry = surf.map[nid];
-                if (!entry || !entry.item || !entry.item.visible) continue;
-                if (dragKind === "tree" && dragPayload && dragPayload.nodeId === nid) continue;
-                let pt, pt2;
-                try {
-                    pt = entry.item.mapToItem(rootItem, 0, 0);
-                    pt2 = entry.item.mapToItem(rootItem, entry.item.width, entry.item.height);
-                } catch (e) {
-                    continue;
+        // 1. Check left-panel trash drop zone first when dragging an existing node
+        if (dragKind === "tree" && _trashDropItem && _trashDropItem.visible) {
+            const tr = _itemRect(_trashDropItem, rootItem);
+            if (_pointInRect(gx, gy, tr)) {
+                dropTargetId = "__trash__";
+                dropPosition = "delete";
+                dropSurface = "trash";
+                dropValid = true;
+                dropActionText = "Release to delete";
+                dropPreviewMode = "";
+                dropReceiverId = "";
+                dropReceiverLabel = "";
+                dropRect = null;
+                dropReceiverRect = null;
+                _dropPlan = null;
+                return;
+            }
+        }
+
+        const pageRoot = activePage.root;
+        const draggedTreeNode = (dragKind === "tree" && dragNodeId) ? Schema.findNode(pageRoot, dragNodeId) : null;
+        const incomingType = dragKind === "palette" && dragPayload
+            ? (dragPayload.kind === "preset" ? "preset" : String(dragPayload.type || ""))
+            : (draggedTreeNode ? String(draggedTreeNode.type || "") : "");
+        const incomingIsFrame = Boolean(Schema.FRAME_TYPE_SET && Schema.FRAME_TYPE_SET[incomingType]);
+
+        // 2. Check Layer Tree targets (1D) when pointer is inside the tree viewport
+        const treeClip = _treeFlick ? _itemRect(_treeFlick, rootItem) : null;
+        if (!treeClip || _pointInRect(gx, gy, treeClip)) {
+            let treeBestId = "";
+            let treeBestRect = null;
+            let treeBestEntry = null;
+            const treeKeys = Object.keys(_treeDropTargets);
+            for (let i = 0; i < treeKeys.length; ++i) {
+                const nid = treeKeys[i];
+                const entry = _treeDropTargets[nid];
+                if (!entry || !entry.item) continue;
+                const r = _itemRect(entry.item, rootItem);
+                if (!r || !_rectIntersects(r, treeClip)) continue;
+                if (_pointInRect(gx, gy, r)) {
+                    treeBestId = nid;
+                    treeBestRect = r;
+                    treeBestEntry = entry;
+                    break;
                 }
-                const w = pt2.x - pt.x;
-                const h = pt2.y - pt.y;
-                if (w <= 0 || h <= 0) continue;
-                if (gx >= pt.x && gx <= pt.x + w && gy >= pt.y && gy <= pt.y + h) {
-                    const area = w * h;
-                    if (area < bestArea) {
-                        bestArea = area;
-                        bestId = nid;
-                        bestSurface = surf.name;
-                        const isPageRoot = Boolean(activePage && activePage.root && nid === activePage.root.id);
-                        const relY = (gy - pt.y) / h;
-                        if (isPageRoot) {
-                            bestPos = "inside";
-                        } else if (entry.isFrame) {
-                            if (relY < 0.22) bestPos = "before";
-                            else if (relY > 0.78) bestPos = "after";
-                            else bestPos = "inside";
-                        } else {
-                            bestPos = relY < 0.5 ? "before" : "after";
-                        }
+            }
+            if (treeBestId && treeBestRect) {
+                const isRoot = (treeBestId === pageRoot.id);
+                const relY = (gy - treeBestRect.y) / treeBestRect.h;
+                let side = "inside";
+                if (!isRoot) {
+                    if (treeBestEntry.isFrame) {
+                        if (relY < 0.24) side = "before";
+                        else if (relY > 0.76) side = "after";
+                        else side = "inside";
+                    } else {
+                        side = relY < 0.5 ? "before" : "after";
                     }
+                }
+                const treeDragInfo = {
+                    kind: dragKind,
+                    nodeId: dragNodeId,
+                    type: incomingType,
+                    surface: "tree",
+                    relX: 0.5
+                };
+                const tPlan = Schema.planDrop(pageRoot, treeDragInfo, treeBestId, side);
+                dropTargetId = tPlan.targetId || treeBestId;
+                dropPosition = tPlan.side || side;
+                dropSurface = "tree";
+                dropValid = Boolean(tPlan.valid);
+                dropActionText = String(tPlan.badgeText || "");
+                dropPreviewMode = String(tPlan.previewMode || "");
+                dropReceiverId = String(tPlan.receiverId || "");
+                const tRecvNode = tPlan.receiverId ? Schema.findNode(pageRoot, tPlan.receiverId) : null;
+                dropReceiverLabel = tRecvNode ? String(tRecvNode.name || tRecvNode.type || "") : "";
+                dropRect = treeBestRect;
+                dropReceiverRect = null;
+                _dropPlan = tPlan;
+                return;
+            }
+        }
+
+        // 3. 2D Canvas Hit-Testing (viewport-clipped, depth-sorted, gap & rim aware, Alt-parent)
+        const canvasClip = _canvasFlick ? _itemRect(_canvasFlick, rootItem) : null;
+        if (canvasClip && !_pointInRect(gx, gy, canvasClip)) {
+            _resetDropFeedback();
+            return;
+        }
+
+        const hits = [];
+        const cKeys = Object.keys(_canvasDropTargets);
+        for (let i = 0; i < cKeys.length; ++i) {
+            const nid = cKeys[i];
+            if (dragKind === "tree" && dragNodeId && Schema.isDescendant(pageRoot, dragNodeId, nid)) continue;
+            const entry = _canvasDropTargets[nid];
+            if (!entry || !entry.item) continue;
+            const r = _itemRect(entry.item, rootItem);
+            if (!r || !_rectIntersects(r, canvasClip)) continue;
+            if (_pointInRect(gx, gy, r)) {
+                hits.push({
+                    id: nid,
+                    rect: r,
+                    entry: entry,
+                    depth: Schema.getNodeDepth(pageRoot, nid, 0)
+                });
+            }
+        }
+
+        if (hits.length === 0) {
+            _resetDropFeedback();
+            return;
+        }
+
+        hits.sort(function(a, b) {
+            if (b.depth !== a.depth) return b.depth - a.depth;
+            return (a.rect.w * a.rect.h) - (b.rect.w * b.rect.h);
+        });
+
+        let picked = hits[0];
+        let pickedNode = Schema.findNode(pageRoot, picked.id);
+
+        if (dragAltParent && picked.id !== pageRoot.id) {
+            const pInfo = Schema.findParent(pageRoot, picked.id);
+            if (pInfo && pInfo.parent && pInfo.parent.id !== pageRoot.id) {
+                const pEntry = _canvasDropTargets[pInfo.parent.id];
+                const pRect = pEntry ? _itemRect(pEntry.item, rootItem) : null;
+                if (pRect) {
+                    picked = { id: pInfo.parent.id, rect: pRect, entry: pEntry, depth: Math.max(0, picked.depth - 1) };
+                    pickedNode = pInfo.parent;
                 }
             }
         }
-        dropTargetId = bestId;
-        dropPosition = bestPos;
-        dropSurface = bestSurface;
+
+        const r = picked.rect;
+        const relX = (gx - r.x) / Math.max(1, r.w);
+        const relY = (gy - r.y) / Math.max(1, r.h);
+        const sideBandX = Math.min(Math.max(22, r.w * 0.25), 88);
+        const sideBandY = Math.min(Math.max(14, r.h * 0.26), 44);
+        const dxLeft = gx - r.x;
+        const dxRight = (r.x + r.w) - gx;
+        const dyTop = gy - r.y;
+        const dyBottom = (r.y + r.h) - gy;
+        let side = "inside";
+
+        if (picked.id === pageRoot.id) {
+            const snapRoot = _snapGapToSibling(pickedNode, rootItem, gx, gy);
+            if (snapRoot) {
+                picked = { id: snapRoot.id, rect: snapRoot.rect, entry: _canvasDropTargets[snapRoot.id], depth: picked.depth + 1 };
+                pickedNode = snapRoot.node;
+                side = snapRoot.side;
+            } else {
+                side = "inside";
+            }
+        } else if (picked.entry && picked.entry.isFrame) {
+            const kids = (pickedNode && Array.isArray(pickedNode.children)) ? pickedNode.children : [];
+            const isEmpty = kids.length === 0;
+            const isSettingRow = Boolean(pickedNode && pickedNode.type === "settingRow");
+            const isSettingGroup = Boolean(pickedNode && pickedNode.type === "settingGroup");
+
+            if (isSettingRow && incomingIsFrame) {
+                // Dropping a SettingRow (or another frame) over a SettingRow -> insert before/after inside parent SettingGroup
+                side = relY < 0.5 ? "top" : "bottom";
+            } else if (isSettingRow) {
+                // Dropping a control over a SettingRow -> generous middle band adds into row, edges create new row in SettingGroup
+                const rowEdgeY = Math.min(Math.max(10, r.h * 0.22), 16);
+                if (dyTop <= rowEdgeY) side = "top";
+                else if (dyBottom <= rowEdgeY) side = "bottom";
+                else side = "inside";
+            } else {
+                const rimX = isEmpty ? Math.min(6, r.w * 0.08) : 8;
+                const rimY = (isEmpty || isSettingGroup) ? Math.min(5, r.h * 0.12) : 6;
+                if (dxLeft <= rimX) side = "left";
+                else if (dxRight <= rimX) side = "right";
+                else if (dyTop <= rimY) side = "top";
+                else if (dyBottom <= rimY) side = "bottom";
+                else if (!isEmpty && !isSettingGroup) {
+                    const snapIn = _snapGapToSibling(pickedNode, rootItem, gx, gy);
+                    if (snapIn) {
+                        picked = { id: snapIn.id, rect: snapIn.rect, entry: _canvasDropTargets[snapIn.id], depth: picked.depth + 1 };
+                        pickedNode = snapIn.node;
+                        side = snapIn.side;
+                    } else {
+                        side = "inside";
+                    }
+                } else {
+                    side = "inside";
+                }
+            }
+        } else {
+            const pInfo = Schema.findParent(pageRoot, picked.id);
+            const pAxis = pInfo ? Schema.getContainerAxis(pInfo.parent) : "vertical";
+            if (pAxis === "horizontal") {
+                if (dyTop <= sideBandY && dyTop < dyBottom) side = "top";
+                else if (dyBottom <= sideBandY) side = "bottom";
+                else side = relX < 0.5 ? "left" : "right";
+            } else if (pAxis === "grid") {
+                side = relX < 0.5 ? "left" : "right";
+            } else {
+                if (dxLeft <= sideBandX && dxLeft < dxRight) side = "left";
+                else if (dxRight <= sideBandX) side = "right";
+                else side = relY < 0.5 ? "top" : "bottom";
+            }
+        }
+
+        const dragInfo = {
+            kind: dragKind,
+            nodeId: dragNodeId,
+            type: incomingType,
+            surface: "canvas",
+            relX: relX,
+            relY: relY
+        };
+        const plan = Schema.planDrop(pageRoot, dragInfo, picked.id, side);
+        const tEntry = plan.targetId ? _canvasDropTargets[plan.targetId] : null;
+        const rEntry = plan.receiverId ? _canvasDropTargets[plan.receiverId] : null;
+
+        dropTargetId = plan.targetId || picked.id;
+        dropPosition = plan.side || side;
+        dropSurface = "canvas";
+        dropValid = Boolean(plan.valid);
+        dropActionText = String(plan.badgeText || "");
+        dropPreviewMode = String(plan.previewMode || "");
+        dropReceiverId = String(plan.receiverId || "");
+        const rNode = plan.receiverId ? Schema.findNode(pageRoot, plan.receiverId) : null;
+        dropReceiverLabel = rNode ? String(rNode.name || rNode.type || "") : "";
+        dropRect = (tEntry && tEntry.item) ? _itemRect(tEntry.item, rootItem) : picked.rect;
+        dropReceiverRect = (rEntry && rEntry.item) ? _itemRect(rEntry.item, rootItem) : null;
+        _dropPlan = plan;
     }
 
     function commitDrag() {
         if (!dragging) return;
+        const plan = _dropPlan;
         const targetId = dropTargetId;
-        const pos = dropPosition || "inside";
         const surface = dropSurface;
         const kind = dragKind;
+        const nodeId = dragNodeId;
         const payload = dragPayload;
+        const valid = dropValid;
         cancelDrag();
 
         if (!targetId || !payload) return;
-        if (surface === "trash" && kind === "tree" && payload.nodeId) {
-            deleteSelectedNode(payload.nodeId);
+        if (surface === "trash" && kind === "tree" && nodeId) {
+            deleteSelectedNode(nodeId);
             if (api) api.notifyStatus("Deleted node");
             return;
         }
+        if (!valid || !plan || !plan.valid) return;
+
+        let newNode = null;
         if (kind === "palette") {
-            insertFromPalette(payload.kind, payload.type, payload.customMeta, targetId, pos);
-        } else if (kind === "tree" && payload.nodeId) {
-            if (!activePage || !activePage.root) return;
-            mutateActiveProject(function(proj) {
-                const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
-                if (!pg || !pg.root) return;
-                Schema.moveNode(pg.root, payload.nodeId, targetId, pos);
-            }, true);
-            selectedNodeId = payload.nodeId;
+            newNode = _previewNodeForPalette(payload);
+            if (!newNode) return;
         }
+
+        let focusId = nodeId;
+        mutateActiveProject(function(proj) {
+            const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
+            if (!pg || !pg.root) return;
+            const dragInfo = {
+                kind: kind,
+                nodeId: nodeId,
+                type: newNode ? newNode.type : "",
+                surface: surface,
+                relX: 0.5
+            };
+            const appliedId = Schema.applyPlannedDrop(pg.root, dragInfo, plan, newNode);
+            if (appliedId) focusId = appliedId;
+        }, true);
+        if (focusId) selectedNodeId = focusId;
+        treeRevision += 1;
     }
 
     function cancelDrag() {
         dragging = false;
         dragKind = "";
+        dragNodeId = "";
         dragPayload = null;
-        dropTargetId = "";
-        dropPosition = "";
-        dropSurface = "";
+        dragAltParent = false;
+        _lastDragRoot = null;
+        _resetDropFeedback();
     }
 
     // Standalone Non-Attachable Room Window

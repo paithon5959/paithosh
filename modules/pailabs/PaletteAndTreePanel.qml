@@ -251,12 +251,19 @@ Rectangle {
                             id: palMouse
                             anchors.fill: parent
                             anchors.rightMargin: palRow.modelData.kind === "custom" ? 28 : 0
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             hoverEnabled: true
                             preventStealing: didDrag
                             property real startX: 0
                             property real startY: 0
                             property bool didDrag: false
                             onPressed: (mouse) => {
+                                if (mouse.button === Qt.RightButton && didDrag && root.service) {
+                                    didDrag = false;
+                                    root.service.cancelDrag();
+                                    return;
+                                }
+                                if (mouse.button !== Qt.LeftButton) return;
                                 startX = mouse.x;
                                 startY = mouse.y;
                                 didDrag = false;
@@ -371,6 +378,7 @@ Rectangle {
 
         // Layer Tree
         Flickable {
+            id: treeFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: 240
@@ -378,6 +386,9 @@ Rectangle {
             contentWidth: width
             contentHeight: treeCol.implicitHeight + 6
             boundsBehavior: Flickable.StopAtBounds
+
+            Component.onCompleted: if (root.service) root.service.registerTreeFlickable(treeFlick)
+            Component.onDestruction: if (root.service) root.service.registerTreeFlickable(null)
 
             ColumnLayout {
                 id: treeCol
@@ -392,7 +403,9 @@ Rectangle {
                         required property var modelData
                         readonly property var node: modelData.node
                         readonly property bool isSel: Boolean(root.service && root.service.selectedNodeId === node.id)
-                        readonly property bool isDrop: Boolean(root.service && root.service.dragging && root.service.dropSurface === "tree" && root.service.dropTargetId === node.id)
+                        readonly property bool isDrop: Boolean(root.service && root.service.dragging && (root.service.dropSurface === "tree" || root.service.dropSurface === "canvas") && root.service.dropTargetId === node.id)
+                        readonly property bool isDropReceiver: Boolean(root.service && root.service.dragging && root.service.dropValid && root.service.dropReceiverId === node.id)
+                        readonly property bool isDropInvalid: Boolean(isDrop && root.service && !root.service.dropValid)
                         readonly property string dropPos: isDrop ? root.service.dropPosition : ""
 
                         Layout.fillWidth: true
@@ -400,11 +413,11 @@ Rectangle {
                         radius: 6
                         color: isSel
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                            : ((isDrop && dropPos === "inside")
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                            : ((isDrop && dropPos === "inside") || isDropReceiver
+                                ? (isDropInvalid ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.14) : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13))
                                 : (treeMouse.containsMouse ? Theme.cardBg : "transparent"))
-                        border.width: (isDrop && dropPos === "inside") ? 1 : 0
-                        border.color: Theme.accent
+                        border.width: ((isDrop && (dropPos === "inside" || isDropInvalid)) || isDropReceiver) ? 1 : 0
+                        border.color: isDropInvalid ? Theme.danger : Theme.accent
                         opacity: node.hidden ? 0.45 : 1.0
                         clip: true
 
@@ -417,12 +430,12 @@ Rectangle {
 
                         // Drop hairlines
                         Rectangle {
-                            visible: treeRow.isDrop && treeRow.dropPos === "before"
+                            visible: treeRow.isDrop && !treeRow.isDropInvalid && (treeRow.dropPos === "before" || treeRow.dropPos === "top" || treeRow.dropPos === "left")
                             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
                             height: 2; color: Theme.accent
                         }
                         Rectangle {
-                            visible: treeRow.isDrop && treeRow.dropPos === "after"
+                            visible: treeRow.isDrop && !treeRow.isDropInvalid && (treeRow.dropPos === "after" || treeRow.dropPos === "bottom" || treeRow.dropPos === "right")
                             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                             height: 2; color: Theme.accent
                         }
@@ -468,6 +481,23 @@ Rectangle {
                                 elide: Text.ElideRight
                             }
 
+                            Text {
+                                visible: treeRow.isDropReceiver && !treeRow.isDropInvalid
+                                text: "drop"
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                visible: Boolean(treeRow.node.autoWrapped) && !treeRow.isDropReceiver
+                                text: "auto"
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                            }
+
                             SvgIcon {
                                 sourceName: treeRow.node.hidden ? "eye-off" : "eye"
                                 iconSize: 11
@@ -499,6 +529,11 @@ Rectangle {
                             property real startY: 0
                             property bool didDrag: false
                             onPressed: (mouse) => {
+                                if (mouse.button === Qt.RightButton && didDrag && root.service) {
+                                    didDrag = false;
+                                    root.service.cancelDrag();
+                                    return;
+                                }
                                 if (mouse.button === Qt.RightButton) return;
                                 startX = mouse.x;
                                 startY = mouse.y;

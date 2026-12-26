@@ -326,6 +326,498 @@ function isDescendant(root, ancestorId, targetId) {
     return findNode(anc, targetId) !== null;
 }
 
+var SETTING_CONTROL_SET = {
+    toggle: true,
+    checkbox: true,
+    slider: true,
+    dropdown: true,
+    multiSelect: true,
+    segmentTab: true,
+    inputField: true,
+    button: true,
+    progressBar: true
+};
+
+function isSettingControlType(type) {
+    return Boolean(SETTING_CONTROL_SET[type]);
+}
+
+function getContainerAxis(node) {
+    if (!node) return "vertical";
+    var t = node.type;
+    if (t === "row" || t === "split" || t === "settingRow") return "horizontal";
+    if (t === "grid") return "grid";
+    return "vertical";
+}
+
+function getNodeDepth(root, id, depth) {
+    if (!root || !id) return -1;
+    var d = depth || 0;
+    if (root.id === id) return d;
+    var kids = root.children || [];
+    for (var i = 0; i < kids.length; ++i) {
+        var found = getNodeDepth(kids[i], id, d + 1);
+        if (found >= 0) return found;
+    }
+    return -1;
+}
+
+function _nodeLabel(node) {
+    if (!node) return "";
+    return String(node.name || node.type || "Node");
+}
+
+function createAutoWrapper(type, children) {
+    var nameMap = {
+        row: "Row",
+        column: "Column",
+        settingGroup: "Setting Group"
+    };
+    var node = createNode(type, {
+        name: nameMap[type] || type,
+        layout: {
+            spacing: type === "settingGroup" ? 0 : 8,
+            padding: 0,
+            fillWidth: true,
+            fillHeight: false
+        },
+        children: []
+    });
+    node.autoWrapped = true;
+    node.children = Array.isArray(children) ? children.slice() : [];
+    return node;
+}
+
+function createAutoSettingRow(ctrlNode) {
+    var p = (ctrlNode && ctrlNode.props) ? ctrlNode.props : {};
+    var title = String(p.text || p.label || (ctrlNode ? (ctrlNode.name || ctrlNode.type) : "Setting"));
+    var iconName = String(p.iconName || "sliders");
+    var row = createNode("settingRow", {
+        name: title,
+        props: {
+            title: title,
+            subtitle: "",
+            iconName: iconName,
+            showDivider: false,
+            monoSubtitle: false
+        },
+        children: []
+    });
+    row.autoWrapped = true;
+    row.children = ctrlNode ? [ctrlNode] : [];
+    return row;
+}
+
+function syncSettingGroupDividers(root) {
+    if (!root) return;
+    var kids = root.children || [];
+    if (root.type === "settingGroup") {
+        var rowIdx = 0;
+        for (var i = 0; i < kids.length; ++i) {
+            var ch = kids[i];
+            if (ch && ch.type === "settingRow") {
+                if (!ch.props) ch.props = {};
+                ch.props.showDivider = rowIdx > 0;
+                rowIdx += 1;
+            }
+        }
+    }
+    for (var j = 0; j < kids.length; ++j) {
+        syncSettingGroupDividers(kids[j]);
+    }
+}
+
+function cleanupAutoWrappers(root) {
+    if (!root || !Array.isArray(root.children)) {
+        syncSettingGroupDividers(root);
+        return 0;
+    }
+    var removed = 0;
+    for (var i = root.children.length - 1; i >= 0; --i) {
+        var ch = root.children[i];
+        if (!ch) continue;
+        removed += cleanupAutoWrappers(ch);
+        if (!ch.autoWrapped) continue;
+        var len = Array.isArray(ch.children) ? ch.children.length : 0;
+        if (len === 0) {
+            root.children.splice(i, 1);
+            removed += 1;
+        } else if (len === 1 && (ch.type === "row" || ch.type === "column")) {
+            root.children.splice(i, 1, ch.children[0]);
+            removed += 1;
+        }
+    }
+    syncSettingGroupDividers(root);
+    return removed;
+}
+
+function _sideLabel(side) {
+    if (side === "left") return "Left of";
+    if (side === "right") return "Right of";
+    if (side === "top" || side === "before") return "Before";
+    if (side === "bottom" || side === "after") return "After";
+    return "Inside";
+}
+
+function planDrop(root, dragInfo, targetId, side) {
+    if (!root || !dragInfo || !targetId) {
+        return { valid: false, reason: "missing", badgeText: "No drop target", targetId: "", receiverId: "", previewMode: "invalid", side: side || "inside" };
+    }
+    var target = findNode(root, targetId);
+    if (!target) {
+        return { valid: false, reason: "missing", badgeText: "No drop target", targetId: "", receiverId: "", previewMode: "invalid", side: side || "inside" };
+    }
+
+    var isTreeDrag = dragInfo.kind === "tree";
+    var isTreeSurface = dragInfo.surface === "tree";
+    if (isTreeDrag) {
+        if (!dragInfo.nodeId || dragInfo.nodeId === root.id) {
+            return { valid: false, reason: "root", badgeText: "Cannot move page root", targetId: targetId, receiverId: targetId, previewMode: "invalid", side: side || "inside" };
+        }
+        if (isDescendant(root, dragInfo.nodeId, targetId)) {
+            return { valid: false, reason: "cycle", badgeText: "Cannot drop inside itself", targetId: targetId, receiverId: targetId, previewMode: "invalid", side: side || "inside" };
+        }
+    }
+
+    var draggedNode = isTreeDrag ? findNode(root, dragInfo.nodeId) : null;
+    var incomingType = isTreeDrag ? (draggedNode ? String(draggedNode.type || "") : "") : String(dragInfo.type || "");
+    var incomingIsCtrl = isSettingControlType(incomingType);
+    var tInfo = findParent(root, targetId);
+    var tParent = tInfo ? tInfo.parent : null;
+    var tParentAxis = tParent ? getContainerAxis(tParent) : "vertical";
+    var normSide = side || "inside";
+
+    if (!isTreeSurface && tParent) {
+        if (normSide === "before") normSide = tParentAxis === "horizontal" ? "left" : "top";
+        else if (normSide === "after") normSide = tParentAxis === "horizontal" ? "right" : "bottom";
+    }
+
+    var isBefore = (normSide === "top" || normSide === "left" || normSide === "before");
+
+    // Inside a Split pane with 2+ children -> route into left or right pane
+    if (normSide === "inside" && target.type === "split" && Array.isArray(target.children) && target.children.length >= 2) {
+        var paneIdx = (dragInfo.relX !== undefined && dragInfo.relX >= 0.5) ? 1 : 0;
+        var paneNode = target.children[paneIdx];
+        var paneName = paneIdx === 0 ? "Left" : "Right";
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "route-split-pane",
+            previewMode: "inside",
+            targetId: paneNode.id,
+            receiverId: paneNode.id,
+            splitId: target.id,
+            paneIndex: paneIdx,
+            side: "inside",
+            badgeText: "Into " + paneName + " Pane • " + _nodeLabel(target)
+        };
+    }
+
+    // Inside SettingGroup
+    if (normSide === "inside" && target.type === "settingGroup") {
+        if (incomingIsCtrl) {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "wrap-setting-row",
+                previewMode: "inside",
+                targetId: target.id,
+                receiverId: target.id,
+                side: "inside",
+                badgeText: "New Setting Row • in " + _nodeLabel(target)
+            };
+        }
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "insert-inside",
+            previewMode: "inside",
+            targetId: target.id,
+            receiverId: target.id,
+            side: "inside",
+            badgeText: "Inside " + _nodeLabel(target)
+        };
+    }
+
+    // SettingRow only accepts inline controls/leaf components — never nest a SettingRow or another frame inside it
+    if (normSide === "inside" && target.type === "settingRow" && (incomingType === "settingRow" || FRAME_TYPE_SET[incomingType])) {
+        normSide = (dragInfo.relY !== undefined && dragInfo.relY < 0.5) ? "top" : "bottom";
+        isBefore = (normSide === "top");
+    }
+
+    // Inside any Frame
+    if (normSide === "inside" && isFrameNode(target)) {
+        if (incomingType === "settingRow" && target.type !== "settingGroup") {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "wrap-setting-group",
+                previewMode: "inside",
+                targetId: target.id,
+                receiverId: target.id,
+                side: "inside",
+                badgeText: "New Setting Group • in " + _nodeLabel(target)
+            };
+        }
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "insert-inside",
+            previewMode: "inside",
+            targetId: target.id,
+            receiverId: target.id,
+            side: "inside",
+            badgeText: (target.type === "settingRow" ? "Add into " : "Inside ") + _nodeLabel(target)
+        };
+    }
+
+    // Fallback to root if no parent
+    if (!tParent) {
+        if (incomingType === "settingRow" && root.type !== "settingGroup") {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "wrap-setting-group",
+                previewMode: "inside",
+                targetId: root.id,
+                receiverId: root.id,
+                side: "inside",
+                badgeText: "Wrap in Setting Group"
+            };
+        }
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "insert-inside",
+            previewMode: "inside",
+            targetId: root.id,
+            receiverId: root.id,
+            side: "inside",
+            badgeText: "Inside " + _nodeLabel(root)
+        };
+    }
+
+    // Sibling drop inside a Split with 2+ children
+    if (tParent.type === "split" && Array.isArray(tParent.children) && tParent.children.length >= 2) {
+        if (normSide === "left" || normSide === "right") {
+            var spIdx = tInfo.index;
+            var spPane = spIdx === 0 ? "Left" : "Right";
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "route-split-pane",
+                previewMode: "inside",
+                targetId: target.id,
+                receiverId: target.id,
+                splitId: tParent.id,
+                paneIndex: spIdx,
+                side: "inside",
+                badgeText: "Into " + spPane + " Pane • " + _nodeLabel(tParent)
+            };
+        }
+        if (!isTreeSurface && (normSide === "top" || normSide === "bottom")) {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "wrap-column",
+                previewMode: "wrap-" + normSide,
+                targetId: target.id,
+                receiverId: tParent.id,
+                side: normSide,
+                badgeText: (normSide === "top" ? "Above " : "Below ") + _nodeLabel(target) + " • New Column"
+            };
+        }
+    }
+
+    // Sibling drop inside a SettingGroup
+    if (tParent.type === "settingGroup") {
+        if (target.type === "settingRow" && (normSide === "left" || normSide === "right") && incomingIsCtrl) {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "insert-inside",
+                previewMode: "inside",
+                targetId: target.id,
+                receiverId: target.id,
+                side: "inside",
+                badgeText: "Add to " + _nodeLabel(target)
+            };
+        }
+        if ((normSide === "top" || normSide === "bottom" || normSide === "before" || normSide === "after") && incomingIsCtrl) {
+            return {
+                valid: true,
+                reason: "",
+                actionKind: "wrap-setting-row",
+                previewMode: "line-h",
+                targetId: target.id,
+                receiverId: tParent.id,
+                side: normSide,
+                badgeText: (isBefore ? "Before " : "After ") + _nodeLabel(target) + " • in " + _nodeLabel(tParent)
+            };
+        }
+    }
+
+    // Dropping a SettingRow outside a SettingGroup -> auto-wrap SettingGroup
+    if (incomingType === "settingRow" && tParent.type !== "settingGroup") {
+        var sgMode = (normSide === "left" || normSide === "right") ? ("wrap-" + normSide) : "line-h";
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "wrap-setting-group",
+            previewMode: sgMode,
+            targetId: target.id,
+            receiverId: tParent.id,
+            side: normSide,
+            badgeText: "New Setting Group • in " + _nodeLabel(tParent)
+        };
+    }
+
+    // 2D Auto-Wrap Row (left/right inside vertical container on canvas)
+    if (!isTreeSurface && tParentAxis === "vertical" && (normSide === "left" || normSide === "right")) {
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "wrap-row",
+            previewMode: "wrap-" + normSide,
+            targetId: target.id,
+            receiverId: tParent.id,
+            side: normSide,
+            badgeText: "Beside " + _nodeLabel(target) + " • New Row"
+        };
+    }
+
+    // 2D Auto-Wrap Column (top/bottom inside horizontal container on canvas)
+    if (!isTreeSurface && tParentAxis === "horizontal" && tParent.type !== "settingRow" && (normSide === "top" || normSide === "bottom")) {
+        return {
+            valid: true,
+            reason: "",
+            actionKind: "wrap-column",
+            previewMode: "wrap-" + normSide,
+            targetId: target.id,
+            receiverId: tParent.id,
+            side: normSide,
+            badgeText: (normSide === "top" ? "Above " : "Below ") + _nodeLabel(target) + " • New Column"
+        };
+    }
+
+    var isHorizLine = (normSide === "left" || normSide === "right") || (!isTreeSurface && (tParentAxis === "horizontal" || tParentAxis === "grid"));
+    return {
+        valid: true,
+        reason: "",
+        actionKind: "insert-sibling",
+        previewMode: isHorizLine ? "line-v" : "line-h",
+        targetId: target.id,
+        receiverId: tParent.id,
+        side: normSide,
+        badgeText: _sideLabel(normSide) + " " + _nodeLabel(target) + " • in " + _nodeLabel(tParent)
+    };
+}
+
+function applyPlannedDrop(root, dragInfo, plan, newNodeOrNull) {
+    if (!root || !plan || !plan.valid) return null;
+    var node = null;
+    if (dragInfo && dragInfo.kind === "tree") {
+        node = removeNode(root, dragInfo.nodeId);
+    } else {
+        node = newNodeOrNull || null;
+    }
+    if (!node) return null;
+
+    var toInsert = node;
+    if (plan.actionKind === "wrap-setting-row" && node.type !== "settingRow") {
+        toInsert = createAutoSettingRow(node);
+    } else if (plan.actionKind === "wrap-setting-group" && node.type === "settingRow") {
+        toInsert = createAutoWrapper("settingGroup", [node]);
+    }
+
+    if (plan.actionKind === "route-split-pane") {
+        var splitNode = findNode(root, plan.splitId);
+        if (splitNode && Array.isArray(splitNode.children) && splitNode.children[plan.paneIndex]) {
+            var pane = splitNode.children[plan.paneIndex];
+            if (isFrameNode(pane)) {
+                if (!Array.isArray(pane.children)) pane.children = [];
+                pane.children.push(toInsert);
+            } else {
+                var col = createAutoWrapper("column", [pane, toInsert]);
+                splitNode.children[plan.paneIndex] = col;
+            }
+        }
+    } else if (plan.actionKind === "insert-inside" || ((plan.actionKind === "wrap-setting-row" || plan.actionKind === "wrap-setting-group") && plan.side === "inside")) {
+        var receiver = findNode(root, plan.targetId);
+        if (receiver && isFrameNode(receiver)) {
+            if (!Array.isArray(receiver.children)) receiver.children = [];
+            receiver.children.push(toInsert);
+        } else {
+            if (!Array.isArray(root.children)) root.children = [];
+            root.children.push(toInsert);
+        }
+    } else if (plan.actionKind === "wrap-row") {
+        var rInfo = findParent(root, plan.targetId);
+        if (rInfo) {
+            var rTarget = rInfo.parent.children[rInfo.index];
+            var rPair = plan.side === "left" ? [toInsert, rTarget] : [rTarget, toInsert];
+            rInfo.parent.children.splice(rInfo.index, 1, createAutoWrapper("row", rPair));
+        } else {
+            root.children.push(toInsert);
+        }
+    } else if (plan.actionKind === "wrap-column") {
+        var cInfo = findParent(root, plan.targetId);
+        if (cInfo) {
+            var cTarget = cInfo.parent.children[cInfo.index];
+            var cPair = plan.side === "top" ? [toInsert, cTarget] : [cTarget, toInsert];
+            cInfo.parent.children.splice(cInfo.index, 1, createAutoWrapper("column", cPair));
+        } else {
+            root.children.push(toInsert);
+        }
+    } else {
+        var sInfo = findParent(root, plan.targetId);
+        if (sInfo) {
+            var before = (plan.side === "top" || plan.side === "left" || plan.side === "before");
+            var idx = before ? sInfo.index : sInfo.index + 1;
+            sInfo.parent.children.splice(idx, 0, toInsert);
+        } else {
+            if (!Array.isArray(root.children)) root.children = [];
+            root.children.push(toInsert);
+        }
+    }
+
+    cleanupAutoWrappers(root);
+    return node.id;
+}
+
+function wrapNode(root, nodeId, wrapperType) {
+    if (!root || !nodeId || nodeId === root.id) return null;
+    var info = findParent(root, nodeId);
+    if (!info) return null;
+    var orig = info.parent.children[info.index];
+    var wrapper = createNode(wrapperType, {
+        layout: {
+            spacing: wrapperType === "settingGroup" ? 0 : (wrapperType === "card" ? 8 : 8),
+            padding: wrapperType === "card" ? 14 : 0,
+            fillWidth: true,
+            fillHeight: false
+        },
+        children: []
+    });
+    wrapper.autoWrapped = false;
+    wrapper.children = [orig];
+    info.parent.children.splice(info.index, 1, wrapper);
+    syncSettingGroupDividers(root);
+    return wrapper.id;
+}
+
+function unwrapFrame(root, frameId) {
+    if (!root || !frameId || frameId === root.id) return false;
+    var info = findParent(root, frameId);
+    if (!info) return false;
+    var frame = info.parent.children[info.index];
+    if (!isFrameNode(frame) || !Array.isArray(frame.children) || frame.children.length === 0) return false;
+    var args = [info.index, 1].concat(frame.children);
+    Array.prototype.splice.apply(info.parent.children, args);
+    cleanupAutoWrappers(root);
+    return true;
+}
+
 function insertNode(root, targetId, position, newNode) {
     if (!root || !newNode) return false;
     var target = findNode(root, targetId);

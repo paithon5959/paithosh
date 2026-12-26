@@ -470,29 +470,67 @@ def _expr_for_num(node: dict[str, Any], prop_key: str, default: float, binding_k
     return str(int(fallback)) if fallback.is_integer() else str(fallback)
 
 
-def _emit_layout_attached(node: dict[str, Any], in_layout: bool, default_fill: bool = True) -> list[str]:
+SETTING_ROW_DEFAULT_WIDTHS = {
+    "slider": 188,
+    "dropdown": 156,
+    "inputField": 184,
+    "progressBar": 160,
+}
+
+
+def _emit_layout_attached(
+    node: dict[str, Any],
+    in_layout: bool,
+    default_fill: bool = True,
+    parent_type: str = "",
+    child_index: int = 0,
+    split_ratio: float = 0.5,
+) -> list[str]:
     if not in_layout:
         return []
     layout = node.get("layout") or {}
+    ntype = str(node.get("type") or "")
+    kind = str(node.get("kind") or "component")
     lines: list[str] = []
-    fill_w = bool(layout.get("fillWidth", default_fill))
+
+    if parent_type == "settingRow":
+        fill_w = False
+    elif parent_type == "split" and child_index in (0, 1):
+        fill_w = True
+    else:
+        fill_w = bool(layout.get("fillWidth", default_fill))
+
     fill_h = bool(layout.get("fillHeight", False))
-    pref_w = layout.get("width", 0)
-    pref_h = layout.get("height", 0)
+    try:
+        pref_w = int(layout.get("width", 0) or 0)
+    except (TypeError, ValueError):
+        pref_w = 0
+    try:
+        pref_h = int(layout.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        pref_h = 0
+
     if fill_w:
         lines.append("Layout.fillWidth: true")
     if fill_h:
         lines.append("Layout.fillHeight: true")
-    try:
-        if int(pref_w) > 0:
-            lines.append(f"Layout.preferredWidth: {int(pref_w)}")
-    except (TypeError, ValueError):
-        pass
-    try:
-        if int(pref_h) > 0:
-            lines.append(f"Layout.preferredHeight: {int(pref_h)}")
-    except (TypeError, ValueError):
-        pass
+
+    if pref_w > 0:
+        lines.append(f"Layout.preferredWidth: {pref_w}")
+    elif parent_type == "settingRow" and ntype in SETTING_ROW_DEFAULT_WIDTHS:
+        lines.append(f"Layout.preferredWidth: {SETTING_ROW_DEFAULT_WIDTHS[ntype]}")
+    elif parent_type == "split" and child_index in (0, 1):
+        clamped = max(0.2, min(0.8, float(split_ratio or 0.5)))
+        weight = clamped if child_index == 0 else (1.0 - clamped)
+        lines.append("Layout.minimumWidth: 0")
+        lines.append(f"Layout.preferredWidth: {max(100, int(round(weight * 1000)))}")
+    elif parent_type == "row" and kind == "frame" and fill_w:
+        lines.append("Layout.minimumWidth: 0")
+        lines.append("Layout.preferredWidth: 1")
+
+    if pref_h > 0:
+        lines.append(f"Layout.preferredHeight: {pref_h}")
+
     align_h = str(layout.get("alignH") or "").strip()
     align_v = str(layout.get("alignV") or "").strip()
     align_flags: list[str] = []
@@ -521,7 +559,15 @@ def _actions_js(node: dict[str, Any], event_name: str, arg_expr: str = "null") -
     return f"root.executeActions({_qval(actions)}, {arg_expr})"
 
 
-def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names: set[str]) -> str:
+def _emit_node(
+    node: dict[str, Any],
+    indent: int,
+    in_layout: bool,
+    custom_names: set[str],
+    parent_type: str = "",
+    child_index: int = 0,
+    split_ratio: float = 0.5,
+) -> str:
     pad = " " * indent
     kind = str(node.get("kind") or "component")
     ntype = str(node.get("type") or "")
@@ -539,17 +585,21 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
         spacing = int(layout.get("spacing") if layout.get("spacing") is not None else 10)
         padding = int(layout.get("padding") if layout.get("padding") is not None else 0)
         child_blocks = [
-            b for b in (_emit_node(c, indent + 4, True, custom_names) for c in children) if b
+            b
+            for idx, c in enumerate(children)
+            if (b := _emit_node(c, indent + 4, True, custom_names, parent_type=ntype, child_index=idx))
         ]
         joined_children = ("\n\n").join(child_blocks)
 
         if ntype == "column":
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             if padding > 0:
                 la_str = "".join(f"\n{pad}    {line}" for line in la)
                 inner_pad = " " * (indent + 8)
                 inner = ("\n\n").join(
-                    b for b in (_emit_node(c, indent + 8, True, custom_names) for c in children) if b
+                    b
+                    for idx, c in enumerate(children)
+                    if (b := _emit_node(c, indent + 8, True, custom_names, parent_type=ntype, child_index=idx))
                 )
                 return (
                     f"{pad}Item {{{la_str}\n"
@@ -567,12 +617,14 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             return f"{pad}ColumnLayout {{{la_str}\n{pad}    spacing: {spacing}\n{joined_children}\n{pad}}}"
 
         if ntype == "row":
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             la_str = "".join(f"\n{pad}    {line}" for line in la)
             if padding > 0:
                 inner_pad = " " * (indent + 8)
                 inner = ("\n\n").join(
-                    b for b in (_emit_node(c, indent + 8, True, custom_names) for c in children) if b
+                    b
+                    for idx, c in enumerate(children)
+                    if (b := _emit_node(c, indent + 8, True, custom_names, parent_type=ntype, child_index=idx))
                 )
                 return (
                     f"{pad}Item {{{la_str}\n"
@@ -590,7 +642,7 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
 
         if ntype == "grid":
             cols = max(1, int(props.get("columns") or 2))
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             la_str = "".join(f"\n{pad}    {line}" for line in la)
             return (
                 f"{pad}GridLayout {{{la_str}\n"
@@ -602,13 +654,15 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             )
 
         if ntype == "scroll":
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             if not any("fillHeight" in x or "preferredHeight" in x for x in la):
                 la.append("Layout.fillHeight: true")
             la_str = "".join(f"\n{pad}    {line}" for line in la)
             nid = _safe_id(node)
             inner = ("\n\n").join(
-                b for b in (_emit_node(c, indent + 8, True, custom_names) for c in children) if b
+                b
+                for idx, c in enumerate(children)
+                if (b := _emit_node(c, indent + 8, True, custom_names, parent_type=ntype, child_index=idx))
             )
             return (
                 f"{pad}Flickable {{{la_str}\n"
@@ -627,12 +681,14 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             )
 
         if ntype == "card":
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             la_str = "".join(f"\n{pad}    {line}" for line in la)
             nid = _safe_id(node)
             pad_val = padding if padding > 0 else 14
             inner = ("\n\n").join(
-                b for b in (_emit_node(c, indent + 8, True, custom_names) for c in children) if b
+                b
+                for idx, c in enumerate(children)
+                if (b := _emit_node(c, indent + 8, True, custom_names, parent_type=ntype, child_index=idx))
             )
             return (
                 f"{pad}Rectangle {{{la_str}\n"
@@ -664,7 +720,9 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             show_div = "true" if bool(_safe_prop(props, "showDivider", True)) else "false"
             mono_sub = "true" if bool(_safe_prop(props, "monoSubtitle", False)) else "false"
             inner = ("\n\n").join(
-                b for b in (_emit_node(c, indent + 4, False, custom_names) for c in children) if b
+                b
+                for idx, c in enumerate(children)
+                if (b := _emit_node(c, indent + 4, True, custom_names, parent_type="settingRow", child_index=idx))
             )
             return (
                 f"{pad}UI.SettingRow {{\n"
@@ -691,20 +749,21 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
             )
 
         if ntype == "split":
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             la_str = "".join(f"\n{pad}    {line}" for line in la)
             ratio = float(_safe_prop(props, "splitRatio", 0.5))
             ratio = max(0.2, min(0.8, ratio))
-            left_block = _emit_node(children[0], indent + 4, True, custom_names) if len(children) > 0 else ""
-            right_block = _emit_node(children[1], indent + 4, True, custom_names) if len(children) > 1 else ""
+            left_block = _emit_node(children[0], indent + 4, True, custom_names, parent_type="split", child_index=0, split_ratio=ratio) if len(children) > 0 else ""
+            right_block = _emit_node(children[1], indent + 4, True, custom_names, parent_type="split", child_index=1, split_ratio=ratio) if len(children) > 1 else ""
             extras = "\n\n".join(
-                b for b in (_emit_node(c, indent + 4, True, custom_names) for c in children[2:]) if b
+                b
+                for idx, c in enumerate(children[2:], start=2)
+                if (b := _emit_node(c, indent + 4, True, custom_names, parent_type="split", child_index=idx, split_ratio=ratio))
             )
             parts = [p for p in [left_block, right_block, extras] if p]
             return (
                 f"{pad}RowLayout {{{la_str}\n"
                 f"{pad}    spacing: {spacing}\n"
-                f"{pad}    // splitRatio: {ratio:.2f}\n"
                 + "\n\n".join(parts)
                 + f"\n{pad}}}"
             )
@@ -713,7 +772,7 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
     if kind == "custom":
         cname = str(node.get("type") or props.get("componentName") or "")
         if cname in custom_names and VALID_COMPONENT_RE.match(cname):
-            la = _emit_layout_attached(node, in_layout, True)
+            la = _emit_layout_attached(node, in_layout, True, parent_type=parent_type, child_index=child_index, split_ratio=split_ratio)
             prop_lines = list(la)
             for pk, pv in props.items():
                 if pk == "componentName" or not VALID_IDENT_RE.match(pk):
@@ -733,6 +792,9 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
         node,
         in_layout,
         default_fill=ntype in ("heading", "text", "sectionLabel", "progressBar", "divider", "inputField", "largeButton", "hubCard"),
+        parent_type=parent_type,
+        child_index=child_index,
+        split_ratio=split_ratio,
     )
     la_str = "".join(f"\n{pad}    {line}" for line in la)
 
@@ -812,7 +874,9 @@ def _emit_node(node: dict[str, Any], indent: int, in_layout: bool, custom_names:
         return f"{pad}Rectangle {{{la_str}\n{pad}    height: 1\n{pad}    color: Theme.borderSubtle\n{pad}}}"
 
     if ntype == "spacer":
-        return f"{pad}Item {{ Layout.fillWidth: true; Layout.fillHeight: true }}"
+        if parent_type in ("row", "split", "settingRow"):
+            return f"{pad}Item {{ Layout.fillWidth: true; implicitWidth: 16; implicitHeight: 1 }}"
+        return f"{pad}Item {{ Layout.fillWidth: true; implicitHeight: 16 }}"
 
     if ntype == "button":
         txt = _expr_for_string(node, "text", "Button")
