@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -1386,6 +1386,17 @@ fn extract_flatpak_bundle_id(block: &str) -> String {
     String::new()
 }
 
+fn truncate_utf8_len(s: &str, max_bytes: usize) -> usize {
+    if s.len() <= max_bytes {
+        return s.len();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
 fn parse_appstream_xml(xml: &str, remote: &str) -> Vec<AppStreamApp> {
     let mut apps = Vec::new();
     let mut pos = 0usize;
@@ -1429,7 +1440,9 @@ fn parse_appstream_xml(xml: &str, remote: &str) -> Vec<AppStreamApp> {
         let summary = extract_tag_text_first(block, "summary");
         let (version, release_ts) = if let Some(rel_idx) = block.find("<release ") {
             let rel_slice = &block[rel_idx..];
-            let end_tag = rel_slice.find('>').unwrap_or(rel_slice.len().min(200));
+            let end_tag = rel_slice
+                .find('>')
+                .unwrap_or_else(|| truncate_utf8_len(rel_slice, 200));
             let header = &rel_slice[..end_tag];
             let ver = extract_attr(header, "version");
             let ts = extract_attr(header, "timestamp").parse::<i64>().unwrap_or(0);
@@ -2538,38 +2551,146 @@ fn humanize_app_name(raw: &str) -> String {
     }
 }
 
-fn run_bounded_in_dir(bin: &Path, args: &[&str], dir: &Path, timeout_secs: u64) -> bool {
-    let mut child = match Command::new(bin)
-        .args(args)
-        .current_dir(dir)
-        .env("APPIMAGE_EXTRACT_AND_RUN", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(_) => return false,
+fn find_elf_payload_offset(path: &Path) -> Option<u64> {
+    let mut f = fs::File::open(path).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    if file_len < 64 {
+        return None;
+    }
+    let mut hdr = [0u8; 64];
+    f.read_exact(&mut hdr).ok()?;
+    if &hdr[0..4] != b"\x7fELF" {
+        return None;
+    }
+    let ei_class = hdr[4];
+    let is_le = match hdr[5] {
+        1 => true,
+        2 => false,
+        _ => return None,
     };
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return false;
-                }
-                thread::sleep(Duration::from_millis(30));
+    let rd_u16 = |b: &[u8]| {
+        let a = [b[0], b[1]];
+        if is_le { u16::from_le_bytes(a) } else { u16::from_be_bytes(a) }
+    };
+    let rd_u32 = |b: &[u8]| {
+        let a = [b[0], b[1], b[2], b[3]];
+        if is_le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) }
+    };
+    let rd_u64 = |b: &[u8]| {
+        let a = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
+        if is_le { u64::from_le_bytes(a) } else { u64::from_be_bytes(a) }
+    };
+
+    let mut max_end = 0u64;
+    match ei_class {
+        1 => {
+            // ELF32
+            let e_phoff = u64::from(rd_u32(&hdr[28..32]));
+            let e_shoff = u64::from(rd_u32(&hdr[32..36]));
+            let e_phentsize = u64::from(rd_u16(&hdr[42..44]));
+            let e_phnum = u64::from(rd_u16(&hdr[44..46]));
+            let e_shentsize = u64::from(rd_u16(&hdr[46..48]));
+            let e_shnum = u64::from(rd_u16(&hdr[48..50]));
+            if e_shoff > 0 && e_shnum > 0 {
+                let sh_end = e_shoff.checked_add(e_shentsize.checked_mul(e_shnum)?)?;
+                max_end = max_end.max(sh_end);
             }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
+            if e_phoff > 0 && e_phnum > 0 && e_phentsize >= 32 {
+                let ph_table_end = e_phoff.checked_add(e_phentsize.checked_mul(e_phnum)?)?;
+                max_end = max_end.max(ph_table_end);
+                let mut ph = [0u8; 32];
+                for i in 0..e_phnum.min(4096) {
+                    let off = e_phoff.checked_add(i.checked_mul(e_phentsize)?)?;
+                    if off.checked_add(32)? > file_len {
+                        return None;
+                    }
+                    f.seek(SeekFrom::Start(off)).ok()?;
+                    f.read_exact(&mut ph).ok()?;
+                    let p_offset = u64::from(rd_u32(&ph[4..8]));
+                    let p_filesz = u64::from(rd_u32(&ph[16..20]));
+                    max_end = max_end.max(p_offset.checked_add(p_filesz)?);
+                }
             }
         }
+        2 => {
+            // ELF64
+            let e_phoff = rd_u64(&hdr[32..40]);
+            let e_shoff = rd_u64(&hdr[40..48]);
+            let e_phentsize = u64::from(rd_u16(&hdr[54..56]));
+            let e_phnum = u64::from(rd_u16(&hdr[56..58]));
+            let e_shentsize = u64::from(rd_u16(&hdr[58..60]));
+            let e_shnum = u64::from(rd_u16(&hdr[60..62]));
+            if e_shoff > 0 && e_shnum > 0 {
+                let sh_end = e_shoff.checked_add(e_shentsize.checked_mul(e_shnum)?)?;
+                max_end = max_end.max(sh_end);
+            }
+            if e_phoff > 0 && e_phnum > 0 && e_phentsize >= 56 {
+                let ph_table_end = e_phoff.checked_add(e_phentsize.checked_mul(e_phnum)?)?;
+                max_end = max_end.max(ph_table_end);
+                let mut ph = [0u8; 56];
+                for i in 0..e_phnum.min(4096) {
+                    let off = e_phoff.checked_add(i.checked_mul(e_phentsize)?)?;
+                    if off.checked_add(56)? > file_len {
+                        return None;
+                    }
+                    f.seek(SeekFrom::Start(off)).ok()?;
+                    f.read_exact(&mut ph).ok()?;
+                    let p_offset = rd_u64(&ph[8..16]);
+                    let p_filesz = rd_u64(&ph[32..40]);
+                    max_end = max_end.max(p_offset.checked_add(p_filesz)?);
+                }
+            }
+        }
+        _ => return None,
     }
+
+    if max_end == 0 || max_end.checked_add(4)? > file_len {
+        return None;
+    }
+    let mut magic = [0u8; 4];
+    f.seek(SeekFrom::Start(max_end)).ok()?;
+    f.read_exact(&mut magic).ok()?;
+    if &magic == b"hsqs" {
+        Some(max_end)
+    } else {
+        None
+    }
+}
+
+fn contained_regular_file(root_real: &Path, cand: &Path) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(cand).ok()?;
+    if !meta.file_type().is_symlink() && !meta.is_file() {
+        return None;
+    }
+    let real = fs::canonicalize(cand).ok()?;
+    if real == root_real || !real.starts_with(root_real) {
+        return None;
+    }
+    let real_meta = fs::metadata(&real).ok()?;
+    if !real_meta.is_file() || real_meta.len() == 0 {
+        return None;
+    }
+    Some(real)
+}
+
+fn sanitize_desktop_value(raw: &str) -> String {
+    raw.replace(['\r', '\n'], " ").trim().to_string()
+}
+
+fn escape_desktop_exec_arg(arg: &str) -> String {
+    let mut out = String::with_capacity(arg.len());
+    for ch in arg.chars() {
+        match ch {
+            '\r' | '\n' => continue,
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '$' => out.push_str("\\$"),
+            '`' => out.push_str("\\`"),
+            '%' => out.push_str("%%"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 fn extract_appimage_metadata(
@@ -2585,6 +2706,14 @@ fn extract_appimage_metadata(
         return (None, None, None, None);
     }
 
+    // Never execute untrusted AppImage binaries; inspect the embedded SquashFS with unsquashfs.
+    let Some(offset) = find_elf_payload_offset(exec_path) else {
+        return (None, None, None, None);
+    };
+    let Some(unsquashfs) = util::which("unsquashfs") else {
+        return (None, None, None, None);
+    };
+
     let tmp_dir = env::temp_dir().join(format!(
         "paithosh-appimage-{}-{}",
         std::process::id(),
@@ -2597,20 +2726,33 @@ fn extract_appimage_metadata(
         return (None, None, None, None);
     }
 
-    let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", "*.desktop"], &tmp_dir, 8);
-    let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", ".DirIcon"], &tmp_dir, 6);
-
     let root = tmp_dir.join("squashfs-root");
+    let offset_str = offset.to_string();
+    let dest_str = root.to_string_lossy().to_string();
+    let mut cmd = Command::new(&unsquashfs);
+    cmd.args(["-o", &offset_str, "-d", &dest_str, "-no-progress"])
+        .arg(exec_path)
+        .args(["*.desktop", ".DirIcon", "usr/share/icons"])
+        .stdin(Stdio::null());
+    let _ = run_command_bounded(cmd, Duration::from_secs(8));
+
+    let Ok(root_real) = fs::canonicalize(&root) else {
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return (None, None, None, None);
+    };
+
     let mut name: Option<String> = None;
     let mut comment: Option<String> = None;
     let mut categories: Option<String> = None;
     let mut icon_key: Option<String> = None;
 
-    if let Ok(entries) = fs::read_dir(&root) {
+    if let Ok(entries) = fs::read_dir(&root_real) {
         for ent in entries.flatten() {
             let p = ent.path();
-            if p.extension().and_then(|e| e.to_str()) == Some("desktop") {
-                if let Ok(text) = fs::read_to_string(&p) {
+            if p.extension().and_then(|e| e.to_str()) == Some("desktop")
+                && let Some(safe_desktop) = contained_regular_file(&root_real, &p)
+            {
+                if let Ok(text) = fs::read_to_string(&safe_desktop) {
                     let mut in_entry = false;
                     for raw_line in text.lines() {
                         let line = raw_line.trim();
@@ -2643,22 +2785,22 @@ fn extract_appimage_metadata(
         }
     }
 
-    if let Some(ref ik) = icon_key {
-        let pat = format!("{ik}.*");
-        let _ = run_bounded_in_dir(exec_path, &["--appimage-extract", &pat], &tmp_dir, 6);
-    }
-
     let mut icon_path: Option<String> = None;
     let mut candidates: Vec<PathBuf> = Vec::new();
-    let dir_icon = root.join(".DirIcon");
-    if dir_icon.exists() {
+    let dir_icon = root_real.join(".DirIcon");
+    if dir_icon.exists() || fs::symlink_metadata(&dir_icon).is_ok() {
         candidates.push(dir_icon);
     }
     if let Some(ref ik) = icon_key {
-        candidates.push(root.join(format!("{ik}.svg")));
-        candidates.push(root.join(format!("{ik}.png")));
+        let safe_key = Path::new(ik);
+        if !safe_key.is_absolute()
+            && !safe_key.components().any(|c| matches!(c, Component::ParentDir))
+        {
+            candidates.push(root_real.join(format!("{ik}.svg")));
+            candidates.push(root_real.join(format!("{ik}.png")));
+        }
     }
-    if let Ok(entries) = fs::read_dir(&root) {
+    if let Ok(entries) = fs::read_dir(&root_real) {
         for ent in entries.flatten() {
             let p = ent.path();
             if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
@@ -2671,19 +2813,17 @@ fn extract_appimage_metadata(
     }
 
     for cand in candidates {
-        if let Ok(meta) = fs::metadata(&cand) {
-            if meta.is_file() && meta.len() > 0 {
-                let ext = cand
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.to_lowercase())
-                    .filter(|e| e == "svg" || e == "png")
-                    .unwrap_or_else(|| "png".to_string());
-                let dest_icon = app_dir.join(format!("icon.{ext}"));
-                if fs::copy(&cand, &dest_icon).is_ok() {
-                    icon_path = Some(dest_icon.to_string_lossy().to_string());
-                    break;
-                }
+        if let Some(safe_file) = contained_regular_file(&root_real, &cand) {
+            let ext = safe_file
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_lowercase())
+                .filter(|e| e == "svg" || e == "png")
+                .unwrap_or_else(|| "png".to_string());
+            let dest_icon = app_dir.join(format!("icon.{ext}"));
+            if fs::copy(&safe_file, &dest_icon).is_ok() {
+                icon_path = Some(dest_icon.to_string_lossy().to_string());
+                break;
             }
         }
     }
@@ -2762,15 +2902,20 @@ fn add_local_app_in(
     let (ext_name, ext_comment, ext_cats, ext_icon) =
         extract_appimage_metadata(&dest_exec, &app_dir);
 
-    let display_name = ext_name.unwrap_or(fallback_name);
-    let summary = ext_comment.unwrap_or_else(|| format!("Local executable ({file_name})"));
-    let raw_cats = ext_cats.unwrap_or_else(|| "Utility;".to_string());
+    let safe_file_name = sanitize_desktop_value(&file_name);
+    let display_name = sanitize_desktop_value(&ext_name.unwrap_or(fallback_name));
+    let summary = sanitize_desktop_value(
+        &ext_comment.unwrap_or_else(|| format!("Local executable ({safe_file_name})")),
+    );
+    let raw_cats = sanitize_desktop_value(&ext_cats.unwrap_or_else(|| "Utility;".to_string()));
     let category = map_desktop_category(&raw_cats);
-    let icon = ext_icon.unwrap_or_else(|| "application-x-executable".to_string());
+    let icon = sanitize_desktop_value(
+        &ext_icon.unwrap_or_else(|| "application-x-executable".to_string()),
+    );
 
     let desktop_path = desktop_root.join(format!("paithosh-app-{slug}.desktop"));
     let exec_str = dest_exec.to_string_lossy().to_string();
-    let escaped_exec = exec_str.replace('"', "\\\"");
+    let escaped_exec = escape_desktop_exec_arg(&exec_str);
     let desktop_content = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -4022,5 +4167,75 @@ EOF
         let out = run_command_bounded(cmd, Duration::from_secs(5)).expect("must not deadlock");
         assert!(out.status.success());
         assert_eq!(out.stdout.len(), 300_000);
+    }
+
+    #[test]
+    fn test_find_elf_payload_offset_elf32_elf64_and_invalid() {
+        let tmp = env::temp_dir().join(format!("paithosh-elf-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        // ELF64 LE with section header ending at 128 and SquashFS magic right after
+        let mut elf64 = vec![0u8; 128 + 16];
+        elf64[0..4].copy_from_slice(b"\x7fELF");
+        elf64[4] = 2; // ELF64
+        elf64[5] = 1; // LE
+        elf64[40..48].copy_from_slice(&64u64.to_le_bytes()); // e_shoff
+        elf64[58..60].copy_from_slice(&64u16.to_le_bytes()); // e_shentsize
+        elf64[60..62].copy_from_slice(&1u16.to_le_bytes()); // e_shnum
+        elf64[128..132].copy_from_slice(b"hsqs");
+        let p64 = tmp.join("test64.AppImage");
+        fs::write(&p64, &elf64).unwrap();
+        assert_eq!(find_elf_payload_offset(&p64), Some(128));
+
+        // ELF32 LE with program header segment ending at 160 and SquashFS magic right after
+        let mut elf32 = vec![0u8; 160 + 8];
+        elf32[0..4].copy_from_slice(b"\x7fELF");
+        elf32[4] = 1; // ELF32
+        elf32[5] = 1; // LE
+        elf32[28..32].copy_from_slice(&52u32.to_le_bytes()); // e_phoff
+        elf32[42..44].copy_from_slice(&32u16.to_le_bytes()); // e_phentsize
+        elf32[44..46].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        elf32[52 + 4..52 + 8].copy_from_slice(&84u32.to_le_bytes()); // p_offset
+        elf32[52 + 16..52 + 20].copy_from_slice(&76u32.to_le_bytes()); // p_filesz -> 160
+        elf32[160..164].copy_from_slice(b"hsqs");
+        let p32 = tmp.join("test32.AppImage");
+        fs::write(&p32, &elf32).unwrap();
+        assert_eq!(find_elf_payload_offset(&p32), Some(160));
+
+        // ELF without SquashFS magic returns None
+        let p_nomagic = tmp.join("nomagic.AppImage");
+        elf64[128..132].copy_from_slice(b"NOPE");
+        fs::write(&p_nomagic, &elf64).unwrap();
+        assert_eq!(find_elf_payload_offset(&p_nomagic), None);
+
+        // Non-ELF returns None
+        let p_txt = tmp.join("notelf.AppImage");
+        fs::write(&p_txt, b"#!/bin/sh\necho pwned\n").unwrap();
+        assert_eq!(find_elf_payload_offset(&p_txt), None);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_desktop_escaping_and_utf8_truncation() {
+        assert_eq!(sanitize_desktop_value("Good\r\nExec=evil"), "Good  Exec=evil");
+        assert_eq!(
+            escape_desktop_exec_arg("/opt/a\"b\\c$d`e%f\r\ng"),
+            "/opt/a\\\"b\\\\c\\$d\\`e%%fg"
+        );
+
+        let mut s = "a".repeat(199);
+        s.push('é'); // spans bytes 199..201
+        s.push_str("tail");
+        let end = truncate_utf8_len(&s, 200);
+        assert_eq!(end, 199);
+        assert!(s.is_char_boundary(end));
+
+        let xml = format!(
+            "<component type=\"desktop\"><id>org.example.App</id><name>App</name><release version=\"1.0\" attr=\"{s}\"/></component>"
+        );
+        let parsed = parse_appstream_xml(&xml, "flathub");
+        assert_eq!(parsed.len(), 1);
     }
 }
