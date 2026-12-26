@@ -144,6 +144,7 @@ Singleton {
         launchApp(appItem);
     }
 
+    // Legacy signature kept for shell.qml caller passing ("", "All"); query is intentionally ignored.
     function searchApps(query, category) {
         return allApps(category, false).slice(0, 24);
     }

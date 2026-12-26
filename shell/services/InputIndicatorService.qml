@@ -28,6 +28,10 @@ Singleton {
         }
     }
 
+    Component.onDestruction: {
+        BackendService.stopWorker("input-indicator");
+    }
+
     Connections {
         target: BackendService
         function onReadyChanged() {
@@ -43,26 +47,44 @@ Singleton {
         }
     }
 
+    function _handleLine(line) {
+        const s = (line || "").trim();
+        if (!s) return;
+        try {
+            const ev = JSON.parse(s);
+            if (ev && ev.kind) {
+                root.indicatorTriggered(
+                    String(ev.kind),
+                    String(ev.label || ""),
+                    String(ev.badge || ""),
+                    Boolean(ev.active)
+                );
+            }
+        } catch (e) {
+            // ignore malformed line
+        }
+    }
+
     function syncWatcher() {
-        if (shouldWatch && BackendService.ready) {
-            if (!watchProc.running) {
-                watchProc.command = BackendService.internalCmd(
+        if (shouldWatch && BackendService.ready && BackendService.available) {
+            if (!BackendService.isWorkerRunning("input-indicator")) {
+                BackendService.startWorker(
                     "input-indicator",
                     [
                         "watch",
                         "--caps", capsLockEnabled ? "1" : "0",
                         "--fcitx", fcitxEnabled ? "1" : "0"
-                    ]
+                    ],
+                    root._handleLine
                 );
-                watchProc.running = true;
             }
         } else {
-            if (watchProc.running) watchProc.running = false;
+            BackendService.stopWorker("input-indicator");
         }
     }
 
     function restartWatcher() {
-        if (watchProc.running) watchProc.running = false;
+        BackendService.stopWorker("input-indicator");
         restartTimer.restart();
     }
 
@@ -78,35 +100,11 @@ Singleton {
         interval: 250
         repeat: false
         onTriggered: {
-            if (!BackendService.ready) return;
+            if (!BackendService.ready || !BackendService.available) return;
             Quickshell.execDetached(BackendService.internalCmd(
                 "input-indicator",
                 ["set-fcitx-popup", root.suppressFcitxPopup ? "false" : "true"]
             ));
-        }
-    }
-
-    Process {
-        id: watchProc
-        running: false
-        stdout: SplitParser {
-            onRead: (line) => {
-                const s = (line || "").trim();
-                if (!s) return;
-                try {
-                    const ev = JSON.parse(s);
-                    if (ev && ev.kind) {
-                        root.indicatorTriggered(
-                            String(ev.kind),
-                            String(ev.label || ""),
-                            String(ev.badge || ""),
-                            Boolean(ev.active)
-                        );
-                    }
-                } catch (e) {
-                    // ignore malformed line
-                }
-            }
         }
     }
 }

@@ -24,6 +24,7 @@ Singleton {
     readonly property string macroDir: _runtimeDir + "/paithosh-macro-clip"
 
     function _unarmBind() {
+        if (!BackendService.ready) return;
         Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["unarm-bind"]));
     }
 
@@ -47,9 +48,15 @@ Singleton {
                 return;
             }
             macroPhase = "ready";
-            Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
+            if (BackendService.ready) {
+                Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
+            }
             SoundService.playRecordStop();
             macroStatus("Macro ready • " + macroCount + " " + (macroCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
+            return;
+        }
+        if (!BackendService.ready) {
+            macroStatus("Backend not ready", "warn");
             return;
         }
         // Start fresh recording from idle or ready
@@ -66,7 +73,7 @@ Singleton {
     }
 
     function armMacroFromIds(ids) {
-        if (!macroEnabled || !ids || ids.length === 0) return;
+        if (!macroEnabled || !BackendService.ready || !ids || ids.length === 0) return;
         if (macroPhase === "pasting") return;
         macroWatchProc.running = false;
         const extra = [macroDir];
@@ -79,7 +86,7 @@ Singleton {
     }
 
     function pasteMacro() {
-        if (macroPhase !== "ready" || macroPasteProc.running) {
+        if (macroPhase !== "ready" || macroPasteProc.running || !BackendService.ready) {
             _unarmBind();
             return;
         }
@@ -93,7 +100,9 @@ Singleton {
         macroWatchProc.running = false;
         macroPhase = "idle";
         macroCount = 0;
-        Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["clear", macroDir]));
+        if (BackendService.ready) {
+            Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["clear", macroDir]));
+        }
         if (!silent) {
             macroStatus("Macro Clipboard cancelled", "info");
         }
@@ -360,7 +369,7 @@ Singleton {
     Process {
         id: macroInitProc
         onExited: (code, status) => {
-            if (code === 0 && root.macroPhase === "recording") {
+            if (code === 0 && root.macroPhase === "recording" && BackendService.ready) {
                 macroWatchProc.command = BackendService.internalCmd("macro-clip", ["watch", root.macroDir]);
                 macroWatchProc.running = true;
             } else if (root.macroPhase === "recording") {
@@ -404,7 +413,9 @@ Singleton {
             if (code === 0 && armedCount > 0 && root.macroEnabled) {
                 root.macroCount = armedCount;
                 root.macroPhase = "ready";
-                Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
+                if (BackendService.ready) {
+                    Quickshell.execDetached(BackendService.internalCmd("macro-clip", ["arm-bind", Quickshell.shellDir]));
+                }
                 SoundService.playRecordStop();
                 root.macroStatus("Macro ready • " + armedCount + " " + (armedCount === 1 ? "item" : "items") + " (Ctrl+V)", "ok");
             } else {

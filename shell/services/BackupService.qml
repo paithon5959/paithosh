@@ -369,6 +369,13 @@ Singleton {
         }, onLine, rawStdin);
     }
 
+    Connections {
+        target: BackendService
+        function onReadyChanged() {
+            if (BackendService.ready) root.refreshDataBackups();
+        }
+    }
+
     function refreshAll() {
         refreshSystemBackups();
         refreshDataBackups();
@@ -475,6 +482,10 @@ Singleton {
 
     function createDataBackup() {
         if (busy || selectedFolderCount === 0) return;
+        if (!BackendService.ready) {
+            dataError = "Backend not ready";
+            return;
+        }
         const relPaths = [];
         for (let i = 0; i < dataFolders.length; ++i) {
             if (dataFolders[i].selected && dataFolders[i].exists) {
@@ -528,7 +539,7 @@ Singleton {
     }
 
     function inspectPak(pakPath) {
-        if (!pakPath) return;
+        if (!pakPath || !BackendService.ready) return;
         inspectKind = "pak";
         inspectBusy = true;
         inspectError = "";
@@ -562,7 +573,7 @@ Singleton {
     }
 
     function verifyPak(pakPath) {
-        if (!pakPath) return;
+        if (!pakPath || !BackendService.ready) return;
         inspectKind = "pak";
         inspectBusy = true;
         inspectError = "";
@@ -587,7 +598,7 @@ Singleton {
     }
 
     function importPakToStore(pakPath) {
-        if (busy || !pakPath) return;
+        if (busy || !pakPath || !BackendService.ready) return;
         importingPak = true;
         dataError = "";
         runCmd(BackendService.internalCmd("pak", ["import", "--file", pakPath, "--store-dir", dataBackupDir, "--allow-zip"]), (ok, out, err) => {
@@ -619,7 +630,7 @@ Singleton {
     }
 
     function restoreDataBackup(pakPath, mode, customDestDir) {
-        if (busy || !pakPath) return;
+        if (busy || !pakPath || !BackendService.ready) return;
         const restoreMode = (mode === "direct") ? "direct" : "staged";
         const destTarget = customDestDir && customDestDir !== ""
             ? customDestDir
