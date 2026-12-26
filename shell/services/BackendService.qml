@@ -260,6 +260,12 @@ Singleton {
                     if (spec.onExit) spec.onExit();
                     return;
                 }
+                if (payload.startsWith("__EXIT__\t")) {
+                    const code = parseInt(payload.slice(9), 10);
+                    delete root._daemonWorkers[id];
+                    if (spec.onExit) spec.onExit(isNaN(code) ? -1 : code);
+                    return;
+                }
                 if (spec.onLine) spec.onLine(payload);
             }
         }
