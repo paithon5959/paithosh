@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -234,8 +234,82 @@ fn save_manifest(session_dir: &Path, manifest: &Manifest) -> io::Result<()> {
     Ok(())
 }
 
-fn init_session(session_dir: &Path, skip_once_payload: Option<&[u8]>) -> i32 {
+fn is_safe_session_dir(session_dir: &Path) -> bool {
+    if !session_dir.is_absolute()
+        || session_dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return false;
+    }
+
+    let home = crate::util::home_dir();
+    let home_real = fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let mut allowed_roots: Vec<PathBuf> = Vec::new();
+    for root in [crate::util::runtime_dir(), std::env::temp_dir()] {
+        if let Ok(canon) = fs::canonicalize(&root) {
+            allowed_roots.push(canon);
+        }
+        allowed_roots.push(root);
+    }
+
+    if let Ok(meta) = fs::symlink_metadata(session_dir) {
+        if meta.file_type().is_symlink() {
+            return false;
+        }
+        let Ok(canon) = fs::canonicalize(session_dir) else {
+            return false;
+        };
+        if canon == Path::new("/") || canon == home || canon == home_real {
+            return false;
+        }
+        return allowed_roots
+            .iter()
+            .any(|r| canon != *r && canon.starts_with(r));
+    }
+
+    let mut existing = session_dir;
+    let mut suffix: Vec<&std::ffi::OsStr> = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            return false;
+        };
+        suffix.push(name);
+        let Some(parent) = existing.parent() else {
+            return false;
+        };
+        existing = parent;
+    }
+    let Ok(mut resolved) = fs::canonicalize(existing) else {
+        return false;
+    };
+    for name in suffix.into_iter().rev() {
+        resolved.push(name);
+    }
+    if resolved == Path::new("/") || resolved == home || resolved == home_real {
+        return false;
+    }
+    allowed_roots
+        .iter()
+        .any(|r| resolved != *r && resolved.starts_with(r))
+}
+
+fn safe_remove_session_dir(session_dir: &Path) -> bool {
+    if !is_safe_session_dir(session_dir) {
+        eprintln!(
+            "paithosh macro-clip: refusing unsafe session_dir '{}'",
+            session_dir.display()
+        );
+        return false;
+    }
     let _ = fs::remove_dir_all(session_dir);
+    true
+}
+
+fn init_session(session_dir: &Path, skip_once_payload: Option<&[u8]>) -> i32 {
+    if !safe_remove_session_dir(session_dir) {
+        return 2;
+    }
     let _ = fs::create_dir_all(session_dir.join("items"));
     let manifest = Manifest {
         items: Vec::new(),
@@ -437,12 +511,19 @@ fn is_hyprland() -> bool {
         .is_empty()
 }
 
+fn escape_lua_string(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+}
+
 fn arm_bind(shell_dir: &str) {
     if !is_hyprland() {
         return;
     }
     let ipc = format!("qs -p {} ipc call paithosh pasteMacroClipboard", shlex_quote(shell_dir));
-    let lua_escaped = ipc.replace('\\', "\\\\").replace('"', "\\\"");
+    let lua_escaped = escape_lua_string(&ipc);
     let script = format!("hl.bind(\"CTRL + V\", hl.dsp.exec_cmd(\"{lua_escaped}\"))");
     let _ = run_cmd(&["hyprctl", "eval", &script], None, false);
 }
@@ -494,13 +575,13 @@ fn paste_session(session_dir: &Path) -> usize {
             thread::sleep(Duration::from_millis(if is_media { 240 } else { 160 }));
         }
     }
-    let _ = fs::remove_dir_all(session_dir);
+    safe_remove_session_dir(session_dir);
     pasted
 }
 
 fn clear_session(session_dir: &Path) {
     unarm_bind();
-    let _ = fs::remove_dir_all(session_dir);
+    safe_remove_session_dir(session_dir);
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -512,7 +593,10 @@ pub fn run(args: &[String]) -> i32 {
         "init" if args.len() >= 2 => {
             let (_, existing) = read_current_clipboard();
             let skip = if existing.is_empty() { None } else { Some(existing.as_slice()) };
-            init_session(Path::new(&args[1]), skip);
+            let rc = init_session(Path::new(&args[1]), skip);
+            if rc != 0 {
+                return rc;
+            }
             println!("COUNT|0");
             let _ = io::stdout().flush();
             0
@@ -551,5 +635,34 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_dir_guard_blocks_unsafe_and_allows_valid() {
+        assert!(!is_safe_session_dir(Path::new("/")));
+        assert!(!is_safe_session_dir(Path::new("/etc")));
+        assert!(!is_safe_session_dir(&crate::util::home_dir()));
+        assert!(!is_safe_session_dir(&std::env::temp_dir()));
+        assert!(!is_safe_session_dir(&crate::util::runtime_dir()));
+        assert!(!is_safe_session_dir(Path::new("relative/session")));
+        let trav = std::env::temp_dir().join("foo/../../etc");
+        assert!(!is_safe_session_dir(&trav));
+
+        let valid_tmp = std::env::temp_dir().join("paithosh-macro-clip-unit-test");
+        assert!(is_safe_session_dir(&valid_tmp));
+        let valid_rt = crate::util::runtime_dir().join("paithosh-macro-clip");
+        assert!(is_safe_session_dir(&valid_rt));
+    }
+
+    #[test]
+    fn lua_string_escape_strips_raw_newlines() {
+        let escaped = escape_lua_string("a\\b\"c\r\nd");
+        assert_eq!(escaped, "a\\\\b\\\"c\\r\\nd");
+        assert!(!escaped.contains(['\r', '\n']));
     }
 }
