@@ -217,6 +217,7 @@ def _generate_manifest(project: dict[str, Any], pascal: str) -> str:
         "keywords": str(meta.get("keywords") or mod_id),
         "entryView": f"{pascal}View.qml",
         "entryService": f"{pascal}Service.qml",
+        "allowBackground": bool(meta.get("allowBackground", island.get("allowBackground", False))),
         "island": {
             "attachable": bool(island.get("attachable", True)),
             "detachable": bool(island.get("detachable", True)),
@@ -703,6 +704,7 @@ def _emit_node_inner(
                 )
                 return (
                     f"{pad}Item {{{la_str}\n"
+                    f"{pad}    implicitWidth: col_{_safe_id(node)}.implicitWidth + {padding * 2}\n"
                     f"{pad}    implicitHeight: col_{_safe_id(node)}.implicitHeight + {padding * 2}\n"
                     f"{pad}    ColumnLayout {{\n"
                     f"{inner_pad}id: col_{_safe_id(node)}\n"
@@ -728,6 +730,7 @@ def _emit_node_inner(
                 )
                 return (
                     f"{pad}Item {{{la_str}\n"
+                    f"{pad}    implicitWidth: row_{_safe_id(node)}.implicitWidth + {padding * 2}\n"
                     f"{pad}    implicitHeight: row_{_safe_id(node)}.implicitHeight + {padding * 2}\n"
                     f"{pad}    RowLayout {{\n"
                     f"{inner_pad}id: row_{_safe_id(node)}\n"
@@ -772,8 +775,9 @@ def _emit_node_inner(
                 f"{pad}    boundsBehavior: Flickable.StopAtBounds\n"
                 f"{pad}    ColumnLayout {{\n"
                 f"{pad}        id: scrollCol_{nid}\n"
-                f"{pad}        width: parent.width\n"
-                f"{pad}        anchors.margins: {padding}\n"
+                f"{pad}        x: {padding}\n"
+                f"{pad}        y: {padding}\n"
+                f"{pad}        width: Math.max(0, parent.width - {padding * 2})\n"
                 f"{pad}        spacing: {spacing}\n"
                 f"{inner}\n"
                 f"{pad}    }}\n"
@@ -1088,11 +1092,15 @@ def _emit_node_inner(
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, nextVal)")
+            state_line = f"{pad}    checked: {checked}"
+        else:
+            parts.append("_localVal = nextVal")
+            state_line = f"{pad}    property bool _localVal: {checked}\n{pad}    checked: _localVal"
         ev = _actions_js(node, "onToggled", "nextVal")
         if ev:
             parts.append(ev)
         handler = f"\n{pad}    onToggled: (nextVal) => {{ {'; '.join(parts)}; }}" if parts else ""
-        return f"{pad}UI.Toggle {{{la_str}\n{pad}    checked: {checked}{handler}\n{pad}}}"
+        return f"{pad}UI.Toggle {{{la_str}\n{state_line}{handler}\n{pad}}}"
 
     if ntype == "checkbox":
         checked = _expr_for_bool(node, "checked", False)
@@ -1100,11 +1108,15 @@ def _emit_node_inner(
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, nextVal)")
+            state_line = f"{pad}    checked: {checked}"
+        else:
+            parts.append("_localVal = nextVal")
+            state_line = f"{pad}    property bool _localVal: {checked}\n{pad}    checked: _localVal"
         ev = _actions_js(node, "onToggled", "nextVal")
         if ev:
             parts.append(ev)
         handler = f"\n{pad}    onToggled: (nextVal) => {{ {'; '.join(parts)}; }}" if parts else ""
-        return f"{pad}UI.Checkbox {{{la_str}\n{pad}    checked: {checked}{handler}\n{pad}}}"
+        return f"{pad}UI.Checkbox {{{la_str}\n{state_line}{handler}\n{pad}}}"
 
     if ntype == "slider":
         s_from = float(_safe_prop(props, "from", 0))
@@ -1116,6 +1128,10 @@ def _emit_node_inner(
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, newVal)")
+            val_line = f"{pad}    value: {val}"
+        else:
+            parts.append("_localVal = newVal")
+            val_line = f"{pad}    property real _localVal: {val}\n{pad}    value: _localVal"
         ev = _actions_js(node, "onMoved", "newVal")
         if ev:
             parts.append(ev)
@@ -1126,7 +1142,7 @@ def _emit_node_inner(
             f"{pad}    to: {s_to}\n"
             f"{pad}    stepSize: {s_step}\n"
             f"{pad}    unit: {unit}\n"
-            f"{pad}    value: {val}{handler}\n"
+            f"{val_line}{handler}\n"
             f"{pad}}}"
         )
 
@@ -1139,6 +1155,10 @@ def _emit_node_inner(
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, value)")
+            cur_line = f"{pad}    currentValue: {cur}"
+        else:
+            parts.append("_localVal = value")
+            cur_line = f"{pad}    property string _localVal: {cur}\n{pad}    currentValue: _localVal"
         ev = _actions_js(node, "onSelected", "value")
         if ev:
             parts.append(ev)
@@ -1146,7 +1166,7 @@ def _emit_node_inner(
         return (
             f"{pad}UI.Dropdown {{{la_str}\n"
             f"{pad}    options: {_qval(opts)}\n"
-            f"{pad}    currentValue: {cur}\n"
+            f"{cur_line}\n"
             f"{pad}    placeholder: {placeholder}{handler}\n"
             f"{pad}}}"
         )
@@ -1156,10 +1176,13 @@ def _emit_node_inner(
         opts = raw_opts if isinstance(raw_opts, list) else [o.strip() for o in str(raw_opts).split(",") if o.strip()]
         mode = _qstr(_safe_prop(props, "mode", "chips"))
         bkey = str(bindings.get("selectedValues") or bindings.get("value") or "").strip()
-        sel_expr = f"root.stateVal({_qstr(bkey)}, [])" if bkey else "[]"
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, values)")
+            sel_line = f"{pad}    selectedValues: root.stateVal({_qstr(bkey)}, [])"
+        else:
+            parts.append("_localVal = values")
+            sel_line = f"{pad}    property var _localVal: []\n{pad}    selectedValues: _localVal"
         ev = _actions_js(node, "onSelectionChanged", "values")
         if ev:
             parts.append(ev)
@@ -1168,7 +1191,7 @@ def _emit_node_inner(
             f"{pad}UI.MultiSelect {{{la_str}\n"
             f"{pad}    mode: {mode}\n"
             f"{pad}    options: {_qval(opts)}\n"
-            f"{pad}    selectedValues: {sel_expr}{handler}\n"
+            f"{sel_line}{handler}\n"
             f"{pad}}}"
         )
 
@@ -1181,6 +1204,10 @@ def _emit_node_inner(
         parts = []
         if bkey:
             parts.append(f"root.setStateVal({_qstr(bkey)}, value)")
+            cur_line = f"{pad}    currentValue: {cur}"
+        else:
+            parts.append("_localVal = value")
+            cur_line = f"{pad}    property string _localVal: {cur}\n{pad}    currentValue: _localVal"
         ev = _actions_js(node, "onSelected", "value")
         if ev:
             parts.append(ev)
@@ -1188,7 +1215,7 @@ def _emit_node_inner(
         return (
             f"{pad}UI.SegmentTab {{{la_str}\n"
             f"{pad}    options: {_qval(opts)}\n"
-            f"{pad}    currentValue: {cur}\n"
+            f"{cur_line}\n"
             f"{pad}    accentThumb: {accent_thumb}{handler}\n"
             f"{pad}}}"
         )
@@ -1201,10 +1228,17 @@ def _emit_node_inner(
         nid = _safe_id(node)
         extra_lines: list[str] = []
         if bkey:
+            default_txt = _qstr(_safe_prop(props, "text", ""))
             extra_lines.append(
-                f"Component.onCompleted: text = String(root.stateVal({_qstr(bkey)}, {_qstr(_safe_prop(props, 'text', ''))}))"
+                f"property string _lastSynced: String(root.stateVal({_qstr(bkey)}, {default_txt}))"
             )
-            extra_lines.append(f"onTextChanged: root.setStateVal({_qstr(bkey)}, text)")
+            extra_lines.append("Component.onCompleted: text = _lastSynced")
+            extra_lines.append(
+                "on_LastSyncedChanged: { if (!activeFocus && text !== _lastSynced) text = _lastSynced; }"
+            )
+            extra_lines.append(
+                f"onTextChanged: {{ if (text !== _lastSynced) root.setStateVal({_qstr(bkey)}, text); }}"
+            )
         else:
             extra_lines.append(f"text: {_qstr(_safe_prop(props, 'text', ''))}")
         if ev:
@@ -1287,7 +1321,7 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
     for sp in screen_pages:
         pid = str(sp.get("id") or "home")
         root_node = sp.get("root") or {"id": f"root_{pid}", "kind": "frame", "type": "column", "children": []}
-        emitted_root = _emit_node(root_node, 24, False, custom_names)
+        emitted_root = _emit_node(root_node, 24, True, custom_names)
         screen_blocks.append(
             f"""                    ColumnLayout {{
                         visible: root.currentPageId === {_qstr(pid)}
@@ -1399,7 +1433,7 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
 
         hdr_custom_block = ""
         if hdr_children:
-            emitted_hdr = _emit_node(sidebar_header_root, 16, False, custom_names)
+            emitted_hdr = _emit_node(sidebar_header_root, 16, True, custom_names)
             hdr_custom_block = f"{emitted_hdr}\n"
 
         header_block = ""
@@ -1413,7 +1447,7 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
         body_block = ""
         if sidebar_custom_body:
             emitted_body = (
-                _emit_node(sidebar_body_root, 20, False, custom_names)
+                _emit_node(sidebar_body_root, 20, True, custom_names)
                 if body_children
                 else "                    Item { Layout.fillWidth: true }"
             )
@@ -1435,7 +1469,7 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
 
         footer_block = ""
         if ftr_children:
-            emitted_ftr = _emit_node(sidebar_footer_root, 16, False, custom_names)
+            emitted_ftr = _emit_node(sidebar_footer_root, 16, True, custom_names)
             footer_block = f"""            footer: ColumnLayout {{
                 Layout.fillWidth: true
                 spacing: 6
@@ -1523,6 +1557,19 @@ FocusScope {{
         activeModalId = "";
     }}
 
+    function _splitArgs(raw) {{
+        const s = String(raw || "");
+        const out = [];
+        const re = /"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"|'([^']*)'|(\\S+)/g;
+        let m;
+        while ((m = re.exec(s)) !== null) {{
+            if (m[1] !== undefined) out.push(m[1].replace(/\\\\(["\\\\])/g, "$1"));
+            else if (m[2] !== undefined) out.push(m[2]);
+            else out.push(m[3]);
+        }}
+        return out;
+    }}
+
     function executeActions(actions, eventVal) {{
         if (!Array.isArray(actions)) return;
         for (let i = 0; i < actions.length; ++i) {{
@@ -1532,7 +1579,7 @@ FocusScope {{
             if (a.type === "run_cli" && moduleService && typeof moduleService.runCli === "function") {{
                 const rawArgs = Array.isArray(cfg.args)
                     ? cfg.args
-                    : String(cfg.argsText || "").split(/\\s+/).filter(function(s) {{ return s.length > 0; }});
+                    : _splitArgs(cfg.argsText);
                 moduleService.runCli(cfg.command || "", rawArgs, cfg, eventVal);
             }} else if (a.type === "navigate") {{
                 navigate(cfg.pageId || "");
@@ -1554,6 +1601,15 @@ FocusScope {{
                     tone: String(cfg.tone || "info"),
                     autoHideMs: Number(cfg.autoHideMs || 2500)
                 }});
+            }} else if (a.type === "api_clear_status" && api && typeof api.clearStatus === "function") {{
+                api.clearStatus(appId);
+            }} else if (a.type === "api_split_pill" && api && typeof api.setSplitPill === "function") {{
+                api.setSplitPill(appId, {{
+                    icon: String(cfg.icon || "layers"),
+                    text: moduleService ? moduleService.interpolate(cfg.text || "", eventVal) : String(cfg.text || ""),
+                    tone: String(cfg.tone || "accent"),
+                    actionIcon: String(cfg.actionIcon || "")
+                }});
             }} else if (a.type === "api_progress" && api) {{
                 const pVal = moduleService ? Number(moduleService.interpolate(cfg.progress || "0", eventVal)) : 0;
                 api.setProgress(appId, {{
@@ -1562,11 +1618,25 @@ FocusScope {{
                     tone: String(cfg.tone || "accent"),
                     autoHideMs: Number(cfg.autoHideMs || 0)
                 }});
+            }} else if (a.type === "api_clear_progress" && api && typeof api.clearProgress === "function") {{
+                api.clearProgress(appId);
+            }} else if (a.type === "api_confirm" && api && typeof api.confirm === "function") {{
+                api.confirm({{
+                    title: formatText(cfg.title || "Confirm Action"),
+                    body: moduleService ? moduleService.interpolate(cfg.body || "", eventVal) : String(cfg.body || ""),
+                    confirmText: String(cfg.confirmText || "Confirm"),
+                    cancelText: String(cfg.cancelText || "Cancel"),
+                    danger: Boolean(cfg.danger)
+                }});
             }} else if (a.type === "api_clipboard" && api) {{
                 const cText = moduleService ? moduleService.interpolate(cfg.text || "{{{{value}}}}", eventVal) : String(eventVal || "");
                 api.copyToClipboard(cText, String(cfg.feedback || "Copied"));
             }} else if (a.type === "api_sound" && api) {{
                 api.playSound(String(cfg.sound || "notify"));
+            }} else if (a.type === "api_open_module" && api && typeof api.openModule === "function") {{
+                api.openModule(String(cfg.moduleId || appId));
+            }} else if (a.type === "api_close_module" && api && typeof api.closeModule === "function") {{
+                api.closeModule(String(cfg.moduleId || appId));
             }} else if (a.type === "api_open_settings" && api) {{
                 api.openSettings(String(cfg.page || "home"));
             }} else if (a.type === "api_open_files" && api) {{

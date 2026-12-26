@@ -81,9 +81,15 @@ var ACTION_TYPES = [
     { value: "set_state", label: "Set State Variable" },
     { value: "api_notify", label: "Send Notification" },
     { value: "api_status", label: "Island Inline Status" },
+    { value: "api_clear_status", label: "Clear Island Status" },
+    { value: "api_split_pill", label: "Island Split Pill" },
     { value: "api_progress", label: "Island Progress Ring" },
+    { value: "api_clear_progress", label: "Clear Progress Ring" },
+    { value: "api_confirm", label: "Confirm Dialog" },
     { value: "api_clipboard", label: "Copy to Clipboard" },
     { value: "api_sound", label: "Play Sound Effect" },
+    { value: "api_open_module", label: "Open Module" },
+    { value: "api_close_module", label: "Close Module" },
     { value: "api_open_settings", label: "Open Settings Page" },
     { value: "api_open_files", label: "Open Files Path" }
 ];

@@ -298,7 +298,7 @@ Item {
             readonly property bool _isCustom: Boolean(targetNode && targetNode.kind === "custom")
             readonly property string _t: targetNode ? String(targetNode.type || "") : ""
             readonly property bool _fixedWidget: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon"].indexOf(_t) !== -1
-            readonly property bool _intrinsicDef: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown"].indexOf(_t) !== -1
+            readonly property bool _intrinsicDef: !_isFrame && !_isCustom && ["toggle", "checkbox", "icon", "button", "slider", "dropdown", "multiSelect"].indexOf(_t) !== -1
             readonly property real _splitRatio: root.ntype === "split" ? Math.max(0.2, Math.min(0.8, Number(root.props.splitRatio || 0.5))) : 0.5
             source: "CanvasNodeRenderer.qml"
             Layout.fillWidth: item ? item.Layout.fillWidth : (_t === "spacer" ? true : (_fixedWidget ? false : Boolean(targetNode && (targetNode.layout && targetNode.layout.fillWidth !== undefined ? targetNode.layout.fillWidth : (_isFrame || !_intrinsicDef)))))

@@ -645,6 +645,13 @@ def cmd_custom_delete(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _atomic_replace_dir(stage: Path, dest: Path) -> None:
+    if dest.exists():
+        if not dest.is_dir():
+            raise PermissionError(f"Refusing to replace non-directory '{dest}'.")
+        if any(dest.iterdir()) and not (dest / "module.json").is_file():
+            raise PermissionError(
+                f"Refusing to replace non-empty directory '{dest}' because it does not contain module.json."
+            )
     dest.parent.mkdir(parents=True, exist_ok=True)
     backup = dest.parent / f".bak-{dest.name}-{int(time.time() * 1000)}"
     had_old = dest.exists()
