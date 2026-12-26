@@ -2,7 +2,7 @@
 
 var SUITE = {
     id: "09_modules",
-    title: "09. Internal Modules (All 5)",
+    title: "09. Internal Modules (All 10)",
     scenes: [
         {
             id: "mod.music-views",

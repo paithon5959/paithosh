@@ -115,7 +115,7 @@ trap cleanup EXIT INT TERM
 
 # 1. Prepare isolated HOME, XDG dirs, sample files, wallpapers & module symlinks
 mkdir -p "$SANDBOX/home/.config/paithosh/wallpapers" \
-         "$SANDBOX/home/.local/share/paithosh/modules" \
+         "$SANDBOX/home/.local/share/paithosh-modules" \
          "$SANDBOX/home/.cache/paithosh" \
          "$SANDBOX/home/Documents" \
          "$SANDBOX/home/Pictures" \
@@ -188,7 +188,7 @@ printf 'Sample download artifact\n' > "$SANDBOX/home/Downloads/archive-sample.tx
 
 for mod in "$REPO_ROOT"/modules/*; do
     [[ -d "$mod" ]] || continue
-    ln -sfn "$mod" "$SANDBOX/home/.local/share/paithosh/modules/$(basename "$mod")"
+    ln -sfn "$mod" "$SANDBOX/home/.local/share/paithosh-modules/$(basename "$mod")"
 done
 
 # 2. Build isolated nested compositor config & launch stage
