@@ -248,14 +248,35 @@ Singleton {
     Process {
         id: scanProc
         property bool rescan: false
+        property string outBuf: ""
         property string errOut: ""
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _outDone: false
+        property bool _errDone: false
+        property bool _finished: false
         running: false
-        stderr: StdioCollector {
-            onStreamFinished: scanProc.errOut = text.trim()
+
+        function _reset() {
+            scanFlushTimer.stop();
+            outBuf = "";
+            errOut = "";
+            _exited = false;
+            _exitCode = -1;
+            _outDone = false;
+            _errDone = false;
+            _finished = false;
         }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.trim().split("\n");
+
+        function _tryFinish(force) {
+            if (_finished || !_exited) return;
+            if (!force && (!_outDone || !_errDone)) return;
+            _finished = true;
+            scanFlushTimer.stop();
+            const rawOut = outBuf || (stdout ? String(stdout.text || "") : "");
+            const rawErr = (errOut || (stderr ? String(stderr.text || "") : "")).trim();
+            if (_outDone || rawOut !== "") {
+                const lines = rawOut.trim().split("\n");
                 const bySsid = {};
                 for (let i = 0; i < lines.length; ++i) {
                     const raw = lines[i];
@@ -287,12 +308,10 @@ Singleton {
                 });
                 root._liveNetworks = list;
             }
-        }
-        onExited: (exitCode) => {
-            if (exitCode !== 0 && scanProc.errOut !== "") {
+            if (_exitCode !== 0 && rawErr !== "") {
                 // Only surface real scan errors when not superseded by a queued scan
                 if (!root._queuedScan) {
-                    root.lastError = scanProc.errOut;
+                    root.lastError = rawErr;
                 }
             }
             scanProc.errOut = "";
@@ -304,6 +323,33 @@ Singleton {
             } else {
                 root.scanning = false;
             }
+        }
+
+        Timer {
+            id: scanFlushTimer
+            interval: 150
+            repeat: false
+            onTriggered: scanProc._tryFinish(true)
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                scanProc.errOut = text.trim();
+                scanProc._errDone = true;
+                scanProc._tryFinish(false);
+            }
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                scanProc.outBuf = text || "";
+                scanProc._outDone = true;
+                scanProc._tryFinish(false);
+            }
+        }
+        onExited: (exitCode) => {
+            scanProc._exited = true;
+            scanProc._exitCode = exitCode;
+            if (scanProc._outDone && scanProc._errDone) scanProc._tryFinish(false);
+            else scanFlushTimer.restart();
         }
     }
 
@@ -330,14 +376,30 @@ Singleton {
         property string targetSsid: ""
         property bool usedSavedProfile: false
         property string errOut: ""
-        stderr: StdioCollector {
-            onStreamFinished: connectProc.errOut = text.trim()
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _errDone: false
+        property bool _finished: false
+
+        function _reset() {
+            connectFlushTimer.stop();
+            errOut = "";
+            _exited = false;
+            _exitCode = -1;
+            _errDone = false;
+            _finished = false;
         }
-        onExited: (exitCode) => {
+
+        function _tryFinish(force) {
+            if (_finished || !_exited) return;
+            if (!force && !_errDone) return;
+            _finished = true;
+            connectFlushTimer.stop();
+            const rawErr = (errOut || (stderr ? String(stderr.text || "") : "")).trim();
             root.connecting = false;
             root.connectingSsid = "";
-            if (exitCode !== 0) {
-                const msg = connectProc.errOut || ("Failed to connect to " + connectProc.targetSsid);
+            if (_exitCode !== 0) {
+                const msg = rawErr || ("Failed to connect to " + connectProc.targetSsid);
                 root.lastError = msg;
                 if (connectProc.usedSavedProfile) {
                     const lower = msg.toLowerCase();
@@ -354,6 +416,26 @@ Singleton {
             connectProc.usedSavedProfile = false;
             postConnectTimer.restart();
         }
+
+        Timer {
+            id: connectFlushTimer
+            interval: 150
+            repeat: false
+            onTriggered: connectProc._tryFinish(true)
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                connectProc.errOut = text.trim();
+                connectProc._errDone = true;
+                connectProc._tryFinish(false);
+            }
+        }
+        onExited: (exitCode) => {
+            connectProc._exited = true;
+            connectProc._exitCode = exitCode;
+            if (connectProc._errDone) connectProc._tryFinish(false);
+            else connectFlushTimer.restart();
+        }
     }
 
     Process {
@@ -369,17 +451,53 @@ Singleton {
     Process {
         id: profileActionProc
         property string errOut: ""
-        stderr: StdioCollector {
-            onStreamFinished: profileActionProc.errOut = text.trim()
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _errDone: false
+        property bool _finished: false
+
+        function _reset() {
+            profileFlushTimer.stop();
+            errOut = "";
+            _exited = false;
+            _exitCode = -1;
+            _errDone = false;
+            _finished = false;
         }
-        onExited: (exitCode) => {
-            if (exitCode !== 0 && profileActionProc.errOut !== "") {
-                root.lastError = profileActionProc.errOut;
+
+        function _tryFinish(force) {
+            if (_finished || !_exited) return;
+            if (!force && !_errDone) return;
+            _finished = true;
+            profileFlushTimer.stop();
+            const rawErr = (errOut || (stderr ? String(stderr.text || "") : "")).trim();
+            if (_exitCode !== 0 && rawErr !== "") {
+                root.lastError = rawErr;
                 SoundService.playActionError();
             }
             profileActionProc.errOut = "";
             root.refreshSavedNetworks();
             root.refreshNetworks(false);
+        }
+
+        Timer {
+            id: profileFlushTimer
+            interval: 150
+            repeat: false
+            onTriggered: profileActionProc._tryFinish(true)
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                profileActionProc.errOut = text.trim();
+                profileActionProc._errDone = true;
+                profileActionProc._tryFinish(false);
+            }
+        }
+        onExited: (exitCode) => {
+            profileActionProc._exited = true;
+            profileActionProc._exitCode = exitCode;
+            if (profileActionProc._errDone) profileActionProc._tryFinish(false);
+            else profileFlushTimer.restart();
         }
     }
 
@@ -468,8 +586,8 @@ Singleton {
         }
         args.push("--rescan");
         args.push(rescan ? "yes" : "no");
+        scanProc._reset();
         scanProc.rescan = !!rescan;
-        scanProc.errOut = "";
         scanProc.command = args;
         scanProc.running = true;
     }
@@ -533,8 +651,8 @@ Singleton {
 
         connecting = true;
         connectingSsid = ssid;
+        connectProc._reset();
         connectProc.targetSsid = ssid;
-        connectProc.errOut = "";
 
         const hasPassword = !!(password && password.length > 0);
         const saved = (!isHidden && !hasPassword) ? savedProfileFor(ssid) : null;
@@ -579,7 +697,7 @@ Singleton {
             return;
         }
         if (profileActionProc.running) return;
-        profileActionProc.errOut = "";
+        profileActionProc._reset();
         profileActionProc.command = ["nmcli", "connection", "modify", "uuid", uuid, "connection.autoconnect", enabled ? "yes" : "no"];
         profileActionProc.running = true;
     }
@@ -591,7 +709,7 @@ Singleton {
             return;
         }
         if (profileActionProc.running) return;
-        profileActionProc.errOut = "";
+        profileActionProc._reset();
         profileActionProc.command = ["nmcli", "connection", "delete", "uuid", uuid];
         profileActionProc.running = true;
     }

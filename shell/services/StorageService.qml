@@ -58,6 +58,23 @@ Singleton {
             property string outBuf: ""
             property string errBuf: ""
             property string pendingStdin: ""
+            property int _exitCode: -1
+            property bool _finished: false
+
+            function _finish() {
+                if (_finished) return;
+                _finished = true;
+                flushTimer.stop();
+                if (cb) cb(_exitCode === 0, proc.outBuf, proc.errBuf, _exitCode);
+                destroy();
+            }
+
+            Timer {
+                id: flushTimer
+                interval: 150
+                repeat: false
+                onTriggered: proc._finish()
+            }
 
             onRunningChanged: {
                 if (running && pendingStdin !== "") {
@@ -77,8 +94,8 @@ Singleton {
                 }
             }
             onExited: (exitCode) => {
-                if (cb) cb(exitCode === 0, proc.outBuf, proc.errBuf, exitCode);
-                destroy();
+                proc._exitCode = exitCode;
+                flushTimer.restart();
             }
         }
     }

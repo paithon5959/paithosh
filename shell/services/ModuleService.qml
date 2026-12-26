@@ -178,8 +178,7 @@ Singleton {
         if (!BackendService.ready) return;
         if (loading) return;
         loading = true;
-        probeProc.outBuf = "";
-        probeProc.errBuf = "";
+        probeProc._reset();
         probeProc.command = BackendService.internalCmd("software", ["modules", "--repo", BackendService.repoRoot]);
         probeProc.running = false;
         probeProc.running = true;
@@ -301,19 +300,34 @@ Singleton {
         id: probeProc
         property string outBuf: ""
         property string errBuf: ""
+        property bool _exited: false
+        property int _exitCode: -1
+        property bool _outDone: false
+        property bool _errDone: false
+        property bool _finished: false
         running: false
 
-        stdout: StdioCollector {
-            onStreamFinished: probeProc.outBuf = text || ""
+        function _reset() {
+            probeFlushTimer.stop();
+            outBuf = "";
+            errBuf = "";
+            _exited = false;
+            _exitCode = -1;
+            _outDone = false;
+            _errDone = false;
+            _finished = false;
         }
-        stderr: StdioCollector {
-            onStreamFinished: probeProc.errBuf = text || ""
-        }
-        onExited: function(code) {
+
+        function _tryFinish(force) {
+            if (_finished || !_exited) return;
+            if (!force && (!_outDone || !_errDone)) return;
+            _finished = true;
+            probeFlushTimer.stop();
+            const rawOut = outBuf || (stdout ? String(stdout.text || "") : "");
             root.loading = false;
-            if (code === 0) {
+            if (_exitCode === 0) {
                 try {
-                    const parsed = JSON.parse((probeProc.outBuf || "").trim() || "[]");
+                    const parsed = JSON.parse(rawOut.trim() || "[]");
                     if (Array.isArray(parsed)) {
                         root.catalog = parsed;
                         const inst = parsed.filter(function(m) { return Boolean(m && m.installed); });
@@ -328,9 +342,37 @@ Singleton {
             root._pendingCallbacks = [];
             for (let i = 0; i < cbs.length; ++i) {
                 try {
-                    cbs[i](code === 0);
+                    cbs[i](_exitCode === 0);
                 } catch (e) {}
             }
+        }
+
+        Timer {
+            id: probeFlushTimer
+            interval: 150
+            repeat: false
+            onTriggered: probeProc._tryFinish(true)
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                probeProc.outBuf = text || "";
+                probeProc._outDone = true;
+                probeProc._tryFinish(false);
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                probeProc.errBuf = text || "";
+                probeProc._errDone = true;
+                probeProc._tryFinish(false);
+            }
+        }
+        onExited: function(code) {
+            probeProc._exited = true;
+            probeProc._exitCode = code;
+            if (probeProc._outDone && probeProc._errDone) probeProc._tryFinish(false);
+            else probeFlushTimer.restart();
         }
     }
 
