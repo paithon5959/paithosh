@@ -28,7 +28,7 @@ var COMPONENTS = [
     { type: "slider", label: "Slider", icon: "sliders", desc: "Numeric range slider" },
     { type: "dropdown", label: "Dropdown", icon: "chevron-right", desc: "Single-option selector" },
     { type: "multiSelect", label: "Multi Select", icon: "check", desc: "Multi-option chips/menu" },
-    { type: "segmentTab", label: "Segment Tab", icon: "layout", desc: "Sliding segmented tab bar" },
+    { type: "segmentTab", label: "Segmented Control", icon: "layout", desc: "Sliding multi-option selector" },
     { type: "inputField", label: "Input Field", icon: "terminal", desc: "Single-line text input" },
     { type: "checkbox", label: "Checkbox", icon: "check", desc: "Compact toggle checkbox" }
 ];
@@ -243,7 +243,7 @@ function convertSegmentTabToTabView(node) {
     var cur = p.currentValue !== undefined ? String(p.currentValue) : tabOptionValue(opts[0]);
     node.kind = "frame";
     node.type = "tabView";
-    if (!node.name || node.name === "Segment Tab") node.name = "Tab View";
+    if (!node.name || node.name === "Segment Tab" || node.name === "Segmented Control") node.name = "Tab View";
     node.props = {
         tabs: opts,
         activeTab: cur,
@@ -301,6 +301,7 @@ function createNode(type, extra) {
         children: cloneDeep(ex.children || [])
     };
     if (ex.visibleWhen) node.visibleWhen = cloneDeep(ex.visibleWhen);
+    if (ex.contextHover) node.contextHover = cloneDeep(ex.contextHover);
     if (type === "tabView") {
         syncTabViewChildren(node, node.props.tabs);
     }
