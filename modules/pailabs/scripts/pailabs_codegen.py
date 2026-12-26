@@ -1249,18 +1249,32 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
     first_page_id = str(screen_pages[0].get("id") or "home")
     shared_sidebar = bool(layout_cfg.get("sharedSidebar", False))
     sidebar_compact = bool(layout_cfg.get("sidebarCompact", True))
+    sidebar_show_header = bool(layout_cfg.get("sidebarShowHeader", True))
     sidebar_title = str(layout_cfg.get("sidebarTitle") or meta.get("name") or "App")
+    sidebar_subtitle = str(layout_cfg.get("sidebarSubtitle") or "").strip()
+    sidebar_icon = str(layout_cfg.get("sidebarIcon") or meta.get("icon") or "layers")
     sidebar_search = bool(layout_cfg.get("sidebarSearchable", False))
+    sidebar_search_placeholder = str(layout_cfg.get("sidebarSearchPlaceholder") or "Search")
     pref_w = max(480, int(island.get("preferredWidth") or 920))
     pref_h = max(360, int(island.get("preferredHeight") or 626))
 
-    nav_items = [
+    top_nav_items = [
         {
             "key": str(p.get("id") or ""),
             "label": str(p.get("title") or p.get("id") or "Page"),
             "iconName": str(p.get("icon") or ""),
         }
         for p in screen_pages
+        if str(p.get("sidebarPosition") or "top") != "bottom"
+    ]
+    bottom_nav_items = [
+        {
+            "key": str(p.get("id") or ""),
+            "label": str(p.get("title") or p.get("id") or "Page"),
+            "iconName": str(p.get("icon") or ""),
+        }
+        for p in screen_pages
+        if str(p.get("sidebarPosition") or "top") == "bottom"
     ]
 
     custom_import = 'import "components" as Custom\n' if custom_names else ""
@@ -1309,26 +1323,45 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
 
     sidebar_qml = ""
     if shared_sidebar:
-        sidebar_qml = f"""        UI.Sidebar {{
-            compact: {"true" if sidebar_compact else "false"}
-            currentKey: root.currentPageId
-            searchable: {"true" if sidebar_search else "false"}
-            navItems: {_qval(nav_items)}
-            onItemClicked: (it) => {{ if (it && it.key) root.navigate(it.key); }}
-            header: RowLayout {{
-                Layout.fillWidth: true
-                spacing: 8
-                Rectangle {{
-                    width: 30; height: 30; radius: Theme.radiusControl
-                    color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
-                    SvgIcon {{
-                        anchors.centerIn: parent
-                        sourceName: {_qstr(meta.get("icon") or "layers")}
-                        iconSize: 15
+        search_ph_line = (
+            f"            searchPlaceholder: {_qstr(sidebar_search_placeholder)}\n"
+            if sidebar_search
+            else ""
+        )
+        footer_nav_line = (
+            f"            footerNavItems: {_qval(bottom_nav_items)}\n"
+            if bottom_nav_items
+            else ""
+        )
+        header_block = ""
+        if sidebar_show_header:
+            if sidebar_subtitle:
+                title_block = f"""                ColumnLayout {{
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 1
+                    Text {{
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: {_qstr(sidebar_title)}
                         color: Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                     }}
-                }}
-                Text {{
+                    Text {{
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: {_qstr(sidebar_subtitle)}
+                        color: Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }}
+                }}"""
+            else:
+                title_block = f"""                Text {{
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: {_qstr(sidebar_title)}
@@ -1337,9 +1370,30 @@ def _generate_view(project: dict[str, Any], custom_names: set[str]) -> str:
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
+                }}"""
+            header_block = f"""            header: RowLayout {{
+                Layout.fillWidth: true
+                spacing: 8
+                Rectangle {{
+                    width: 30; height: 30; radius: Theme.radiusControl
+                    color: Theme.surfaceRaised; border.width: 1; border.color: Theme.borderSubtle
+                    SvgIcon {{
+                        anchors.centerIn: parent
+                        sourceName: {_qstr(sidebar_icon)}
+                        iconSize: 15
+                        color: Theme.text
+                    }}
                 }}
+{title_block}
             }}
-        }}
+"""
+        sidebar_qml = f"""        UI.Sidebar {{
+            compact: {"true" if sidebar_compact else "false"}
+            currentKey: root.currentPageId
+            searchable: {"true" if sidebar_search else "false"}
+{search_ph_line}            navItems: {_qval(top_nav_items)}
+{footer_nav_line}            onItemClicked: (it) => {{ if (it && it.key) root.navigate(it.key); }}
+{header_block}        }}
 """
 
     joined_screens = "\n\n".join(screen_blocks)

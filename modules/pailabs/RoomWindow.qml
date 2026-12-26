@@ -303,6 +303,31 @@ FloatingWindow {
                             onClicked: modals.openDeletePage(win.displayedPage)
                         }
 
+                        UI.Button {
+                            readonly property bool isBottom: Boolean(win.displayedPage && win.displayedPage.sidebarPosition === "bottom")
+                            visible: Boolean(win.project && win.project.layout && win.project.layout.sharedSidebar && win.displayedPage && (win.displayedPage.kind || "screen") === "screen")
+                            variant: isBottom ? "secondary" : "subtle"
+                            iconName: isBottom ? "arrow-up" : "arrow-down"
+                            fixedWidth: 28
+                            fixedHeight: 28
+                            horizontalPadding: 0
+                            onClicked: {
+                                if (!win.service || !win.displayedPage) return;
+                                const pid = win.displayedPage.id;
+                                const nextPos = isBottom ? "top" : "bottom";
+                                win.service.mutateActiveProject(function(p) {
+                                    if (!Array.isArray(p.pages)) return;
+                                    for (let i = 0; i < p.pages.length; ++i) {
+                                        if (p.pages[i] && p.pages[i].id === pid) {
+                                            p.pages[i].sidebarPosition = nextPos;
+                                            break;
+                                        }
+                                    }
+                                }, true);
+                                win.service.playLabsSfx("ui-click", 0.52);
+                            }
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         // Center: Viewport Presets + Design/Preview + Undo/Redo
@@ -352,6 +377,24 @@ FloatingWindow {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        UI.Button {
+                            readonly property bool sbOn: Boolean(win.project && win.project.layout && win.project.layout.sharedSidebar)
+                            variant: sbOn ? "secondary" : "subtle"
+                            text: sbOn ? "Sidebar" : "No Sidebar"
+                            iconName: "layout"
+                            fixedHeight: 30
+                            onClicked: {
+                                if (!win.service) return;
+                                const nextVal = !sbOn;
+                                win.service.mutateActiveProject(function(p) {
+                                    if (!p.layout) p.layout = {};
+                                    p.layout.sharedSidebar = nextVal;
+                                    if (!p.layout.sidebarTitle) p.layout.sidebarTitle = (p.meta && p.meta.name) || "App";
+                                }, true);
+                                win.service.playLabsSfx(nextVal ? "ui-toggle-on" : "ui-toggle-off", 0.58);
                             }
                         }
 
@@ -660,12 +703,30 @@ FloatingWindow {
                                         spacing: 0
 
                                         UI.Sidebar {
-                                            visible: Boolean(win.project && win.project.layout && win.project.layout.sharedSidebar)
-                                            compact: true
+                                            readonly property var sbLayout: (win.project && win.project.layout) ? win.project.layout : ({})
+                                            readonly property bool sbShowHeader: sbLayout.sidebarShowHeader !== false
+                                            readonly property string sbTitle: String(sbLayout.sidebarTitle || (win.project && win.project.meta && win.project.meta.name) || "App")
+                                            readonly property string sbSubtitle: String(sbLayout.sidebarSubtitle || "").trim()
+                                            readonly property string sbIcon: String(sbLayout.sidebarIcon || (win.project && win.project.meta && win.project.meta.icon) || "layers")
+
+                                            visible: Boolean(sbLayout.sharedSidebar)
+                                            compact: sbLayout.sidebarCompact !== false
+                                            searchable: Boolean(sbLayout.sidebarSearchable)
+                                            searchPlaceholder: String(sbLayout.sidebarSearchPlaceholder || "Search")
                                             currentKey: win.displayedPage ? win.displayedPage.id : ""
                                             navItems: {
                                                 const ps = (win.project && Array.isArray(win.project.pages)) ? win.project.pages : [];
-                                                return ps.filter(function(p) { return (p.kind || "screen") === "screen"; }).map(function(p) {
+                                                return ps.filter(function(p) {
+                                                    return (p.kind || "screen") === "screen" && (p.sidebarPosition || "top") !== "bottom";
+                                                }).map(function(p) {
+                                                    return { key: p.id, label: p.title || p.id, iconName: p.icon || "" };
+                                                });
+                                            }
+                                            footerNavItems: {
+                                                const ps = (win.project && Array.isArray(win.project.pages)) ? win.project.pages : [];
+                                                return ps.filter(function(p) {
+                                                    return (p.kind || "screen") === "screen" && (p.sidebarPosition || "top") === "bottom";
+                                                }).map(function(p) {
                                                     return { key: p.id, label: p.title || p.id, iconName: p.icon || "" };
                                                 });
                                             }
@@ -673,6 +734,56 @@ FloatingWindow {
                                                 if (!win.service || !it || !it.key) return;
                                                 if (win.isPreview) win.service.previewPageId = it.key;
                                                 else win.service.selectPage(it.key);
+                                            }
+
+                                            header: RowLayout {
+                                                visible: Boolean(win.project && win.project.layout && win.project.layout.sidebarShowHeader !== false)
+                                                Layout.fillWidth: true
+                                                spacing: 8
+
+                                                Rectangle {
+                                                    width: 30
+                                                    height: 30
+                                                    radius: Theme.radiusControl
+                                                    color: Theme.surfaceRaised
+                                                    border.width: 1
+                                                    border.color: Theme.borderSubtle
+                                                    SvgIcon {
+                                                        anchors.centerIn: parent
+                                                        sourceName: String((win.project && win.project.layout && win.project.layout.sidebarIcon) || (win.project && win.project.meta && win.project.meta.icon) || "layers")
+                                                        iconSize: 15
+                                                        color: Theme.text
+                                                    }
+                                                }
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    spacing: 1
+
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: String((win.project && win.project.layout && win.project.layout.sidebarTitle) || (win.project && win.project.meta && win.project.meta.name) || "App")
+                                                        color: Theme.text
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 14
+                                                        font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Text {
+                                                        readonly property string sub: String((win.project && win.project.layout && win.project.layout.sidebarSubtitle) || "").trim()
+                                                        visible: sub !== ""
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        text: sub
+                                                        color: Theme.textMuted
+                                                        font.family: Theme.fontSans
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
                                             }
                                         }
 

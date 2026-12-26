@@ -376,8 +376,12 @@ def make_template_project(pid: str, name: str, template: str, icon: str = "layer
         "layout": {
             "sharedSidebar": shared_sidebar,
             "sidebarCompact": True,
+            "sidebarShowHeader": True,
             "sidebarTitle": name,
+            "sidebarSubtitle": "",
+            "sidebarIcon": icon,
             "sidebarSearchable": False,
+            "sidebarSearchPlaceholder": "Search",
         },
         "state": state,
         "pages": pages,

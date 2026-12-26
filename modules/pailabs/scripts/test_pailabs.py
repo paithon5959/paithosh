@@ -752,6 +752,67 @@ class TestPailabsSfxAssets(unittest.TestCase):
                 samples = struct.unpack(f"<{nframes}h", raw)
                 self.assertGreater(max(abs(s) for s in samples), 1000)
 
+    def test_codegen_sidebar_customizations(self) -> None:
+        # 1. No Sidebar mode omits UI.Sidebar completely
+        no_sb_project = {
+            "meta": {"id": "keyshow-lite", "name": "Keyshow Lite", "version": "1.0.0"},
+            "layout": {"sharedSidebar": False},
+            "pages": [
+                {
+                    "id": "main",
+                    "title": "Main",
+                    "kind": "screen",
+                    "root": {"id": "r1", "kind": "frame", "type": "column", "children": []},
+                }
+            ],
+        }
+        files_no_sb = codegen.generate_module(no_sb_project, {})
+        self.assertNotIn("UI.Sidebar", files_no_sb["KeyshowLiteView.qml"])
+
+        # 2. Custom sidebar: standard width, header + subtitle + icon, searchable + placeholder, top & bottom pages
+        custom_sb_project = {
+            "meta": {"id": "soft-demo", "name": "Soft Demo", "version": "1.0.0", "icon": "packages"},
+            "layout": {
+                "sharedSidebar": True,
+                "sidebarCompact": False,
+                "sidebarShowHeader": True,
+                "sidebarTitle": "Software",
+                "sidebarSubtitle": "App Center",
+                "sidebarIcon": "sparkles",
+                "sidebarSearchable": True,
+                "sidebarSearchPlaceholder": "Filter sections...",
+            },
+            "pages": [
+                {
+                    "id": "discover",
+                    "title": "Discover",
+                    "icon": "home",
+                    "kind": "screen",
+                    "sidebarPosition": "top",
+                    "root": {"id": "r_disc", "kind": "frame", "type": "column", "children": []},
+                },
+                {
+                    "id": "updates",
+                    "title": "System Updates",
+                    "icon": "refresh",
+                    "kind": "screen",
+                    "sidebarPosition": "bottom",
+                    "root": {"id": "r_upd", "kind": "frame", "type": "column", "children": []},
+                },
+            ],
+        }
+        view = codegen.generate_module(custom_sb_project, {})["SoftDemoView.qml"]
+        self.assertIn("UI.Sidebar", view)
+        self.assertIn("compact: false", view)
+        self.assertIn("searchable: true", view)
+        self.assertIn('searchPlaceholder: "Filter sections..."', view)
+        self.assertIn('sourceName: "sparkles"', view)
+        self.assertIn('text: "Software"', view)
+        self.assertIn('text: "App Center"', view)
+        self.assertIn("footerNavItems:", view)
+        self.assertIn('"System Updates"', view)
+        self.assertIn('"Discover"', view)
+
 
 if __name__ == "__main__":
     unittest.main()

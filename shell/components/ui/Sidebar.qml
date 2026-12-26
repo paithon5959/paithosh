@@ -8,6 +8,7 @@ Rectangle {
 
     property bool compact: false
     property var navItems: [] // [{ key, label, iconName?, sub?, group?, hasChildren?, badge? }]
+    property var footerNavItems: [] // [{ key, label, iconName?, badge? }] — pinned bottom nav items
     property string currentKey: ""
     property var openGroups: ({})
     property bool searchable: false
@@ -273,6 +274,113 @@ Rectangle {
                 opacity: (!navList.hasAnyMatch && root.searchQuery.trim() !== "") ? 1.0 : 0.0
                 visible: opacity > 0.01
                 Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            }
+        }
+
+        Rectangle {
+            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && customBodySlot.children.length === 0
+            Layout.fillWidth: true
+            height: 1
+            color: Theme.borderSubtle
+        }
+
+        ColumnLayout {
+            id: footerNavList
+            visible: Array.isArray(root.footerNavItems) && root.footerNavItems.length > 0 && customBodySlot.children.length === 0
+            Layout.fillWidth: true
+            spacing: 0
+
+            Repeater {
+                model: root.footerNavItems || []
+                delegate: Item {
+                    id: footerNavDelegate
+                    required property var modelData
+                    readonly property bool isActive: root.isItemActiveFn
+                        ? Boolean(root.isItemActiveFn(modelData, root.currentKey))
+                        : (root.currentKey === modelData.key)
+
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    height: 36
+                    clip: true
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
+                        radius: Theme.radiusControl
+                        clip: true
+                        color: footerNavDelegate.isActive ? Theme.cardHover : (footerNavMouse.containsMouse ? Theme.cardBg : "transparent")
+                        scale: footerNavMouse.pressed ? 0.96 : 1.0
+
+                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs } }
+                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                        Rectangle {
+                            width: 3
+                            height: 18
+                            radius: 2
+                            anchors.left: parent.left
+                            anchors.leftMargin: 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            clip: true
+                            color: Theme.accent
+                            opacity: footerNavDelegate.isActive ? 1.0 : 0.0
+
+                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160 } }
+
+                            ThemeGradientFill {
+                                anchors.fill: parent
+                                enabled: Theme.effectiveAccentGradient
+                                color1: Theme.accent
+                                colorMid: Theme.accentMid
+                                color2: Theme.accent2
+                                cornerRadius: 2
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 8
+                            spacing: 6
+
+                            SvgIcon {
+                                visible: (modelData.iconName || "") !== ""
+                                sourceName: modelData.iconName || ""
+                                iconSize: 14
+                                color: footerNavDelegate.isActive ? Theme.text : Theme.textSub
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: modelData.label || ""
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: footerNavDelegate.isActive ? Font.DemiBold : Font.Normal
+                                color: footerNavDelegate.isActive ? Theme.text : Theme.textSub
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: (modelData.badge || "") !== ""
+                                text: modelData.badge || ""
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                color: Theme.textMuted
+                            }
+                        }
+
+                        MouseArea {
+                            id: footerNavMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.ArrowCursor
+                            onClicked: root.itemClicked(modelData)
+                        }
+                    }
+                }
             }
         }
 

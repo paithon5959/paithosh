@@ -47,6 +47,14 @@ Item {
     property string cfgIcon: "layers"
     property string cfgBackendDir: ""
     property bool cfgSharedSidebar: false
+    property bool cfgSidebarCompact: true
+    property bool cfgSidebarShowHeader: true
+    property string cfgSidebarTitle: ""
+    property string cfgSidebarSubtitle: ""
+    property string cfgSidebarIcon: "layers"
+    property bool cfgSidebarSearchable: false
+    property string cfgSidebarSearchPlaceholder: "Search"
+    property var cfgPagePositions: []
     property bool cfgAttachable: true
     property bool cfgDetachable: true
     property int cfgPrefW: 920
@@ -62,6 +70,22 @@ Item {
         cfgIcon = String(p.meta.icon || "layers");
         cfgBackendDir = String((p.backend && p.backend.sourceDir) || "");
         cfgSharedSidebar = Boolean(p.layout && p.layout.sharedSidebar);
+        cfgSidebarCompact = !(p.layout && p.layout.sidebarCompact === false);
+        cfgSidebarShowHeader = !(p.layout && p.layout.sidebarShowHeader === false);
+        cfgSidebarTitle = String((p.layout && p.layout.sidebarTitle) || p.meta.name || "");
+        cfgSidebarSubtitle = String((p.layout && p.layout.sidebarSubtitle) || "");
+        cfgSidebarIcon = String((p.layout && p.layout.sidebarIcon) || p.meta.icon || "layers");
+        cfgSidebarSearchable = Boolean(p.layout && p.layout.sidebarSearchable);
+        cfgSidebarSearchPlaceholder = String((p.layout && p.layout.sidebarSearchPlaceholder) || "Search");
+        const pages = Array.isArray(p.pages) ? p.pages : [];
+        cfgPagePositions = pages.filter(function(pg) { return pg && (pg.kind || "screen") === "screen"; }).map(function(pg) {
+            return {
+                id: String(pg.id || ""),
+                title: String(pg.title || pg.id || "Page"),
+                icon: String(pg.icon || ""),
+                position: (pg.sidebarPosition === "bottom") ? "bottom" : "top"
+            };
+        });
         cfgAttachable = Boolean(!p.island || p.island.attachable !== false);
         cfgDetachable = Boolean(!p.island || p.island.detachable !== false);
         cfgPrefW = Number((p.island && p.island.preferredWidth) || 920);
@@ -82,7 +106,26 @@ Item {
             p.backend.sourceDir = root.cfgBackendDir.trim();
             if (!p.layout) p.layout = {};
             p.layout.sharedSidebar = root.cfgSharedSidebar;
-            p.layout.sidebarTitle = p.meta.name;
+            p.layout.sidebarCompact = root.cfgSidebarCompact;
+            p.layout.sidebarShowHeader = root.cfgSidebarShowHeader;
+            p.layout.sidebarTitle = root.cfgSidebarTitle.trim() || p.meta.name;
+            p.layout.sidebarSubtitle = root.cfgSidebarSubtitle.trim();
+            p.layout.sidebarIcon = root.cfgSidebarIcon || p.meta.icon;
+            p.layout.sidebarSearchable = root.cfgSidebarSearchable;
+            p.layout.sidebarSearchPlaceholder = root.cfgSidebarSearchPlaceholder.trim() || "Search";
+            if (Array.isArray(p.pages) && Array.isArray(root.cfgPagePositions)) {
+                const posMap = {};
+                for (let i = 0; i < root.cfgPagePositions.length; ++i) {
+                    const entry = root.cfgPagePositions[i];
+                    if (entry && entry.id) posMap[entry.id] = entry.position === "bottom" ? "bottom" : "top";
+                }
+                for (let j = 0; j < p.pages.length; ++j) {
+                    const pg = p.pages[j];
+                    if (pg && pg.id && posMap[pg.id]) {
+                        pg.sidebarPosition = posMap[pg.id];
+                    }
+                }
+            }
             if (!p.island) p.island = {};
             p.island.attachable = root.cfgAttachable;
             p.island.detachable = root.cfgDetachable;
@@ -104,11 +147,13 @@ Item {
     property string newPageTitle: ""
     property string newPageKind: "screen"
     property string newPageIcon: "layout"
+    property string newPageSidebarPos: "top"
 
     function openNewPage() {
         newPageTitle = "";
         newPageKind = "screen";
         newPageIcon = "layout";
+        newPageSidebarPos = "top";
         pageOpen = true;
         if (service) service.playLabsSfx("modal-open", 0.52);
     }
@@ -124,6 +169,7 @@ Item {
                 title: t,
                 icon: root.newPageIcon,
                 kind: root.newPageKind,
+                sidebarPosition: root.newPageKind === "screen" ? root.newPageSidebarPos : "top",
                 modalSubtitle: "",
                 modalWidth: 420,
                 modalCancelText: "Close",
@@ -405,6 +451,123 @@ Item {
             Text { Layout.fillWidth: true; text: "Shared Sidebar layout"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
             UI.Toggle { checked: root.cfgSharedSidebar; onToggled: (v) => root.cfgSharedSidebar = v }
         }
+        ColumnLayout {
+            visible: root.cfgSharedSidebar
+            Layout.fillWidth: true
+            spacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text { Layout.fillWidth: true; text: "Sidebar width"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                UI.SegmentTab {
+                    options: [
+                        { value: "compact", label: "Compact (224)" },
+                        { value: "standard", label: "Standard (248)" }
+                    ]
+                    currentValue: root.cfgSidebarCompact ? "compact" : "standard"
+                    onSelected: (v) => { root.cfgSidebarCompact = (String(v) === "compact"); }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: "Show sidebar header"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                UI.Toggle { checked: root.cfgSidebarShowHeader; onToggled: (v) => root.cfgSidebarShowHeader = v }
+            }
+
+            RowLayout {
+                visible: root.cfgSidebarShowHeader
+                Layout.fillWidth: true
+                spacing: 8
+                UI.InputField { Layout.fillWidth: true; surface: "pill"; placeholder: "Sidebar title"; text: root.cfgSidebarTitle; onTextChanged: root.cfgSidebarTitle = text }
+                UI.Dropdown {
+                    Layout.preferredWidth: 140
+                    options: Schema.ICON_CHOICES.map(function(n) { return { value: n, label: n, iconName: n }; })
+                    currentValue: root.cfgSidebarIcon
+                    menuHost: root.menuHost
+                    onSelected: (v) => { root.cfgSidebarIcon = String(v); }
+                }
+            }
+
+            UI.InputField {
+                visible: root.cfgSidebarShowHeader
+                Layout.fillWidth: true
+                surface: "pill"
+                placeholder: "Sidebar subtitle (optional)"
+                text: root.cfgSidebarSubtitle
+                onTextChanged: root.cfgSidebarSubtitle = text
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: "Search bar"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+                UI.Toggle { checked: root.cfgSidebarSearchable; onToggled: (v) => root.cfgSidebarSearchable = v }
+            }
+
+            UI.InputField {
+                visible: root.cfgSidebarSearchable
+                Layout.fillWidth: true
+                surface: "pill"
+                placeholder: "Search placeholder"
+                text: root.cfgSidebarSearchPlaceholder
+                onTextChanged: root.cfgSidebarSearchPlaceholder = text
+            }
+
+            ColumnLayout {
+                visible: Array.isArray(root.cfgPagePositions) && root.cfgPagePositions.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+
+                Text {
+                    text: "Sidebar Page Placement"
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+
+                Repeater {
+                    model: root.cfgPagePositions || []
+                    delegate: RowLayout {
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        SvgIcon {
+                            visible: (modelData.icon || "") !== ""
+                            sourceName: modelData.icon || ""
+                            iconSize: 13
+                            color: Theme.textSub
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: modelData.title || modelData.id
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+
+                        UI.SegmentTab {
+                            options: [
+                                { value: "top", label: "Top" },
+                                { value: "bottom", label: "Bottom" }
+                            ]
+                            currentValue: modelData.position === "bottom" ? "bottom" : "top"
+                            onSelected: (v) => {
+                                const next = root.cfgPagePositions.slice();
+                                next[index] = Object.assign({}, next[index], { position: String(v) === "bottom" ? "bottom" : "top" });
+                                root.cfgPagePositions = next;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             Text { Layout.fillWidth: true; text: "Attachable to Dynamic Island"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
@@ -457,6 +620,20 @@ Item {
                 currentValue: root.newPageIcon
                 menuHost: root.menuHost
                 onSelected: (v) => { root.newPageIcon = String(v); }
+            }
+        }
+        RowLayout {
+            visible: root.newPageKind === "screen"
+            Layout.fillWidth: true
+            spacing: 8
+            Text { Layout.fillWidth: true; text: "Sidebar position"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
+            UI.SegmentTab {
+                options: [
+                    { value: "top", label: "Top" },
+                    { value: "bottom", label: "Bottom" }
+                ]
+                currentValue: root.newPageSidebarPos
+                onSelected: (v) => { root.newPageSidebarPos = String(v); }
             }
         }
     }
