@@ -166,6 +166,7 @@ pub struct DownloadEngine {
     pub config: Arc<Mutex<DownloadConfig>>,
     pub items: Arc<Mutex<Vec<DownloadItem>>>,
     controls: Arc<Mutex<HashMap<String, TaskControl>>>,
+    custom_filenames: Arc<Mutex<HashSet<String>>>,
     pub managed_paths: Arc<Mutex<HashSet<PathBuf>>>,
     limiter: Arc<RateLimiter>,
     tx: UnboundedSender<DaemonEvent>,
@@ -190,6 +191,7 @@ impl DownloadEngine {
             config: Arc::new(Mutex::new(config)),
             items: Arc::new(Mutex::new(items)),
             controls: Arc::new(Mutex::new(HashMap::new())),
+            custom_filenames: Arc::new(Mutex::new(HashSet::new())),
             managed_paths: Arc::new(Mutex::new(HashSet::new())),
             limiter,
             tx,
@@ -293,12 +295,35 @@ impl DownloadEngine {
             let eng = Arc::clone(self);
             let tid = id.clone();
             tokio::spawn(async move {
-                match eng.torrent.add_torrent(&tid, &trimmed, &cfg).await {
-                    Ok((_, _, info_hash)) => {
-                        {
+                match eng.torrent.add_torrent(&tid, &trimmed, &cfg, false).await {
+                    Ok((_, _, info_hash, security_warning)) => {
+                        let status_after_add = {
                             let mut items = eng.items.lock().unwrap();
                             if let Some(it) = items.iter_mut().find(|x| x.id == tid) {
                                 it.info_hash = Some(info_hash);
+                                if security_warning.is_some() {
+                                    it.security_warning = security_warning;
+                                }
+                                Some(it.status.clone())
+                            } else {
+                                None
+                            }
+                        };
+                        match status_after_add {
+                            Some(DownloadStatus::Downloading | DownloadStatus::Queued) => {
+                                if let Err(err_msg) = eng.torrent.unpause(&tid).await {
+                                    let mut items = eng.items.lock().unwrap();
+                                    if let Some(it) = items.iter_mut().find(|x| x.id == tid) {
+                                        if it.status != DownloadStatus::Cancelled {
+                                            it.status = DownloadStatus::Failed;
+                                            it.error = Some(err_msg);
+                                        }
+                                    }
+                                }
+                            }
+                            Some(DownloadStatus::Paused) => {}
+                            _ => {
+                                eng.torrent.remove(&tid, false).await;
                             }
                         }
                         eng.persist_history();
@@ -308,8 +333,10 @@ impl DownloadEngine {
                         {
                             let mut items = eng.items.lock().unwrap();
                             if let Some(it) = items.iter_mut().find(|x| x.id == tid) {
-                                it.status = DownloadStatus::Failed;
-                                it.error = Some(err_msg.clone());
+                                if it.status != DownloadStatus::Cancelled {
+                                    it.status = DownloadStatus::Failed;
+                                    it.error = Some(err_msg.clone());
+                                }
                             }
                         }
                         eng.persist_history();
@@ -327,10 +354,11 @@ impl DownloadEngine {
             .unwrap_or(cfg.max_connections)
             .clamp(1, 16);
         let id = format!("dl-{}", store::now_ms());
-        let initial_name = custom_filename
+        let custom_name = custom_filename
             .filter(|s| !s.trim().is_empty())
-            .map(|s| sanitize_filename(&s))
-            .unwrap_or_else(|| filename_from_url(&trimmed));
+            .map(|s| sanitize_filename(&s));
+        let has_custom_name = custom_name.is_some();
+        let initial_name = custom_name.unwrap_or_else(|| filename_from_url(&trimmed));
 
         let item = DownloadItem {
             id: id.clone(),
@@ -364,6 +392,9 @@ impl DownloadEngine {
             completed_at: None,
         };
 
+        if has_custom_name {
+            self.custom_filenames.lock().unwrap().insert(id.clone());
+        }
         {
             let mut items = self.items.lock().unwrap();
             items.insert(0, item);
@@ -495,6 +526,7 @@ impl DownloadEngine {
         if let Some(ctrl) = self.controls.lock().unwrap().get(id) {
             ctrl.cancelled.store(true, Ordering::SeqCst);
         }
+        let mut is_torrent = false;
         let mut changed = false;
         {
             let mut items = self.items.lock().unwrap();
@@ -503,13 +535,21 @@ impl DownloadEngine {
                     it.status,
                     DownloadStatus::Downloading | DownloadStatus::Queued | DownloadStatus::Paused
                 ) {
+                    is_torrent = it.kind == "torrent";
                     it.status = DownloadStatus::Cancelled;
                     it.speed_bps = 0;
+                    it.upload_bps = 0;
+                    it.peers_connected = 0;
                     it.eta_seconds = None;
                     it.active_connections = 0;
                     changed = true;
                 }
             }
+        }
+        if is_torrent {
+            let tm = Arc::clone(&self.torrent);
+            let tid = id.to_string();
+            tokio::spawn(async move { tm.remove(&tid, false).await });
         }
         if changed {
             self.persist_history();
@@ -521,6 +561,7 @@ impl DownloadEngine {
         if let Some(ctrl) = self.controls.lock().unwrap().get(id) {
             ctrl.cancelled.store(true, Ordering::SeqCst);
         }
+        self.custom_filenames.lock().unwrap().remove(id);
         let removed: Option<(String, bool)> = {
             let mut items = self.items.lock().unwrap();
             let pos = items.iter().position(|x| x.id == id);
@@ -543,10 +584,12 @@ impl DownloadEngine {
     }
 
     pub fn clear_history(&self) {
-        {
+        let active_ids: HashSet<String> = {
             let mut items = self.items.lock().unwrap();
             items.retain(|x| matches!(x.status, DownloadStatus::Downloading | DownloadStatus::Queued | DownloadStatus::Paused));
-        }
+            items.iter().map(|x| x.id.clone()).collect()
+        };
+        self.custom_filenames.lock().unwrap().retain(|id| active_ids.contains(id));
         self.persist_history();
         self.emit_snapshot();
     }
@@ -839,7 +882,7 @@ impl DownloadEngine {
         paused: Arc<AtomicBool>,
         cancelled: Arc<AtomicBool>,
     ) -> Result<DownloadStatus, String> {
-        let (url, existing_path, existing_sections, existing_etag, max_conns) = {
+        let (url, existing_name, existing_path, existing_sections, existing_etag, max_conns) = {
             let mut items = self.items.lock().unwrap();
             let it = items
                 .iter_mut()
@@ -852,6 +895,7 @@ impl DownloadEngine {
             it.error = None;
             (
                 it.url.clone(),
+                it.filename.clone(),
                 PathBuf::from(&it.path),
                 it.sections.clone(),
                 it.etag.clone(),
@@ -886,15 +930,21 @@ impl DownloadEngine {
             store::check_disk_space(&download_dir, total.saturating_sub(already_alloc))?;
         }
 
+        let has_custom_name = self.custom_filenames.lock().unwrap().contains(id);
+        let desired_name = if has_custom_name {
+            existing_name
+        } else {
+            probe.filename.clone()
+        };
         let target_path = if can_resume {
             existing_path
         } else {
-            unique_dest_path(&download_dir, &probe.filename)
+            unique_dest_path(&download_dir, &desired_name)
         };
         let final_name = target_path
             .file_name()
             .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| probe.filename.clone());
+            .unwrap_or(desired_name);
 
         self.managed_paths.lock().unwrap().insert(target_path.clone());
         let _guard = ManagedPathGuard {
@@ -1257,7 +1307,14 @@ async fn download_section(
         let range_hdr = format!("bytes={cur}-{end}");
         let resp_res = client.get(url).header(RANGE, range_hdr).send().await;
         let resp = match resp_res {
-            Ok(r) if r.status() == StatusCode::PARTIAL_CONTENT || r.status().is_success() => r,
+            Ok(r) if r.status() == StatusCode::PARTIAL_CONTENT => r,
+            Ok(r) if cur == 0 && r.status() == StatusCode::OK => r,
+            Ok(r) if r.status().is_success() => {
+                return Err(format!(
+                    "Server ignored Range header (HTTP {}) at offset {cur} on section {idx}",
+                    r.status().as_u16()
+                ));
+            }
             Ok(r) => {
                 attempt += 1;
                 if attempt > MAX_RETRIES {
@@ -1631,6 +1688,138 @@ mod tests {
         }
         let got_single = fs::read(single_path.expect("single fallback did not complete")).unwrap();
         assert_eq!(Sha256::digest(&got_single), expected_hash);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn range_200_ok_when_offset_nonzero_rejected_without_corruption() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = vec![0x55u8; 256];
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(hdr.as_bytes()).await;
+                let _ = sock.write_all(&body).await;
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("paithosh-dl-range200-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let file_path = tmp.join("out.bin");
+        fs::write(&file_path, vec![0xAAu8; 256]).unwrap();
+
+        let file = OpenOptions::new().read(true).write(true).open(&file_path).unwrap();
+        let sections = Arc::new(Mutex::new(vec![SectionState {
+            id: 0,
+            start: 128,
+            current: 128,
+            end: 255,
+            done: false,
+        }]));
+        let client = Client::new();
+        let limiter = RateLimiter::new(0);
+        let paused = AtomicBool::new(false);
+        let cancelled = AtomicBool::new(false);
+
+        let res = download_section(
+            &client,
+            &format!("http://127.0.0.1:{}/file.bin", addr.port()),
+            &file,
+            &sections,
+            0,
+            &limiter,
+            &paused,
+            &cancelled,
+        )
+        .await;
+
+        assert!(res.is_err());
+        assert!(res.unwrap_err().contains("ignored Range header"));
+        assert!(fs::read(&file_path).unwrap().iter().all(|&b| b == 0xAA));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn custom_filename_preserved_over_content_disposition() {
+        let payload = Arc::new(b"hello custom filename world".to_vec());
+        let expected_hash = Sha256::digest(&*payload);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let data = Arc::clone(&payload);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = sock.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let is_head = req.starts_with("HEAD ");
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"server-name.bin\"\r\nConnection: close\r\n\r\n",
+                        data.len()
+                    );
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    if !is_head {
+                        let _ = sock.write_all(&data).await;
+                    }
+                });
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("paithosh-dl-customname-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut cfg = DownloadConfig::default();
+        cfg.download_dir = tmp.to_string_lossy().to_string();
+        let engine = DownloadEngine::new(cfg, Vec::new(), tx);
+
+        let url = format!("http://127.0.0.1:{}/url-name.bin", addr.port());
+        let custom_id = engine
+            .add_download(url.clone(), Some("my-custom.bin".into()), Some(1))
+            .unwrap();
+        let auto_id = engine.add_download(url, None, Some(1)).unwrap();
+
+        let mut custom_item = None;
+        let mut auto_item = None;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && (custom_item.is_none() || auto_item.is_none()) {
+            if let Ok(Some(DaemonEvent::Completed { item })) =
+                tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+            {
+                if item.id == custom_id {
+                    custom_item = Some(item);
+                } else if item.id == auto_id {
+                    auto_item = Some(item);
+                }
+            }
+        }
+
+        let custom_item = custom_item.expect("custom download did not complete");
+        assert_eq!(custom_item.filename, "my-custom.bin");
+        assert_eq!(
+            Path::new(&custom_item.path).file_name().and_then(|s| s.to_str()),
+            Some("my-custom.bin")
+        );
+        assert_eq!(Sha256::digest(fs::read(&custom_item.path).unwrap()), expected_hash);
+
+        let auto_item = auto_item.expect("auto download did not complete");
+        assert_eq!(auto_item.filename, "server-name.bin");
+        assert_eq!(Sha256::digest(fs::read(&auto_item.path).unwrap()), expected_hash);
 
         let _ = fs::remove_dir_all(&tmp);
     }

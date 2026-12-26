@@ -8,7 +8,8 @@ use std::time::Duration;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, ConnectionOptions, ManagedTorrent, Session, SessionOptions,
+    AddTorrent, AddTorrentOptions, ConnectionOptions, ListenerOptions, ManagedTorrent, Session,
+    SessionOptions,
 };
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -21,12 +22,39 @@ const RISKY_EXTENSIONS: &[&str] = &[
     "ps1", "scr", "com", "jar",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TorrentSourceKind {
+    Url,
+    LocalFile,
+}
+
+pub fn is_remote_url(input: &str) -> bool {
+    let lower = input.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+pub fn classify_torrent_source(input: &str) -> TorrentSourceKind {
+    let lower = input.trim().to_ascii_lowercase();
+    if lower.starts_with("magnet:") || lower.starts_with("http://") || lower.starts_with("https://") {
+        TorrentSourceKind::Url
+    } else {
+        TorrentSourceKind::LocalFile
+    }
+}
+
 pub fn is_torrent_input(input: &str) -> bool {
     let trimmed = input.trim();
     let lower = trimmed.to_ascii_lowercase();
-    lower.starts_with("magnet:?xt=urn:btih:")
-        || lower.starts_with("magnet:?")
-        || lower.ends_with(".torrent")
+    if lower.starts_with("magnet:?xt=urn:btih:") || lower.starts_with("magnet:?") {
+        return true;
+    }
+    if is_remote_url(trimmed) {
+        let no_frag = lower.split('#').next().unwrap_or(&lower);
+        let no_query = no_frag.split('?').next().unwrap_or(no_frag);
+        no_query.ends_with(".torrent")
+    } else {
+        lower.ends_with(".torrent")
+    }
 }
 
 pub fn list_network_interfaces() -> Vec<String> {
@@ -144,6 +172,51 @@ pub fn build_security_badges(cfg: &DownloadConfig) -> Vec<String> {
     badges
 }
 
+fn build_session_options(cfg: &DownloadConfig, blocklist_url: Option<String>) -> SessionOptions {
+    let mut opts = SessionOptions {
+        // Hardening: disable Local Service Discovery multicast (zero LAN leak)
+        disable_local_service_discovery: true,
+        // Respect outbound-only setting (listen: None disables incoming ports & UPnP)
+        listen: if cfg.torrent_outbound_only {
+            None
+        } else {
+            Some(ListenerOptions::default())
+        },
+        // Hardening: kernel-level SO_BINDTODEVICE if VPN interface is set
+        bind_device_name: if cfg.torrent_vpn_interface.is_empty() {
+            None
+        } else {
+            Some(cfg.torrent_vpn_interface.clone())
+        },
+        // DHT enabled by default so trackerless magnets resolve peers
+        dht: if cfg.torrent_enable_dht {
+            Some(Default::default())
+        } else {
+            None
+        },
+        blocklist_url,
+        // Upload & Download rate caps
+        ratelimits: LimitsConfig {
+            upload_bps: NonZeroU32::new(
+                (cfg.torrent_upload_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
+            ),
+            download_bps: NonZeroU32::new(
+                (cfg.speed_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
+            ),
+        },
+        ..Default::default()
+    };
+
+    if !cfg.torrent_socks5_proxy.is_empty() {
+        opts.connect = Some(ConnectionOptions {
+            proxy_url: Some(cfg.torrent_socks5_proxy.clone()),
+            enable_tcp: true,
+            peer_opts: None,
+        });
+    }
+    opts
+}
+
 fn ensure_private_blocklist_file() -> Option<String> {
     let path = store::config_dir().join("private_blocklist.p2p");
     let content = "\
@@ -229,83 +302,14 @@ impl TorrentManager {
         let out_dir = PathBuf::from(&cfg.download_dir);
         fs::create_dir_all(&out_dir).map_err(|e| format!("Cannot create download dir: {e}"))?;
 
-        let mut opts = SessionOptions {
-            // Hardening: disable Local Service Discovery multicast (zero LAN leak)
-            disable_local_service_discovery: true,
-            // Hardening: outbound-only (listen: None disables incoming ports & UPnP)
-            listen: None,
-            // Hardening: kernel-level SO_BINDTODEVICE if VPN interface is set
-            bind_device_name: if cfg.torrent_vpn_interface.is_empty() {
-                None
-            } else {
-                Some(cfg.torrent_vpn_interface.clone())
-            },
-            // DHT enabled by default so trackerless magnets resolve peers
-            dht: if cfg.torrent_enable_dht {
-                Some(Default::default())
-            } else {
-                None
-            },
-            // Hardening: block RFC1918 / loopback / link-local peers
-            blocklist_url: ensure_private_blocklist_file(),
-            // Upload & Download rate caps
-            ratelimits: LimitsConfig {
-                upload_bps: NonZeroU32::new(
-                    (cfg.torrent_upload_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
-                ),
-                download_bps: NonZeroU32::new(
-                    (cfg.speed_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
-                ),
-            },
-            ..Default::default()
-        };
-
-        if !cfg.torrent_socks5_proxy.is_empty() {
-            opts.connect = Some(ConnectionOptions {
-                proxy_url: Some(cfg.torrent_socks5_proxy.clone()),
-                enable_tcp: true,
-                peer_opts: None,
-            });
-        }
+        let opts = build_session_options(cfg, ensure_private_blocklist_file());
 
         // If blocklist file:// is rejected by a version, retry cleanly without blocklist_url
         let sess = match Session::new_with_opts(out_dir.clone(), opts).await {
             Ok(s) => s,
-            Err(_) => {
-                let mut fallback = SessionOptions {
-                    disable_local_service_discovery: true,
-                    listen: None,
-                    bind_device_name: if cfg.torrent_vpn_interface.is_empty() {
-                        None
-                    } else {
-                        Some(cfg.torrent_vpn_interface.clone())
-                    },
-                    dht: if cfg.torrent_enable_dht {
-                        Some(Default::default())
-                    } else {
-                        None
-                    },
-                    ratelimits: LimitsConfig {
-                        upload_bps: NonZeroU32::new(
-                            (cfg.torrent_upload_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
-                        ),
-                        download_bps: NonZeroU32::new(
-                            (cfg.speed_limit_kbps.saturating_mul(1024)).min(u32::MAX as u64) as u32,
-                        ),
-                    },
-                    ..Default::default()
-                };
-                if !cfg.torrent_socks5_proxy.is_empty() {
-                    fallback.connect = Some(ConnectionOptions {
-                        proxy_url: Some(cfg.torrent_socks5_proxy.clone()),
-                        enable_tcp: true,
-                        peer_opts: None,
-                    });
-                }
-                Session::new_with_opts(out_dir, fallback)
-                    .await
-                    .map_err(|e| format!("Failed to start torrent engine: {e}"))?
-            }
+            Err(_) => Session::new_with_opts(out_dir, build_session_options(cfg, None))
+                .await
+                .map_err(|e| format!("Failed to start torrent engine: {e}"))?,
         };
 
         *self.session_fingerprint.lock().unwrap() = fp;
@@ -318,25 +322,78 @@ impl TorrentManager {
         item_id: &str,
         input: &str,
         cfg: &DownloadConfig,
-    ) -> Result<(usize, ManagedTorrentHandle, String), String> {
+        overwrite: bool,
+    ) -> Result<(usize, ManagedTorrentHandle, String, Option<String>), String> {
         let sess = self.ensure_session(cfg).await?;
         let trimmed = input.trim();
 
-        let add_req = if trimmed.to_ascii_lowercase().starts_with("magnet:") {
-            AddTorrent::from_url(trimmed)
-        } else {
-            let expanded = store::expand_tilde(trimmed);
-            let bytes = fs::read(&expanded)
-                .map_err(|e| format!("Cannot read .torrent file '{expanded}': {e}"))?;
-            AddTorrent::from_bytes(bytes)
+        let add_req = match classify_torrent_source(trimmed) {
+            TorrentSourceKind::Url => AddTorrent::from_url(trimmed),
+            TorrentSourceKind::LocalFile => {
+                let expanded = store::expand_tilde(trimmed);
+                let bytes = fs::read(&expanded)
+                    .map_err(|e| format!("Cannot read .torrent file '{expanded}': {e}"))?;
+                AddTorrent::from_bytes(bytes)
+            }
         };
 
-        let resp = sess
+        // Resolve metadata first with list_only so path traversal, executables, and disk space
+        // are audited BEFORE creating files on disk or connecting for piece transfers.
+        let list_resp = sess
             .add_torrent(
                 add_req,
                 Some(AddTorrentOptions {
-                    overwrite: true,
+                    list_only: true,
+                    paused: true,
                     output_folder: Some(cfg.download_dir.clone()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map_err(|e| format!("Failed to inspect torrent metadata: {e}"))?;
+
+        let list = match list_resp {
+            librqbit::AddTorrentResponse::ListOnly(l) => l,
+            librqbit::AddTorrentResponse::Added(id, h)
+            | librqbit::AddTorrentResponse::AlreadyManaged(id, h) => {
+                let _ = sess.pause(&h).await;
+                return Err(format!("Unexpected non-list response for torrent {id}"));
+            }
+        };
+
+        let mut files = Vec::new();
+        let mut total_bytes = 0u64;
+        for fd in list.info.iter_file_details() {
+            files.push(fd.filename.to_pathbuf().to_string_lossy().to_string());
+            total_bytes = total_bytes.saturating_add(fd.len);
+        }
+        let security_warning = audit_torrent_filenames(&files)?;
+
+        let base_dir = PathBuf::from(&cfg.download_dir);
+        let already_on_disk: u64 = if overwrite {
+            files
+                .iter()
+                .filter_map(|rel| fs::metadata(base_dir.join(rel)).ok())
+                .map(|m| m.len())
+                .sum()
+        } else {
+            0
+        };
+        store::check_disk_space(&base_dir, total_bytes.saturating_sub(already_on_disk))?;
+
+        let initial_peers = if list.seen_peers.is_empty() {
+            None
+        } else {
+            Some(list.seen_peers)
+        };
+        let resp = sess
+            .add_torrent(
+                AddTorrent::from_bytes(list.torrent_bytes),
+                Some(AddTorrentOptions {
+                    paused: true,
+                    overwrite,
+                    output_folder: Some(cfg.download_dir.clone()),
+                    initial_peers,
                     ..Default::default()
                 }),
             )
@@ -360,7 +417,22 @@ impl TorrentManager {
                 audited: false,
             },
         );
-        Ok((rqbit_id, handle, info_hash))
+        Ok((rqbit_id, handle, info_hash, security_warning))
+    }
+
+    pub async fn unpause(&self, item_id: &str) -> Result<(), String> {
+        let handle = self
+            .handles
+            .lock()
+            .unwrap()
+            .get(item_id)
+            .map(|a| a.handle.clone());
+        if let (Some(h), Some(sess)) = (handle, self.session.lock().await.clone()) {
+            sess.unpause(&h)
+                .await
+                .map_err(|e| format!("Failed to start torrent: {e}"))?;
+        }
+        Ok(())
     }
 
     pub async fn pause(&self, item_id: &str) {
@@ -394,7 +466,8 @@ impl TorrentManager {
                 .map_err(|e| format!("Failed to resume torrent: {e}"))?;
             Ok(())
         } else {
-            self.add_torrent(item_id, url, cfg).await.map(|_| ())
+            self.add_torrent(item_id, url, cfg, true).await?;
+            self.unpause(item_id).await
         }
     }
 
@@ -649,7 +722,19 @@ pub fn make_initial_torrent_item(id: String, input: String, cfg: &DownloadConfig
     let label = if input.to_ascii_lowercase().starts_with("magnet:") {
         extract_magnet_dn(&input).unwrap_or_else(|| "Resolving torrent metadata...".to_string())
     } else {
-        Path::new(&input)
+        let trimmed = input.trim();
+        let cleaned = if is_remote_url(trimmed) {
+            trimmed
+                .split('#')
+                .next()
+                .unwrap_or(trimmed)
+                .split('?')
+                .next()
+                .unwrap_or(trimmed)
+        } else {
+            trimmed
+        };
+        Path::new(cleaned)
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("torrent")
@@ -710,7 +795,44 @@ mod tests {
             "magnet:?xt=urn:btih:750A4C139AE8A0C130FA750010A625C05CF4430E"
         ));
         assert!(is_torrent_input("/tmp/ubuntu-24.04.torrent"));
+        assert!(is_torrent_input(
+            "https://example.com/ubuntu-24.04.torrent?token=abc"
+        ));
         assert!(!is_torrent_input("https://example.com/archive.tar.gz"));
+    }
+
+    #[test]
+    fn classifies_remote_torrent_urls_as_url() {
+        assert_eq!(
+            classify_torrent_source("https://example.com/file.torrent"),
+            TorrentSourceKind::Url
+        );
+        assert_eq!(
+            classify_torrent_source("HTTP://example.com/file.torrent?dl=1"),
+            TorrentSourceKind::Url
+        );
+        assert_eq!(
+            classify_torrent_source("magnet:?xt=urn:btih:750A4C139AE8A0C130FA750010A625C05CF4430E"),
+            TorrentSourceKind::Url
+        );
+        assert_eq!(
+            classify_torrent_source("/tmp/ubuntu-24.04.torrent"),
+            TorrentSourceKind::LocalFile
+        );
+        assert_eq!(
+            classify_torrent_source("~/Downloads/ubuntu-24.04.torrent"),
+            TorrentSourceKind::LocalFile
+        );
+    }
+
+    #[test]
+    fn session_options_respect_torrent_outbound_only() {
+        let mut cfg = DownloadConfig::default();
+        cfg.torrent_outbound_only = true;
+        assert!(build_session_options(&cfg, None).listen.is_none());
+
+        cfg.torrent_outbound_only = false;
+        assert!(build_session_options(&cfg, None).listen.is_some());
     }
 
     #[test]
