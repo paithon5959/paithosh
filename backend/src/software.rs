@@ -1152,6 +1152,76 @@ fn list_installed_system_apps(distro: &DistroInfo) -> Vec<SoftwareItem> {
     by_pkg.into_values().collect()
 }
 
+fn parse_rpm_owner_line(line: &str) -> Option<(String, String, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with("file ") || t.starts_with("error:") || !t.contains('\t') {
+        return None;
+    }
+    let mut cols = t.split('\t');
+    let pkg = cols.next()?.trim();
+    if pkg.is_empty() {
+        return None;
+    }
+    let ver = cols.next().unwrap_or("").trim().to_string();
+    let sum = cols.next().unwrap_or("").trim().to_string();
+    Some((pkg.to_string(), ver, sum))
+}
+
+fn try_zip_rpm_owners(
+    paths: &[String],
+    stdout: &str,
+) -> Option<HashMap<PathBuf, (String, String, String)>> {
+    let lines: Vec<&str> = stdout.lines().collect();
+    if lines.len() != paths.len() {
+        return None;
+    }
+    let mut out = HashMap::new();
+    for (path, line) in paths.iter().zip(lines.iter()) {
+        let t = line.trim();
+        if t.contains('\t') {
+            let owner = parse_rpm_owner_line(t)?;
+            out.insert(PathBuf::from(path), owner);
+        } else {
+            let expected = format!("file {path}");
+            let matches_path = t
+                .strip_prefix(&expected)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+            if !matches_path {
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
+fn resolve_rpm_owners_with<F>(
+    paths: &[String],
+    query: &F,
+    out: &mut HashMap<PathBuf, (String, String, String)>,
+) where
+    F: Fn(&[String]) -> Option<String>,
+{
+    if paths.is_empty() {
+        return;
+    }
+    let Some(stdout) = query(paths) else {
+        return;
+    };
+    if paths.len() == 1 {
+        if let Some(owner) = stdout.lines().find_map(parse_rpm_owner_line) {
+            out.insert(PathBuf::from(&paths[0]), owner);
+        }
+        return;
+    }
+    if let Some(zipped) = try_zip_rpm_owners(paths, &stdout) {
+        out.extend(zipped);
+        return;
+    }
+    let mid = paths.len() / 2;
+    resolve_rpm_owners_with(&paths[..mid], query, out);
+    resolve_rpm_owners_with(&paths[mid..], query, out);
+}
+
 fn resolve_desktop_owners(
     entries: &[DesktopEntry],
     distro: &DistroInfo,
@@ -1170,34 +1240,20 @@ fn resolve_desktop_owners(
             if util::which("rpm").is_none() {
                 return map;
             }
-            let Ok(out) = Command::new("rpm")
-                .arg("-qf")
-                .arg("--qf")
-                .arg("%{NAME}\t%{VERSION}\t%{SUMMARY}\n")
-                .args(&paths)
-                .output()
-            else {
-                return map;
-            };
-            let text = String::from_utf8_lossy(&out.stdout);
-            for (idx, line) in text.lines().enumerate() {
-                let Some(ent) = entries.get(idx) else {
-                    break;
-                };
-                let t = line.trim();
-                if t.is_empty()
-                    || t.starts_with("file ")
-                    || t.starts_with("error:")
-                {
-                    continue;
-                }
-                let cols: Vec<&str> = t.split('\t').collect();
-                if let Some(pkg) = cols.first().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                    let ver = cols.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                    let sum = cols.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                    map.insert(ent.path.clone(), (pkg.to_string(), ver, sum));
-                }
-            }
+            resolve_rpm_owners_with(
+                &paths,
+                &|batch| {
+                    let out = Command::new("rpm")
+                        .arg("-qf")
+                        .arg("--qf")
+                        .arg("%{NAME}\t%{VERSION}\t%{SUMMARY}\n")
+                        .args(batch)
+                        .output()
+                        .ok()?;
+                    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+                },
+                &mut map,
+            );
         }
         "arch" => {
             if util::which("pacman").is_none() {
@@ -1472,25 +1528,54 @@ fn run_command_bounded(mut cmd: Command, timeout: Duration) -> Result<std::proce
     let mut child: Child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn command: {e}"))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_handle = thread::spawn(move || -> io::Result<Vec<u8>> {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stdout_pipe {
+            r.read_to_end(&mut buf)?;
+        }
+        Ok(buf)
+    });
+    let stderr_handle = thread::spawn(move || -> io::Result<Vec<u8>> {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stderr_pipe {
+            r.read_to_end(&mut buf)?;
+        }
+        Ok(buf)
+    });
+
     let deadline = Instant::now() + timeout;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => {
-                return child
-                    .wait_with_output()
-                    .map_err(|e| format!("failed reading output: {e}"));
-            }
+            Ok(Some(st)) => break Ok(st),
             Ok(None) => {
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("command timed out".to_string());
+                    break Err("command timed out".to_string());
                 }
                 thread::sleep(Duration::from_millis(25));
             }
-            Err(e) => return Err(format!("wait error: {e}")),
+            Err(e) => break Err(format!("wait error: {e}")),
         }
-    }
+    };
+
+    let stdout_res = stdout_handle
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("stdout reader panicked")));
+    let stderr_res = stderr_handle
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("stderr reader panicked")));
+
+    let status = status?;
+    let stdout = stdout_res.map_err(|e| format!("failed reading stdout: {e}"))?;
+    let stderr = stderr_res.map_err(|e| format!("failed reading stderr: {e}"))?;
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 pub fn parse_flatpak_search_cli(raw: &str, installed_ids: &HashSet<String>, limit: usize) -> Vec<SoftwareItem> {
@@ -3879,5 +3964,63 @@ EOF
         assert!(list_local_apps_in(&apps_root, &desktop_root).is_empty());
 
         let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn test_resolve_rpm_owners_mixed_and_multi_owned() {
+        let paths: Vec<String> = vec![
+            "/usr/share/applications/a.desktop".into(),
+            "/usr/share/applications/unowned.desktop".into(),
+            "/usr/share/applications/multi.desktop".into(),
+            "/usr/share/applications/b.desktop".into(),
+        ];
+        let sim = |batch: &[String]| -> Option<String> {
+            let mut lines = Vec::new();
+            for p in batch {
+                match p.as_str() {
+                    "/usr/share/applications/a.desktop" => {
+                        lines.push("pkg-a\t1.0\tApp A".to_string());
+                    }
+                    "/usr/share/applications/unowned.desktop" => {
+                        lines.push(format!("file {p} is not owned by any package"));
+                    }
+                    "/usr/share/applications/multi.desktop" => {
+                        lines.push("pkg-m1\t2.0\tMulti First".to_string());
+                        lines.push("pkg-m2\t2.1\tMulti Second".to_string());
+                    }
+                    "/usr/share/applications/b.desktop" => {
+                        lines.push("pkg-b\t3.0\tApp B".to_string());
+                    }
+                    _ => lines.push(format!("error: missing {p}")),
+                }
+            }
+            Some(lines.join("\n"))
+        };
+
+        let mut out = HashMap::new();
+        resolve_rpm_owners_with(&paths, &sim, &mut out);
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            out.get(Path::new("/usr/share/applications/a.desktop")),
+            Some(&("pkg-a".to_string(), "1.0".to_string(), "App A".to_string()))
+        );
+        assert_eq!(out.get(Path::new("/usr/share/applications/unowned.desktop")), None);
+        assert_eq!(
+            out.get(Path::new("/usr/share/applications/multi.desktop")),
+            Some(&("pkg-m1".to_string(), "2.0".to_string(), "Multi First".to_string()))
+        );
+        assert_eq!(
+            out.get(Path::new("/usr/share/applications/b.desktop")),
+            Some(&("pkg-b".to_string(), "3.0".to_string(), "App B".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_run_command_bounded_drains_large_stdout_without_deadlock() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "head -c 300000 /dev/zero | tr '\\0' 'x'"]);
+        let out = run_command_bounded(cmd, Duration::from_secs(5)).expect("must not deadlock");
+        assert!(out.status.success());
+        assert_eq!(out.stdout.len(), 300_000);
     }
 }
