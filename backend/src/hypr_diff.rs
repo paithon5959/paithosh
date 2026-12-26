@@ -1,17 +1,334 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
 
-use regex::{Captures, Regex};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-macro_rules! re {
-    ($pat:expr) => {{
-        static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| Regex::new($pat).unwrap())
-    }};
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn take_bool_len(s: &str) -> Option<usize> {
+    if let Some(rest) = s.strip_prefix("true")
+        && !rest.bytes().next().is_some_and(is_ident_byte)
+    {
+        return Some(4);
+    }
+    if let Some(rest) = s.strip_prefix("false")
+        && !rest.bytes().next().is_some_and(is_ident_byte)
+    {
+        return Some(5);
+    }
+    None
+}
+
+fn take_digits_len(s: &str) -> Option<usize> {
+    let n = s.bytes().take_while(|b| b.is_ascii_digit()).count();
+    (n > 0).then_some(n)
+}
+
+fn take_float_len(s: &str) -> Option<usize> {
+    let n = s
+        .bytes()
+        .take_while(|b| b.is_ascii_digit() || *b == b'.')
+        .count();
+    (n > 0).then_some(n)
+}
+
+fn take_signed_num_len(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = usize::from(bytes.first() == Some(&b'-'));
+    let int_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == int_start {
+        return None;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        let mut j = i + 1;
+        while j < bytes.len() && bytes[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j > i + 1 {
+            i = j;
+        }
+    }
+    Some(i)
+}
+
+fn take_bool_or_signed_num_len(s: &str) -> Option<usize> {
+    take_bool_len(s).or_else(|| take_signed_num_len(s))
+}
+
+fn find_key_eq_val_span(
+    text: &str,
+    key: &str,
+    val_len: fn(&str) -> Option<usize>,
+) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find(key) {
+        let pos = search + rel;
+        let prev_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let after_key = pos + key.len();
+        if prev_ok {
+            let ws_after = text[after_key..]
+                .bytes()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+            if bytes.get(after_key + ws_after) == Some(&b'=') {
+                let after_eq = after_key + ws_after + 1;
+                let ws_val = text[after_eq..]
+                    .bytes()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                let val_start = after_eq + ws_val;
+                if let Some(len) = val_len(&text[val_start..]) {
+                    return Some((val_start, val_start + len));
+                }
+            }
+        }
+        search = pos + key.len();
+    }
+    None
+}
+
+fn replace_key_val(
+    text: &str,
+    key: &str,
+    val_len: fn(&str) -> Option<usize>,
+    repl: &str,
+) -> String {
+    if let Some((s, e)) = find_key_eq_val_span(text, key, val_len) {
+        format!("{}{repl}{}", &text[..s], &text[e..])
+    } else {
+        text.to_string()
+    }
+}
+
+fn capture_key_val<'a>(
+    text: &'a str,
+    key: &str,
+    val_len: fn(&str) -> Option<usize>,
+) -> Option<&'a str> {
+    find_key_eq_val_span(text, key, val_len).map(|(s, e)| &text[s..e])
+}
+
+fn find_key_quoted_span(text: &str, key: &str, allow_empty: bool) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find(key) {
+        let pos = search + rel;
+        let prev_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let after_key = pos + key.len();
+        if prev_ok {
+            let ws_after = text[after_key..]
+                .bytes()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+            if bytes.get(after_key + ws_after) == Some(&b'=') {
+                let after_eq = after_key + ws_after + 1;
+                let ws_val = text[after_eq..]
+                    .bytes()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                let q_start = after_eq + ws_val;
+                if bytes.get(q_start) == Some(&b'"')
+                    && let Some(end_rel) = text[q_start + 1..].find('"')
+                    && (allow_empty || end_rel > 0)
+                {
+                    return Some((q_start + 1, q_start + 1 + end_rel));
+                }
+            }
+        }
+        search = pos + key.len();
+    }
+    None
+}
+
+fn replace_key_quoted(text: &str, key: &str, allow_empty: bool, repl: &str) -> String {
+    if let Some((s, e)) = find_key_quoted_span(text, key, allow_empty) {
+        format!("{}{repl}{}", &text[..s], &text[e..])
+    } else {
+        text.to_string()
+    }
+}
+
+fn starts_with_key_brace(s: &str, key: &str) -> bool {
+    let Some(rest) = s.strip_prefix(key) else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('=') else {
+        return false;
+    };
+    rest.trim_start().starts_with('{')
+}
+
+fn has_key_brace(text: &str, key: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find(key) {
+        let pos = search + rel;
+        let prev_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let after = pos + key.len();
+        if prev_ok {
+            let rest = text[after..].trim_start();
+            if let Some(after_eq) = rest.strip_prefix('=')
+                && after_eq.trim_start().starts_with('{')
+            {
+                return true;
+            }
+        }
+        search = after;
+    }
+    false
+}
+
+/// Returns `(block_start, inner_start, inner_end)` for `key = { ... }`.
+fn find_brace_block(text: &str, key: &str, allow_nested: bool) -> Option<(usize, usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find(key) {
+        let pos = search + rel;
+        let prev_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let after = pos + key.len();
+        if prev_ok {
+            let ws1 = text[after..]
+                .bytes()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+            if bytes.get(after + ws1) == Some(&b'=') {
+                let after_eq = after + ws1 + 1;
+                let ws2 = text[after_eq..]
+                    .bytes()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                let open_idx = after_eq + ws2;
+                if bytes.get(open_idx) == Some(&b'{') {
+                    let mut depth = 1usize;
+                    let mut idx = open_idx + 1;
+                    while idx < bytes.len() {
+                        match bytes[idx] {
+                            b'{' if allow_nested => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    return Some((pos, open_idx + 1, idx));
+                                }
+                            }
+                            b'{' => {
+                                break;
+                            }
+                            _ => {}
+                        }
+                        idx += 1;
+                    }
+                }
+            }
+        }
+        search = after;
+    }
+    None
+}
+
+fn find_paithosh_spring_curve(text: &str) -> Option<(usize, usize)> {
+    const PREFIX: &str = r#"hl.curve("paithoshSpring","#;
+    let start = text.find(PREFIX)?;
+    let rest = &text[start + PREFIX.len()..];
+    let ws = rest.bytes().take_while(|b| b.is_ascii_whitespace()).count();
+    if !rest[ws..].starts_with('{') {
+        return None;
+    }
+    let inner_start = start + PREFIX.len() + ws + 1;
+    let close_brace = text[inner_start..].find('}')? + inner_start;
+    if text[close_brace + 1..].starts_with(')') {
+        Some((start, close_brace + 2))
+    } else {
+        None
+    }
+}
+
+/// Match `hl.env("KEY", "VAL")` (single or double quotes). Returns `(start, end, val)`.
+fn find_hl_env_call<'a>(text: &'a str, key: &str) -> Option<(usize, usize, &'a str)> {
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find("hl.env(") {
+        let start = search + rel;
+        let mut idx = start + 7;
+        idx += text[idx..]
+            .bytes()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+        let q1 = *text.as_bytes().get(idx)?;
+        if q1 == b'"' || q1 == b'\'' {
+            let k_start = idx + 1;
+            if let Some(after_k) = text[k_start..].strip_prefix(key)
+                && after_k.as_bytes().first() == Some(&q1)
+            {
+                let mut j = k_start + key.len() + 1;
+                j += text[j..]
+                    .bytes()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                if text.as_bytes().get(j) == Some(&b',') {
+                    j += 1;
+                    j += text[j..]
+                        .bytes()
+                        .take_while(|b| b.is_ascii_whitespace())
+                        .count();
+                    if let Some(&q2) = text.as_bytes().get(j)
+                        && (q2 == b'"' || q2 == b'\'')
+                    {
+                        let v_start = j + 1;
+                        if let Some(v_rel) = text[v_start..].find(q2 as char) {
+                            let v_end = v_start + v_rel;
+                            let mut end = v_end + 1;
+                            end += text[end..]
+                                .bytes()
+                                .take_while(|b| b.is_ascii_whitespace())
+                                .count();
+                            if text.as_bytes().get(end) == Some(&b')') {
+                                return Some((start, end + 1, &text[v_start..v_end]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        search = start + 7;
+    }
+    None
+}
+
+fn is_hl_exec_qs_line(line: &str) -> bool {
+    let Some(pos) = line.find("hl.exec_cmd(") else {
+        return false;
+    };
+    let rest = &line[pos + 12..];
+    let mut s = 0usize;
+    while let Some(rel) = rest[s..].find("qs") {
+        let qp = s + rel;
+        let after = &rest[qp + 2..];
+        let ws = after
+            .bytes()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+        if ws > 0 && after[ws..].starts_with("-p") {
+            return true;
+        }
+        s = qp + 2;
+    }
+    false
+}
+
+fn find_marker_block(text: &str, start_marker: &str, end_marker: &str) -> Option<(usize, usize)> {
+    let start = text.find(start_marker)?;
+    let after = start + start_marker.len();
+    let end_rel = text[after..].find(end_marker)?;
+    let end = after + end_rel + end_marker.len();
+    Some((start, end))
 }
 
 const KNOWN_BINDS_HEADERS: &[&str] = &[
@@ -213,85 +530,85 @@ fn is_managed_bind_line(stripped: &str) -> bool {
     true
 }
 
+fn is_key_bool_line(s: &str, key: &str) -> bool {
+    let Some(rest) = s.strip_prefix(key) else {
+        return false;
+    };
+    let Some(rest) = rest.trim_start().strip_prefix('=') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(len) = take_bool_len(rest) else {
+        return false;
+    };
+    let tail = rest[len..].trim_start();
+    let tail = tail.strip_prefix(',').map(str::trim_start).unwrap_or(tail);
+    tail.is_empty() || tail.starts_with("--")
+}
+
 fn normalize_animations_line(line: &str, in_animations: &mut bool) -> String {
     let mut out = line.to_string();
     let s = line.trim();
-    if re!(r"^animations\s*=\s*\{").is_match(s) {
+    if starts_with_key_brace(s, "animations") {
         *in_animations = true;
     }
     if *in_animations {
-        if re!(r"^enabled\s*=\s*(true|false)\s*,?(\s*--.*)?$").is_match(s) {
-            out = re!(r"(enabled\s*=\s*)(true|false)")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:animations.enabled>", &c[1]))
-                .into_owned();
+        if is_key_bool_line(s, "enabled") {
+            out = replace_key_val(&out, "enabled", take_bool_len, "<SETTINGS:animations.enabled>");
         }
         if s.contains('}') {
             *in_animations = false;
         }
     }
-    if out.contains("hl.curve(\"paithoshSpring\"") {
-        out = re!(r#"hl\.curve\("paithoshSpring",\s*\{[^}]*\}\)"#)
-            .replace(
-                &out,
-                regex::NoExpand(
-                    r#"hl.curve("paithoshSpring", { type = "spring", mass = 1, stiffness = <SETTINGS:spring.stiffness>, damping = <SETTINGS:spring.damping> })"#,
-                ),
-            )
-            .into_owned();
+    if let Some((cs, ce)) = find_paithosh_spring_curve(&out) {
+        let rep = r#"hl.curve("paithoshSpring", { type = "spring", mass = 1, stiffness = <SETTINGS:spring.stiffness>, damping = <SETTINGS:spring.damping> })"#;
+        out = format!("{}{rep}{}", &out[..cs], &out[ce..]);
     }
     out
 }
 
 fn normalize_appearance_line(line: &str, section: &mut Option<&'static str>) -> String {
     let s = line.trim();
-    if re!(r"^shadow\s*=\s*\{").is_match(s) {
+    if starts_with_key_brace(s, "shadow") {
         *section = Some("shadow");
-    } else if re!(r"^blur\s*=\s*\{").is_match(s) {
+    } else if starts_with_key_brace(s, "blur") {
         *section = Some("blur");
-    } else if re!(r"^cursor\s*=\s*\{").is_match(s) {
+    } else if starts_with_key_brace(s, "cursor") {
         *section = Some("cursor");
     }
 
     let mut out = line.to_string();
     match *section {
         Some("shadow") => {
-            out = re!(r"(enabled\s*=\s*)(true|false)")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:shadow.enabled>", &c[1]))
-                .into_owned();
+            out = replace_key_val(&out, "enabled", take_bool_len, "<SETTINGS:shadow.enabled>");
             if s.contains('}') {
                 *section = None;
             }
             return out;
         }
         Some("blur") => {
-            out = re!(r"(enabled\s*=\s*)(true|false)")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:blur.enabled>", &c[1]))
-                .into_owned();
-            out = re!(r"(size\s*=\s*)\d+")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:blur.size>", &c[1]))
-                .into_owned();
-            out = re!(r"(passes\s*=\s*)\d+")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:blur.passes>", &c[1]))
-                .into_owned();
-            out = re!(r"(vibrancy\s*=\s*)[0-9.]+")
-                .replace(&out, |c: &Captures| format!("{}<SETTINGS:blur.vibrancy>", &c[1]))
-                .into_owned();
+            out = replace_key_val(&out, "enabled", take_bool_len, "<SETTINGS:blur.enabled>");
+            out = replace_key_val(&out, "size", take_digits_len, "<SETTINGS:blur.size>");
+            out = replace_key_val(&out, "passes", take_digits_len, "<SETTINGS:blur.passes>");
+            out = replace_key_val(&out, "vibrancy", take_float_len, "<SETTINGS:blur.vibrancy>");
             if s.contains('}') {
                 *section = None;
             }
             return out;
         }
         Some("cursor") => {
-            out = re!(r"(enable_hyprcursor\s*=\s*)(true|false)")
-                .replace(&out, |c: &Captures| {
-                    format!("{}<SETTINGS:cursor.enable_hyprcursor>", &c[1])
-                })
-                .into_owned();
-            out = re!(r"(sync_gsettings_theme\s*=\s*)(true|false)")
-                .replace(&out, |c: &Captures| {
-                    format!("{}<SETTINGS:cursor.sync_gsettings_theme>", &c[1])
-                })
-                .into_owned();
+            out = replace_key_val(
+                &out,
+                "enable_hyprcursor",
+                take_bool_len,
+                "<SETTINGS:cursor.enable_hyprcursor>",
+            );
+            out = replace_key_val(
+                &out,
+                "sync_gsettings_theme",
+                take_bool_len,
+                "<SETTINGS:cursor.sync_gsettings_theme>",
+            );
             if s.contains('}') {
                 *section = None;
             }
@@ -300,102 +617,89 @@ fn normalize_appearance_line(line: &str, section: &mut Option<&'static str>) -> 
         _ => {}
     }
 
-    out = re!(r"(\bgaps_in\s*=\s*)\d+")
-        .replace(&out, |c: &Captures| format!("{}<SETTINGS:gaps_in>", &c[1]))
-        .into_owned();
-    out = re!(r"(\bgaps_out\s*=\s*)\d+")
-        .replace(&out, |c: &Captures| format!("{}<SETTINGS:gaps_out>", &c[1]))
-        .into_owned();
-    out = re!(r"(\bborder_size\s*=\s*)\d+")
-        .replace(&out, |c: &Captures| format!("{}<SETTINGS:border_size>", &c[1]))
-        .into_owned();
-    out = re!(r#"(\blayout\s*=\s*)"[^"]+""#)
-        .replace(&out, |c: &Captures| format!("{}\"<SETTINGS:layout>\"", &c[1]))
-        .into_owned();
-    out = re!(r"(\brounding\s*=\s*)\d+")
-        .replace(&out, |c: &Captures| format!("{}<SETTINGS:rounding>", &c[1]))
-        .into_owned();
-    out = re!(r"(\binactive_opacity\s*=\s*)[0-9.]+")
-        .replace(&out, |c: &Captures| format!("{}<SETTINGS:inactive_opacity>", &c[1]))
-        .into_owned();
-    out = re!(r"(active_border\s*=\s*\{[^\n]*?\bangle\s*=\s*)\d+")
-        .replace(&out, |c: &Captures| {
-            format!("{}<SETTINGS:active_border.angle>", &c[1])
-        })
-        .into_owned();
+    out = replace_key_val(&out, "gaps_in", take_digits_len, "<SETTINGS:gaps_in>");
+    out = replace_key_val(&out, "gaps_out", take_digits_len, "<SETTINGS:gaps_out>");
+    out = replace_key_val(&out, "border_size", take_digits_len, "<SETTINGS:border_size>");
+    out = replace_key_quoted(&out, "layout", false, "<SETTINGS:layout>");
+    out = replace_key_val(&out, "rounding", take_digits_len, "<SETTINGS:rounding>");
+    out = replace_key_val(
+        &out,
+        "inactive_opacity",
+        take_float_len,
+        "<SETTINGS:inactive_opacity>",
+    );
+    if let Some((_, inner_s, inner_e)) = find_brace_block(&out, "active_border", true) {
+        let inner = &out[inner_s..inner_e];
+        let new_inner = replace_key_val(inner, "angle", take_digits_len, "<SETTINGS:active_border.angle>");
+        if new_inner != inner {
+            out = format!("{}{new_inner}{}", &out[..inner_s], &out[inner_e..]);
+        }
+    }
     out
 }
 
 fn normalize_colors_line(line: &str) -> String {
-    static RES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
-    let res = RES.get_or_init(|| {
-        MANAGED_COLOR_KEYS
-            .iter()
-            .map(|&k| (k, Regex::new(&format!(r#"(\b{k}\s*=\s*)"[^"]*""#)).unwrap()))
-            .collect()
-    });
-    for (key, re) in res {
-        if re.is_match(line) {
-            return re
-                .replace(line, |c: &Captures| {
-                    format!("{}\"<SETTINGS:colors.{key}>\"", &c[1])
-                })
-                .into_owned();
+    for &key in MANAGED_COLOR_KEYS {
+        if find_key_quoted_span(line, key, true).is_some() {
+            return replace_key_quoted(line, key, true, &format!("<SETTINGS:colors.{key}>"));
         }
     }
     line.to_string()
 }
 
 fn normalize_env_line(line: &str) -> String {
-    static RES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
-    let res = RES.get_or_init(|| {
-        CURSOR_ENV_KEYS
-            .iter()
-            .map(|&k| {
-                (
-                    k,
-                    Regex::new(&format!(
-                        r#"hl\.env\(\s*["']{}["']\s*,\s*["'][^"']*["']\s*\)"#,
-                        regex::escape(k)
-                    ))
-                    .unwrap(),
-                )
-            })
-            .collect()
-    });
-    for (key, re) in res {
-        if re.is_match(line) {
+    for &key in CURSOR_ENV_KEYS {
+        if let Some((s, e, _)) = find_hl_env_call(line, key) {
             let rep = format!("hl.env(\"{key}\", \"<SETTINGS:env.{key}>\")");
-            return re.replace(line, regex::NoExpand(&rep)).into_owned();
+            return format!("{}{rep}{}", &line[..s], &line[e..]);
         }
     }
     line.to_string()
 }
 
 fn normalize_autostart_line(line: &str) -> String {
-    if re!(r"hl\.exec_cmd\(.*qs\s+-p").is_match(line) {
+    if is_hl_exec_qs_line(line) {
         "<SETTINGS:autostart.qs>".to_string()
     } else {
         line.to_string()
     }
 }
 
-fn extract_monitors_non_managed(lines: &[&str]) -> Vec<NormEntry> {
-    let start_re = Regex::new(r"^hl\.monitor\(\s*\{\s*$").unwrap();
-    let end_re = Regex::new(r"^\}\s*\)\s*$").unwrap();
-    let key_re = Regex::new(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*=").unwrap();
+fn is_monitor_block_start(s: &str) -> bool {
+    s.strip_prefix("hl.monitor(")
+        .map(str::trim)
+        .is_some_and(|r| r == "{")
+}
 
+fn is_monitor_block_end(s: &str) -> bool {
+    s.strip_prefix('}')
+        .map(str::trim)
+        .is_some_and(|r| r == ")")
+}
+
+fn leading_assign_key(s: &str) -> Option<&str> {
+    let bytes = s.as_bytes();
+    let first = *bytes.first()?;
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return None;
+    }
+    let len = bytes.iter().take_while(|&&b| is_ident_byte(b)).count();
+    let rest = s[len..].trim_start();
+    rest.starts_with('=').then_some(&s[..len])
+}
+
+fn extract_monitors_non_managed(lines: &[&str]) -> Vec<NormEntry> {
     let mut kept = Vec::new();
     let mut i = 0;
     let n = lines.len();
     while i < n {
         let raw = lines[i];
         let s = raw.trim();
-        if start_re.is_match(s) {
+        if is_monitor_block_start(s) {
             let mut j = i + 1;
             let mut closed = false;
             while j < n {
-                if end_re.is_match(lines[j].trim()) {
+                if is_monitor_block_end(lines[j].trim()) {
                     closed = true;
                     break;
                 }
@@ -408,8 +712,8 @@ fn extract_monitors_non_managed(lines: &[&str]) -> Vec<NormEntry> {
                     if bs.is_empty() {
                         continue;
                     }
-                    if let Some(cap) = key_re.captures(bs) {
-                        if !MONITOR_MANAGED_KEYS.contains(&&cap[1]) {
+                    if let Some(key) = leading_assign_key(bs) {
+                        if !MONITOR_MANAGED_KEYS.contains(&key) {
                             all_managed = false;
                             break;
                         }
@@ -439,9 +743,6 @@ fn extract_monitors_non_managed(lines: &[&str]) -> Vec<NormEntry> {
 }
 
 fn extract_input_non_managed(lines: &[&str]) -> Vec<NormEntry> {
-    let re_input = Regex::new(r"\binput\s*=\s*\{").unwrap();
-    let re_tp = Regex::new(r"\btouchpad\s*=\s*\{").unwrap();
-
     let mut kept: Vec<NormEntry> = Vec::new();
     let mut in_devices_block = false;
     let mut in_input = false;
@@ -470,69 +771,46 @@ fn extract_input_non_managed(lines: &[&str]) -> Vec<NormEntry> {
         }
 
         let clean = strip_lua_strings_and_comments(raw);
-        if !in_input && re_input.is_match(&clean) {
+        if !in_input && has_key_brace(&clean, "input") {
             in_input = true;
             input_depth = 0;
         }
-        if in_input && !in_touchpad && re_tp.is_match(&clean) {
+        if in_input && !in_touchpad && has_key_brace(&clean, "touchpad") {
             in_touchpad = true;
             touchpad_depth = 0;
         }
 
         let mut norm = raw.to_string();
         if in_touchpad {
-            static TP_RES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
-            let res = TP_RES.get_or_init(|| {
-                INPUT_TOUCHPAD_KEYS
-                    .iter()
-                    .map(|&k| (k, Regex::new(&format!(r"(\b{k}\s*=\s*)(true|false|-?[0-9]+(?:\.[0-9]+)?)")).unwrap()))
-                    .collect()
-            });
-            for (key, re) in res {
-                if re.is_match(&norm) {
-                    norm = re
-                        .replace(&norm, |c: &Captures| {
-                            format!("{}<SETTINGS:input.touchpad.{key}>", &c[1])
-                        })
-                        .into_owned();
+            for &key in INPUT_TOUCHPAD_KEYS {
+                if find_key_eq_val_span(&norm, key, take_bool_or_signed_num_len).is_some() {
+                    norm = replace_key_val(
+                        &norm,
+                        key,
+                        take_bool_or_signed_num_len,
+                        &format!("<SETTINGS:input.touchpad.{key}>"),
+                    );
                     break;
                 }
             }
         } else if in_input {
-            static STR_RES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
-            let s_res = STR_RES.get_or_init(|| {
-                INPUT_STR_KEYS
-                    .iter()
-                    .map(|&k| (k, Regex::new(&format!(r#"(\b{k}\s*=\s*)"[^"]*""#)).unwrap()))
-                    .collect()
-            });
             let mut matched = false;
-            for (key, re) in s_res {
-                if re.is_match(&norm) {
-                    norm = re
-                        .replace(&norm, |c: &Captures| {
-                            format!("{}\"<SETTINGS:input.{key}>\"", &c[1])
-                        })
-                        .into_owned();
+            for &key in INPUT_STR_KEYS {
+                if find_key_quoted_span(&norm, key, true).is_some() {
+                    norm = replace_key_quoted(&norm, key, true, &format!("<SETTINGS:input.{key}>"));
                     matched = true;
                     break;
                 }
             }
             if !matched {
-                static NUM_RES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
-                let n_res = NUM_RES.get_or_init(|| {
-                    INPUT_NUM_KEYS
-                        .iter()
-                        .map(|&k| (k, Regex::new(&format!(r"(\b{k}\s*=\s*)-?[0-9]+(?:\.[0-9]+)?")).unwrap()))
-                        .collect()
-                });
-                for (key, re) in n_res {
-                    if re.is_match(&norm) {
-                        norm = re
-                            .replace(&norm, |c: &Captures| {
-                                format!("{}<SETTINGS:input.{key}>", &c[1])
-                            })
-                            .into_owned();
+                for &key in INPUT_NUM_KEYS {
+                    if find_key_eq_val_span(&norm, key, take_signed_num_len).is_some() {
+                        norm = replace_key_val(
+                            &norm,
+                            key,
+                            take_signed_num_len,
+                            &format!("<SETTINGS:input.{key}>"),
+                        );
                         break;
                     }
                 }
@@ -564,15 +842,99 @@ fn extract_input_non_managed(lines: &[&str]) -> Vec<NormEntry> {
     kept
 }
 
+fn is_managed_bind_preamble(stripped: &str) -> bool {
+    let Some(after_local) = stripped.strip_prefix("local") else {
+        return false;
+    };
+    if !after_local.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let rest = after_local.trim_start();
+    if let Some(after_name) = rest.strip_prefix("programs") {
+        return after_name
+            .trim_start()
+            .strip_prefix('=')
+            .map(str::trim_start)
+            .is_some_and(|s| s.starts_with("require("));
+    }
+    if let Some(after_ok) = rest.strip_prefix("ok_p") {
+        let r = after_ok.trim_start().strip_prefix(',').map(str::trim_start);
+        return r
+            .and_then(|s| s.strip_prefix("paithosh"))
+            .map(str::trim_start)
+            .is_some_and(|s| s.starts_with('='));
+    }
+    for name in ["paithosh", "shellDir", "qsIpc", "mainMod"] {
+        if let Some(after_name) = rest.strip_prefix(name)
+            && after_name.trim_start().starts_with('=')
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_shell_quote_fn(clean: &str) -> bool {
+    let Some(r) = clean.trim_start().strip_prefix("local") else {
+        return false;
+    };
+    if !r.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let Some(r) = r.trim_start().strip_prefix("function") else {
+        return false;
+    };
+    if !r.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let Some(r) = r.trim_start().strip_prefix("shellQuote") else {
+        return false;
+    };
+    !r.bytes().next().is_some_and(is_ident_byte)
+}
+
+fn is_ws_for_loop(clean: &str) -> bool {
+    let Some(r) = clean.trim_start().strip_prefix("for") else {
+        return false;
+    };
+    if !r.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let Some(r) = r.trim_start().strip_prefix('i') else {
+        return false;
+    };
+    let Some(r) = r.trim_start().strip_prefix('=') else {
+        return false;
+    };
+    let Some(r) = r.trim_start().strip_prefix('1') else {
+        return false;
+    };
+    let Some(r) = r.trim_start().strip_prefix(',') else {
+        return false;
+    };
+    let Some(r) = r.trim_start().strip_prefix("10") else {
+        return false;
+    };
+    if r.bytes().next().is_some_and(is_ident_byte) {
+        return false;
+    }
+    // Check word-bounded `do` in remainder
+    let bytes = r.as_bytes();
+    let mut s = 0usize;
+    while let Some(rel) = r[s..].find("do") {
+        let p = s + rel;
+        let prev_ok = p == 0 || !is_ident_byte(bytes[p - 1]);
+        let next_ok = p + 2 == bytes.len() || !is_ident_byte(bytes[p + 2]);
+        if prev_ok && next_ok {
+            return true;
+        }
+        s = p + 2;
+    }
+    false
+}
+
 fn extract_binds_non_managed(lines: &[&str]) -> Vec<NormEntry> {
     let known: HashSet<&str> = KNOWN_BINDS_HEADERS.iter().copied().collect();
-    let re_progs = Regex::new(r"^local\s+programs\s*=\s*require\(").unwrap();
-    let re_paithosh = Regex::new(r"^local\s+(?:ok_p\s*,\s*)?paithosh\s*=").unwrap();
-    let re_shell_dir = Regex::new(r"^local\s+shellDir\s*=").unwrap();
-    let re_qs_ipc = Regex::new(r"^local\s+qsIpc\s*=").unwrap();
-    let re_main_mod = Regex::new(r"^local\s+mainMod\s*=").unwrap();
-    let re_shell_quote = Regex::new(r"^local\s+function\s+shellQuote\b").unwrap();
-    let re_ws_for = Regex::new(r"^for\s+i\s*=\s*1\s*,\s*10\b.*\bdo\b").unwrap();
 
     let mut kept = Vec::new();
     let mut i = 0;
@@ -606,16 +968,7 @@ fn extract_binds_non_managed(lines: &[&str]) -> Vec<NormEntry> {
             i += 1;
             continue;
         }
-        if stripped.is_empty() || known.contains(stripped) {
-            i += 1;
-            continue;
-        }
-        if re_progs.is_match(stripped)
-            || re_paithosh.is_match(stripped)
-            || re_shell_dir.is_match(stripped)
-            || re_qs_ipc.is_match(stripped)
-            || re_main_mod.is_match(stripped)
-        {
+        if stripped.is_empty() || known.contains(stripped) || is_managed_bind_preamble(stripped) {
             i += 1;
             continue;
         }
@@ -624,8 +977,8 @@ fn extract_binds_non_managed(lines: &[&str]) -> Vec<NormEntry> {
         if delta > 0 {
             let mut block = vec![(i, raw)];
             let mut depth = delta;
-            let is_shell_quote = re_shell_quote.is_match(&clean);
-            let is_ws_for = re_ws_for.is_match(&clean);
+            let is_shell_quote = is_shell_quote_fn(&clean);
+            let is_ws_for = is_ws_for_loop(&clean);
             i += 1;
             while i < n && depth > 0 {
                 let b_raw = lines[i];
@@ -1008,101 +1361,66 @@ fn compute_user_diff(rel: &str, default_text: &str, local_text: &str, max_lines:
 fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String {
     if rel == "config/animations.lua" {
         let mut out = new_src_text.to_string();
-        if let Some(m) = Regex::new(r"(?s)animations\s*=\s*\{[^}]*?enabled\s*=\s*(true|false)")
-            .unwrap()
-            .captures(old_cur_text)
+        if let Some((_, os, oe)) = find_brace_block(old_cur_text, "animations", false)
+            && let Some(val) = capture_key_val(&old_cur_text[os..oe], "enabled", take_bool_len)
+            && let Some((_, ns, ne)) = find_brace_block(&out, "animations", false)
         {
-            let val = &m[1];
-            out = Regex::new(r"(?s)(animations\s*=\s*\{[^}]*?enabled\s*=\s*)(true|false)")
-                .unwrap()
-                .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                .into_owned();
+            let new_inner = replace_key_val(&out[ns..ne], "enabled", take_bool_len, val);
+            out = format!("{}{new_inner}{}", &out[..ns], &out[ne..]);
         }
-        if let Some(m) = Regex::new(r#"hl\.curve\("paithoshSpring",\s*\{[^}]*\}\)"#)
-            .unwrap()
-            .find(old_cur_text)
+        if let Some((os, oe)) = find_paithosh_spring_curve(old_cur_text)
+            && let Some((ns, ne)) = find_paithosh_spring_curve(&out)
         {
-            out = Regex::new(r#"hl\.curve\("paithoshSpring",\s*\{[^}]*\}\)"#)
-                .unwrap()
-                .replace(&out, regex::NoExpand(m.as_str()))
-                .into_owned();
+            out = format!("{}{}{}", &out[..ns], &old_cur_text[os..oe], &out[ne..]);
         }
         return out;
     }
 
     if rel == "config/appearance.lua" {
         let mut out = new_src_text.to_string();
-        let simple_pats: &[(&str, &str)] = &[
-            (r"(\bgaps_in\s*=\s*)(\d+)", ""),
-            (r"(\bgaps_out\s*=\s*)(\d+)", ""),
-            (r"(\bborder_size\s*=\s*)(\d+)", ""),
-            (r#"(\blayout\s*=\s*)"([^"]+)""#, "\""),
-            (r"(\brounding\s*=\s*)(\d+)", ""),
-            (r"(\binactive_opacity\s*=\s*)([0-9.]+)", ""),
-        ];
-        for &(pat, quote) in simple_pats {
-            let re = Regex::new(pat).unwrap();
-            if let Some(m) = re.captures(old_cur_text) {
-                let val = &m[2];
-                out = re
-                    .replace(&out, |c: &Captures| {
-                        if quote.is_empty() {
-                            format!("{}{val}", &c[1])
-                        } else {
-                            format!("{}\"{val}\"", &c[1])
-                        }
-                    })
-                    .into_owned();
+        for &(key, val_fn) in &[
+            ("gaps_in", take_digits_len as fn(&str) -> Option<usize>),
+            ("gaps_out", take_digits_len),
+            ("border_size", take_digits_len),
+            ("rounding", take_digits_len),
+            ("inactive_opacity", take_float_len),
+        ] {
+            if let Some(val) = capture_key_val(old_cur_text, key, val_fn) {
+                out = replace_key_val(&out, key, val_fn, val);
             }
         }
-        if let Some(m) = Regex::new(r"(?s)shadow\s*=\s*\{[^}]*?enabled\s*=\s*(true|false)")
-            .unwrap()
-            .captures(old_cur_text)
-        {
-            let val = &m[1];
-            out = Regex::new(r"(?s)(shadow\s*=\s*\{[^}]*?enabled\s*=\s*)(true|false)")
-                .unwrap()
-                .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                .into_owned();
+        if let Some((s, e)) = find_key_quoted_span(old_cur_text, "layout", false) {
+            out = replace_key_quoted(&out, "layout", false, &old_cur_text[s..e]);
         }
-        if let Some(m) = Regex::new(r"(?s)blur\s*=\s*\{[^}]*\}")
-            .unwrap()
-            .find(old_cur_text)
+        if let Some((_, os, oe)) = find_brace_block(old_cur_text, "shadow", false)
+            && let Some(val) = capture_key_val(&old_cur_text[os..oe], "enabled", take_bool_len)
+            && let Some((_, ns, ne)) = find_brace_block(&out, "shadow", false)
         {
-            out = Regex::new(r"(?s)blur\s*=\s*\{[^}]*\}")
-                .unwrap()
-                .replace(&out, regex::NoExpand(m.as_str()))
-                .into_owned();
+            let new_inner = replace_key_val(&out[ns..ne], "enabled", take_bool_len, val);
+            out = format!("{}{new_inner}{}", &out[..ns], &out[ne..]);
         }
-        if let Some(m_cur) = Regex::new(r"(?s)cursor\s*=\s*\{([^}]*)\}")
-            .unwrap()
-            .captures(old_cur_text)
+        if let Some((os, _, oe)) = find_brace_block(old_cur_text, "blur", false)
+            && let Some((ns, _, ne)) = find_brace_block(&out, "blur", false)
         {
-            let cur_blk = &m_cur[1];
+            out = format!("{}{}{}", &out[..ns], &old_cur_text[os..oe + 1], &out[ne + 1..]);
+        }
+        if let Some((_, os, oe)) = find_brace_block(old_cur_text, "cursor", false) {
+            let cur_blk = &old_cur_text[os..oe];
             for key in ["enable_hyprcursor", "sync_gsettings_theme"] {
-                let km_re = Regex::new(&format!(r"{key}\s*=\s*(true|false)")).unwrap();
-                if let Some(km) = km_re.captures(cur_blk) {
-                    let val = &km[1];
-                    let rep_re = Regex::new(&format!(
-                        r"(?s)(cursor\s*=\s*\{{[^}}]*?{key}\s*=\s*)(true|false)"
-                    ))
-                    .unwrap();
-                    out = rep_re
-                        .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                        .into_owned();
+                if let Some(val) = capture_key_val(cur_blk, key, take_bool_len)
+                    && let Some((_, ns, ne)) = find_brace_block(&out, "cursor", false)
+                {
+                    let new_inner = replace_key_val(&out[ns..ne], key, take_bool_len, val);
+                    out = format!("{}{new_inner}{}", &out[..ns], &out[ne..]);
                 }
             }
         }
-        if let Some(m_ang) =
-            Regex::new(r"active_border\s*=\s*\{(?:[^{}]|\{[^{}]*\})*?\bangle\s*=\s*(\d+)")
-                .unwrap()
-                .captures(old_cur_text)
+        if let Some((_, os, oe)) = find_brace_block(old_cur_text, "active_border", true)
+            && let Some(val) = capture_key_val(&old_cur_text[os..oe], "angle", take_digits_len)
+            && let Some((_, ns, ne)) = find_brace_block(&out, "active_border", true)
         {
-            let val = &m_ang[1];
-            out = Regex::new(r"(active_border\s*=\s*\{(?:[^{}]|\{[^{}]*\})*?\bangle\s*=\s*)\d+")
-                .unwrap()
-                .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                .into_owned();
+            let new_inner = replace_key_val(&out[ns..ne], "angle", take_digits_len, val);
+            out = format!("{}{new_inner}{}", &out[..ns], &out[ne..]);
         }
         return out;
     }
@@ -1110,12 +1428,8 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
     if rel == "theme/colors.lua" {
         let mut out = new_src_text.to_string();
         for &key in MANAGED_COLOR_KEYS {
-            let re = Regex::new(&format!(r#"(\b{key}\s*=\s*)"([^"]*)""#)).unwrap();
-            if let Some(m) = re.captures(old_cur_text) {
-                let val = &m[2];
-                out = re
-                    .replace(&out, |c: &Captures| format!("{}\"{val}\"", &c[1]))
-                    .into_owned();
+            if let Some((s, e)) = find_key_quoted_span(old_cur_text, key, true) {
+                out = replace_key_quoted(&out, key, true, &old_cur_text[s..e]);
             }
         }
         return out;
@@ -1124,15 +1438,10 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
     if rel == "config/env.lua" {
         let mut out = new_src_text.to_string();
         for &key in CURSOR_ENV_KEYS {
-            let re = Regex::new(&format!(
-                r#"hl\.env\(\s*["']{}["']\s*,\s*["']([^"']*)["']\s*\)"#,
-                regex::escape(key)
-            ))
-            .unwrap();
-            if let Some(m) = re.captures(old_cur_text) {
-                let repl = format!("hl.env(\"{key}\", \"{}\")", &m[1]);
-                if re.is_match(&out) {
-                    out = re.replace(&out, regex::NoExpand(&repl)).into_owned();
+            if let Some((_, _, val)) = find_hl_env_call(old_cur_text, key) {
+                let repl = format!("hl.env(\"{key}\", \"{val}\")");
+                if let Some((ns, ne, _)) = find_hl_env_call(&out, key) {
+                    out = format!("{}{repl}{}", &out[..ns], &out[ne..]);
                 } else {
                     if !out.is_empty() && !out.ends_with('\n') {
                         out.push('\n');
@@ -1146,55 +1455,54 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
     }
 
     if rel == "config/input.lua" {
-        let mut out = new_src_text.to_string();
-        let dev_strip = Regex::new(r"(?s)-- paithosh:input-devices:start.*?-- paithosh:input-devices:end\n?").unwrap();
-        let old_no_dev = dev_strip.replace_all(old_cur_text, "").into_owned();
+        const START_M: &str = "-- paithosh:input-devices:start";
+        const END_M: &str = "-- paithosh:input-devices:end";
 
+        let dev_blk_m = find_marker_block(old_cur_text, START_M, END_M)
+            .map(|(s, e)| old_cur_text[s..e].trim_end().to_string());
+        let old_no_dev = if let Some((s, mut e)) = find_marker_block(old_cur_text, START_M, END_M) {
+            if old_cur_text.as_bytes().get(e) == Some(&b'\n') {
+                e += 1;
+            }
+            format!("{}{}", &old_cur_text[..s], &old_cur_text[e..])
+        } else {
+            old_cur_text.to_string()
+        };
+
+        let mut out = new_src_text.to_string();
         for &key in INPUT_STR_KEYS {
-            let re = Regex::new(&format!(r#"(\b{key}\s*=\s*)"([^"]*)""#)).unwrap();
-            if let Some(m) = re.captures(&old_no_dev) {
-                let val = &m[2];
-                out = re
-                    .replace(&out, |c: &Captures| format!("{}\"{val}\"", &c[1]))
-                    .into_owned();
+            if let Some((s, e)) = find_key_quoted_span(&old_no_dev, key, true) {
+                out = replace_key_quoted(&out, key, true, &old_no_dev[s..e]);
             }
         }
         for &key in INPUT_NUM_KEYS {
-            let re = Regex::new(&format!(r"(\b{key}\s*=\s*)(-?[0-9]+(?:\.[0-9]+)?)")).unwrap();
-            if let Some(m) = re.captures(&old_no_dev) {
-                let val = &m[2];
-                out = re
-                    .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                    .into_owned();
+            if let Some(val) = capture_key_val(&old_no_dev, key, take_signed_num_len) {
+                out = replace_key_val(&out, key, take_signed_num_len, val);
             }
         }
-        if let Some(m_tp) = Regex::new(r"(?s)touchpad\s*=\s*\{([^}]*)\}")
-            .unwrap()
-            .captures(&old_no_dev)
-        {
-            let tp_blk = &m_tp[1];
+        if let Some((_, os, oe)) = find_brace_block(&old_no_dev, "touchpad", false) {
+            let tp_blk = &old_no_dev[os..oe];
             for &key in INPUT_TOUCHPAD_KEYS {
-                let km_re =
-                    Regex::new(&format!(r"\b{key}\s*=\s*(true|false|-?[0-9]+(?:\.[0-9]+)?)"))
-                        .unwrap();
-                if let Some(km) = km_re.captures(tp_blk) {
-                    let val = &km[1];
-                    let rep_re = Regex::new(&format!(
-                        r"(?s)(touchpad\s*=\s*\{{[^}}]*?\b{key}\s*=\s*)(true|false|-?[0-9]+(?:\.[0-9]+)?)"
-                    ))
-                    .unwrap();
-                    out = rep_re
-                        .replace(&out, |c: &Captures| format!("{}{val}", &c[1]))
-                        .into_owned();
+                if let Some(val) = capture_key_val(tp_blk, key, take_bool_or_signed_num_len)
+                    && let Some((_, ns, ne)) = find_brace_block(&out, "touchpad", false)
+                {
+                    let new_inner =
+                        replace_key_val(&out[ns..ne], key, take_bool_or_signed_num_len, val);
+                    out = format!("{}{new_inner}{}", &out[..ns], &out[ne..]);
                 }
             }
         }
 
-        let dev_blk_m = dev_strip.find(old_cur_text).map(|m| m.as_str().trim_end().to_string());
-        let dev_clean =
-            Regex::new(r"(?s)\n?-- paithosh:input-devices:start.*?-- paithosh:input-devices:end\n?")
-                .unwrap();
-        out = dev_clean.replace_all(&out, "\n").trim_end().to_string();
+        while let Some((mut s, mut e)) = find_marker_block(&out, START_M, END_M) {
+            if s > 0 && out.as_bytes()[s - 1] == b'\n' {
+                s -= 1;
+            }
+            if out.as_bytes().get(e) == Some(&b'\n') {
+                e += 1;
+            }
+            out = format!("{}\n{}", &out[..s], &out[e..]);
+        }
+        out = out.trim_end().to_string();
         out.push('\n');
         if let Some(blk) = dev_blk_m {
             out.push('\n');
@@ -1205,8 +1513,30 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
     }
 
     if rel == "config/monitors.lua" {
-        let re = Regex::new(r"(?s)hl\.monitor\(\s*\{[^}]*\}\s*\)").unwrap();
-        let blocks: Vec<&str> = re.find_iter(old_cur_text).map(|m| m.as_str()).collect();
+        let mut blocks: Vec<&str> = Vec::new();
+        let mut search = 0usize;
+        while let Some(rel_p) = old_cur_text[search..].find("hl.monitor(") {
+            let start = search + rel_p;
+            let rest = &old_cur_text[start + 11..];
+            let ws = rest.bytes().take_while(|b| b.is_ascii_whitespace()).count();
+            if rest[ws..].starts_with('{') {
+                let inner = start + 11 + ws + 1;
+                if let Some(close_rel) = old_cur_text[inner..].find('}') {
+                    let after_brace = inner + close_rel + 1;
+                    let ws2 = old_cur_text[after_brace..]
+                        .bytes()
+                        .take_while(|b| b.is_ascii_whitespace())
+                        .count();
+                    if old_cur_text.as_bytes().get(after_brace + ws2) == Some(&b')') {
+                        let end = after_brace + ws2 + 1;
+                        blocks.push(&old_cur_text[start..end]);
+                        search = end;
+                        continue;
+                    }
+                }
+            }
+            search = start + 11;
+        }
         if !blocks.is_empty() {
             let header_lines: Vec<&str> = new_src_text
                 .lines()
@@ -1225,24 +1555,39 @@ fn reapply_settings(rel: &str, old_cur_text: &str, new_src_text: &str) -> String
     }
 
     if rel == "config/autostart.lua" {
-        let re = Regex::new(r"(?m)^[ \t]*(--[ \t]*)?hl\.exec_cmd\(.*qs\s+-p.*$").unwrap();
-        if let Some(m) = re.find(old_cur_text) {
-            return re.replace(new_src_text, regex::NoExpand(m.as_str())).into_owned();
+        let old_qs = old_cur_text.lines().find(|l| {
+            let t = l.trim_start();
+            let t = t.strip_prefix("--").map(str::trim_start).unwrap_or(t);
+            is_hl_exec_qs_line(t)
+        });
+        if let Some(old_line) = old_qs {
+            let mut replaced = false;
+            let out_lines: Vec<&str> = new_src_text
+                .split('\n')
+                .map(|l| {
+                    if !replaced {
+                        let t = l.trim_start();
+                        let t = t.strip_prefix("--").map(str::trim_start).unwrap_or(t);
+                        if is_hl_exec_qs_line(t) {
+                            replaced = true;
+                            return old_line;
+                        }
+                    }
+                    l
+                })
+                .collect();
+            return out_lines.join("\n");
         }
         return new_src_text.to_string();
     }
 
     if rel == "config/rules.lua" {
-        let spawn_re = Regex::new(
-            r"(?s)-- paithosh:spawn-mode:start.*?-- paithosh:spawn-mode:end",
-        )
-        .unwrap();
-        if let Some(m) = spawn_re.find(old_cur_text) {
-            let blk = m.as_str();
-            if spawn_re.is_match(new_src_text) {
-                return spawn_re
-                    .replace(new_src_text, regex::NoExpand(blk))
-                    .into_owned();
+        const START_M: &str = "-- paithosh:spawn-mode:start";
+        const END_M: &str = "-- paithosh:spawn-mode:end";
+        if let Some((os, oe)) = find_marker_block(old_cur_text, START_M, END_M) {
+            let blk = &old_cur_text[os..oe];
+            if let Some((ns, ne)) = find_marker_block(new_src_text, START_M, END_M) {
+                return format!("{}{blk}{}", &new_src_text[..ns], &new_src_text[ne..]);
             }
             let mut out = new_src_text.trim_end().to_string();
             out.push_str("\n\n");

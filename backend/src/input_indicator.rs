@@ -2,11 +2,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use regex::Regex;
 use serde_json::json;
 
 use crate::dbus_min::DbusClient;
@@ -178,10 +177,6 @@ fn set_fcitx_popup(show: bool) -> i32 {
         Vec::new()
     };
 
-    let show_re = Regex::new(r"^ShowInputMethodInformation\s*=").unwrap();
-    let share_re = Regex::new(r"^ShareInputState\s*=").unwrap();
-    let share_no_re = Regex::new(r"(?i)^ShareInputState\s*=\s*No\s*$").unwrap();
-
     let mut changed = false;
     let mut found_key = false;
     let mut found_share = false;
@@ -197,18 +192,22 @@ fn set_fcitx_popup(show: bool) -> i32 {
             }
             continue;
         }
-        if in_behavior && show_re.is_match(stripped) {
-            found_key = true;
-            let new_line = format!("ShowInputMethodInformation={value_str}\n");
-            if *line != new_line {
-                *line = new_line;
-                changed = true;
-            }
-        } else if in_behavior && share_re.is_match(stripped) {
-            found_share = true;
-            if !show && share_no_re.is_match(stripped) {
-                *line = "ShareInputState=All\n".to_string();
-                changed = true;
+        if in_behavior && let Some((k, v)) = stripped.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key == "ShowInputMethodInformation" {
+                found_key = true;
+                let new_line = format!("ShowInputMethodInformation={value_str}\n");
+                if *line != new_line {
+                    *line = new_line;
+                    changed = true;
+                }
+            } else if key == "ShareInputState" {
+                found_share = true;
+                if !show && val.eq_ignore_ascii_case("no") {
+                    *line = "ShareInputState=All\n".to_string();
+                    changed = true;
+                }
             }
         }
     }
@@ -250,8 +249,12 @@ fn set_fcitx_popup(show: bool) -> i32 {
     0
 }
 
-fn watch_loop(watch_caps: bool, watch_fcitx: bool) -> i32 {
-    let term = install_term_flag();
+fn watch_loop(
+    watch_caps: bool,
+    watch_fcitx: bool,
+    stop: &AtomicBool,
+    mut emit_line: impl FnMut(&serde_json::Value),
+) -> i32 {
     let mut fcitx = if watch_fcitx { Some(FcitxClient::new()) } else { None };
     let mut last_caps = if watch_caps { Some(read_capslock()) } else { None };
     let mut last_im: Option<String> = None;
@@ -261,9 +264,9 @@ fn watch_loop(watch_caps: bool, watch_fcitx: bool) -> i32 {
         last_im = Some(im);
     }
 
-    while !term.load(Ordering::SeqCst) {
+    while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(140));
-        if term.load(Ordering::SeqCst) {
+        if stop.load(Ordering::Relaxed) {
             break;
         }
 
@@ -271,7 +274,7 @@ fn watch_loop(watch_caps: bool, watch_fcitx: bool) -> i32 {
             let cur_caps = read_capslock();
             if Some(cur_caps) != last_caps {
                 last_caps = Some(cur_caps);
-                emit(&json!({
+                emit_line(&json!({
                     "kind": "capslock",
                     "label": "Caps Lock",
                     "badge": if cur_caps { "ON" } else { "OFF" },
@@ -290,7 +293,7 @@ fn watch_loop(watch_caps: bool, watch_fcitx: bool) -> i32 {
                 Some(ref prev) if prev != &im_name => {
                     last_im = Some(im_name.clone());
                     let (label, badge, active) = format_im_info(&im_name, &native_name, &lang_code);
-                    emit(&json!({
+                    emit_line(&json!({
                         "kind": "fcitx",
                         "im": im_name,
                         "label": label,
@@ -305,29 +308,60 @@ fn watch_loop(watch_caps: bool, watch_fcitx: bool) -> i32 {
     0
 }
 
+fn parse_watch_flags(args: &[String]) -> Option<(bool, bool)> {
+    let mut caps = 1i32;
+    let mut fcitx = 1i32;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--caps" if i + 1 < args.len() => {
+                caps = args[i + 1].parse().unwrap_or(1);
+                i += 2;
+            }
+            "--fcitx" if i + 1 < args.len() => {
+                fcitx = args[i + 1].parse().unwrap_or(1);
+                i += 2;
+            }
+            _ => return None,
+        }
+    }
+    Some((caps != 0, fcitx != 0))
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    let flags = if args.first().map(String::as_str) == Some("watch") {
+        &args[1..]
+    } else {
+        args
+    };
+    let Some((caps, fcitx)) = parse_watch_flags(flags) else {
+        return 2;
+    };
+    watch_loop(caps, fcitx, &ctx.stop, |payload| {
+        if let Ok(line) = serde_json::to_string(payload) {
+            ctx.emit(&line);
+        }
+    })
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
         return 2;
     }
     match args[0].as_str() {
         "watch" => {
-            let mut caps = 1i32;
-            let mut fcitx = 1i32;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--caps" if i + 1 < args.len() => {
-                        caps = args[i + 1].parse().unwrap_or(1);
-                        i += 2;
-                    }
-                    "--fcitx" if i + 1 < args.len() => {
-                        fcitx = args[i + 1].parse().unwrap_or(1);
-                        i += 2;
-                    }
-                    _ => return 2,
-                }
+            let Some((caps, fcitx)) = parse_watch_flags(&args[1..]) else {
+                return 2;
+            };
+            let initial_ppid = unsafe { libc::getppid() };
+            unsafe {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
             }
-            watch_loop(caps != 0, fcitx != 0)
+            if unsafe { libc::getppid() } != initial_ppid {
+                return 0;
+            }
+            let term = install_term_flag();
+            watch_loop(caps, fcitx, term, emit)
         }
         "set-fcitx-popup" => {
             if args.len() < 2 {

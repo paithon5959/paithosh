@@ -1,7 +1,5 @@
 use std::env;
 use std::fs;
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::Ordering;
@@ -187,14 +185,8 @@ fn load_config(path: &Path) -> DragWindowConfig {
 }
 
 fn hypr_eval(sock1: &Path, lua_script: &str) -> Option<String> {
-    let mut stream = UnixStream::connect(sock1).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
     let payload = format!("eval {lua_script}");
-    stream.write_all(payload.as_bytes()).ok()?;
-    let mut buf = String::new();
-    let _ = stream.read_to_string(&mut buf);
-    Some(buf)
+    crate::util::hypr_query(sock1, payload.as_bytes(), 250)
 }
 
 fn build_lua_config_table(cfg: &DragWindowConfig) -> String {

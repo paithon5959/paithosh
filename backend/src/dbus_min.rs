@@ -381,3 +381,101 @@ impl DbusClient {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_decode_and_alignment() {
+        assert_eq!(hex_decode_percent("/run/user/1000/bus%20path%2F1"), "/run/user/1000/bus path/1");
+        assert_eq!(hex_decode_percent("bad%2g%2"), "bad%2g%2");
+        assert_eq!(align_up(0, 8), 0);
+        assert_eq!(align_up(1, 8), 8);
+        assert_eq!(align_up(8, 8), 8);
+        assert_eq!(align_up(5, 4), 8);
+    }
+
+    #[test]
+    fn wire_str_and_sig_roundtrip_le_and_be() {
+        let mut buf = Vec::new();
+        buf.push(0x42); // force 4-byte alignment padding
+        write_dbus_str(&mut buf, "paithosh");
+        write_dbus_sig(&mut buf, "sa{sv}");
+
+        let mut off = 1;
+        assert_eq!(read_dbus_str(&buf, &mut off, true).unwrap(), "paithosh");
+        assert_eq!(read_dbus_sig(&buf, &mut off).unwrap(), "sa{sv}");
+        assert_eq!(off, buf.len());
+
+        // Big-endian length decode check
+        let mut be = vec![0, 0, 0, 3, b'a', b'b', b'c', 0];
+        let mut boff = 0;
+        assert_eq!(read_dbus_str(&be, &mut boff, false).unwrap(), "abc");
+        be.truncate(5);
+        let mut eoff = 0;
+        assert!(read_dbus_str(&be, &mut eoff, false).is_err());
+    }
+
+    #[test]
+    fn skip_variant_value_handles_scalars_strings_and_errors() {
+        let mut buf = Vec::new();
+        write_dbus_str(&mut buf, "hello");
+        write_dbus_sig(&mut buf, "u");
+        write_align(&mut buf, 4);
+        buf.extend_from_slice(&42u32.to_le_bytes());
+        buf.push(0xaa); // byte
+        write_align(&mut buf, 4);
+        buf.extend_from_slice(&1u32.to_le_bytes()); // bool
+        write_align(&mut buf, 8);
+        buf.extend_from_slice(&0x0102030405060708u64.to_le_bytes());
+
+        let mut off = 0;
+        skip_variant_value("s", &buf, &mut off, true).unwrap();
+        skip_variant_value("g", &buf, &mut off, true).unwrap();
+        skip_variant_value("u", &buf, &mut off, true).unwrap();
+        skip_variant_value("y", &buf, &mut off, true).unwrap();
+        skip_variant_value("b", &buf, &mut off, true).unwrap();
+        skip_variant_value("t", &buf, &mut off, true).unwrap();
+        assert_eq!(off, buf.len());
+
+        let mut bad_off = 0;
+        assert!(skip_variant_value("a{sv}", &buf, &mut bad_off, true).is_err());
+    }
+
+    #[test]
+    fn build_method_call_frames_valid_dbus_header() {
+        let body = [1u8, 2, 3, 4];
+        let pkt = build_method_call(
+            7,
+            "/controller",
+            "org.fcitx.Fcitx.Controller1",
+            "ReloadConfig",
+            "org.fcitx.Fcitx5",
+            &body,
+            Some("u"),
+        );
+        assert_eq!(pkt[0], b'l');
+        assert_eq!(pkt[1], 1); // METHOD_CALL
+        assert_eq!(pkt[3], 1); // protocol v1
+        assert_eq!(u32::from_le_bytes(pkt[4..8].try_into().unwrap()), 4);
+        assert_eq!(u32::from_le_bytes(pkt[8..12].try_into().unwrap()), 7);
+        let fields_len = u32::from_le_bytes(pkt[12..16].try_into().unwrap()) as usize;
+        let header_end = align_up(16 + fields_len, 8);
+        assert_eq!(&pkt[header_end..], &body);
+
+        // Parse back header fields to verify framing
+        let fields = &pkt[16..16 + fields_len];
+        let mut off = 0;
+        let mut seen_codes = Vec::new();
+        while off < fields.len() {
+            off = align_up(off, 8);
+            let code = fields[off];
+            off += 1;
+            let vsig = read_dbus_sig(fields, &mut off).unwrap();
+            skip_variant_value(&vsig, fields, &mut off, true).unwrap();
+            seen_codes.push(code);
+        }
+        assert_eq!(seen_codes, vec![1, 2, 3, 6, 8]);
+    }
+}

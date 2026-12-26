@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -97,13 +97,7 @@ fn read_proc_comm(pid: u32) -> Option<String> {
 }
 
 fn hypr_query(sock1: &Path, query: &[u8]) -> Option<String> {
-    let mut stream = UnixStream::connect(sock1).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
-    stream.write_all(query).ok()?;
-    let mut buf = Vec::new();
-    stream.read_to_end(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    crate::util::hypr_query(sock1, query, 300)
 }
 
 fn parse_hypr_bool_option(raw: &str) -> Option<bool> {

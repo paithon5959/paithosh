@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use sha1::{Digest, Sha1};
+use sha2::{Digest, Sha256};
 
 use crate::util::{atomic_write_text, home_dir, install_term_flag, py_round, runtime_dir, which};
 
@@ -862,7 +862,7 @@ fn render_default_svg(style: &str, fill: &str, outline: &str) -> String {
 }
 
 fn preview_tag_for(style: &str, fill: &str, outline: &str) -> String {
-    let mut h = Sha1::new();
+    let mut h = Sha256::new();
     h.update(format!("{SCHEMA_REV}:{}:{fill}:{outline}", sanitize_style(style)).as_bytes());
     let full: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
     full[..8].to_string()
@@ -915,13 +915,8 @@ fn contrast_step(current_tone: &str, lum: f64) -> &'static str {
 }
 
 fn json_f64(m: &Value, key: &str, default: f64) -> f64 {
-    match m.get(key) {
-        Some(Value::Number(n)) => {
-            let v = n.as_f64().unwrap_or(default);
-            if v == 0.0 { default } else { v }
-        }
-        _ => default,
-    }
+    let v = crate::util::json_f64(m.get(key), default);
+    if v == 0.0 { default } else { v }
 }
 
 fn json_i64(m: &Value, key: &str, default: i64) -> i64 {

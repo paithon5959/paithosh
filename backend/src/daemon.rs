@@ -94,6 +94,8 @@ fn dispatch_worker(id: &str, args: &[String], ctx: WorkerCtx) -> i32 {
         "discord-rpc" => crate::discord_rpc::run_worker(args, ctx),
         "mouse-emu" => crate::mouse_emu::run_worker(args, ctx),
         "cursor-daemon" => crate::cursor_daemon::run_worker(args, ctx),
+        "input-indicator" => crate::input_indicator::run_worker(args, ctx),
+        "dir-watch" => crate::dir_watch::run_worker(args, ctx),
         other => {
             eprintln!("paithosh daemon: unknown worker '{other}'");
             2

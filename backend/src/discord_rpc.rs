@@ -9,11 +9,12 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{Local, Timelike};
-use rand::Rng;
 use serde_json::{Map, Value, json};
 
-use crate::util::{atomic_write_text, home_dir, install_term_flag, runtime_dir};
+use crate::util::{
+    atomic_write_text, home_dir, install_term_flag, json_bool, json_f64, json_str, local_time_now,
+    random_bytes, random_usize, runtime_dir,
+};
 
 const DEFAULT_CLIENT_ID: &str = "920711890211053579";
 const DEFAULT_LARGE_IMAGE: &str = "paithosh";
@@ -249,16 +250,11 @@ fn get_active_window() -> String {
     let Ok(data) = serde_json::from_str::<Value>(text.trim()) else {
         return String::new();
     };
-    let cls = data
-        .get("class")
-        .or_else(|| data.get("initialClass"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
+    let cls = json_str(data.get("class").or_else(|| data.get("initialClass"))).trim();
     if !cls.is_empty() {
         return cls.chars().take(28).collect();
     }
-    let title = data.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let title = json_str(data.get("title")).trim();
     title.chars().take(28).collect()
 }
 
@@ -295,14 +291,7 @@ fn cfg_str(cfg: &Map<String, Value>, key: &str, default: &str) -> String {
 }
 
 fn cfg_bool(cfg: &Map<String, Value>, key: &str, default: bool) -> bool {
-    match cfg.get(key) {
-        None => default,
-        Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
-        Some(Value::String(s)) => !s.is_empty(),
-        _ => default,
-    }
+    json_bool(cfg.get(key), default)
 }
 
 fn pick_from_options(options: &[(&str, &str)], last_pair: Option<&(String, String)>) -> (String, String) {
@@ -317,7 +306,7 @@ fn pick_from_options(options: &[(&str, &str)], last_pair: Option<&(String, Strin
     if pool.is_empty() {
         pool.extend_from_slice(options);
     }
-    let idx = rand::thread_rng().gen_range(0..pool.len());
+    let idx = random_usize(pool.len());
     (pool[idx].0.to_string(), pool[idx].1.to_string())
 }
 
@@ -327,7 +316,8 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
     let show_theme = cfg_bool(cfg, "showTheme", true);
 
     let (mut details, mut state) = if preset == "custom" {
-        let now_str = Local::now().format("%H:%M").to_string();
+        let now = local_time_now();
+        let now_str = format!("{:02}:{:02}", now.hour, now.minute);
         let win = {
             let w = get_active_window();
             if w.is_empty() { "desktop".to_string() } else { w }
@@ -421,7 +411,7 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
             last_pair,
         )
     } else {
-        let hour = Local::now().hour();
+        let hour = local_time_now().hour;
         let opts: &[(&str, &str)] = if (5..9).contains(&hour) {
             &[
                 ("Booting up the day", "Fresh Hyprland session"),
@@ -474,7 +464,7 @@ fn get_status_for_config(cfg: &Map<String, Value>, last_pair: Option<&(String, S
 
 fn uuid_v4() -> String {
     let mut b = [0u8; 16];
-    rand::thread_rng().fill(&mut b);
+    random_bytes(&mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     format!(
@@ -831,11 +821,7 @@ fn run_impl(args: &[String], mut ctx: Option<crate::daemon::WorkerCtx>) -> i32 {
                 break;
             }
 
-            let interval_s = match cfg.get("updateInterval") {
-                Some(Value::Number(n)) => n.as_f64().unwrap_or(60.0),
-                _ => 60.0,
-            }
-            .max(15.0);
+            let interval_s = json_f64(cfg.get("updateInterval"), 60.0).max(15.0);
 
             let due = match last_update {
                 None => true,

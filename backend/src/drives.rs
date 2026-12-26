@@ -1,6 +1,5 @@
 use std::process::Command;
 
-use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -269,6 +268,24 @@ fn friendly_udisks_error(stderr: &str, fallback: &str) -> (String, bool) {
     (msg.to_string(), false)
 }
 
+fn parse_udisks_mountpoint(stdout: &str) -> String {
+    let trimmed = stdout.trim();
+    let bytes = trimmed.as_bytes();
+    for i in 0..bytes.len().saturating_sub(2) {
+        if &bytes[i..i + 2] == b"at"
+            && (i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
+            && bytes[i + 2].is_ascii_whitespace()
+        {
+            let rest = trimmed[i + 2..].trim();
+            let mp = rest.strip_suffix('.').unwrap_or(rest).trim();
+            if !mp.is_empty() {
+                return mp.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
 fn mount_device(device: &str) -> (Value, bool) {
     if !device.starts_with("/dev/") {
         return (json!({"ok": false, "error": "Invalid block device"}), false);
@@ -288,12 +305,7 @@ fn mount_device(device: &str) -> (Value, bool) {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     if out.status.success() {
-        let re = Regex::new(r"\bat\s+(.+?)\.?\s*$").unwrap();
-        let mut mp = re
-            .captures(stdout.trim())
-            .and_then(|c| c.get(1))
-            .map(|m| m.as_str().trim().to_string())
-            .unwrap_or_default();
+        let mut mp = parse_udisks_mountpoint(&stdout);
         if mp.is_empty() {
             for d in parse_blockdevices(&lsblk_json()) {
                 if d.device == device && !d.mountpoint.is_empty() {
@@ -453,6 +465,8 @@ fn run_self_test() -> i32 {
     assert!(parsed[2].icon == "hard-drive" && !parsed[2].removable && parsed[2].label == "Games");
     let (msg, busy) = friendly_udisks_error("Error unmounting /dev/sdb1: GDBus.Error: target is busy", "fail");
     assert!(busy && msg.to_lowercase().contains("busy"));
+    assert_eq!(parse_udisks_mountpoint("Mounted /dev/sdb1 at /run/media/u/My Drive."), "/run/media/u/My Drive");
+    assert_eq!(parse_udisks_mountpoint("Mounted /dev/data at /mnt/data"), "/mnt/data");
     println!("SELF-TEST PASSED");
     0
 }

@@ -690,6 +690,16 @@ fn run_hyprctl_eval(lines: &[String]) {
         return;
     }
     let script = lines.join("\n");
+    if let Ok(sig) = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        && !sig.is_empty()
+    {
+        let sock1 = crate::util::runtime_dir().join("hypr").join(sig).join(".socket.sock");
+        if sock1.exists() {
+            let payload = format!("eval {script}");
+            let _ = crate::util::hypr_query(&sock1, payload.as_bytes(), 250);
+            return;
+        }
+    }
     let _ = Command::new("hyprctl")
         .args(["eval", &script])
         .stdout(Stdio::null())

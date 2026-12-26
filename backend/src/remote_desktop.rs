@@ -1,5 +1,4 @@
 use crate::util;
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -255,9 +254,8 @@ fn save_config(cfg: &RemoteDesktopConfig) -> io::Result<()> {
 
 fn generate_password() -> String {
     const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-    let mut rng = rand::thread_rng();
     (0..24)
-        .map(|_| CHARSET[rng.gen_range(0..CHARSET.len())] as char)
+        .map(|_| CHARSET[util::random_usize(CHARSET.len())] as char)
         .collect()
 }
 
@@ -479,13 +477,17 @@ fn pick_primary_monitor_name(mons: &[Value], preferred: Option<&str>) -> String 
 }
 
 fn query_virtual_monitor() -> (bool, String, String) {
-    let Ok(out) = Command::new("hyprctl").args(["monitors", "all", "-j"]).output() else {
+    let raw = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .and_then(|sig| {
+            let sock1 = util::runtime_dir().join("hypr").join(sig).join(".socket.sock");
+            util::hypr_query(&sock1, b"j/monitors all", 300)
+        });
+    let Some(raw) = raw else {
         return (false, String::new(), String::new());
     };
-    if !out.status.success() {
-        return (false, String::new(), String::new());
-    }
-    let Ok(mons) = serde_json::from_slice::<Vec<Value>>(&out.stdout) else {
+    let Ok(mons) = serde_json::from_str::<Vec<Value>>(&raw) else {
         return (false, String::new(), String::new());
     };
     let primary = pick_primary_monitor_name(&mons, configured_primary_screen().as_deref());

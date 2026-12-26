@@ -9,7 +9,6 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::Local;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -724,7 +723,11 @@ fn move_to_trash(path: &Path, home: &Path) -> io::Result<()> {
         counter += 1;
     }
 
-    let ts = Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
+    let tn = crate::util::local_time_now();
+    let ts = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        tn.year, tn.month, tn.day, tn.hour, tn.minute, tn.second
+    );
     let resolved = resolve_strict_false(path)?;
     let quoted = percent_encode_path(&resolved.to_string_lossy());
     let info_content = format!("[Trash Info]\nPath={quoted}\nDeletionDate={ts}\n");

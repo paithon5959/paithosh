@@ -5,11 +5,12 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use regex::Regex;
 use serde_json::Value;
-use sha1::{Digest, Sha1};
 
-use crate::util::{atomic_write_text, config_home, data_home, force_atomic_write_text, home_dir, py_round, which};
+use crate::util::{
+    atomic_write_text, config_home, data_home, force_atomic_write_text, home_dir, json_f64,
+    py_round, sha1_hex, which,
+};
 
 struct Tokens {
     is_dark: bool,
@@ -237,19 +238,8 @@ fn nearest_gnome_accent(hx: &str) -> &'static str {
 }
 
 fn float_or_default(raw: &serde_json::Map<String, Value>, key: &str, default: f64) -> f64 {
-    match raw.get(key) {
-        None | Some(Value::Null) => default,
-        Some(Value::Number(n)) => {
-            let v = n.as_f64().unwrap_or(default);
-            if v == 0.0 { default } else { v }
-        }
-        Some(Value::String(s)) => {
-            let v = s.trim().parse::<f64>().unwrap_or(default);
-            if v == 0.0 { default } else { v }
-        }
-        Some(Value::Bool(b)) => if *b { 1.0 } else { default },
-        _ => default,
-    }
+    let v = json_f64(raw.get(key), default);
+    if v == 0.0 { default } else { v }
 }
 
 fn build_tokens(raw: &serde_json::Map<String, Value>) -> Tokens {
@@ -408,6 +398,22 @@ fn split_lines_keepends(text: &str) -> Vec<String> {
     out
 }
 
+fn is_any_ini_section(line: &str) -> bool {
+    let s = line.trim();
+    s.len() > 2 && s.starts_with('[') && s.ends_with(']')
+}
+
+fn is_ini_section(line: &str, sec: &str) -> bool {
+    let s = line.trim();
+    let header = format!("[{sec}]");
+    if let Some(rest) = s.strip_prefix(&header) {
+        let tail = rest.trim_start();
+        tail.is_empty() || tail.starts_with('#')
+    } else {
+        false
+    }
+}
+
 fn update_ini_sections(
     path: &Path,
     section_updates: &[(&str, Vec<(&str, String)>)],
@@ -426,25 +432,20 @@ fn update_ini_sections(
         split_lines_keepends(&txt)
     };
 
-    let any_sec_re = Regex::new(r"^\s*\[.+\]\s*$").unwrap();
-
     let apply_section = |mut cur_lines: Vec<String>,
                          sec: &str,
                          updates: &[(&str, String)],
                          only_if_absent: bool|
      -> Vec<String> {
-        let sec_pat = format!(r"^\s*{}\s*(#.*)?$", regex::escape(&format!("[{sec}]")));
-        let sec_re = Regex::new(&sec_pat).unwrap();
-
         let mut sec_start: Option<usize> = None;
         let mut sec_end = cur_lines.len();
         for (i, ln) in cur_lines.iter().enumerate() {
             let trimmed_ln = ln.trim_end_matches(['\r', '\n']);
             if sec_start.is_none() {
-                if sec_re.is_match(trimmed_ln) {
+                if is_ini_section(trimmed_ln, sec) {
                     sec_start = Some(i);
                 }
-            } else if any_sec_re.is_match(trimmed_ln) {
+            } else if is_any_ini_section(trimmed_ln) {
                 sec_end = i;
                 break;
             }
@@ -729,13 +730,32 @@ fn render_gtk4_css(t: &Tokens) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
+fn is_paithosh_css_import(line: &str) -> bool {
+    let s = line.trim();
+    let Some(rest) = s.strip_prefix("@import") else {
+        return false;
+    };
+    if !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let inner = rest.trim_start();
+    let Some(inner) = inner.strip_suffix(';').map(str::trim_end) else {
+        return false;
+    };
+    let arg = if let Some(u) = inner.strip_prefix("url(").and_then(|x| x.strip_suffix(')')) {
+        u.trim()
+    } else {
+        inner
+    };
+    arg == "\"paithosh.css\"" || arg == "'paithosh.css'"
+}
+
 fn ensure_gtk_css_import(gtk_css_path: &Path) -> io::Result<()> {
     let existing = if gtk_css_path.exists() {
         String::from_utf8_lossy(&fs::read(gtk_css_path)?).into_owned()
     } else {
         String::new()
     };
-    let import_re = Regex::new(r#"^@import\s+(?:url\(\s*)?["']paithosh\.css["'](?:\s*\))?\s*;\s*$"#).unwrap();
 
     let mut cleaned_lines: Vec<String> = Vec::new();
     for ln in existing.lines() {
@@ -743,7 +763,7 @@ fn ensure_gtk_css_import(gtk_css_path: &Path) -> io::Result<()> {
         if s == "/* paithosh-theme-sync */" {
             continue;
         }
-        if import_re.is_match(s) {
+        if is_paithosh_css_import(s) {
             continue;
         }
         cleaned_lines.push(ln.to_string());
@@ -991,6 +1011,33 @@ fn render_kde_colorscheme_file(sections: &[(&str, Vec<(&str, String)>)]) -> Stri
     out.join("\n")
 }
 
+fn has_qt_platformtheme_env(txt: &str) -> bool {
+    let mut rest = txt;
+    while let Some(pos) = rest.find("hl.env(") {
+        let after = rest[pos + 7..].trim_start();
+        let q1 = after.as_bytes().first().copied();
+        if matches!(q1, Some(b'"' | b'\'')) {
+            let k_rest = &after[1..];
+            let end_q = q1.unwrap() as char;
+            if let Some(after_key) = k_rest
+                .strip_prefix("QT_QPA_PLATFORMTHEME")
+                .and_then(|s| s.strip_prefix(end_q))
+                .map(str::trim_start)
+                .and_then(|s| s.strip_prefix(','))
+                .map(str::trim_start)
+                && let Some(q2) = after_key.chars().next()
+                && (q2 == '"' || q2 == '\'')
+                && let Some(close) = after_key[1..].find(q2)
+                && after_key[1 + close + 1..].trim_start().starts_with(')')
+            {
+                return true;
+            }
+        }
+        rest = &rest[pos + 7..];
+    }
+    false
+}
+
 fn sync_hypr_env_lua(config_home: &Path) {
     let env_path = config_home.join("hypr").join("config").join("env.lua");
     if !env_path.is_file() {
@@ -1012,8 +1059,7 @@ fn sync_hypr_env_lua(config_home: &Path) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(_) => return,
     };
-    let pat = Regex::new(r#"hl\.env\(\s*["']QT_QPA_PLATFORMTHEME["']\s*,\s*["'][^"']*["']\s*\)"#).unwrap();
-    if pat.is_match(&txt) {
+    if has_qt_platformtheme_env(&txt) {
         return;
     }
     let sep = if txt.is_empty() || txt.ends_with('\n') { "" } else { "\n" };
@@ -1183,9 +1229,7 @@ fn apply_theme(raw_palette: &serde_json::Map<String, Value>, live: bool) {
     let kde_scheme_file = dat_home.join("color-schemes").join("Paithosh.colors");
     let kde_scheme_changed = atomic_write_text(&kde_scheme_file, &kde_scheme_txt).unwrap_or(false);
 
-    let mut sha1 = Sha1::new();
-    sha1.update(kde_scheme_txt.as_bytes());
-    let kde_hash: String = sha1.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let kde_hash = sha1_hex(kde_scheme_txt.as_bytes());
 
     let mut kde_updates = kde_sections;
     kde_updates.push((
@@ -1282,4 +1326,101 @@ pub fn run(args: &[String]) -> i32 {
 
     apply_theme(val.as_object().unwrap(), !no_live);
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_tokens_and_templates_generate_expected_outputs() {
+        let val = preset_payload("Catppuccin Mocha");
+        let t = build_tokens(val.as_object().unwrap());
+        assert!(t.is_dark);
+        assert_eq!(t.accent, "#cba6f7");
+        assert!(wcag_contrast(&t.accent_fg, &t.accent) >= 4.5);
+
+        let gtk3 = render_gtk3_css(&t);
+        assert!(gtk3.contains("@define-color accent_bg_color #cba6f7;"));
+        assert!(gtk3.contains("@define-color window_bg_color #181825;"));
+        assert!(gtk3.contains("button.suggested-action"));
+
+        let gtk4 = render_gtk4_css(&t);
+        assert!(gtk4.contains("--accent-bg-color: #cba6f7;"));
+        assert!(gtk4.contains("--border-color:"));
+
+        let qt6 = render_qt_scheme(&t, true);
+        assert!(qt6.starts_with("[ColorScheme]\nactive_colors="));
+        let active_cols = qt6
+            .lines()
+            .find(|l| l.starts_with("active_colors="))
+            .unwrap()
+            .split(',')
+            .count();
+        assert_eq!(active_cols, 22);
+        let qt5 = render_qt_scheme(&t, false);
+        let qt5_cols = qt5
+            .lines()
+            .find(|l| l.starts_with("active_colors="))
+            .unwrap()
+            .split(',')
+            .count();
+        assert_eq!(qt5_cols, 21);
+
+        let kde_sections = build_kde_color_sections(&t);
+        let kde_txt = render_kde_colorscheme_file(&kde_sections);
+        assert!(kde_txt.starts_with("[General]\nName=Paithosh\nColorScheme=Paithosh\n"));
+        assert!(kde_txt.contains("[Colors:Header][Inactive]"));
+        let hash = sha1_hex(kde_txt.as_bytes());
+        assert_eq!(hash.len(), 40);
+        assert!(hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(hash, sha1_hex(kde_txt.as_bytes()));
+    }
+
+    #[test]
+    fn ini_css_and_env_matchers_work_without_regex() {
+        assert!(is_any_ini_section("  [Settings] "));
+        assert!(!is_any_ini_section("[]"));
+        assert!(is_ini_section("[Colors:Header][Inactive] # comment", "Colors:Header][Inactive"));
+        assert!(!is_ini_section("[GeneralX]", "General"));
+
+        assert!(is_paithosh_css_import(r#"@import url("paithosh.css");"#));
+        assert!(is_paithosh_css_import(r#"@import 'paithosh.css';"#));
+        assert!(!is_paithosh_css_import(r#"@import url("other.css");"#));
+        assert!(!is_paithosh_css_import(r#"@importurl("paithosh.css");"#));
+
+        assert!(has_qt_platformtheme_env(r#"hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")"#));
+        assert!(has_qt_platformtheme_env(r#"hl.env( 'QT_QPA_PLATFORMTHEME' , 'kde' )"#));
+        assert!(!has_qt_platformtheme_env(r#"hl.env("XCURSOR_SIZE", "24")"#));
+    }
+
+    #[test]
+    fn update_ini_sections_updates_and_inserts_cleanly() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = env::temp_dir().join(format!("paithosh-theme-sync-test-{nanos}.ini"));
+        fs::write(&path, "[General]\nColorScheme=Old\nOther=1\n\n[Colors:Window]\nFoo=Bar\n").unwrap();
+        let changed = update_ini_sections(
+            &path,
+            &[(
+                "General",
+                vec![
+                    ("ColorScheme", "Paithosh".to_string()),
+                    ("ColorSchemeHash", "deadbeef".to_string()),
+                ],
+            )],
+            None,
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(changed);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ColorScheme=Paithosh\n"));
+        assert!(text.contains("ColorSchemeHash=deadbeef\n"));
+        assert!(text.contains("[Colors:Window]\nFoo=Bar\n"));
+        let _ = fs::remove_file(&path);
+    }
 }

@@ -2,7 +2,10 @@ use std::ffi::CString;
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+use crate::util::install_term_flag;
 
 const DEBOUNCE_MS: u64 = 250;
 
@@ -118,16 +121,7 @@ impl Drop for DirWatcher {
     }
 }
 
-pub fn run(args: &[String]) -> i32 {
-    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        println!(
-            "USAGE:\n  paithosh dir-watch <DIR_PATH> [--debounce-ms N]\n\n\
-             Watches a single directory via Linux inotify and prints 'changed' (or 'deleted')\n\
-             lines to stdout whenever entries are created, renamed, modified, or removed."
-        );
-        return if args.is_empty() { 2 } else { 0 };
-    }
-
+fn parse_args(args: &[String]) -> (&Path, u64) {
     let dir_path = Path::new(&args[0]);
     let mut debounce_ms = DEBOUNCE_MS;
     let mut i = 1;
@@ -141,7 +135,15 @@ pub fn run(args: &[String]) -> i32 {
             i += 1;
         }
     }
+    (dir_path, debounce_ms)
+}
 
+fn watch_loop(
+    dir_path: &Path,
+    debounce_ms: u64,
+    stop: &AtomicBool,
+    mut on_line: impl FnMut(&str) -> bool,
+) -> i32 {
     if !dir_path.is_dir() {
         eprintln!("dir-watch: not a directory: {}", dir_path.display());
         return 1;
@@ -155,21 +157,19 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
 
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
     let debounce = Duration::from_millis(debounce_ms);
     let mut pending_since: Option<Instant> = None;
     let mut pending_deleted = false;
 
-    loop {
+    while !stop.load(Ordering::Relaxed) {
         let timeout_ms = match pending_since {
-            None => -1,
+            None => 200,
             Some(since) => {
                 let elapsed = since.elapsed();
                 if elapsed >= debounce {
                     0
                 } else {
-                    (debounce - elapsed).as_millis().min(i32::MAX as u128) as i32
+                    (debounce - elapsed).as_millis().min(200) as i32
                 }
             }
         };
@@ -203,8 +203,8 @@ pub fn run(args: &[String]) -> i32 {
 
         if let Some(since) = pending_since {
             if since.elapsed() >= debounce || pending_deleted {
-                let line = if pending_deleted { "deleted\n" } else { "changed\n" };
-                if out.write_all(line.as_bytes()).is_err() || out.flush().is_err() {
+                let line = if pending_deleted { "deleted" } else { "changed" };
+                if !on_line(line) {
                     return 0;
                 }
                 if pending_deleted {
@@ -214,6 +214,46 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+    0
+}
+
+pub fn run_worker(args: &[String], ctx: crate::daemon::WorkerCtx) -> i32 {
+    if args.is_empty() {
+        return 2;
+    }
+    let (dir_path, debounce_ms) = parse_args(args);
+    watch_loop(dir_path, debounce_ms, &ctx.stop, |line| {
+        ctx.emit(line);
+        !ctx.is_stopped()
+    })
+}
+
+pub fn run(args: &[String]) -> i32 {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+        println!(
+            "USAGE:\n  paithosh dir-watch <DIR_PATH> [--debounce-ms N]\n\n\
+             Watches a single directory via Linux inotify and prints 'changed' (or 'deleted')\n\
+             lines to stdout whenever entries are created, renamed, modified, or removed."
+        );
+        return if args.is_empty() { 2 } else { 0 };
+    }
+
+    let initial_ppid = unsafe { libc::getppid() };
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
+    if unsafe { libc::getppid() } != initial_ppid {
+        return 0;
+    }
+    let term = install_term_flag();
+    let (dir_path, debounce_ms) = parse_args(args);
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    watch_loop(dir_path, debounce_ms, term, |line| {
+        out.write_all(line.as_bytes()).is_ok()
+            && out.write_all(b"\n").is_ok()
+            && out.flush().is_ok()
+    })
 }
 
 #[cfg(test)]

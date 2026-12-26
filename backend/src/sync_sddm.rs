@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::util::{home_dir, py_round};
+use crate::util::{home_dir, json_bool, json_f64, json_non_empty_str, py_round};
 
 fn is_writable(path: &Path) -> bool {
     let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
@@ -17,43 +17,11 @@ fn is_writable(path: &Path) -> bool {
 }
 
 fn json_truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
+    json_bool(v, false)
 }
 
-fn json_non_empty_str(v: Option<&Value>) -> Option<String> {
-    match v {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => {
-            if s.is_empty() {
-                None
-            } else {
-                Some(s.clone())
-            }
-        }
-        Some(Value::Bool(b)) => Some(if *b { "True" } else { "False" }.to_string()),
-        Some(other) => {
-            let s = other.to_string();
-            if s.is_empty() { None } else { Some(s) }
-        }
-    }
-}
-
-fn json_float(v: Option<&Value>, default: f64) -> Result<f64, ()> {
-    match v {
-        None => Ok(default),
-        Some(Value::Null) => Err(()),
-        Some(Value::Number(n)) => n.as_f64().ok_or(()),
-        Some(Value::String(s)) => s.trim().parse::<f64>().map_err(|_| ()),
-        Some(Value::Bool(b)) => Ok(if *b { 1.0 } else { 0.0 }),
-        _ => Err(()),
-    }
+fn json_float(v: Option<&Value>, default: f64) -> f64 {
+    json_f64(v, default)
 }
 
 fn resolve_preset(data: &serde_json::Map<String, Value>) -> String {
@@ -85,7 +53,7 @@ pub fn sync_target(theme_dir: &Path, data: &serde_json::Map<String, Value>) -> b
         _ => "top",
     };
 
-    let dim_f = json_float(data.get("lockDimOpacity"), 36.0).unwrap_or(36.0);
+    let dim_f = json_float(data.get("lockDimOpacity"), 36.0);
     let dim = (py_round(dim_f) as i64).clamp(15, 75);
 
     let reduce_motion = if json_truthy(data.get("reduceMotion")) {
@@ -100,7 +68,7 @@ pub fn sync_target(theme_dir: &Path, data: &serde_json::Map<String, Value>) -> b
             if !json_truthy(Some(v)) {
                 1.0
             } else {
-                json_float(Some(v), 1.0).unwrap_or(1.0)
+                json_float(Some(v), 1.0)
             }
         }
     };

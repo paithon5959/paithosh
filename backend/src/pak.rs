@@ -5,13 +5,17 @@ use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 
-use chrono::{Datelike, Local, TimeZone, Timelike};
 use crc32fast::Hasher as CrcHasher;
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+use crate::util::{
+    dos_datetime_from_unix, format_iso_offset, format_timestamp_compact, local_time_from_unix,
+    local_time_now, unix_now_secs,
+};
 
 const MANIFEST_NAME: &str = ".paithosh-pak.json";
 const EXCLUDE_DIRS: &[&str] = &[
@@ -308,19 +312,7 @@ struct PakZipWriter {
 }
 
 fn dos_datetime_from_mtime(mtime: i64) -> (u16, u16) {
-    if mtime < 315_532_800 {
-        return (0, (1 << 5) | 1);
-    }
-    let Some(dt) = Local.timestamp_opt(mtime, 0).single() else {
-        return (0, (1 << 5) | 1);
-    };
-    let yr = dt.year().clamp(1980, 2107) as u16;
-    let mon = dt.month() as u16;
-    let day = dt.day() as u16;
-    let hr = dt.hour() as u16;
-    let min = dt.minute() as u16;
-    let sec = (dt.second() / 2) as u16;
-    ((hr << 11) | (min << 5) | sec, ((yr - 1980) << 9) | (mon << 5) | day)
+    dos_datetime_from_unix(mtime)
 }
 
 impl PakZipWriter {
@@ -1005,7 +997,11 @@ fn cmd_create(home: &str, store_dir_arg: &str, exclude_cache: bool, folder_args:
         );
     }
 
-    let stamp = Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+    let t_now = local_time_now();
+    let stamp = format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        t_now.year, t_now.month, t_now.day, t_now.hour, t_now.minute, t_now.second
+    );
     let mut out_name = format!("paithosh-data-{stamp}.pak");
     let mut out_path = store_dir.join(&out_name);
     if out_path.exists() {
@@ -1092,7 +1088,7 @@ fn cmd_create(home: &str, store_dir_arg: &str, exclude_cache: bool, folder_args:
                         match fs::read_link(&dp) {
                             Ok(target) => {
                                 let t_str = target.to_string_lossy();
-                                let (dt, dd) = dos_datetime_from_mtime(chrono::Utc::now().timestamp());
+                                let (dt, dd) = dos_datetime_from_mtime(unix_now_secs());
                                 writer
                                     .write_entry_bytes(&rel_d, t_str.as_bytes(), true, (S_IFLNK | 0o777) << 16, dt, dd)
                                     .map_err(|e| e.to_string())?;
@@ -1109,7 +1105,7 @@ fn cmd_create(home: &str, store_dir_arg: &str, exclude_cache: bool, folder_args:
                     let rel_dir = cur_root.strip_prefix(&home_dir).unwrap_or(&cur_root).to_string_lossy().replace('\\', "/");
                     if !rel_dir.is_empty() && rel_dir != "." {
                         let dir_arc = format!("{}/", rel_dir.trim_end_matches('/'));
-                        let (dt, dd) = dos_datetime_from_mtime(chrono::Utc::now().timestamp());
+                        let (dt, dd) = dos_datetime_from_mtime(unix_now_secs());
                         writer
                             .write_entry_bytes(&dir_arc, &[], true, ((S_IFDIR | 0o755) << 16) | 0x10, dt, dd)
                             .map_err(|e| e.to_string())?;
@@ -1192,7 +1188,17 @@ fn cmd_create(home: &str, store_dir_arg: &str, exclude_cache: bool, folder_args:
                 String::new()
             }
         };
-        let created_at = Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string();
+        let tn = local_time_now();
+        let created_at = format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
+            tn.year,
+            tn.month,
+            tn.day,
+            tn.hour,
+            tn.minute,
+            tn.second,
+            format_iso_offset(tn.gmtoff_secs)
+        );
         let skipped_sample: Vec<String> = skipped.iter().take(25).cloned().collect();
         let manifest = json!({
             "format": "paithosh-pak",
@@ -1208,7 +1214,7 @@ fn cmd_create(home: &str, store_dir_arg: &str, exclude_cache: bool, folder_args:
             "skipped_sample": skipped_sample,
         });
         let manifest_bytes = serde_json::to_string_pretty(&manifest).unwrap();
-        let (dt, dd) = dos_datetime_from_mtime(chrono::Utc::now().timestamp());
+        let (dt, dd) = dos_datetime_from_mtime(unix_now_secs());
         writer
             .write_entry_bytes(MANIFEST_NAME, manifest_bytes.as_bytes(), true, (S_IFREG | 0o644) << 16, dt, dd)
             .map_err(|e| e.to_string())?;
@@ -1287,10 +1293,8 @@ fn cmd_list(store_dir_arg: &str) {
     let mut items: Vec<Value> = Vec::with_capacity(entries.len());
     for (mtime, size_bytes, name, path, legacy_zip) in entries {
         let secs = mtime.floor() as i64;
-        let dt_str = Local
-            .timestamp_opt(secs, 0)
-            .single()
-            .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+        let dt_str = local_time_from_unix(secs)
+            .map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute))
             .unwrap_or_default();
 
         let mut has_manifest = false;
@@ -1399,7 +1403,8 @@ fn cmd_import(file_arg: &str, store_dir_arg: &str, allow_zip: bool) {
         } else {
             &base
         };
-        let suffix = Local::now().format("%H%M%S").to_string();
+        let tn = local_time_now();
+        let suffix = format!("{:02}{:02}{:02}", tn.hour, tn.minute, tn.second);
         let mut cand = store_dir.join(format!("{stem}-{suffix}.pak"));
         let mut idx = 2u64;
         while cand.exists() {
@@ -1585,7 +1590,7 @@ fn cmd_restore(file_arg: &str, dest_arg: &str, mode: &str, home_arg: &str) {
                 true
             };
             if has_contents {
-                let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                let stamp = format_timestamp_compact();
                 let mut cand = base_dest.join(format!("{stem}-{stamp}"));
                 let mut idx = 2u64;
                 while fs::symlink_metadata(&cand).is_ok() {
