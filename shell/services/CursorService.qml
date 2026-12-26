@@ -77,8 +77,8 @@ Singleton {
         }
         function onBackendUpdated() {
             if (!BackendService.available) return;
-            daemonProc._activeSig = "";
-            if (daemonProc.running) daemonProc.running = false;
+            root._activeDaemonSig = "";
+            BackendService.stopWorker("cursor-daemon");
             Qt.callLater(root._syncDaemon);
         }
     }
