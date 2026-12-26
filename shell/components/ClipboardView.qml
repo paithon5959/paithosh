@@ -8,6 +8,7 @@ import "ui" as UI
 
 Item {
     id: root
+    clip: true
 
     required property var shellState
 
@@ -41,7 +42,7 @@ Item {
 
     function resetAndFocus() {
         query = "";
-        searchField.text = "";
+        searchField.clear();
         selectedFilter = "All";
         sel = 0;
         macroSelectedIds = [];
@@ -137,7 +138,8 @@ Item {
                 }
                 onAccepted: root.activateSelected()
                 onEscapePressed: {
-                    if (root.hasMacroSelection) root.macroSelectedIds = [];
+                    if (clearConfirmModal.open) clearConfirmModal.open = false;
+                    else if (root.hasMacroSelection) root.macroSelectedIds = [];
                     else root.shellState.closePopovers();
                 }
 
@@ -162,7 +164,7 @@ Item {
                 radius: 14
                 horizontalPadding: 12
                 enabled: ClipboardService.entries.length > 0
-                onClicked: ClipboardService.clearAll()
+                onClicked: clearConfirmModal.open = true
             }
         }
 
@@ -398,9 +400,13 @@ Item {
                                 Layout.preferredHeight: rowWrapper.isMedia ? 38 : 34
                                 radius: 10
                                 clip: true
-                                color: rowWrapper.modelData.kind === "color"
-                                    ? rowWrapper.modelData.preview.trim()
-                                    : Theme.surfaceRaised
+                                color: {
+                                    if (rowWrapper.modelData.kind !== "color") return Theme.surfaceRaised;
+                                    const trimmed = String(rowWrapper.modelData.preview || "").trim();
+                                    return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)
+                                        ? trimmed
+                                        : Theme.surfaceRaised;
+                                }
                                 border.color: Theme.borderSubtle
                                 border.width: 1
 
@@ -631,6 +637,26 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    UI.Modal {
+        id: clearConfirmModal
+        z: 200
+        cardWidth: 360
+        title: "Clear clipboard history?"
+        subtitle: "This permanently removes all clipboard entries, including pinned items."
+        cancelText: "Cancel"
+        confirmText: "Clear All"
+        confirmDanger: true
+        onClosed: {
+            clearConfirmModal.open = false;
+            searchField.forceFocus();
+        }
+        onConfirmed: {
+            clearConfirmModal.open = false;
+            ClipboardService.clearAll();
+            searchField.forceFocus();
         }
     }
 }
