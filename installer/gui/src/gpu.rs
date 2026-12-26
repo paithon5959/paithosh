@@ -513,7 +513,8 @@ impl GlyphAtlas {
     }
 }
 
-type IconTexKey = (&'static str, u32, Option<(u8, u8, u8, u8)>, i32);
+type IconTexKey = (&'static str, u32, Option<(u8, u8, u8, u8)>);
+const MAX_ICON_TEXTURES: usize = 256;
 
 pub struct WaylandGpuRenderer {
     wl_egl: WlEglApi,
@@ -635,10 +636,28 @@ impl WaylandGpuRenderer {
             // Use Wayland wl_callback::Done for vsync pacing instead of blocking inside eglSwapBuffers.
             (egl.swap_interval)(egl_dpy, 0);
 
-            let sdf_prog = compile_program(&gl, QUAD_VERT, SDF_FRAG)?;
-            let glow_prog = compile_program(&gl, QUAD_VERT, GLOW_FRAG)?;
-            let arc_prog = compile_program(&gl, QUAD_VERT, ARC_FRAG)?;
-            let tex_prog = compile_program(&gl, QUAD_VERT, TEX_FRAG)?;
+            let cleanup_egl = || {
+                (egl.make_current)(egl_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                (egl.destroy_surface)(egl_dpy, egl_surf);
+                (wl_egl.destroy)(egl_win);
+                (egl.destroy_context)(egl_dpy, egl_ctx);
+                (egl.terminate)(egl_dpy);
+            };
+            let mut compiled = Vec::with_capacity(4);
+            for frag in [SDF_FRAG, GLOW_FRAG, ARC_FRAG, TEX_FRAG] {
+                match compile_program(&gl, QUAD_VERT, frag) {
+                    Ok(p) => compiled.push(p),
+                    Err(e) => {
+                        for p in compiled {
+                            (gl.delete_program)(p);
+                        }
+                        cleanup_egl();
+                        return Err(e);
+                    }
+                }
+            }
+            let (sdf_prog, glow_prog, arc_prog, tex_prog) =
+                (compiled[0], compiled[1], compiled[2], compiled[3]);
 
             let mut vbo = 0u32;
             (gl.gen_buffers)(1, &mut vbo);
@@ -738,18 +757,25 @@ impl WaylandGpuRenderer {
         name: &'static str,
         cache_px: u32,
         tint: Option<Rgba>,
-        rot_deg: f32,
     ) -> Option<u32> {
         let key: IconTexKey = (
             name,
             cache_px.max(1),
             tint.map(|c| (c.r, c.g, c.b, c.a)),
-            (rot_deg * 10.0).round() as i32,
         );
         if let Some(&tex) = self.icon_textures.get(&key) {
             return Some(tex);
         }
-        let pm = icons.get(name, cache_px, tint, rot_deg)?;
+        // Rasterize unrotated and rotate the quad vertices so animations never leak textures.
+        let pm = icons.get(name, cache_px, tint, 0.0)?;
+        if self.icon_textures.len() >= MAX_ICON_TEXTURES {
+            unsafe {
+                for &old_tex in self.icon_textures.values() {
+                    (self.gl.delete_textures)(1, &old_tex);
+                }
+            }
+            self.icon_textures.clear();
+        }
         let mut tex = 0u32;
         unsafe {
             (self.gl.gen_textures)(1, &mut tex);
@@ -949,7 +975,7 @@ impl WaylandGpuRenderer {
                     rot_deg,
                     opacity,
                 } => {
-                    if let Some(tex) = self.get_icon_tex(icons, name, *cache_px, *tint, *rot_deg) {
+                    if let Some(tex) = self.get_icon_tex(icons, name, *cache_px, *tint) {
                         let px = (x * scale).round();
                         let py = (y * scale).round();
                         let sz = size * scale;
@@ -962,12 +988,32 @@ impl WaylandGpuRenderer {
                             (self.gl.uniform4f)(self.tex_u_color, 1.0, 1.0, 1.0, *opacity);
                             (self.gl.uniform1f)(self.tex_u_mode, 0.0);
                         }
-                        let verts = [
-                            px, py, 0.0, 0.0,
-                            px + sz, py, 1.0, 0.0,
-                            px, py + sz, 0.0, 1.0,
-                            px + sz, py + sz, 1.0, 1.0,
-                        ];
+                        let verts = if rot_deg.abs() > 1e-4 {
+                            let cx = px + sz * 0.5;
+                            let cy = py + sz * 0.5;
+                            let h = sz * 0.5;
+                            let (sin_a, cos_a) = rot_deg.to_radians().sin_cos();
+                            let rot = |dx: f32, dy: f32| {
+                                (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+                            };
+                            let (x0, y0) = rot(-h, -h);
+                            let (x1, y1) = rot(h, -h);
+                            let (x2, y2) = rot(-h, h);
+                            let (x3, y3) = rot(h, h);
+                            [
+                                x0, y0, 0.0, 0.0,
+                                x1, y1, 1.0, 0.0,
+                                x2, y2, 0.0, 1.0,
+                                x3, y3, 1.0, 1.0,
+                            ]
+                        } else {
+                            [
+                                px, py, 0.0, 0.0,
+                                px + sz, py, 1.0, 0.0,
+                                px, py + sz, 0.0, 1.0,
+                                px + sz, py + sz, 1.0, 1.0,
+                            ]
+                        };
                         self.upload_and_draw_quad(&verts);
                     }
                 }

@@ -15,6 +15,7 @@ pub struct X11Backend {
     conn: RustConnection,
     win: u32,
     gc: u32,
+    depth: u8,
     wm_delete: u32,
     width: u32,
     height: u32,
@@ -54,8 +55,9 @@ impl X11Backend {
                     | EventMask::KEY_RELEASE,
             );
 
+        let depth = screen.root_depth;
         conn.create_window(
-            screen.root_depth,
+            depth,
             win,
             screen.root,
             x as i16,
@@ -90,6 +92,7 @@ impl X11Backend {
             conn,
             win,
             gc,
+            depth,
             wm_delete,
             width,
             height,
@@ -242,7 +245,7 @@ impl DisplayBackend for X11Backend {
                     0,
                     y as i16,
                     0,
-                    24,
+                    self.depth,
                     &self.bgra_buf[start..end],
                 )
                 .map_err(|e| e.to_string())?;

@@ -435,15 +435,28 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandState {
     ) {
         match event {
             wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
-                let mut f = File::from(fd);
-                let mut buf = vec![0u8; size as usize];
-                use std::io::Read;
-                if f.read_exact(&mut buf).is_ok() {
-                    if let Some(pos) = buf.iter().position(|&b| b == 0) {
-                        buf.truncate(pos);
-                    }
-                    if let Ok(s) = std::str::from_utf8(&buf) {
+                let len = size as usize;
+                if len == 0 {
+                    return;
+                }
+                let ptr = unsafe {
+                    libc::mmap(
+                        std::ptr::null_mut(),
+                        len,
+                        libc::PROT_READ,
+                        libc::MAP_PRIVATE,
+                        fd.as_raw_fd(),
+                        0,
+                    )
+                };
+                if ptr != libc::MAP_FAILED {
+                    let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
+                    let valid_len = slice.iter().position(|&b| b == 0).unwrap_or(len);
+                    if let Ok(s) = std::str::from_utf8(&slice[..valid_len]) {
                         state.key_translator.set_keymap_string(s);
+                    }
+                    unsafe {
+                        libc::munmap(ptr, len);
                     }
                 }
             }
