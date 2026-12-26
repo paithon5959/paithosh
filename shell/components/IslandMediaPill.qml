@@ -141,7 +141,7 @@ LiquidSplitSlot {
                         asynchronous: true
                         smooth: true
                         visible: false
-                        layer.enabled: mediaSlot.open && mediaSlot.visible && artImg.status === Image.Ready
+                        layer.enabled: true
                     }
 
                     Rectangle {
@@ -150,7 +150,7 @@ LiquidSplitSlot {
                         radius: width / 2
                         color: "white"
                         visible: false
-                        layer.enabled: artImg.layer.enabled
+                        layer.enabled: true
                     }
 
                     MultiEffect {
