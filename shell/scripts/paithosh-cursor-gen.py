@@ -751,21 +751,22 @@ def _sync_hypr_lua_files(theme_id: str, size: int) -> None:
 def _apply_live_cursor(theme_id: str, size: int) -> None:
     sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
     rt = os.environ.get("XDG_RUNTIME_DIR")
-    sock_ok = False
-    if sig and rt:
-        sock_path = os.path.join(rt, "hypr", sig, ".socket.sock")
-        if os.path.exists(sock_path):
-            try:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.5)
-                    s.connect(sock_path)
-                    s.sendall(f"setcursor {theme_id} {size}".encode("utf-8"))
-                    s.recv(256)
-                sock_ok = True
-            except Exception:
-                sock_ok = False
-    if not sock_ok and shutil.which("hyprctl"):
-        subprocess.run(["hyprctl", "setcursor", theme_id, str(size)], capture_output=True, check=False)
+    if sig:
+        sock_ok = False
+        if rt:
+            sock_path = os.path.join(rt, "hypr", sig, ".socket.sock")
+            if os.path.exists(sock_path):
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                        s.settimeout(0.5)
+                        s.connect(sock_path)
+                        s.sendall(f"setcursor {theme_id} {size}".encode("utf-8"))
+                        s.recv(256)
+                    sock_ok = True
+                except Exception:
+                    sock_ok = False
+        if not sock_ok and shutil.which("hyprctl"):
+            subprocess.run(["hyprctl", "setcursor", theme_id, str(size)], capture_output=True, check=False)
 
     if shutil.which("gsettings"):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme_id], capture_output=True, check=False)
@@ -777,10 +778,25 @@ def _sync_wlroots_cursor_env(wm: str, theme_id: str, size: int) -> None:
     if wm == "mangowm":
         pconf = os.path.join(cfg_home, "mango", "paithosh.conf")
         if os.path.isdir(os.path.dirname(pconf)):
-            lines = open(pconf, encoding="utf-8", errors="ignore").read().splitlines() if os.path.isfile(pconf) else []
-            out = [ln for ln in lines if not ln.startswith("cursor_theme=") and not ln.startswith("cursor_size=")]
-            out.extend([f"cursor_theme={theme_id}", f"cursor_size={size}"])
-            atomic_write_text(pconf, "\n".join(out) + "\n")
+            lock_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+            lock_path = os.path.join(lock_dir, f"paithosh-mango-cfg-{os.getuid()}.lock")
+            with open(lock_path, "w", encoding="utf-8") as lf:
+                fcntl.flock(lf, fcntl.LOCK_EX)
+                txt = open(pconf, encoding="utf-8", errors="ignore").read() if os.path.isfile(pconf) else ""
+                lines = [
+                    ln for ln in txt.splitlines()
+                    if not ln.startswith("env=XCURSOR_THEME,") and not ln.startswith("env=XCURSOR_SIZE,")
+                ]
+                updated = "\n".join(lines)
+                for k, v in (("cursor_theme", theme_id), ("cursor_size", str(size))):
+                    pat = re.compile(rf"^(\s*{re.escape(k)}\s*=\s*).*$", re.MULTILINE)
+                    if pat.search(updated):
+                        updated = pat.sub(rf"\g<1>{v}", updated, count=1)
+                    else:
+                        updated = updated.rstrip() + f"\n{k}={v}\n"
+                if updated and not updated.endswith("\n"):
+                    updated += "\n"
+                atomic_write_text(pconf, updated)
 
 
 def _sync_persistent_toolkits(theme_id: str, size: int, sync_env: bool = True, wm: str = "hyprland") -> None:
@@ -915,7 +931,14 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
     wm = (getattr(args, "wm", "auto") or "auto").strip().lower()
     if wm == "auto":
-        wm = "hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else (os.environ.get("PAISHO_COMPOSITOR") or "hyprland").strip().lower()
+        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            wm = "hyprland"
+        elif (os.environ.get("PAISHO_COMPOSITOR") or "").strip().lower() in ("hyprland", "mangowm"):
+            wm = os.environ["PAISHO_COMPOSITOR"].strip().lower()
+        elif "mango" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower():
+            wm = "mangowm"
+        else:
+            wm = "hyprland"
 
     preview_dir, preview_tag = write_preview_svgs(style, fill, outline)
     _sync_persistent_toolkits(active_id, size, sync_env=not args.no_live, wm=wm)

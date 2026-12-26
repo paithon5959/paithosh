@@ -313,7 +313,11 @@ def sync_to_mango(binds: list[dict], shell_dir: str, live_reload: bool = True) -
     else:
         updated = (text.rstrip() + "\n\n" + block + "\n") if text.strip() else (block + "\n")
     _atomic_write(pconf, updated)
-    if live_reload and shutil.which("mmsg") and os.environ.get("PAISHO_COMPOSITOR") == "mangowm":
+    is_mango = (
+        os.environ.get("PAISHO_COMPOSITOR") == "mangowm"
+        or "mango" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
+    )
+    if live_reload and shutil.which("mmsg") and is_mango:
         subprocess.run(["mmsg", "-d", "reload_config"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     return True
 

@@ -383,9 +383,28 @@ start_recording() {
         if [[ -n "$focused_output" ]]; then
             output_args=(-o "$focused_output")
         fi
-    elif command -v wlr-randr >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        local wlr_output
-        wlr_output="$(wlr-randr --json 2>/dev/null | python3 -c "import sys, json; ms = json.load(sys.stdin); print(next((m['name'] for m in ms if m.get('enabled', True)), ms[0]['name'] if ms else ''))" 2>/dev/null || true)"
+    elif command -v python3 >/dev/null 2>&1; then
+        local wlr_output=""
+        if command -v mmsg >/dev/null 2>&1; then
+            wlr_output="$(mmsg -g -o 2>/dev/null | python3 -c "
+import sys
+first = ''
+for ln in sys.stdin:
+    parts = ln.split()
+    if not parts:
+        continue
+    if parts[0] and not first:
+        first = parts[0]
+    if 'selmon' in parts and '1' in parts:
+        print(parts[0])
+        raise SystemExit(0)
+if first:
+    print(first)
+" 2>/dev/null || true)"
+        fi
+        if [[ -z "$wlr_output" ]] && command -v wlr-randr >/dev/null 2>&1; then
+            wlr_output="$(wlr-randr --json 2>/dev/null | python3 -c "import sys, json; ms = json.load(sys.stdin); print(next((m['name'] for m in ms if m.get('focused') and m.get('enabled', True)), next((m['name'] for m in ms if m.get('enabled', True)), ms[0]['name'] if ms else '')))" 2>/dev/null || true)"
+        fi
         if [[ -n "$wlr_output" ]]; then
             output_args=(-o "$wlr_output")
         fi

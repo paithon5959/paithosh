@@ -31,11 +31,92 @@ wm_sync() {
     dst="$(_mango_dir)"
 
     if [[ "$mode" == "status" ]]; then
-        if [[ ! -f "$dst/.paithosh-manifest" ]]; then
-            printf '{"state":"missing","modified":[]}\n'
-        else
-            printf '{"state":"synced","modified":[]}\n'
-        fi
+        python3 - "$src" "$dst" "$REPO_ROOT" <<'PY'
+import hashlib, json, os, sys
+
+src_dir, dst_dir, repo_root = sys.argv[1:4]
+manifest_path = os.path.join(dst_dir, ".paithosh-manifest")
+managed_files = ["paithosh.conf", "config.conf"]
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+def sha256_file(path: str) -> str:
+    with open(path, "rb") as f:
+        return sha256_bytes(f.read())
+
+def strip_keybinds_block(data: bytes) -> bytes:
+    import re
+    return re.sub(
+        rb"^# PAITHOSH:KEYBINDS:BEGIN[\s\S]*?^# PAITHOSH:KEYBINDS:END\s*",
+        b"",
+        data,
+        flags=re.MULTILINE,
+    ).strip()
+
+if not os.path.isfile(manifest_path):
+    print(json.dumps({
+        "state": "missing",
+        "status": "missing",
+        "managed": False,
+        "addedFiles": [fn for fn in managed_files if os.path.isfile(os.path.join(src_dir, fn))],
+        "updatedFiles": [],
+        "pendingFiles": [fn for fn in managed_files if os.path.isfile(os.path.join(src_dir, fn))],
+        "modifiedFiles": [],
+    }))
+    sys.exit(0)
+
+manifest = {}
+try:
+    with open(manifest_path, "r", encoding="utf-8") as mf:
+        for line in mf:
+            line = line.rstrip("\r\n")
+            if not line or "  " not in line:
+                continue
+            digest, rel = line.split("  ", 1)
+            manifest[rel.strip()] = digest.strip()
+except OSError:
+    manifest = {}
+
+added, updated, modified = [], [], []
+for rel in managed_files:
+    src_path = os.path.join(src_dir, rel)
+    dst_path = os.path.join(dst_dir, rel)
+    if not os.path.isfile(src_path):
+        continue
+    raw = open(src_path, "rb").read()
+    if rel == "paithosh.conf":
+        raw = raw.replace(b"@PAITHOSH_ROOT@", repo_root.encode("utf-8"))
+    src_sha = sha256_bytes(raw)
+    if not os.path.isfile(dst_path):
+        added.append(rel)
+        continue
+    cur_raw = open(dst_path, "rb").read()
+    cur_sha = sha256_bytes(cur_raw)
+    base_sha = manifest.get(rel)
+    if rel == "paithosh.conf":
+        same_tpl = strip_keybinds_block(cur_raw) == strip_keybinds_block(raw)
+    else:
+        same_tpl = (cur_sha == src_sha)
+    if same_tpl:
+        continue
+    if base_sha is not None and cur_sha == base_sha:
+        updated.append(rel)
+    else:
+        modified.append(rel)
+
+pending = added + updated
+st = "outdated" if pending else "synced"
+print(json.dumps({
+    "state": st,
+    "status": st,
+    "managed": True,
+    "addedFiles": added,
+    "updatedFiles": updated,
+    "pendingFiles": pending,
+    "modifiedFiles": modified,
+}))
+PY
         return 0
     fi
 
