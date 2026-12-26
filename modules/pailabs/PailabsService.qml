@@ -53,6 +53,7 @@ Scope {
     property int propRevision: 0
     property string selectedPageId: ""
     property string selectedNodeId: ""
+    property string previewHoverNodeId: ""
     property string drillScopeId: ""
     property string canvasMode: "design" // "design" | "preview"
     property string viewportPreset: "island" // "island" | "detached" | "compact"

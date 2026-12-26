@@ -588,6 +588,63 @@ def _inject_visible(block: str, node: dict[str, Any], indent: int) -> str:
     return block[: brace + 1] + f"\n{' ' * (indent + 4)}visible: {vis_expr}" + block[brace + 1 :]
 
 
+def _emit_context_hover(node: dict[str, Any], indent: int) -> str:
+    ch = node.get("contextHover")
+    if not isinstance(ch, dict) or not ch.get("enabled"):
+        return ""
+    pad = " " * indent
+    inner = " " * (indent + 4)
+    lines = [f"{pad}UI.ContextHover {{"]
+    title = str(ch.get("title") or "").strip()
+    desc = str(ch.get("description") or "").strip()
+    media = str(ch.get("mediaSource") or "").strip()
+    mtype = str(ch.get("mediaType") or "auto").strip()
+    mheight = ch.get("mediaHeight")
+    place = str(ch.get("placement") or "auto").strip()
+    follow = bool(ch.get("followCursor", False))
+    delay = ch.get("delayMs")
+    details = ch.get("details")
+
+    if title:
+        lines.append(f"{inner}title: {_qstr(title)}")
+    if desc:
+        lines.append(f"{inner}description: {_qstr(desc)}")
+    if media:
+        lines.append(f"{inner}mediaSource: {_qstr(media)}")
+    if mtype and mtype != "auto":
+        lines.append(f"{inner}mediaType: {_qstr(mtype)}")
+    if isinstance(mheight, (int, float)) and mheight > 0 and mheight != 140:
+        lines.append(f"{inner}mediaHeight: {int(mheight)}")
+    if place and place != "auto":
+        lines.append(f"{inner}placement: {_qstr(place)}")
+    if follow:
+        lines.append(f"{inner}followCursor: true")
+    if isinstance(delay, (int, float)) and int(delay) != 320:
+        lines.append(f"{inner}delayMs: {max(0, int(delay))}")
+    if isinstance(details, list) and len(details) > 0:
+        clean_details = [
+            {"label": str(d.get("label") or ""), "value": str(d.get("value") or "")}
+            for d in details
+            if isinstance(d, dict) and (str(d.get("label") or "").strip() or str(d.get("value") or "").strip())
+        ]
+        if clean_details:
+            lines.append(f"{inner}details: {_qval(clean_details)}")
+    lines.append(f"{pad}}}")
+    return "\n".join(lines)
+
+
+def _inject_context_hover(block: str, node: dict[str, Any], indent: int) -> str:
+    ch_qml = _emit_context_hover(node, indent + 4)
+    if not ch_qml or not block:
+        return block
+    close_idx = block.rfind("}")
+    if close_idx == -1:
+        return block
+    if "\n" not in block:
+        return block[:close_idx].rstrip() + "\n" + ch_qml + "\n" + (" " * indent) + "}"
+    return block[:close_idx].rstrip() + "\n" + ch_qml + "\n" + (" " * indent) + "}"
+
+
 def _emit_node(
     node: dict[str, Any],
     indent: int,
@@ -598,7 +655,8 @@ def _emit_node(
     split_ratio: float = 0.5,
 ) -> str:
     raw = _emit_node_inner(node, indent, in_layout, custom_names, parent_type, child_index, split_ratio)
-    return _inject_visible(raw, node, indent)
+    raw = _inject_visible(raw, node, indent)
+    return _inject_context_hover(raw, node, indent)
 
 
 def _emit_node_inner(

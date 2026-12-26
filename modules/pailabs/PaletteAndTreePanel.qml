@@ -502,6 +502,13 @@ Rectangle {
                             }
 
                             SvgIcon {
+                                visible: Boolean(treeRow.node.contextHover && treeRow.node.contextHover.enabled)
+                                sourceName: "info"
+                                iconSize: 10
+                                color: Theme.textMuted
+                            }
+
+                            SvgIcon {
                                 sourceName: treeRow.node.hidden ? "eye-off" : "eye"
                                 iconSize: 11
                                 color: Theme.textMuted

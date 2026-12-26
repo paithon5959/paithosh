@@ -401,6 +401,71 @@ Item {
         self.assertIn('visible: String(root.stateVal("mode", "general")) === "general"', view2)
         self.assertIn('visible: String(root.stateVal("mode", "general")) === "tablet"', view2)
 
+    def test_context_hover_codegen(self) -> None:
+        project = {
+            "meta": {
+                "id": "hover-app",
+                "name": "Hover App",
+                "icon": "info",
+            },
+            "pages": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "isModal": False,
+                    "root": {
+                        "id": "root",
+                        "kind": "frame",
+                        "type": "column",
+                        "children": [
+                            {
+                                "id": "btn_ar",
+                                "kind": "component",
+                                "type": "button",
+                                "props": {"text": "Approach Rate 9.1"},
+                                "contextHover": {
+                                    "enabled": True,
+                                    "title": "Approach Rate",
+                                    "description": "Affects how early objects appear on screen.",
+                                    "mediaSource": "file:///tmp/demo.mp4",
+                                    "mediaType": "video",
+                                    "placement": "bottom",
+                                    "followCursor": True,
+                                    "delayMs": 200,
+                                    "details": [
+                                        {"label": "Approach time", "value": "584 ms"}
+                                    ],
+                                },
+                            },
+                            {
+                                "id": "btn_off",
+                                "kind": "component",
+                                "type": "button",
+                                "props": {"text": "No Tooltip"},
+                                "contextHover": {
+                                    "enabled": False,
+                                    "description": "Should not emit",
+                                },
+                            },
+                        ],
+                    },
+                }
+            ],
+        }
+        files = codegen.generate_module(project, {})
+        view = files["HoverAppView.qml"]
+        self.assertIn("UI.ContextHover {", view)
+        self.assertIn('title: "Approach Rate"', view)
+        self.assertIn('description: "Affects how early objects appear on screen."', view)
+        self.assertIn('mediaSource: "file:///tmp/demo.mp4"', view)
+        self.assertIn('mediaType: "video"', view)
+        self.assertIn('placement: "bottom"', view)
+        self.assertIn("followCursor: true", view)
+        self.assertIn("delayMs: 200", view)
+        self.assertIn('"Approach time"', view)
+        self.assertIn('"584 ms"', view)
+        self.assertNotIn("Should not emit", view)
+
     def test_schema_smart_drop_matrix(self) -> None:
         schema_path = SCRIPT_DIR.parent / "PailabsSchema.js"
         schema_src = schema_path.read_text(encoding="utf-8")

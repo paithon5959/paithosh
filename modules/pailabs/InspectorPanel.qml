@@ -164,6 +164,63 @@ Rectangle {
         }, true);
     }
 
+    function setContextHover(field, val) {
+        patchNode(function(n) {
+            const prev = (n.contextHover && typeof n.contextHover === "object") ? n.contextHover : {};
+            const next = {
+                enabled: prev.enabled !== undefined ? Boolean(prev.enabled) : false,
+                title: prev.title !== undefined ? String(prev.title) : "",
+                description: prev.description !== undefined ? String(prev.description) : "",
+                mediaSource: prev.mediaSource !== undefined ? String(prev.mediaSource) : "",
+                mediaType: prev.mediaType !== undefined ? String(prev.mediaType) : "auto",
+                placement: prev.placement !== undefined ? String(prev.placement) : "auto",
+                followCursor: prev.followCursor !== undefined ? Boolean(prev.followCursor) : false,
+                delayMs: prev.delayMs !== undefined ? Number(prev.delayMs) : 320,
+                details: Array.isArray(prev.details) ? prev.details.slice() : []
+            };
+            next[field] = val;
+            if (field === "enabled" && !val && root.service && root.node && root.service.previewHoverNodeId === root.node.id) {
+                root.service.previewHoverNodeId = "";
+            }
+            n.contextHover = next;
+        }, true);
+    }
+
+    function addContextHoverDetail() {
+        patchNode(function(n) {
+            if (!n.contextHover || typeof n.contextHover !== "object") n.contextHover = { enabled: true };
+            const next = Object.assign({}, n.contextHover);
+            const arr = Array.isArray(next.details) ? next.details.slice() : [];
+            arr.push({ label: "Metric", value: "0 ms" });
+            next.details = arr;
+            n.contextHover = next;
+        }, true);
+    }
+
+    function updateContextHoverDetail(idx, field, val) {
+        patchNode(function(n) {
+            if (!n.contextHover || !Array.isArray(n.contextHover.details) || idx < 0 || idx >= n.contextHover.details.length) return;
+            const next = Object.assign({}, n.contextHover);
+            const arr = next.details.slice();
+            const row = Object.assign({}, arr[idx]);
+            row[field] = val;
+            arr[idx] = row;
+            next.details = arr;
+            n.contextHover = next;
+        }, true);
+    }
+
+    function removeContextHoverDetail(idx) {
+        patchNode(function(n) {
+            if (!n.contextHover || !Array.isArray(n.contextHover.details)) return;
+            const next = Object.assign({}, n.contextHover);
+            const arr = next.details.slice();
+            arr.splice(idx, 1);
+            next.details = arr;
+            n.contextHover = next;
+        }, true);
+    }
+
     function addAction(evName) {
         patchNode(function(n) {
             if (!n.events) n.events = {};
@@ -1064,6 +1121,163 @@ Rectangle {
                         placeholder: "Tab A"
                         value: parent.parent.vw && parent.parent.vw.value !== undefined ? String(parent.parent.vw.value) : ""
                         onEdited: (v) => root.setVisibleWhen("value", v)
+                    }
+                }
+            }
+
+            // Context Hover Section
+            ColumnLayout {
+                visible: !root.isRoot
+                Layout.fillWidth: true
+                spacing: 6
+                readonly property var ch: (root.node && root.node.contextHover) ? root.node.contextHover : null
+                readonly property bool chEnabled: Boolean(ch && ch.enabled)
+                readonly property bool isPreviewing: Boolean(root.service && root.node && root.service.previewHoverNodeId === root.node.id)
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    UI.SectionLabel { text: "Context Hover"; Layout.fillWidth: true }
+                    UI.Button {
+                        visible: parent.parent.chEnabled
+                        variant: parent.parent.isPreviewing ? "primary" : "subtle"
+                        text: parent.parent.isPreviewing ? "Hide" : "Preview"
+                        onClicked: {
+                            if (!root.service || !root.node) return;
+                            root.service.previewHoverNodeId = parent.parent.isPreviewing ? "" : root.node.id;
+                        }
+                    }
+                    UI.Toggle {
+                        checked: parent.parent.chEnabled
+                        onToggled: (v) => root.setContextHover("enabled", v)
+                    }
+                }
+
+                ColumnLayout {
+                    visible: parent.chEnabled
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    PropInput {
+                        label: "Title"
+                        placeholder: "Optional heading"
+                        value: parent.parent.ch && parent.parent.ch.title ? String(parent.parent.ch.title) : ""
+                        onEdited: (v) => root.setContextHover("title", v)
+                    }
+                    PropInput {
+                        label: "Description"
+                        placeholder: "Explains what this control does..."
+                        value: parent.parent.ch && parent.parent.ch.description ? String(parent.parent.ch.description) : ""
+                        onEdited: (v) => root.setContextHover("description", v)
+                    }
+                    PropInput {
+                        label: "Media"
+                        mono: true
+                        placeholder: "file:///path/to/image.png or video.mp4"
+                        value: parent.parent.ch && parent.parent.ch.mediaSource ? String(parent.parent.ch.mediaSource) : ""
+                        onEdited: (v) => root.setContextHover("mediaSource", v)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        UI.Dropdown {
+                            Layout.fillWidth: true
+                            options: [
+                                { value: "auto", label: "Media: Auto" },
+                                { value: "image", label: "Media: Image" },
+                                { value: "gif", label: "Media: GIF" },
+                                { value: "video", label: "Media: Video" }
+                            ]
+                            currentValue: parent.parent.parent.ch && parent.parent.parent.ch.mediaType ? String(parent.parent.parent.ch.mediaType) : "auto"
+                            menuHost: root.menuHost
+                            onSelected: (v) => root.setContextHover("mediaType", String(v))
+                        }
+                        UI.Dropdown {
+                            Layout.fillWidth: true
+                            options: [
+                                { value: "auto", label: "Place: Auto" },
+                                { value: "top", label: "Place: Top" },
+                                { value: "bottom", label: "Place: Bottom" },
+                                { value: "left", label: "Place: Left" },
+                                { value: "right", label: "Place: Right" }
+                            ]
+                            currentValue: parent.parent.parent.ch && parent.parent.parent.ch.placement ? String(parent.parent.parent.ch.placement) : "auto"
+                            menuHost: root.menuHost
+                            onSelected: (v) => root.setContextHover("placement", String(v))
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            text: "Follow cursor"
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
+                        }
+                        UI.Toggle {
+                            checked: Boolean(parent.parent.parent.ch && parent.parent.parent.ch.followCursor)
+                            onToggled: (v) => root.setContextHover("followCursor", v)
+                        }
+                    }
+                    PropInput {
+                        label: "Delay ms"
+                        mono: true
+                        placeholder: "320"
+                        value: parent.parent.ch && parent.parent.ch.delayMs !== undefined ? String(parent.parent.ch.delayMs) : "320"
+                        onEdited: (v) => {
+                            const n = parseInt(v, 10);
+                            root.setContextHover("delayMs", isNaN(n) ? 320 : Math.max(0, n));
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Text {
+                            text: "Key-Value Details"
+                            color: Theme.textMuted
+                            font.family: Theme.fontSans
+                            font.pixelSize: 10
+                            Layout.fillWidth: true
+                        }
+                        UI.Button {
+                            variant: "subtle"
+                            iconName: "plus"
+                            text: "Add"
+                            onClicked: root.addContextHoverDetail()
+                        }
+                    }
+
+                    Repeater {
+                        model: (parent.parent.ch && Array.isArray(parent.parent.ch.details)) ? parent.parent.ch.details : []
+                        delegate: RowLayout {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            PropInput {
+                                placeholder: "Label"
+                                value: modelData && modelData.label !== undefined ? String(modelData.label) : ""
+                                onEdited: (v) => root.updateContextHoverDetail(index, "label", v)
+                            }
+                            PropInput {
+                                mono: true
+                                placeholder: "Value"
+                                value: modelData && modelData.value !== undefined ? String(modelData.value) : ""
+                                onEdited: (v) => root.updateContextHoverDetail(index, "value", v)
+                            }
+                            UI.Button {
+                                variant: "subtle"
+                                iconName: "trash"
+                                onClicked: root.removeContextHoverDetail(index)
+                            }
+                        }
                     }
                 }
             }

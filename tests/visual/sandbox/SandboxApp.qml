@@ -58,6 +58,7 @@ FloatingWindow {
 
     // 7. Hoisted Modal + 4-beat Validation Shake + Controls
     property bool demoModalOpen: false
+    property bool demoHoverOpen: false
     property string demoModalError: ""
     property bool demoSwitchOn: false
     property real demoSliderVal: 0.62
@@ -92,6 +93,7 @@ FloatingWindow {
             typingTimer.stop();
             sandboxCtxMenu.close();
             root.demoModalOpen = false;
+            root.demoHoverOpen = false;
             root.activeWidget = id || "animated-text-input";
         }
 
@@ -142,6 +144,8 @@ FloatingWindow {
                 root.demoSliderVal = Math.max(0.0, Math.min(1.0, parseFloat(arg) || 0.5));
             } else if (action === "preset-select") {
                 root.demoSelectedPreset = parseInt(arg, 10) || 0;
+            } else if (action === "hover-open") {
+                root.demoHoverOpen = (arg === "true");
             }
         }
     }
@@ -269,6 +273,41 @@ FloatingWindow {
                     UI.Button { text: "Danger Ghost"; danger: true; iconName: "alert-triangle"; scale: root.synthPressBtn ? 0.94 : 1.0 }
                     UI.Button { text: "Danger Solid"; danger: true; active: true; iconName: "close"; scale: root.synthPressBtn ? 0.94 : 1.0 }
                     UI.Button { text: "Disabled"; enabled: false; iconName: "lock" }
+                }
+
+                // 2b. UI.ContextHover showcase
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 14
+                    visible: root.activeWidget === "context-hover"
+
+                    UI.Button {
+                        text: "Approach Rate 9.1"
+                        iconName: "info"
+                        UI.ContextHover {
+                            forceOpen: root.demoHoverOpen
+                            title: "Approach Rate"
+                            description: "Affects how early objects appear on screen relative to their hit time."
+                            placement: "bottom"
+                            details: [
+                                { label: "Approach time", value: "584 ms" }
+                            ]
+                        }
+                    }
+
+                    UI.Button {
+                        text: "Hover Image Card"
+                        variant: "subtle"
+                        iconName: "eye"
+                        UI.ContextHover {
+                            title: "Preview Media"
+                            description: "Supports static images, animated GIFs, and muted looping videos."
+                            placement: "top"
+                            details: [
+                                { label: "Mode", value: "Lazy-loaded" }
+                            ]
+                        }
+                    }
                 }
 
                 // 3. ContextMenu 4-corner showcase

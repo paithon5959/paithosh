@@ -48,6 +48,19 @@ var SUITE = {
                 { type: "assert", label: "Verify Config Storage roundtrip OK", prop: "dsAppConfigOk", expect: true, cmds: [{ target: "visualtest", fn: "getState" }] },
                 { type: "reset", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] }
             ]
+        },
+        {
+            id: "ui.context-hover",
+            title: "UI.ContextHover (Spring Enter / Details / Exit)",
+            source: "shell/components/ui/ContextHover.qml",
+            description: "Opens SandboxApp on the ContextHover widget and verifies smooth OutBack entrance, mono key-value details, and clean fade-out.",
+            steps: [
+                { type: "setup", label: "Open Sandbox → ContextHover", cmds: [{ target: "ctl", fn: "sandbox-open", args: ["context-hover"] }], afterMs: 550 },
+                { type: "action", label: "Open ContextHover card", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["hover-open", "true"] }], afterMs: 420 },
+                { type: "wait", label: "Observe tooltip card & mono details", afterMs: 400 },
+                { type: "action", label: "Close ContextHover card", cmds: [{ target: "sandbox", fn: "triggerAction", args: ["hover-open", "false"] }], afterMs: 360 },
+                { type: "reset", label: "Close sandbox", cmds: [{ target: "ctl", fn: "sandbox-close" }] }
+            ]
         }
     ]
 };
