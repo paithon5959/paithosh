@@ -24,9 +24,20 @@ Item {
     property bool systemOpen: true
     property bool networkOpen: false
     property bool personalizationOpen: false
+    readonly property var _bg: typeof bgLayer !== "undefined" ? bgLayer : null
+    readonly property bool _hasActiveModal:
+        sudoAuthOverlay.open ||
+        storageConfirmOverlay.open ||
+        inspectOverlay.open ||
+        tabletConfirmOverlay.open ||
+        tabletUnsavedOverlay.open ||
+        wifiShowPrompt ||
+        Boolean(keybindEditorLoader.active && keybindEditorLoader.item && keybindEditorLoader.item.open) ||
+        forceUpdateConfirmOpen ||
+        pendingHyprMode !== ""
 
     Keys.onPressed: (event) => {
-        if (!forceUpdateConfirmOpen && pendingHyprMode === "")
+        if (!_hasActiveModal)
             settingsSidebar.searchField.inputItem.handleTypeToSearch(event);
     }
 
@@ -4917,15 +4928,25 @@ Item {
                             // Paste / New wg-quick config form
                             Rectangle {
                                 Layout.fillWidth: true
-                                visible: vpnPage.showNewConfig
-                                implicitHeight: newCfgCol.implicitHeight + 20
+                                Layout.topMargin: vpnPage.showNewConfig ? 0 : -12
+                                opacity: vpnPage.showNewConfig ? 1.0 : 0.0
+                                visible: opacity > 0.01
+                                implicitHeight: vpnPage.showNewConfig ? (newCfgCol.implicitHeight + 20) : 0
                                 radius: 12
+                                clip: true
                                 color: Theme.cardBg
                                 border.width: 1; border.color: Theme.borderSubtle
 
+                                Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                Behavior on implicitHeight { enabled: !Theme.reduceMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                Behavior on Layout.topMargin { enabled: !Theme.reduceMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
                                 ColumnLayout {
                                     id: newCfgCol
-                                    anchors.fill: parent; anchors.margins: 10
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.margins: 10
                                     spacing: 8
 
                                     RowLayout {
@@ -5343,7 +5364,7 @@ Item {
                                     showDivider: false
                                     iconName: "repeat"
                                     title: "Enable System Proxy"
-                                    subtitle: "Apply gsettings proxy & ~/.config/paithosh/proxy.env"
+                                    subtitle: "Apply system & shell proxy settings"
                                     CtrlSwitch {
                                         checked: VpnProxyService.proxyEnabled
                                         onToggled: (v) => VpnProxyService.applyProxySettings(
@@ -7129,7 +7150,7 @@ Item {
                                                     radius: Math.max(0, Math.min(18, CompositorService.cornerRounding * 0.65))
                                                     color: Qt.rgba(Theme.surfaceRaised.r, Theme.surfaceRaised.g, Theme.surfaceRaised.b, (CompositorService.blurEnabled ? 0.74 : 0.95) * CompositorService.inactiveOpacity)
                                                     border.width: 1; border.color: Theme.borderSubtle
-                                                    Text { anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 8; text: "Audio • " + AudioService.volumePct + "%"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 9 }
+                                                    Text { anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 8; text: "Audio • " + AudioService.volumePct + "%"; color: Theme.textSub; font.family: Theme.fontMono; font.pixelSize: 9 }
                                                 }
                                             }
                                         }
@@ -8258,11 +8279,11 @@ Item {
                                                 title: "Static"
                                                 subtitle: "PNG • JPG • WEBP"
                                                 iconName: "image"
-                                                active: !Theme.wallpapersDisabled && !bgLayer.liveWallpaperEnabled
+                                                active: !Theme.wallpapersDisabled && !(root._bg && root._bg.liveWallpaperEnabled)
                                                 onClicked: {
                                                     if (root.shellState) root.shellState.setWallpapersDisabled(false);
                                                     else Theme.setWallpapersDisabled(false);
-                                                    if (typeof bgLayer !== "undefined") bgLayer.liveWallpaperEnabled = false;
+                                                    if (root._bg) root._bg.liveWallpaperEnabled = false;
                                                 }
                                             }
                                             UI.LargeButton {
@@ -8270,11 +8291,11 @@ Item {
                                                 subtitle: Theme.reduceMotion ? "Paused (Reduce motion)" : "MP4 • WEBM • GIF"
                                                 iconName: "video"
                                                 enabled: !Theme.reduceMotion
-                                                active: !Theme.wallpapersDisabled && !Theme.reduceMotion && bgLayer.liveWallpaperEnabled
+                                                active: !Theme.wallpapersDisabled && !Theme.reduceMotion && Boolean(root._bg && root._bg.liveWallpaperEnabled)
                                                 onClicked: {
                                                     if (root.shellState) root.shellState.setWallpapersDisabled(false);
                                                     else Theme.setWallpapersDisabled(false);
-                                                    if (typeof bgLayer !== "undefined") bgLayer.liveWallpaperEnabled = true;
+                                                    if (root._bg) root._bg.liveWallpaperEnabled = true;
                                                 }
                                             }
                                             UI.LargeButton {
@@ -8316,23 +8337,23 @@ Item {
                                                 title: "Live Wallpapers"
                                                 subtitle: Theme.reduceMotion
                                                     ? "Paused while Reduce motion~ is active"
-                                                    : (bgLayer.liveWallpaperEnabled
+                                                    : ((root._bg && root._bg.liveWallpaperEnabled)
                                                         ? "On • Supports looping video (.mp4, .webm, .mkv, .mov) & animated GIF wallpapers"
                                                         : "Enable animated video and GIF desktop wallpapers")
                                                 searchKeywords: "live wallpaper animated video gif mp4 webm motion background performance"
 
                                                 CtrlSwitch {
-                                                    checked: bgLayer.liveWallpaperEnabled
+                                                    checked: Boolean(root._bg && root._bg.liveWallpaperEnabled)
                                                     enabled: !Theme.wallpapersDisabled && !Theme.reduceMotion
                                                     onToggled: (v) => {
                                                         if (root.shellState) root.shellState.setLiveWallpaperEnabled(v);
-                                                        else bgLayer.liveWallpaperEnabled = v;
+                                                        else if (root._bg) root._bg.liveWallpaperEnabled = v;
                                                     }
                                                 }
                                             }
                                         }
                                         WallpaperLockBanner {
-                                            active: bgLayer.liveWallpaperEnabled && !Theme.wallpapersDisabled && !Theme.reduceMotion
+                                            active: Boolean(root._bg && root._bg.liveWallpaperEnabled) && !Theme.wallpapersDisabled && !Theme.reduceMotion
                                             tone: Theme.warn
                                             iconName: "alert-triangle"
                                             message: "Live wallpapers continuously decode video/animation on the GPU, which increases power draw and may slightly reduce battery life or graphics performance during heavy workloads. Pauses automatically on lock screen or when Reduce motion~ is enabled."
@@ -8357,20 +8378,20 @@ Item {
                                                 PresetCard {
                                                     title: "Crossfade + Scale"
                                                     subtitle: "Smooth zoom & fade"
-                                                    active: !Theme.reduceMotion && bgLayer.transitionMode === "crossfade-scale"
-                                                    onTriggered: { bgLayer.transitionMode = "crossfade-scale"; }
+                                                    active: !Theme.reduceMotion && Boolean(root._bg && root._bg.transitionMode === "crossfade-scale")
+                                                    onTriggered: { if (root._bg) root._bg.transitionMode = "crossfade-scale"; }
                                                 }
                                                 PresetCard {
                                                     title: "Crossfade"
                                                     subtitle: "Clean opacity blend"
-                                                    active: Theme.reduceMotion || bgLayer.transitionMode === "crossfade"
-                                                    onTriggered: { bgLayer.transitionMode = "crossfade"; }
+                                                    active: Theme.reduceMotion || Boolean(root._bg && root._bg.transitionMode === "crossfade")
+                                                    onTriggered: { if (root._bg) root._bg.transitionMode = "crossfade"; }
                                                 }
                                                 PresetCard {
                                                     title: "Instant"
                                                     subtitle: "Zero transition delay"
-                                                    active: !Theme.reduceMotion && bgLayer.transitionMode === "instant"
-                                                    onTriggered: { bgLayer.transitionMode = "instant"; }
+                                                    active: !Theme.reduceMotion && Boolean(root._bg && root._bg.transitionMode === "instant")
+                                                    onTriggered: { if (root._bg) root._bg.transitionMode = "instant"; }
                                                 }
                                             }
                                             RowLayout {
@@ -8384,7 +8405,7 @@ Item {
                                                 Text {
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
-                                                    text: bgLayer.wallpapers.length + " / " + bgLayer.maxWallpapers + " • ~/.config/paithosh/wallpapers"
+                                                    text: (root._bg ? (root._bg.wallpapers.length + " / " + root._bg.maxWallpapers) : "0 / 0") + " • ~/.config/paithosh/wallpapers"
                                                     color: Theme.textMuted
                                                     font.family: Theme.fontMono
                                                     font.pixelSize: 11
@@ -8394,19 +8415,19 @@ Item {
                                                     text: "Open Folder"
                                                     ghost: true
                                                     onClicked: {
-                                                        if (root.shellState) root.shellState.openFilesAt(bgLayer.wallpaperDir, "");
+                                                        if (root.shellState && root._bg) root.shellState.openFilesAt(root._bg.wallpaperDir, "");
                                                     }
                                                 }
                                                 CtrlBtn {
-                                                    text: bgLayer.importing ? "Adding..." : "Add Wallpaper"
-                                                    enabled: !bgLayer.importing
+                                                    text: (root._bg && root._bg.importing) ? "Adding..." : "Add Wallpaper"
+                                                    enabled: !(root._bg && root._bg.importing)
                                                     onClicked: {
                                                         if (root.shellState) root.shellState.openWallpaperPicker();
                                                     }
                                                 }
                                             }
                                             Rectangle {
-                                                visible: bgLayer.wallpapers.length === 0
+                                                visible: !root._bg || root._bg.wallpapers.length === 0
                                                 Layout.fillWidth: true
                                                 implicitHeight: 112
                                                 radius: 12
@@ -8449,21 +8470,21 @@ Item {
                                                 }
                                             }
                                             GridLayout {
-                                                visible: bgLayer.wallpapers.length > 0
+                                                visible: Boolean(root._bg && root._bg.wallpapers.length > 0)
                                                 Layout.fillWidth: true
                                                 columns: 2
                                                 columnSpacing: 10
                                                 rowSpacing: 10
                                                 Repeater {
-                                                    model: bgLayer.wallpapers
+                                                    model: root._bg ? root._bg.wallpapers : []
                                                     delegate: Rectangle {
                                                         id: wpCard
                                                         required property string modelData
                                                         required property int index
-                                                        readonly property bool isActive: bgLayer.currentIndex === index
-                                                        readonly property bool isVideo: bgLayer.isVideoPath(modelData)
-                                                        readonly property bool isGif: bgLayer.isAnimatedImagePath(modelData)
-                                                        readonly property string previewUrl: bgLayer.previewUrlFor(modelData)
+                                                        readonly property bool isActive: Boolean(root._bg && root._bg.currentIndex === index)
+                                                        readonly property bool isVideo: Boolean(root._bg && root._bg.isVideoPath(modelData))
+                                                        readonly property bool isGif: Boolean(root._bg && root._bg.isAnimatedImagePath(modelData))
+                                                        readonly property string previewUrl: root._bg ? root._bg.previewUrlFor(modelData) : ""
 
                                                         Layout.fillWidth: true
                                                         implicitHeight: 168
@@ -8603,7 +8624,7 @@ Item {
                                                             hoverEnabled: true
                                                             cursorShape: Qt.ArrowCursor
                                                             onClicked: {
-                                                                bgLayer.selectWallpaper(wpCard.modelData);
+                                                                if (root._bg) root._bg.selectWallpaper(wpCard.modelData);
                                                             }
                                                         }
                                                     }
@@ -9446,7 +9467,7 @@ Item {
                                                     ? "Building dual-format Hyprcursor & XCursor assets..."
                                                     : (CursorService.activeThemeId !== ""
                                                         ? ("Active: " + CursorService.activeThemeId + " • GTK3/4 + Qt5/6")
-                                                        : "Syncs Hyprcursor, XCursor, gsettings & KDE/Qt")
+                                                        : "Syncs Hyprcursor, XCursor, system desktop & KDE/Qt")
                                                 searchKeywords: "cursor sync gtk qt hyprcursor xcursor"
 
                                                 CtrlBtn {
@@ -11144,6 +11165,15 @@ Item {
             if (item) {
                 if (bindObj) item.openEdit(bindObj, comboIdx);
                 else item.openNew(defaultTab);
+            }
+        }
+    }
+
+    Connections {
+        target: keybindEditorLoader.item
+        function onVisibleChanged() {
+            if (keybindEditorLoader.item && !keybindEditorLoader.item.open && !keybindEditorLoader.item.visible) {
+                keybindEditorLoader.active = false;
             }
         }
     }
