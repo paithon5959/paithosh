@@ -27,7 +27,7 @@ Scope {
     property string statusTone: "" // "" | "ok" | "warn"
     property int revision: 0
 
-    property var _activeProc: null
+    property var _activeProcs: []
     property bool _destroyed: false
 
     function _applyPayload(payload, okMsg) {
@@ -79,7 +79,7 @@ Scope {
             _cb: cb || null
         });
         if (!proc) return;
-        _activeProc = proc;
+        _activeProcs = _activeProcs.concat([proc]);
         busy = true;
         proc.running = true;
         if (proc._stdin !== "") {
@@ -166,9 +166,13 @@ Scope {
 
     Component.onDestruction: {
         _destroyed = true;
-        if (_activeProc) {
-            try { _activeProc.running = false; } catch (e) {}
-            _activeProc = null;
+        const list = _activeProcs.slice();
+        _activeProcs = [];
+        for (let i = 0; i < list.length; ++i) {
+            const p = list[i];
+            if (p) {
+                try { p.running = false; p.destroy(); } catch (e) {}
+            }
         }
         if (api) {
             api.cleanupModule(moduleId);
@@ -196,10 +200,8 @@ Scope {
             function _finish() {
                 if (!_outDone || !_errDone || !_exited) return;
                 _exited = false;
-                if (root._activeProc === p) {
-                    root._activeProc = null;
-                    root.busy = false;
-                }
+                root._activeProcs = root._activeProcs.filter(function(item) { return item !== p; });
+                root.busy = root._activeProcs.length > 0;
                 let parsed = null;
                 const trimmed = _out.trim();
                 if (trimmed !== "") {

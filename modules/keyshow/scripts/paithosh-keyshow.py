@@ -94,7 +94,7 @@ def _scan_keyboards():
         except OSError:
             pass
 
-    return devices, (denied > 0)
+    return devices, (denied > 0 and not opened_any)
 
 
 LETTERS = {

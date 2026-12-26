@@ -183,6 +183,9 @@ Scope {
                 root._handleDaemonLine(line);
             }
         }
+        onStarted: {
+            root._sendCmd({ cmd: "set-theme-sync", enabled: root.themeSyncEnabled });
+        }
         onExited: function() {
             root.daemonConnected = false;
             if (!root._destroying) {

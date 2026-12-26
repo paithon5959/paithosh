@@ -2113,7 +2113,7 @@ Item {
                             title: "Export & Restore Backup"
                             subtitle: root.mixcloud.lastBackupStatus !== ""
                                 ? root.mixcloud.lastBackupStatus
-                                : "Save timestamped snapshot to ~/.config/paithosh/backups"
+                                : "Save timestamped snapshot to ~/.config/paithosh/appconfig/music/backups"
 
                             UI.Button {
                                 text: "Backup"
