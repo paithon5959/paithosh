@@ -229,8 +229,29 @@ Item {
 
         Rectangle {
             id: card
-            width: Math.min(root.maxWidth, contentCol.implicitWidth + 20)
-            implicitWidth: width
+            readonly property real _maxInnerW: Math.max(40, root.maxWidth - 20)
+            readonly property real _detailsNaturalW: {
+                const arr = Array.isArray(root.details) ? root.details : [];
+                if (arr.length === 0) return 0;
+                let longest = 0;
+                for (let i = 0; i < arr.length; ++i) {
+                    const d = arr[i];
+                    if (!d) continue;
+                    const len = String(d.label || "").length + String(d.value || "").length;
+                    if (len > longest) longest = len;
+                }
+                return Math.min(_maxInnerW, Math.max(120, Math.ceil(longest * 7.2 + 24)));
+            }
+            readonly property real _naturalW: Math.max(
+                root.hasMedia ? Math.min(_maxInnerW, 260) : 0,
+                titleText.visible ? titleText.implicitWidth : 0,
+                descText.visible ? descText.implicitWidth : 0,
+                _detailsNaturalW,
+                (customLoader.visible && customLoader.item) ? customLoader.item.implicitWidth : 0
+            )
+            readonly property real _cardW: Math.min(root.maxWidth, Math.max(40, Math.ceil(_naturalW) + 20))
+            width: _cardW
+            implicitWidth: _cardW
             implicitHeight: contentCol.implicitHeight + 20
             height: implicitHeight
             radius: 12
@@ -250,15 +271,15 @@ Item {
 
             Behavior on opacity {
                 NumberAnimation {
-                    duration: Theme.reduceMotion ? 90 : Math.max(80, Math.round(Theme.smoothMs * 0.55))
+                    duration: Theme.animMs(175, 90)
                     easing.type: Easing.OutCubic
                 }
             }
             Behavior on scale {
                 NumberAnimation {
-                    duration: Theme.reduceMotion ? 90 : Math.max(90, Math.round(Theme.springMs * 0.6))
+                    duration: Theme.animMs(250, 90)
                     easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
-                    easing.overshoot: Theme.reduceMotion ? 0.0 : Theme.springOvershoot
+                    easing.overshoot: Theme.springOvershoot
                 }
             }
 
@@ -267,10 +288,9 @@ Item {
 
             ColumnLayout {
                 id: contentCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 10
+                x: 10
+                y: 10
+                width: Math.max(0, card._cardW - 20)
                 spacing: 8
 
                 // Optional Media Preview (Image / GIF / Video), lazy-loaded only while visible
@@ -297,6 +317,7 @@ Item {
 
                 // Optional Title
                 Text {
+                    id: titleText
                     visible: root.title.trim() !== ""
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -310,6 +331,7 @@ Item {
 
                 // Optional Description
                 Text {
+                    id: descText
                     visible: root.description.trim() !== ""
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -365,6 +387,7 @@ Item {
 
                 // Optional Custom Content Slot
                 Loader {
+                    id: customLoader
                     visible: root.contentItem !== null
                     active: root.contentItem !== null && (root.isOpen || card.opacity > 0.01)
                     Layout.fillWidth: true

@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import "../.."
 import "../common"
 
-Rectangle {
+FocusScope {
     id: root
 
     property bool open: false
@@ -27,16 +27,27 @@ Rectangle {
         if (!Theme.reduceMotion) shakeAnim.restart();
     }
 
+    onOpenChanged: {
+        if (root.open) {
+            Qt.callLater(function() {
+                if (root.open && !root.activeFocus) root.forceActiveFocus();
+            });
+        }
+    }
+
     anchors.fill: parent
     z: 200
-    color: Qt.rgba(0, 0, 0, 0.56)
     visible: open || opacity > 0.01
     opacity: open ? 1.0 : 0.0
     focus: open
 
     Behavior on opacity {
-        enabled: !Theme.reduceMotion
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.animMs(150, 90); easing.type: Easing.OutCubic }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: Qt.rgba(0, 0, 0, 0.56)
     }
 
     Keys.onEscapePressed: (event) => {
@@ -74,8 +85,11 @@ Rectangle {
         scale: Theme.reduceMotion ? 1.0 : (root.open ? 1.0 : 0.94)
 
         Behavior on scale {
-            enabled: !Theme.reduceMotion
-            NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot }
+            NumberAnimation {
+                duration: Theme.animMs(190, 90)
+                easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                easing.overshoot: Theme.springOvershoot
+            }
         }
 
         ThemeGradientFill {

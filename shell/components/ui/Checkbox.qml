@@ -13,6 +13,7 @@ Rectangle {
     implicitWidth: 18
     implicitHeight: 18
     radius: Theme.radiusCheckbox
+    activeFocusOnTab: root.enabled
     opacity: enabled ? 1.0 : 0.38
     color: checked ? Theme.accent : ((enabled && tbMouse.containsMouse) ? Theme.cardHover : "transparent")
     border.width: 1
@@ -21,16 +22,48 @@ Rectangle {
         : ((enabled && tbMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Theme.textMuted)
     scale: (enabled && tbMouse.pressed) ? 0.92 : 1.0
 
-    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 130 } }
-    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 130 } }
-    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+            event.accepted = true;
+        }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+            event.accepted = true;
+        }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+            event.accepted = true;
+        }
+    }
+
+    Behavior on color { ColorAnimation { duration: Theme.animMs(130, 90); easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.animMs(130, 90); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
 
     SvgIcon {
         anchors.centerIn: parent
-        visible: root.checked
+        opacity: root.checked ? 1.0 : 0.0
+        visible: opacity > 0.01
         sourceName: "check"
         iconSize: 11
         color: Theme.accentFg
+        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius
+        color: "transparent"
+        border.width: 1.5
+        border.color: Theme.accent
+        opacity: (root.activeFocus && root.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
     }
 
     MouseArea {

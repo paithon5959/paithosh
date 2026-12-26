@@ -19,6 +19,10 @@ Item {
     signal selectionChanged(var values)
 
     property var _ownedMenu: null
+    property var _localValues: []
+
+    Component.onCompleted: _localValues = Array.isArray(root.selectedValues) ? root.selectedValues.slice() : []
+    onSelectedValuesChanged: _localValues = Array.isArray(root.selectedValues) ? root.selectedValues.slice() : []
 
     function _optValue(opt) {
         if (opt !== null && typeof opt === "object") {
@@ -35,7 +39,7 @@ Item {
     }
 
     function _isSelected(val) {
-        const cur = root.selectedValues || [];
+        const cur = root._localValues || [];
         for (let i = 0; i < cur.length; ++i) {
             if (cur[i] === val) return true;
         }
@@ -43,7 +47,7 @@ Item {
     }
 
     function toggleValue(val) {
-        const cur = root.selectedValues || [];
+        const cur = root._localValues || [];
         const next = [];
         let found = false;
         for (let i = 0; i < cur.length; ++i) {
@@ -54,7 +58,7 @@ Item {
             }
         }
         if (!found) next.push(val);
-        root.selectedValues = next;
+        root._localValues = next;
         root.selectionChanged(next);
         if (root.mode === "dropdown") {
             const menu = root._activeMenu();
@@ -62,6 +66,21 @@ Item {
                 menu.updateItems(root._buildMenuItems());
             }
         }
+    }
+
+    function _openMenu() {
+        const menu = root._ensureMenu();
+        if (!menu) return;
+        const host = menu.parent || root._resolveHost();
+        const mw = Math.max(root.minMenuWidth, root.width);
+        const pt = root.mapToItem(host, root.width - mw, root.height + 4);
+        menu.menuWidth = mw;
+        menu.openAt(pt.x, pt.y, root._buildMenuItems(), {
+            anchorHeight: root.height,
+            gap: 4,
+            maxHeight: root.maxMenuHeight,
+            alignRight: true
+        });
     }
 
     function _resolveHost() {
@@ -130,7 +149,7 @@ Item {
     }
 
     readonly property int selectedCount: {
-        const arr = root.selectedValues || [];
+        const arr = root._localValues || [];
         return arr.length;
     }
 
@@ -144,6 +163,26 @@ Item {
     implicitHeight: mode === "chips" ? Math.max(28, chipsFlow.implicitHeight) : Theme.controlHeight
     implicitWidth: mode === "chips" ? chipsFlow.implicitWidth : Math.max(150, summaryLbl.implicitWidth + (selectedCount > 0 ? 58 : 34))
     opacity: enabled ? 1.0 : 0.38
+    activeFocusOnTab: root.enabled && root.mode !== "chips"
+
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled && root.mode !== "chips") {
+            root._openMenu();
+            event.accepted = true;
+        }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled && root.mode !== "chips") {
+            root._openMenu();
+            event.accepted = true;
+        }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled && root.mode !== "chips") {
+            root._openMenu();
+            event.accepted = true;
+        }
+    }
 
     // Mode 1: Dropdown trigger with multi-select tickbox menu
     Rectangle {
@@ -159,9 +198,15 @@ Item {
             : Theme.borderSubtle
         scale: (root.enabled && dropMouse.pressed) ? 0.96 : 1.0
 
-        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+        Behavior on color { ColorAnimation { duration: Theme.animMs(150, 90); easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animMs(150, 90); easing.type: Easing.OutCubic } }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animMs(180, 90)
+                easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                easing.overshoot: Theme.springOvershoot
+            }
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -208,26 +253,24 @@ Item {
             }
         }
 
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusControl
+            color: "transparent"
+            border.width: 1.5
+            border.color: Theme.accent
+            opacity: (root.activeFocus && root.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
+        }
+
         MouseArea {
             id: dropMouse
             anchors.fill: parent
             enabled: root.enabled && root.mode !== "chips"
             hoverEnabled: enabled
             cursorShape: Qt.ArrowCursor
-            onClicked: {
-                const menu = root._ensureMenu();
-                if (!menu) return;
-                const host = menu.parent || root._resolveHost();
-                const mw = Math.max(root.minMenuWidth, root.width);
-                const pt = root.mapToItem(host, root.width - mw, root.height + 4);
-                menu.menuWidth = mw;
-                menu.openAt(pt.x, pt.y, root._buildMenuItems(), {
-                    anchorHeight: root.height,
-                    gap: 4,
-                    maxHeight: root.maxMenuHeight,
-                    alignRight: true
-                });
-            }
+            onClicked: root._openMenu()
         }
     }
 
@@ -241,12 +284,13 @@ Item {
         Repeater {
             model: root.mode === "chips" ? (root.options || []) : []
             delegate: Rectangle {
+                id: chipItem
                 required property var modelData
                 readonly property var optVal: root._optValue(modelData)
                 readonly property string optLbl: root._optLabel(modelData)
                 readonly property string optIcon: (modelData !== null && typeof modelData === "object" && modelData.iconName) ? String(modelData.iconName) : ""
                 readonly property bool isSel: {
-                    const _cur = root.selectedValues;
+                    const _cur = root._localValues;
                     return root._isSelected(optVal);
                 }
 
@@ -254,6 +298,7 @@ Item {
                 implicitWidth: chipRow.implicitWidth + 20
                 radius: 14
                 clip: true
+                activeFocusOnTab: root.enabled && root.mode === "chips"
                 color: isSel
                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                     : (chipMouse.containsMouse ? Theme.cardHover : Theme.surfaceRaised)
@@ -263,9 +308,34 @@ Item {
                     : (chipMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40) : Theme.borderSubtle)
                 scale: chipMouse.pressed ? 0.95 : 1.0
 
-                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-                Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-                Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                Keys.onSpacePressed: (event) => {
+                    if (root.enabled) {
+                        root.toggleValue(optVal);
+                        event.accepted = true;
+                    }
+                }
+                Keys.onReturnPressed: (event) => {
+                    if (root.enabled) {
+                        root.toggleValue(optVal);
+                        event.accepted = true;
+                    }
+                }
+                Keys.onEnterPressed: (event) => {
+                    if (root.enabled) {
+                        root.toggleValue(optVal);
+                        event.accepted = true;
+                    }
+                }
+
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Theme.animMs(150, 90)
+                        easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                        easing.overshoot: Theme.springOvershoot
+                    }
+                }
 
                 RowLayout {
                     id: chipRow
@@ -286,6 +356,17 @@ Item {
                         font.pixelSize: 12
                         font.weight: isSel ? Font.DemiBold : Font.Normal
                     }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: chipItem.radius
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: Theme.accent
+                    opacity: (chipItem.activeFocus && chipItem.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
                 }
 
                 MouseArea {

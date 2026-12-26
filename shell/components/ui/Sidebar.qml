@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import "../.."
 import "../common"
 
@@ -40,12 +41,125 @@ Rectangle {
         searchBox.clear();
     }
 
+    property int _kbdIndex: -1
+
+    function _isNavVisible(it) {
+        if (!it) return false;
+        const qTrim = root.searchQuery.trim();
+        if (root.isItemVisibleFn) return Boolean(root.isItemVisibleFn(it, root.searchQuery));
+        if (qTrim !== "") return String(it.label || "").toLowerCase().indexOf(qTrim.toLowerCase()) >= 0;
+        if (it.sub !== true) return true;
+        return root.isGroupOpen(it.group || "");
+    }
+
+    function _isNavActive(it) {
+        if (!it) return false;
+        return root.isItemActiveFn ? Boolean(root.isItemActiveFn(it, root.currentKey)) : (root.currentKey === it.key);
+    }
+
+    function _visibleNavIndices() {
+        const arr = root.navItems || [];
+        const out = [];
+        for (let i = 0; i < arr.length; ++i) {
+            if (_isNavVisible(arr[i])) out.push(i);
+        }
+        return out;
+    }
+
+    function _syncKbdIndex() {
+        const vis = _visibleNavIndices();
+        if (vis.length === 0) {
+            _kbdIndex = -1;
+            return;
+        }
+        if (vis.indexOf(_kbdIndex) >= 0) return;
+        const arr = root.navItems || [];
+        for (let i = 0; i < vis.length; ++i) {
+            if (_isNavActive(arr[vis[i]])) {
+                _kbdIndex = vis[i];
+                return;
+            }
+        }
+        _kbdIndex = vis[0];
+    }
+
+    function _moveKbd(delta) {
+        const vis = _visibleNavIndices();
+        if (vis.length === 0) return;
+        const curPos = vis.indexOf(_kbdIndex);
+        const nextPos = curPos < 0 ? 0 : Math.max(0, Math.min(vis.length - 1, curPos + delta));
+        _kbdIndex = vis[nextPos];
+        navList.positionViewAtIndex(_kbdIndex, ListView.Contain);
+    }
+
+    function _activateKbd() {
+        const arr = root.navItems || [];
+        if (_kbdIndex < 0 || _kbdIndex >= arr.length) return;
+        const it = arr[_kbdIndex];
+        if (!it) return;
+        if (it.hasChildren) root.groupToggled(it.group || "");
+        root.itemClicked(it);
+    }
+
     Layout.preferredWidth: compact ? Theme.sidebarCompactWidth : Theme.sidebarWidth
     Layout.fillHeight: true
     implicitWidth: compact ? Theme.sidebarCompactWidth : Theme.sidebarWidth
     color: Theme.pillBg
     bottomLeftRadius: bottomLeftCorner
     topLeftRadius: topLeftCorner
+    activeFocusOnTab: root.enabled && !root._useCustomBody && navList.count > 0
+
+    onActiveFocusChanged: {
+        if (activeFocus && focusReason !== Qt.MouseFocusReason) _syncKbdIndex();
+    }
+
+    Keys.onUpPressed: (event) => {
+        if (root.enabled && !root._useCustomBody) {
+            _moveKbd(-1);
+            event.accepted = true;
+        }
+    }
+    Keys.onDownPressed: (event) => {
+        if (root.enabled && !root._useCustomBody) {
+            _moveKbd(1);
+            event.accepted = true;
+        }
+    }
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled && !root._useCustomBody) {
+            _syncKbdIndex();
+            _activateKbd();
+            event.accepted = true;
+        }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled && !root._useCustomBody) {
+            _syncKbdIndex();
+            _activateKbd();
+            event.accepted = true;
+        }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled && !root._useCustomBody) {
+            _syncKbdIndex();
+            _activateKbd();
+            event.accepted = true;
+        }
+    }
+
+    Item {
+        id: sidebarGradMask
+        anchors.fill: parent
+        visible: false
+        layer.enabled: Theme.effectiveShellGradient && (root.topLeftCorner > 0 || root.bottomLeftCorner > 0) && root.visible
+
+        Rectangle {
+            anchors.fill: parent
+            topLeftRadius: root.topLeftCorner
+            bottomLeftRadius: root.bottomLeftCorner
+            color: "#ffffff"
+        }
+    }
 
     ThemeGradientFill {
         anchors.fill: parent
@@ -54,6 +168,13 @@ Rectangle {
         colorMid: Theme.pillBgMid
         color2: Theme.pillBg2
         cornerRadius: 0
+        layer.enabled: Theme.effectiveShellGradient && (root.topLeftCorner > 0 || root.bottomLeftCorner > 0) && root.visible
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: sidebarGradMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.5
+        }
     }
 
     // 1px right border divider
@@ -133,19 +254,12 @@ Rectangle {
             delegate: Item {
                 id: navDelegate
                 required property var modelData
+                required property int index
                 readonly property string qTrim: root.searchQuery.trim()
                 readonly property bool isSub: modelData.sub === true
-                readonly property bool isVisible: {
-                    if (root.isItemVisibleFn) return Boolean(root.isItemVisibleFn(modelData, root.searchQuery));
-                    if (qTrim !== "") {
-                        return String(modelData.label || "").toLowerCase().indexOf(qTrim.toLowerCase()) >= 0;
-                    }
-                    if (!isSub) return true;
-                    return root.isGroupOpen(modelData.group || "");
-                }
-                readonly property bool isActive: root.isItemActiveFn
-                    ? Boolean(root.isItemActiveFn(modelData, root.currentKey))
-                    : (root.currentKey === modelData.key)
+                readonly property bool isVisible: root._isNavVisible(modelData)
+                readonly property bool isActive: root._isNavActive(modelData)
+                readonly property bool hasKbdFocus: root.activeFocus && root.focusReason !== Qt.MouseFocusReason && index === root._kbdIndex
 
                 width: navList.width
                 height: isVisible ? (isSub ? 32 : 36) : 0
@@ -153,8 +267,7 @@ Rectangle {
                 clip: true
 
                 Behavior on height {
-                    enabled: !Theme.reduceMotion
-                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.animMs(150, 90); easing.type: Easing.OutCubic }
                 }
 
                 Rectangle {
@@ -164,10 +277,12 @@ Rectangle {
                     radius: Theme.radiusControl
                     clip: true
                     color: navDelegate.isActive ? Theme.cardHover : (navMouse.containsMouse ? Theme.cardBg : "transparent")
+                    border.width: navDelegate.hasKbdFocus ? 1.5 : 0
+                    border.color: navDelegate.hasKbdFocus ? Theme.accent : "transparent"
                     scale: navMouse.pressed ? 0.96 : 1.0
 
-                    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs } }
-                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
 
                     // Active Accent Pill Indicator
                     Rectangle {
@@ -181,8 +296,8 @@ Rectangle {
                         color: Theme.accent
                         opacity: navDelegate.isActive ? 1.0 : 0.0
 
-                        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160 } }
-                        Behavior on anchors.leftMargin { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
+                        Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.animMs(140, 90); easing.type: Easing.OutCubic } }
 
                         ThemeGradientFill {
                             anchors.fill: parent
@@ -243,7 +358,7 @@ Rectangle {
                             iconSize: 13
                             color: Theme.textMuted
                             rotation: root.isGroupOpen(modelData.group || "") ? 90 : 0
-                            Behavior on rotation { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Behavior on rotation { NumberAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
                         }
                     }
 
@@ -253,6 +368,7 @@ Rectangle {
                         hoverEnabled: true
                         cursorShape: Qt.ArrowCursor
                         onClicked: {
+                            root._kbdIndex = navDelegate.index;
                             if (modelData.hasChildren) root.groupToggled(modelData.group || "");
                             root.itemClicked(modelData);
                         }
@@ -275,7 +391,7 @@ Rectangle {
                 elide: Text.ElideRight
                 opacity: (!navList.hasAnyMatch && root.searchQuery.trim() !== "") ? 1.0 : 0.0
                 visible: opacity > 0.01
-                Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
             }
         }
 
@@ -315,8 +431,8 @@ Rectangle {
                         color: footerNavDelegate.isActive ? Theme.cardHover : (footerNavMouse.containsMouse ? Theme.cardBg : "transparent")
                         scale: footerNavMouse.pressed ? 0.96 : 1.0
 
-                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs } }
-                        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
 
                         Rectangle {
                             width: 3
@@ -329,7 +445,7 @@ Rectangle {
                             color: Theme.accent
                             opacity: footerNavDelegate.isActive ? 1.0 : 0.0
 
-                            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 160 } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
 
                             ThemeGradientFill {
                                 anchors.fill: parent

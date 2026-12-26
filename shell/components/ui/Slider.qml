@@ -34,9 +34,10 @@ RowLayout {
         value: root.value
         stepSize: root.stepSize
         onMoved: {
-            if (root.stepSize > 0 && root.stepSize < 1) {
-                const factor = Math.pow(10, Math.max(1, root.decimals));
-                root.moved(Math.round(value * factor) / factor);
+            const d = Math.max(0, root.decimals);
+            if (d > 0) {
+                const f = Math.pow(10, d);
+                root.moved(Math.round(value * f) / f);
             } else {
                 root.moved(Math.round(value));
             }
@@ -88,8 +89,11 @@ RowLayout {
             border.color: Qt.rgba(0, 0, 0, 0.45)
             scale: sl.pressed ? 1.18 : (sl.hovered ? 1.08 : 1.0)
             Behavior on scale {
-                enabled: !Theme.reduceMotion
-                NumberAnimation { duration: 140; easing.type: Easing.OutBack }
+                NumberAnimation {
+                    duration: Theme.animMs(140, 90)
+                    easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                    easing.overshoot: Theme.springOvershoot
+                }
             }
         }
     }
