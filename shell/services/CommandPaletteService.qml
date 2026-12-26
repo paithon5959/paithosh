@@ -535,7 +535,7 @@ Singleton {
             if (mode === "invalid") return { ok: false, message: "Expected on, off, or toggle" };
             const turnOn = (mode === "toggle") ? !root._nightActive : (mode === "on");
             if (turnOn && !root._nightActive) {
-                root._prevBrightness = Math.max(15, Math.round(BrightnessService.brightness || 70));
+                root._prevBrightness = Math.max(15, Math.round(BrightnessService.brightnessPct || 70));
                 BrightnessService.setBrightness(20, true);
                 root._nightActive = true;
             } else if (!turnOn && root._nightActive) {
@@ -624,7 +624,7 @@ Singleton {
             return { ok: true, message: arg !== "" ? ("Opened Software (" + arg + ")") : "Opened Software Manager" };
         } else if (name === "shot") {
             shotProc.running = false;
-            shotProc.command = ["sh", "-c", "grim -g \"$(slurp)\" - | wl-copy"];
+            shotProc.command = ["bash", Quickshell.shellDir + "/scripts/screenshot.sh", "region-clip", Quickshell.shellDir];
             shotProc.running = true;
             return finish(true, "Started area screenshot");
         } else if (name === "clean") {
