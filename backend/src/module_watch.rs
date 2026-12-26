@@ -120,7 +120,10 @@ impl InotifyWatcher {
     }
 
     fn add_dir_recursive(&mut self, dir: &Path) {
-        if !dir.is_dir() {
+        let is_real_dir = fs::symlink_metadata(dir)
+            .map(|m| m.file_type().is_dir())
+            .unwrap_or(false);
+        if !is_real_dir {
             return;
         }
         if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
@@ -142,10 +145,10 @@ impl InotifyWatcher {
         }
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    self.add_dir_recursive(&path);
+                if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                    continue;
                 }
+                self.add_dir_recursive(&entry.path());
             }
         }
     }
@@ -168,7 +171,9 @@ impl InotifyWatcher {
             let mut offset = 0usize;
             let hdr_size = std::mem::size_of::<libc::inotify_event>();
             while offset + hdr_size <= total {
-                let ev = unsafe { &*(buf.as_ptr().add(offset) as *const libc::inotify_event) };
+                let ev = unsafe {
+                    std::ptr::read_unaligned(buf.as_ptr().add(offset) as *const libc::inotify_event)
+                };
                 let name_len = ev.len as usize;
                 let next_offset = offset + hdr_size + name_len;
                 if next_offset > total {
@@ -461,6 +466,24 @@ mod tests {
         fs::write(cat_mod.join("module.json"), r#"{"id":"demo","name":"Demo","version":"1.0.0"}"#).unwrap();
 
         assert!(!sync_if_installed(&catalog, &catalog, "demo").unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_add_dir_recursive_skips_symlinks() {
+        let root = temp_test_dir("symlink");
+        let sub = root.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let cycle = sub.join("loop");
+        std::os::unix::fs::symlink(&root, &cycle).unwrap();
+
+        let mut watcher = InotifyWatcher::new().unwrap();
+        watcher.add_dir_recursive(&root);
+
+        let mut watched: Vec<PathBuf> = watcher.wd_to_path.values().cloned().collect();
+        watched.sort();
+        assert_eq!(watched, vec![root.clone(), sub]);
+
         let _ = fs::remove_dir_all(&root);
     }
 }
