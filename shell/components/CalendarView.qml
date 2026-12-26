@@ -82,7 +82,7 @@ Item {
             goToday();
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
-            root.shellState.closeIslandApp();
+            root.shellState.collapseIslandApp();
             event.accepted = true;
         }
     }
