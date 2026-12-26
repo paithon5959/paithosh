@@ -627,7 +627,7 @@ PanelWindow {
         }
         Behavior on animatedHideOffset {
             NumberAnimation {
-                duration: root.isLifecycleExiting ? Math.max(100, Math.round(170 / Math.max(0.5, Theme.speedMultiplier))) : Theme.springMs
+                duration: root.isLifecycleExiting ? Math.max(100, Math.round(170 / Math.max(0.1, Theme.speedMultiplier))) : Theme.springMs
                 easing.type: root.isLifecycleExiting ? Easing.InCubic : Theme.motionEasing
                 easing.overshoot: Theme.reduceMotion ? 0.0 : 1.0
             }
@@ -650,13 +650,13 @@ PanelWindow {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: root.isLifecycleExiting ? Math.max(90, Math.round(160 / Math.max(0.5, Theme.speedMultiplier))) : (Theme.reduceMotion ? Theme.smoothMs : 240)
+                duration: root.isLifecycleExiting ? Math.max(90, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))) : (Theme.reduceMotion ? Theme.smoothMs : 240)
                 easing.type: root.isLifecycleExiting ? Easing.InCubic : Easing.OutCubic
             }
         }
         Behavior on scale {
             NumberAnimation {
-                duration: root.isLifecycleExiting ? Math.max(100, Math.round(170 / Math.max(0.5, Theme.speedMultiplier))) : Theme.springMs
+                duration: root.isLifecycleExiting ? Math.max(100, Math.round(170 / Math.max(0.1, Theme.speedMultiplier))) : Theme.springMs
                 easing.type: root.isLifecycleExiting ? Easing.InCubic : Theme.motionEasing
                 easing.overshoot: Theme.reduceMotion ? 0.0 : 1.05
             }
@@ -1521,11 +1521,12 @@ PanelWindow {
                             Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
 
-                        Item { visible: slotKde.showOpenChip; width: 8; height: 1 }
+                        Item { visible: kdeOpenChip.visible; width: 8; height: 1 }
 
                         Rectangle {
                             id: kdeOpenChip
-                            visible: slotKde.showOpenChip
+                            opacity: slotKde.showOpenChip ? 1.0 : 0.0
+                            visible: opacity > 0.01
                             anchors.verticalCenter: parent.verticalCenter
                             width: kdeOpenChipRow.implicitWidth + 16
                             height: 24
@@ -1535,6 +1536,8 @@ PanelWindow {
                             border.width: 1
                             border.color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, kdeOpenChipMouse.containsMouse ? 0.55 : 0.38)
                             scale: kdeOpenChipMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 90 : Math.max(60, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
 
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                             Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -1749,6 +1752,7 @@ PanelWindow {
                                     id: pkgProgressFill
                                     height: parent.height
                                     radius: 1.5
+                                    clip: true
                                     color: slotPkgUpdate.pkgTint
                                     readonly property bool indeterminate: slotPkgUpdate.opProgress === -2
                                     width: indeterminate
@@ -2024,6 +2028,7 @@ PanelWindow {
                                     Rectangle {
                                         height: parent.height
                                         radius: 1.5
+                                        clip: true
                                         color: slotModuleStatus.modTint
                                         width: parent.width * Math.max(0.05, Math.min(1.0, parent.pct))
                                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -2246,11 +2251,13 @@ PanelWindow {
 
                     ThemeGradientFill {
                         anchors.fill: parent
+                        anchors.topMargin: root.isBottom ? 0 : -17
+                        anchors.bottomMargin: root.isBottom ? -17 : 0
                         enabled: Theme.effectiveSurfaceGradient
                         color1: Theme.surfaceBg
                         colorMid: Theme.surfaceBgMid
                         color2: Theme.surfaceBg2
-                        cornerRadius: 0
+                        cornerRadius: 17
                     }
 
                     Behavior on opacity {

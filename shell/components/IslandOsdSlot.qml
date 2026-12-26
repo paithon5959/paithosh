@@ -38,6 +38,7 @@ IslandSlot {
             radius: 4
             color: Theme.text
             width: Math.max(0, Math.min(parent.width, parent.width * (osdSlot.value / 100.0)))
+            clip: true
 
             Behavior on width {
                 NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
