@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::mem::{size_of, zeroed};
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::slice;
 use std::sync::atomic::Ordering;
@@ -439,14 +439,61 @@ impl PhysicsState {
     }
 }
 
-fn event_file_path() -> PathBuf {
-    let dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(dir).join("paithosh-mouse-emu.ev")
+fn runtime_dir() -> PathBuf {
+    PathBuf::from(env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()))
 }
 
-fn daemon_event_file_path(pid: u32) -> PathBuf {
-    let dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(dir).join(format!("paithosh-mouse-emu-{pid}.ev"))
+fn event_file_path_in(dir: &Path) -> PathBuf {
+    dir.join("paithosh-mouse-emu.ev")
+}
+
+fn daemon_event_file_path_in(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("paithosh-mouse-emu-{pid}.ev"))
+}
+
+fn active_pid_file_path_in(dir: &Path) -> PathBuf {
+    dir.join("paithosh-mouse-emu.pid")
+}
+
+fn resolve_send_event_path_in(dir: &Path) -> PathBuf {
+    if let Ok(raw) = fs::read_to_string(active_pid_file_path_in(dir))
+        && let Ok(pid) = raw.trim().parse::<u32>()
+    {
+        return daemon_event_file_path_in(dir, pid);
+    }
+    event_file_path_in(dir)
+}
+
+struct ActiveEventGuard {
+    pid_file: PathBuf,
+    pid_text: String,
+    ev_path: PathBuf,
+}
+
+impl ActiveEventGuard {
+    fn register(dir: &Path, pid: u32) -> Self {
+        let pid_file = active_pid_file_path_in(dir);
+        let pid_text = pid.to_string();
+        let ev_path = daemon_event_file_path_in(dir, pid);
+        let _ = fs::write(&ev_path, b"");
+        let _ = crate::util::force_atomic_write_text(&pid_file, &pid_text);
+        Self {
+            pid_file,
+            pid_text,
+            ev_path,
+        }
+    }
+}
+
+impl Drop for ActiveEventGuard {
+    fn drop(&mut self) {
+        if let Ok(cur) = fs::read_to_string(&self.pid_file)
+            && cur.trim() == self.pid_text
+        {
+            let _ = fs::remove_file(&self.pid_file);
+        }
+        let _ = fs::remove_file(&self.ev_path);
+    }
 }
 
 fn open_hypr_socket2() -> Option<UnixStream> {
@@ -808,16 +855,20 @@ fn apply_event_line(st: &mut SharedState, line: &str) {
     }
 }
 
-fn run_send(args: &[String]) -> i32 {
+fn run_send_in(dir: &Path, args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("Usage: paithosh mouse-emu send <down|up|release-all> [action]");
         return 1;
     }
-    let path = event_file_path();
+    let path = resolve_send_event_path_in(dir);
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "{}", args.join(" "));
     }
     0
+}
+
+fn run_send(args: &[String]) -> i32 {
+    run_send_in(&runtime_dir(), args)
 }
 
 struct InotifyWatch {
@@ -880,8 +931,9 @@ fn run_daemon(
     };
 
     let pid = std::process::id();
-    let ev_path = daemon_event_file_path(pid);
-    let _ = fs::write(&ev_path, b"");
+    let rt_dir = runtime_dir();
+    let active_guard = ActiveEventGuard::register(&rt_dir, pid);
+    let ev_path = active_guard.ev_path.clone();
     let mut ev_file = match OpenOptions::new()
         .read(true)
         .write(true)
@@ -1081,7 +1133,7 @@ fn run_daemon(
         }
     }
 
-    let _ = fs::remove_file(&ev_path);
+    drop(active_guard);
     0
 }
 
@@ -1212,5 +1264,34 @@ mod tests {
         apply_event_line(&mut st, "state 0"); // release all
         assert!(!st.held.left && !st.held.down && !st.held.btn_left);
         assert_eq!(st.pending_btns, vec![(BTN_LEFT, false)]);
+    }
+
+    #[test]
+    fn send_writes_to_active_daemon_event_file() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = env::temp_dir().join(format!("paithosh_mouse_emu_ev_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // Fallback when no daemon is registered
+        assert_eq!(resolve_send_event_path_in(&dir), event_file_path_in(&dir));
+
+        let guard = ActiveEventGuard::register(&dir, 4242);
+        let expected = daemon_event_file_path_in(&dir, 4242);
+        assert_eq!(guard.ev_path, expected);
+        assert_eq!(resolve_send_event_path_in(&dir), expected);
+
+        let args = vec!["down".to_string(), "left".to_string()];
+        assert_eq!(run_send_in(&dir, &args), 0);
+        assert_eq!(fs::read_to_string(&expected).unwrap(), "down left\n");
+
+        // Guard drop removes both pointer and event file
+        drop(guard);
+        assert!(!expected.exists());
+        assert!(!active_pid_file_path_in(&dir).exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
