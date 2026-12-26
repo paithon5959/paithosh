@@ -1,7 +1,7 @@
 {
   "id": "pailabs",
   "name": "Pailabs",
-  "version": "0.1",
+  "version": "0.2",
   "description": "Visual frontend builder for Paithosh modules with drag-and-drop UI Kit frames, custom QML, and CLI backend packaging.",
   "category": "Developer",
   "icon": "flask",
