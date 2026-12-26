@@ -13,10 +13,7 @@ import shlex
 import shutil
 import subprocess
 from pathlib import Path
-from xml.sax.saxutils import escape as xml_escape
 
-KEYBIND_BEGIN_XML = "<!-- PAITHOSH:KEYBINDS:BEGIN -->"
-KEYBIND_END_XML = "<!-- PAITHOSH:KEYBINDS:END -->"
 KEYBIND_BEGIN_CONF = "# PAITHOSH:KEYBINDS:BEGIN"
 KEYBIND_END_CONF = "# PAITHOSH:KEYBINDS:END"
 

@@ -528,7 +528,6 @@ FocusScope {
     // Settings-matched compact button
     component SoftBtn: UI.Button {
         property bool ghost: false
-        property bool busy: false
         subtle: ghost
         bgOverride: (!active && !ghost && !danger) ? Theme.surfaceRaised : "transparent"
         fixedHeight: 30

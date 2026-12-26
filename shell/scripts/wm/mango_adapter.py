@@ -127,87 +127,6 @@ def cmd_write_input(payload_json: str) -> int:
     return 0
 
 
-def cmd_read_keybinds() -> int:
-    pconf = cfg_dir() / "paithosh.conf"
-    binds: list[dict] = []
-    if pconf.is_file():
-        idx = 0
-        for ln in pconf.read_text(encoding="utf-8", errors="ignore").splitlines():
-            s = ln.strip()
-            if not s.startswith("bind="):
-                continue
-            rest = s[5:]
-            parts = [p.strip() for p in rest.split(",", 3)]
-            if len(parts) < 3:
-                continue
-            mods, key, action = parts[0], parts[1], parts[2]
-            arg = parts[3] if len(parts) > 3 else ""
-            combo = " + ".join(([mods] if mods and mods.lower() != "none" else []) + [key])
-            cmd = arg if action == "spawn" else f"{action} {arg}".strip()
-            cat = "island" if "ipc call paithosh" in cmd else ("screenshot" if ("grim" in cmd or "wf-recorder" in cmd) else ("command" if action == "spawn" else "window"))
-            binds.append({
-                "id": f"mango_{idx}",
-                "category": cat,
-                "tier": "core",
-                "title": cmd or action,
-                "subtitle": action,
-                "command": cmd,
-                "actionLua": cmd,
-                "appId": "",
-                "mainMod": "SUPER",
-                "readOnly": action != "spawn",
-                "combos": [{"combo": combo, "release": False, "locked": False, "repeating": False, "mouse": False}],
-            })
-            idx += 1
-    print(json.dumps(binds))
-    return 0
-
-
-def cmd_write_keybinds(payload_json: str) -> int:
-    binds = json.loads(payload_json)
-    pconf = cfg_dir() / "paithosh.conf"
-    with _config_lock():
-        existing = pconf.read_text(encoding="utf-8", errors="ignore").splitlines() if pconf.is_file() else []
-        kept = [ln for ln in existing if not ln.strip().startswith("bind=")]
-        new_binds: list[str] = []
-        for b in binds:
-            if not isinstance(b, dict):
-                continue
-            cmd = str(b.get("command") or b.get("actionLua") or "").strip()
-            is_ro = bool(b.get("readOnly"))
-            for c in b.get("combos") or []:
-                combo = str(c.get("combo") or "")
-                parts = [p.strip() for p in combo.split("+") if p.strip()]
-                if not parts:
-                    continue
-                mods = "+".join(parts[:-1]) if len(parts) > 1 else "none"
-                key = parts[-1]
-                if is_ro and " " in cmd:
-                    act, arg = cmd.split(" ", 1)
-                    new_binds.append(f"bind={mods},{key},{act},{arg}")
-                elif is_ro:
-                    new_binds.append(f"bind={mods},{key},{cmd}")
-                else:
-                    new_binds.append(f"bind={mods},{key},spawn,{cmd}")
-        atomic_write(pconf, "\n".join(kept + new_binds) + "\n")
-    reload_live()
-    print("ok")
-    return 0
-
-
-def cmd_reset_keybinds(repo_root: str) -> int:
-    src = Path(repo_root) / "defaults" / "mango" / "paithosh.conf"
-    if not src.is_file():
-        sys.stderr.write("Default mango paithosh.conf not found\n")
-        return 1
-    txt = src.read_text(encoding="utf-8").replace("@PAITHOSH_ROOT@", repo_root)
-    with _config_lock():
-        atomic_write(cfg_dir() / "paithosh.conf", txt)
-    reload_live()
-    print("ok")
-    return 0
-
-
 def _format_monitorrule(out: str, mode: str, pos: str, scale: str, tr: str) -> str:
     """Format MangoWM monitorrule using numeric x,y,width,height,refresh fields (omit non-numeric tails)."""
     parts = [out, "0.5", "1", "tile", str(tr), str(scale)]
@@ -309,12 +228,6 @@ def main() -> int:
         return cmd_read_input()
     if sub == "write-input" and rest:
         return cmd_write_input(rest[0])
-    if sub == "read-keybinds":
-        return cmd_read_keybinds()
-    if sub == "write-keybinds" and rest:
-        return cmd_write_keybinds(rest[0])
-    if sub == "reset-keybinds" and rest:
-        return cmd_reset_keybinds(rest[0])
     if sub == "apply-display":
         return cmd_apply_display(rest)
     if sub == "read-visual":

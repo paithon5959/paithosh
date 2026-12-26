@@ -59,7 +59,14 @@ Scope {
 
     onIsIdleChanged: {
         if (isIdle && root.enabled) {
-            workspaceCheckProc.running = true;
+            if (root.api && root.api.activeWorkspaceWindowCount) {
+                const winCount = Number(root.api.activeWorkspaceWindowCount() || 0);
+                root.activeWorkspaceEmpty = (winCount === 0);
+                root.fullscreenBlocked = root.pauseOnFullscreen && Boolean(root.api.isFullscreenActive && root.api.isFullscreenActive());
+            } else {
+                root.activeWorkspaceEmpty = true;
+                root.fullscreenBlocked = false;
+            }
         } else {
             root.fullscreenBlocked = false;
             root.activeWorkspaceEmpty = true;
@@ -287,22 +294,6 @@ Scope {
 
     Component.onCompleted: root._rearmIdleMonitor()
 
-    // Check active workspace window count & fullscreen state via ModuleApi when idle starts
-    Process {
-        id: workspaceCheckProc
-        command: ["true"]
-        onExited: {
-            if (root.api && root.api.activeWorkspaceWindowCount) {
-                const winCount = Number(root.api.activeWorkspaceWindowCount() || 0);
-                root.activeWorkspaceEmpty = (winCount === 0);
-                root.fullscreenBlocked = root.pauseOnFullscreen && Boolean(root.api.isFullscreenActive && root.api.isFullscreenActive());
-            } else {
-                root.activeWorkspaceEmpty = true;
-                root.fullscreenBlocked = false;
-            }
-        }
-    }
-
     FileView {
         id: cavaConfigFile
         path: root.cavaConfigPath
@@ -417,7 +408,6 @@ Scope {
         unmountTimer.stop();
         saveTimer.stop();
         if (cavaProc.running) cavaProc.running = false;
-        if (workspaceCheckProc.running) workspaceCheckProc.running = false;
         if (root.api) {
             if (typeof root.api.offAll === "function") root.api.offAll(root.moduleId);
             if (typeof root.api.clearStatus === "function") root.api.clearStatus(root.moduleId);

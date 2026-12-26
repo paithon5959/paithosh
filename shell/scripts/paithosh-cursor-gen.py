@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paithosh closed 3-cursor builder (Hyprcursor + XCursor), GTK/Qt/Hypr sync, and live daemon."""
+"""Paithosh closed 3-cursor builder (Hyprcursor + XCursor) and GTK/Qt/Hypr sync."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import select
 import shutil
 import socket
 import struct
@@ -1078,204 +1077,6 @@ def frame_velocity(dx: float, dy: float, dt: float, refresh_hz: float) -> Tuple[
     return vx, vy
 
 
-def cmd_daemon(args: argparse.Namespace) -> int:
-    auto_contrast = bool(args.auto_contrast)
-    motion_blur = bool(args.motion_blur)
-    if not auto_contrast and not motion_blur:
-        return 0
-
-    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
-    rt = os.environ.get("XDG_RUNTIME_DIR")
-    if not sig or not rt:
-        return 1
-    sock1 = os.path.join(rt, "hypr", sig, ".socket.sock")
-    sock2 = os.path.join(rt, "hypr", sig, ".socket2.sock")
-    if not os.path.exists(sock1):
-        return 1
-
-    style = sanitize_style(args.style)
-    size = sanitize_size(args.size)
-    light_theme = args.light_theme or ""
-    dark_theme = args.dark_theme or ""
-    tone = "dark" if args.initial_tone == "dark" else "light"
-
-    monitors: List[dict] = []
-    mon_raw = _hypr_query(sock1, b"j/monitors")
-    if mon_raw:
-        try:
-            parsed = json.loads(mon_raw)
-            if isinstance(parsed, list):
-                monitors = parsed
-        except Exception:
-            monitors = []
-
-    ev_sock: Optional[socket.socket] = None
-    if auto_contrast and os.path.exists(sock2):
-        try:
-            ev_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            ev_sock.connect(sock2)
-            ev_sock.setblocking(False)
-        except Exception:
-            ev_sock = None
-
-    last_x: Optional[float] = None
-    last_y: Optional[float] = None
-    last_poll_ts = time.monotonic()
-    last_move_ts = last_poll_ts
-    last_sample_x: Optional[float] = None
-    last_sample_y: Optional[float] = None
-    last_sample_ts = 0.0
-    pending_contrast = True
-    is_moving = False
-    vx = 0.0
-    vy = 0.0
-    prev_vx = 0.0
-    prev_vy = 0.0
-    refresh_hz = _monitor_refresh_at(0.0, 0.0, monitors)
-    mon_refresh_ts = last_poll_ts
-    next_tick = last_poll_ts
-
-    try:
-        while True:
-            now = time.monotonic()
-            if (now - mon_refresh_ts) > 5.0:
-                mon_refresh_ts = now
-                mr = _hypr_query(sock1, b"j/monitors")
-                if mr:
-                    try:
-                        pm = json.loads(mr)
-                        if isinstance(pm, list):
-                            monitors = pm
-                    except Exception:
-                        pass
-
-            if ev_sock is not None:
-                try:
-                    ready, _, _ = select.select([ev_sock], [], [], 0.0)
-                    if ready:
-                        ev_data = ev_sock.recv(4096).decode("utf-8", errors="ignore")
-                        if not ev_data:
-                            ev_sock.close()
-                            ev_sock = None
-                        elif ("activewindow>>" in ev_data or "workspacev2>>" in ev_data or "focusedmon>>" in ev_data):
-                            pending_contrast = True
-                            if "focusedmon>>" in ev_data:
-                                mon_refresh_ts = 0.0
-                except Exception:
-                    pass
-
-            pos_raw = _hypr_query(sock1, b"cursorpos")
-            if pos_raw and "," in pos_raw:
-                try:
-                    sx, sy = pos_raw.strip().split(",", 1)
-                    cx, cy = float(sx), float(sy)
-                except Exception:
-                    cx, cy = last_x or 0.0, last_y or 0.0
-            else:
-                time.sleep(0.05)
-                next_tick = time.monotonic()
-                continue
-
-            if last_x is None or last_y is None:
-                last_x, last_y = cx, cy
-                last_sample_x, last_sample_y = cx, cy
-                last_poll_ts = now
-
-            refresh_hz = _monitor_refresh_at(cx, cy, monitors)
-            frame_dt = 1.0 / refresh_hz
-            dt = now - last_poll_ts
-            last_poll_ts = now
-
-            dx = cx - last_x
-            dy = cy - last_y
-            dist = math.hypot(dx, dy)
-
-            if dist >= 0.75:
-                inst_vx, inst_vy = frame_velocity(dx, dy, dt, refresh_hz)
-                prev_vx, prev_vy = vx, vy
-                # Light smoothing (0.25/0.75) suppresses 1-sample noise without adding curve lag
-                vx = vx * 0.25 + inst_vx * 0.75
-                vy = vy * 0.25 + inst_vy * 0.75
-                speed = math.hypot(vx, vy)
-                last_x, last_y = cx, cy
-                last_move_ts = now
-                is_moving = True
-                if motion_blur:
-                    sys.stdout.write(
-                        f"POS {cx:.1f} {cy:.1f} {vx:.2f} {vy:.2f} {prev_vx:.2f} {prev_vy:.2f} {speed:.2f} {refresh_hz:.1f}\n"
-                    )
-                    sys.stdout.flush()
-                if auto_contrast and (
-                    last_sample_x is None or math.hypot(cx - last_sample_x, cy - last_sample_y) >= 24.0
-                ):
-                    pending_contrast = True
-            else:
-                idle_for = now - last_move_ts
-                if is_moving and idle_for >= max(0.018, frame_dt * 1.4):
-                    is_moving = False
-                    prev_vx, prev_vy = 0.0, 0.0
-                    vx, vy = 0.0, 0.0
-                    if motion_blur:
-                        sys.stdout.write(f"IDLE {cx:.1f} {cy:.1f} {refresh_hz:.1f}\n")
-                        sys.stdout.flush()
-
-            if auto_contrast and light_theme and dark_theme:
-                settled = (now - last_move_ts) >= 0.12
-                cooldown_ok = (now - last_sample_ts) >= 0.28
-                if pending_contrast and settled and cooldown_ok:
-                    pending_contrast = False
-                    last_sample_ts = now
-                    last_sample_x, last_sample_y = cx, cy
-                    lum = _sample_luminance_at(cx, cy, monitors)
-                    if lum is not None:
-                        next_tone = contrast_step(tone, lum)
-                        if next_tone != tone:
-                            tone = next_tone
-                            next_theme = dark_theme if tone == "dark" else light_theme
-                            _hypr_query(sock1, f"setcursor {next_theme} {size}".encode("utf-8"))
-                            if shutil.which("gsettings"):
-                                subprocess.run(
-                                    ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", next_theme],
-                                    stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL,
-                                    timeout=1.0,
-                                    check=False,
-                                )
-                            n_fill = "#111113" if tone == "dark" else "#ffffff"
-                            n_out = "#ffffff" if tone == "dark" else "#0b0b0c"
-                            _, n_tag = write_preview_svgs(style, n_fill, n_out)
-                            sys.stdout.write(f"CONTRAST {tone} {lum:.3f} {n_tag}\n")
-                            sys.stdout.flush()
-
-            # Refresh-rate-locked monotonic pacing with tiered idle backoff (zero wake-up lag on back-and-forth swipes)
-            idle_for = now - last_move_ts
-            if motion_blur:
-                if is_moving or idle_for < 0.35:
-                    target_dt = frame_dt
-                elif idle_for < 2.0:
-                    target_dt = 1.0 / 60.0
-                else:
-                    target_dt = 0.050
-            else:
-                target_dt = 0.065
-
-            next_tick += target_dt
-            after = time.monotonic()
-            if next_tick < after - target_dt * 1.5:
-                next_tick = after + target_dt
-            sleep_s = next_tick - after
-            if sleep_s > 0.0005:
-                time.sleep(sleep_s)
-    except KeyboardInterrupt:
-        return 0
-    finally:
-        if ev_sock is not None:
-            try:
-                ev_sock.close()
-            except Exception:
-                pass
-
-
 def run_self_test() -> int:
     assert sanitize_style("unknown") == "sharp"
     assert sanitize_size(999) == MAX_SIZE
@@ -1346,15 +1147,6 @@ def main() -> int:
     p_prev.add_argument("--style", default=DEFAULT_STYLE)
     p_prev.add_argument("--fill", default="#ffffff")
 
-    p_dmn = sub.add_parser("daemon", help="Run live Auto Contrast & Motion Blur daemon")
-    p_dmn.add_argument("--style", default=DEFAULT_STYLE)
-    p_dmn.add_argument("--auto-contrast", type=int, default=0)
-    p_dmn.add_argument("--motion-blur", type=int, default=0)
-    p_dmn.add_argument("--size", type=int, default=DEFAULT_SIZE)
-    p_dmn.add_argument("--light-theme", default="")
-    p_dmn.add_argument("--dark-theme", default="")
-    p_dmn.add_argument("--initial-tone", default="light")
-
     args = parser.parse_args()
     if args.self_test:
         return run_self_test()
@@ -1362,8 +1154,6 @@ def main() -> int:
         return cmd_apply(args)
     if args.cmd == "preview-svgs":
         return cmd_preview_svgs(args)
-    if args.cmd == "daemon":
-        return cmd_daemon(args)
     parser.print_help()
     return 2
 

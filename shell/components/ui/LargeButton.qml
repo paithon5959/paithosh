@@ -12,7 +12,6 @@ Rectangle {
     property string iconName: ""
     property int iconSize: 15
     property bool active: false
-    property string orientation: "vertical" // "vertical" | "horizontal"
     property int cardHeight: 74
     property bool wrapSubtitle: false
     property bool spotlightActive: false
