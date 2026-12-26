@@ -47,6 +47,7 @@ impl PointerGrab<BlackspaceState> for MoveSurfaceGrab {
             self.initial_window_location.y + delta.y as i32,
         );
         data.space.map_element(self.window.clone(), new_loc, true);
+        data.dirty = true;
     }
 
     fn relative_motion(
@@ -187,6 +188,7 @@ impl PointerGrab<BlackspaceState> for ResizeSurfaceGrab {
             });
             toplevel.send_pending_configure();
         }
+        data.dirty = true;
     }
 
     fn relative_motion(
@@ -363,10 +365,14 @@ pub fn handle_input_event<B: InputBackend>(state: &mut BlackspaceState, event: I
         }
         InputEvent::PointerMotion { event } => {
             let delta = event.delta();
-            let (out_w, out_h) = state.output_bounds();
-            let new_x = (state.pointer_location.x + delta.x).clamp(0.0, (out_w - 1).max(0) as f64);
-            let new_y = (state.pointer_location.y + delta.y).clamp(0.0, (out_h - 1).max(0) as f64);
+            let bounds = state.output_union_bounds();
+            let (new_x, new_y) = crate::state::clamp_pointer_to_bounds(
+                state.pointer_location.x + delta.x,
+                state.pointer_location.y + delta.y,
+                bounds,
+            );
             state.pointer_location = Point::from((new_x, new_y));
+            state.dirty = true;
 
             let under = state.surface_under(state.pointer_location);
             if let Some(pointer) = state.seat.get_pointer() {
@@ -383,9 +389,18 @@ pub fn handle_input_event<B: InputBackend>(state: &mut BlackspaceState, event: I
             }
         }
         InputEvent::PointerMotionAbsolute { event } => {
-            let (out_w, out_h) = state.output_bounds();
-            let pos = event.position_transformed((out_w, out_h).into());
+            let (min_x, min_y, max_x, max_y) = state.output_union_bounds();
+            let total_w = (max_x - min_x).max(320);
+            let total_h = (max_y - min_y).max(240);
+            let local = event.position_transformed((total_w, total_h).into());
+            let (clamped_x, clamped_y) = crate::state::clamp_pointer_to_bounds(
+                local.x + min_x as f64,
+                local.y + min_y as f64,
+                (min_x, min_y, max_x, max_y),
+            );
+            let pos = Point::from((clamped_x, clamped_y));
             state.pointer_location = pos;
+            state.dirty = true;
 
             let under = state.surface_under(pos);
             if let Some(pointer) = state.seat.get_pointer() {
@@ -489,6 +504,7 @@ pub fn handle_input_event<B: InputBackend>(state: &mut BlackspaceState, event: I
                 },
             );
             pointer.frame(state);
+            state.dirty = true;
         }
         InputEvent::PointerAxis { event } => {
             let source = event.source();

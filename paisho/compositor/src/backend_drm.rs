@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::unix::io::{FromRawFd, IntoRawFd};
 use std::path::Path;
@@ -43,7 +43,7 @@ use smithay::{
 use crate::{
     input::handle_input_event,
     render::{CursorSprite, build_scene_elements, send_output_frames},
-    state::{BlackspaceState, attach_wayland_sources, signal_ready},
+    state::{BlackspaceState, attach_wayland_sources, shutdown_requested, signal_ready},
 };
 
 type CompositorSurface = DrmCompositor<
@@ -92,14 +92,24 @@ fn find_free_crtc(
     None
 }
 
+fn should_render_output(session_paused: bool, needs_redraw: bool, pending_flip: bool) -> bool {
+    !session_paused && needs_redraw && !pending_flip
+}
+
 fn render_drm_output(
     out_state: &mut DrmOutputState,
     state: &BlackspaceState,
     renderer: &mut GlesRenderer,
     cursor_sprite: &CursorSprite,
+    session_paused: bool,
 ) -> Result<(), String> {
+    if session_paused {
+        return Ok(());
+    }
     if out_state.pending_flip {
-        out_state.needs_redraw = true;
+        return Ok(());
+    }
+    if !should_render_output(session_paused, out_state.needs_redraw, out_state.pending_flip) {
         return Ok(());
     }
 
@@ -115,13 +125,13 @@ fn render_drm_output(
         )
         .map_err(|err| format!("DRM render_frame failed: {err}"))?;
 
+    out_state.needs_redraw = false;
     if !res.is_empty {
         out_state
             .compositor
             .queue_frame(())
             .map_err(|err| format!("DRM queue_frame failed: {err}"))?;
         out_state.pending_flip = true;
-        out_state.needs_redraw = false;
     }
     send_output_frames(state, &out_state.output);
     Ok(())
@@ -268,9 +278,6 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
             Some((x_offset, 0).into()),
         );
         output.set_preferred(wl_mode);
-        output.create_global::<BlackspaceState>(&state.display_handle);
-        state.space.map_output(&output, (x_offset, 0));
-        x_offset += mw as i32;
 
         let allocator = GbmAllocator::new(
             gbm.clone(),
@@ -301,6 +308,11 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
             }
         };
 
+        // Only publish global, map output, and advance x_offset after DrmCompositor succeeds
+        output.create_global::<BlackspaceState>(&state.display_handle);
+        state.space.map_output(&output, (x_offset, 0));
+        x_offset += mw as i32;
+
         used_crtcs.push(crtc_handle);
         outputs_map.borrow_mut().insert(
             crtc_handle,
@@ -318,28 +330,34 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
     }
 
     let cursor_sprite = Rc::new(CursorSprite::new());
+    let session_paused = Rc::new(Cell::new(false));
 
     // Initial frame before declaring readiness so broken flips fail early
     {
         let mut r = renderer_rc.borrow_mut();
         for out_state in outputs_map.borrow_mut().values_mut() {
-            render_drm_output(out_state, &state, &mut r, &cursor_sprite)?;
+            render_drm_output(out_state, &state, &mut r, &cursor_sprite, false)?;
         }
+        state.dirty = false;
     }
 
     let mut input_for_session = libinput_ctx.clone();
     let drm_for_session = RefCell::new(drm);
     let outputs_for_session = outputs_map.clone();
+    let paused_for_session = session_paused.clone();
     event_loop
         .handle()
-        .insert_source(session_notifier, move |ev, _, _state| match ev {
+        .insert_source(session_notifier, move |ev, _, state| match ev {
             SessionEvent::PauseSession => {
+                paused_for_session.set(true);
                 input_for_session.suspend();
                 drm_for_session.borrow_mut().pause();
             }
             SessionEvent::ActivateSession => {
+                paused_for_session.set(false);
                 let _ = input_for_session.resume();
                 let _ = drm_for_session.borrow_mut().activate(false);
+                state.dirty = true;
                 for out_state in outputs_for_session.borrow_mut().values_mut() {
                     out_state.compositor.reset_buffers();
                     out_state.pending_flip = false;
@@ -357,18 +375,34 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
     let outputs_for_drm = outputs_map.clone();
     let renderer_for_drm = renderer_rc.clone();
     let cursor_for_drm = cursor_sprite.clone();
+    let paused_for_drm = session_paused.clone();
     event_loop
         .handle()
         .insert_source(drm_notifier, move |ev, _, state| match ev {
             DrmEvent::VBlank(crtc) => {
-                if let Some(out_state) = outputs_for_drm.borrow_mut().get_mut(&crtc) {
+                let mut map = outputs_for_drm.borrow_mut();
+                if state.dirty {
+                    for o in map.values_mut() {
+                        o.needs_redraw = true;
+                    }
+                    state.dirty = false;
+                }
+                if let Some(out_state) = map.get_mut(&crtc) {
                     let _ = out_state.compositor.frame_submitted();
                     out_state.pending_flip = false;
-                    if out_state.needs_redraw {
+                    if should_render_output(
+                        paused_for_drm.get(),
+                        out_state.needs_redraw,
+                        out_state.pending_flip,
+                    ) {
                         let mut r = renderer_for_drm.borrow_mut();
-                        if let Err(err) =
-                            render_drm_output(out_state, state, &mut r, &cursor_for_drm)
-                        {
+                        if let Err(err) = render_drm_output(
+                            out_state,
+                            state,
+                            &mut r,
+                            &cursor_for_drm,
+                            paused_for_drm.get(),
+                        ) {
                             tracing::warn!(%err, "DRM VBlank redraw failed");
                         }
                     }
@@ -382,13 +416,30 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
     let outputs_for_timer = outputs_map.clone();
     let renderer_for_timer = renderer_rc.clone();
     let cursor_for_timer = cursor_sprite.clone();
+    let paused_for_timer = session_paused.clone();
     event_loop.handle().insert_source(
         Timer::from_duration(Duration::from_millis(16)),
         move |_, _, state| {
-            let mut r = renderer_for_timer.borrow_mut();
-            for out_state in outputs_for_timer.borrow_mut().values_mut() {
-                if let Err(err) = render_drm_output(out_state, state, &mut r, &cursor_for_timer) {
-                    tracing::warn!(%err, "DRM timer redraw failed");
+            if !paused_for_timer.get() {
+                let mut map = outputs_for_timer.borrow_mut();
+                if state.dirty {
+                    for o in map.values_mut() {
+                        o.needs_redraw = true;
+                    }
+                    state.dirty = false;
+                }
+                if map
+                    .values()
+                    .any(|o| should_render_output(false, o.needs_redraw, o.pending_flip))
+                {
+                    let mut r = renderer_for_timer.borrow_mut();
+                    for out_state in map.values_mut() {
+                        if let Err(err) =
+                            render_drm_output(out_state, state, &mut r, &cursor_for_timer, false)
+                        {
+                            tracing::warn!(%err, "DRM timer redraw failed");
+                        }
+                    }
                 }
             }
             TimeoutAction::ToDuration(Duration::from_millis(16))
@@ -398,7 +449,15 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
     signal_ready(&sock_name);
 
     while state.running {
+        if shutdown_requested() {
+            state.shutdown();
+            break;
+        }
         event_loop.dispatch(Some(Duration::from_millis(16)), &mut state)?;
+        if shutdown_requested() {
+            state.shutdown();
+            break;
+        }
         let mut d = display_rc.borrow_mut();
         d.dispatch_clients(&mut state)?;
         let _ = d.flush_clients();
@@ -407,4 +466,17 @@ pub fn run_drm(requested_socket: Option<&str>) -> Result<(), Box<dyn std::error:
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_should_render_output_skips_idle_paused_and_pending_flip() {
+        assert!(!should_render_output(true, true, false)); // VT paused
+        assert!(!should_render_output(false, false, false)); // idle, undamaged
+        assert!(!should_render_output(false, true, true)); // awaiting vblank
+        assert!(should_render_output(false, true, false)); // active & dirty
+    }
 }

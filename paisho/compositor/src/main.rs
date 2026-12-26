@@ -75,6 +75,7 @@ fn main() {
     let has_x11 = env::var_os("DISPLAY").filter(|v| !v.is_empty()).is_some();
 
     let mode = select_backend_mode(explicit_backend, has_wayland, has_x11);
+    state::install_signal_handlers();
     let result = match mode {
         BackendMode::Drm => backend_drm::run_drm(requested_socket.as_deref()),
         BackendMode::Winit => backend_winit::run_winit(requested_socket.as_deref()),

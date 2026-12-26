@@ -178,7 +178,7 @@ impl CursorSprite {
                         .data_map
                         .get::<smithay::input::pointer::CursorImageSurfaceData>()
                     {
-                        let hs = hotspot.lock().unwrap().hotspot;
+                        let hs = hotspot.lock().unwrap_or_else(|e| e.into_inner()).hotspot;
                         loc.x -= hs.x as f64;
                         loc.y -= hs.y as f64;
                     }

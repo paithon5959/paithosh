@@ -3,8 +3,9 @@ use std::os::unix::io::OwnedFd;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_layer_shell,
-    delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_compositor, delegate_data_control, delegate_data_device, delegate_dmabuf,
+    delegate_layer_shell, delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration,
+    delegate_xdg_shell,
     desktop::{LayerSurface, PopupKind, Window, layer_map_for_output},
     input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
     reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1,
@@ -25,6 +26,7 @@ use smithay::{
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
             },
+            wlr_data_control::{DataControlHandler, DataControlState},
         },
         shell::{
             wlr_layer::{
@@ -64,6 +66,7 @@ impl CompositorHandler for BlackspaceState {
         if is_sync_subsurface(surface) {
             return;
         }
+        self.dirty = true;
 
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
@@ -89,7 +92,7 @@ impl CompositorHandler for BlackspaceState {
                         states
                             .data_map
                             .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
-                            .is_some_and(|d| d.lock().unwrap().initial_configure_sent)
+                            .is_some_and(|d| d.lock().unwrap_or_else(|e| e.into_inner()).initial_configure_sent)
                     },
                 );
                 if !initial_done {
@@ -115,8 +118,9 @@ impl CompositorHandler for BlackspaceState {
             return;
         }
 
-        // 3. Handle layer-shell commits
-        if let Some(output) = self.primary_output() {
+        // 3. Handle layer-shell commits across all outputs
+        let outputs: Vec<_> = self.space.outputs().cloned().collect();
+        for output in outputs {
             let mut layer_surface = None;
             {
                 let map = layer_map_for_output(&output);
@@ -131,7 +135,7 @@ impl CompositorHandler for BlackspaceState {
                         states
                             .data_map
                             .get::<smithay::wayland::shell::wlr_layer::LayerSurfaceData>()
-                            .is_some_and(|d| d.lock().unwrap().initial_configure_sent)
+                            .is_some_and(|d| d.lock().unwrap_or_else(|e| e.into_inner()).initial_configure_sent)
                     },
                 );
                 if !initial_done {
@@ -143,6 +147,7 @@ impl CompositorHandler for BlackspaceState {
                     let mut map = layer_map_for_output(&output);
                     map.arrange();
                 }
+                break;
             }
         }
     }
@@ -162,6 +167,7 @@ impl XdgShellHandler for BlackspaceState {
         let origin = compute_window_origin(660, 480, out_w, out_h, self.spawn_count);
         self.spawn_count = self.spawn_count.wrapping_add(1);
         self.space.map_element(window.clone(), origin, true);
+        self.dirty = true;
         surface.send_configure();
         self.focus_window(&window, SERIAL_COUNTER.next_serial());
     }
@@ -183,6 +189,7 @@ impl XdgShellHandler for BlackspaceState {
             .cloned();
         if let Some(w) = found {
             self.space.unmap_elem(&w);
+            self.dirty = true;
         }
         if let Some(next) = self.space.elements().last().cloned() {
             self.focus_window(&next, SERIAL_COUNTER.next_serial());
@@ -335,6 +342,7 @@ impl WlrLayerShellHandler for BlackspaceState {
         }
         map.arrange();
         drop(map);
+        self.dirty = true;
 
         if desktop_layer.can_receive_keyboard_focus() {
             self.focus_surface(Some(wl_surf), SERIAL_COUNTER.next_serial());
@@ -357,6 +365,7 @@ impl WlrLayerShellHandler for BlackspaceState {
             if let Some(layer) = found {
                 map.unmap_layer(&layer);
                 map.arrange();
+                self.dirty = true;
             }
         }
     }
@@ -377,6 +386,12 @@ impl SelectionHandler for BlackspaceState {
 impl DataDeviceHandler for BlackspaceState {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
+    }
+}
+
+impl DataControlHandler for BlackspaceState {
+    fn data_control_state(&self) -> &DataControlState {
+        &self.data_control_state
     }
 }
 
@@ -433,4 +448,5 @@ delegate_shm!(BlackspaceState);
 delegate_output!(BlackspaceState);
 delegate_dmabuf!(BlackspaceState);
 delegate_data_device!(BlackspaceState);
+delegate_data_control!(BlackspaceState);
 delegate_seat!(BlackspaceState);
