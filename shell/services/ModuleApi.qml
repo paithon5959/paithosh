@@ -135,9 +135,9 @@ Singleton {
 
     function clearAllStatuses() {
         if (Object.keys(_statuses).length === 0) return;
-        statusExpiryTimer.stop();
         _statuses = ({});
         statusRevision += 1;
+        _rescheduleExpiry();
     }
 
     function triggerActiveStatusClick() {
@@ -555,8 +555,10 @@ Singleton {
     ]
 
     function _runProcess(cmd, stdinPayload, cb) {
+        const useStdin = (stdinPayload !== undefined && stdinPayload !== null);
         const proc = Qt.createQmlObject(
             'import QtQuick; import Quickshell.Io; Process { id: p; ' +
+            (useStdin ? 'stdinEnabled: true; ' : '') +
             'property bool _exited: false; property int _code: -1; ' +
             'property bool _outDone: false; property bool _errDone: false; ' +
             'property string _outText: ""; property string _errText: ""; ' +
@@ -607,11 +609,16 @@ Singleton {
                 tryFinish(true);
             }
         });
-        proc.running = true;
-        if (stdinPayload !== undefined && stdinPayload !== null) {
-            proc.write(String(stdinPayload));
-            proc.stdinEnabled = false;
+        if (useStdin) {
+            let stdinSent = false;
+            proc.started.connect(function() {
+                if (stdinSent) return;
+                stdinSent = true;
+                proc.write(String(stdinPayload));
+                proc.stdinEnabled = false;
+            });
         }
+        proc.running = true;
     }
 
     function readConfig(moduleId, defaults, callback) {
@@ -651,7 +658,7 @@ Singleton {
             if (typeof callback === "function") callback(false);
             return;
         }
-        _runProcess(BackendService.internalCmd("module-config", ["set", id, jsonStr]), null, function(res) {
+        _runProcess(BackendService.internalCmd("module-config", ["set", id, "-"]), jsonStr, function(res) {
             if (typeof callback === "function") callback(Boolean(res.ok));
         });
     }
