@@ -52,16 +52,49 @@ Singleton {
             property var cb: null
             property string outBuf: ""
             property string errBuf: ""
+            property bool _exited: false
+            property int _exitCode: -1
+            property bool _outDone: false
+            property bool _errDone: false
+            property bool _finished: false
+
+            function _tryFinish(force) {
+                if (_finished || !_exited) return;
+                if (!force && (!_outDone || !_errDone)) return;
+                _finished = true;
+                flushTimer.stop();
+                const outText = outBuf || (stdout ? String(stdout.text || "") : "");
+                const errText = errBuf || (stderr ? String(stderr.text || "") : "");
+                if (cb) cb(_exitCode === 0, outText, errText, _exitCode);
+                destroy();
+            }
+
+            Timer {
+                id: flushTimer
+                interval: 150
+                repeat: false
+                onTriggered: proc._tryFinish(true)
+            }
 
             stdout: StdioCollector {
-                onStreamFinished: proc.outBuf = text
+                onStreamFinished: {
+                    proc.outBuf = text;
+                    proc._outDone = true;
+                    proc._tryFinish(false);
+                }
             }
             stderr: StdioCollector {
-                onStreamFinished: proc.errBuf = text
+                onStreamFinished: {
+                    proc.errBuf = text;
+                    proc._errDone = true;
+                    proc._tryFinish(false);
+                }
             }
             onExited: (exitCode, exitStatus) => {
-                if (cb) cb(exitCode === 0, outBuf, errBuf, exitCode);
-                destroy();
+                proc._exited = true;
+                proc._exitCode = exitCode;
+                if (proc._outDone && proc._errDone) proc._tryFinish(false);
+                else flushTimer.restart();
             }
         }
     }
@@ -888,7 +921,7 @@ Singleton {
 
     function _validName(name) {
         const clean = String(name || "").trim();
-        return (!clean || clean === "." || clean === ".." || clean.indexOf("/") !== -1) ? "" : clean;
+        return (!clean || clean === "." || clean === ".." || clean.indexOf("/") !== -1 || clean.indexOf("\\") !== -1) ? "" : clean;
     }
 
     function createFolder(dirPath, name, cb) {
@@ -981,11 +1014,11 @@ Singleton {
         const is7z = lower.endsWith(".7z") || lower.endsWith(".rar");
         let cmd;
         if (lower.endsWith(".zip") || lower.endsWith(".osz") || lower.endsWith(".pak")) {
-            cmd = ["unzip", "-Z1", archivePath];
+            cmd = ["unzip", "-Z1", "--", archivePath];
         } else if (is7z) {
-            cmd = ["7z", "l", "-ba", "-slt", password ? ("-p" + password) : "-p", archivePath];
+            cmd = ["7z", "l", "-ba", "-slt", password ? ("-p" + password) : "-p", "--", archivePath];
         } else {
-            cmd = ["tar", "-tf", archivePath];
+            cmd = ["tar", "-tf", archivePath, "--"];
         }
         runCmd(cmd, (ok, out, err) => {
             if (!ok) {
@@ -1043,7 +1076,11 @@ Singleton {
         }
         const fmt = String(format || "zip").toLowerCase().replace(/^\.+/, "");
         const ext = "." + fmt;
-        const cleanName = String(archiveName || ("Archive" + ext)).trim();
+        const cleanName = _validName(archiveName || ("Archive" + ext));
+        if (!cleanName) {
+            if (cb) cb(false, "Invalid archive name");
+            return;
+        }
         const finalName = cleanName.toLowerCase().endsWith(ext) ? cleanName : (cleanName + ext);
         const outPath = (destDir === "/" ? "" : destDir) + "/" + finalName;
         const lvl = String(level || "normal").toLowerCase();
@@ -1060,11 +1097,11 @@ Singleton {
         const pFlag = password ? ("-p" + password) : "-p";
         let cmd;
         if (lower.endsWith(".zip") || lower.endsWith(".osz") || lower.endsWith(".pak")) {
-            cmd = ["sh", "-c", "mkdir -p \"$3\" && if command -v 7z >/dev/null 2>&1; then 7z x -y \"$2\" \"$1\" -o\"$3\"; else unzip -o -P \"$4\" \"$1\" -d \"$3\"; fi", "sh", archivePath, pFlag, outDir, password || ""];
+            cmd = ["sh", "-c", "mkdir -p \"$3\" && if command -v 7z >/dev/null 2>&1; then 7z x -y \"$2\" -o\"$3\" -- \"$1\"; else unzip -o -P \"$4\" -d \"$3\" -- \"$1\"; fi", "sh", archivePath, pFlag, outDir, password || ""];
         } else if (lower.endsWith(".7z") || lower.endsWith(".rar")) {
-            cmd = ["sh", "-c", "mkdir -p \"$3\" && 7z x -y \"$2\" \"$1\" -o\"$3\"", "sh", archivePath, pFlag, outDir];
+            cmd = ["sh", "-c", "mkdir -p \"$3\" && 7z x -y \"$2\" -o\"$3\" -- \"$1\"", "sh", archivePath, pFlag, outDir];
         } else {
-            cmd = ["sh", "-c", "mkdir -p \"$2\" && tar -xf \"$1\" -C \"$2\"", "sh", archivePath, outDir];
+            cmd = ["sh", "-c", "mkdir -p \"$2\" && tar -xf \"$1\" -C \"$2\" --", "sh", archivePath, outDir];
         }
         runCmd(cmd, (ok, out, err) => {
             const errText = (err || out || "").trim();

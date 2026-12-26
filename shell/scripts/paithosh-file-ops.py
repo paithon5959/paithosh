@@ -222,7 +222,7 @@ def create_archive(out_path, fmt, level, password, srcs):
             cmd = ["7z", "a", "-tzip", f"-mx={mx_map.get(level, '5')}", "-mem=AES256", f"-p{password}", "--", out_path] + rel_srcs
         elif password and shutil.which("zip"):
             z_lvl = f"-{gz_map.get(level, '6')}"
-            cmd = ["zip", "-r", z_lvl, "-P", password, out_path] + rel_srcs
+            cmd = ["zip", "-r", z_lvl, "-P", password, out_path, "--"] + rel_srcs
         elif password:
             sys.stderr.write("Password-protected zip requires 7z or zip\n")
             return 1
@@ -252,13 +252,13 @@ def create_archive(out_path, fmt, level, password, srcs):
             return 1
         env = os.environ.copy()
         if fmt == "tar":
-            cmd = ["tar", "-cf", out_path] + rel_srcs
+            cmd = ["tar", "-cf", out_path, "--"] + rel_srcs
         elif fmt == "tar.gz":
             env["GZIP"] = f"-{gz_map.get(level, '6')}"
-            cmd = ["tar", "-czf", out_path] + rel_srcs
+            cmd = ["tar", "-czf", out_path, "--"] + rel_srcs
         else:
             env["XZ_OPT"] = f"-{gz_map.get(level, '6')}"
-            cmd = ["tar", "-cJf", out_path] + rel_srcs
+            cmd = ["tar", "-cJf", out_path, "--"] + rel_srcs
         res = subprocess.run(cmd, cwd=common_parent, env=env, capture_output=True, text=True)
         if res.returncode != 0:
             sys.stderr.write((res.stderr or res.stdout or "tar creation failed").strip() + "\n")
