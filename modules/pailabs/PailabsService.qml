@@ -26,7 +26,8 @@ Scope {
         autoOpenExportDir: true,
         zoomStep: 0.1,
         showExperimentalBanner: true,
-        showRoomDisclaimer: true
+        showRoomDisclaimer: true,
+        sfxEnabled: true
     })
     property var labsSettings: ({
         defaultViewport: "island",
@@ -34,7 +35,8 @@ Scope {
         autoOpenExportDir: true,
         zoomStep: 0.1,
         showExperimentalBanner: true,
-        showRoomDisclaimer: true
+        showRoomDisclaimer: true,
+        sfxEnabled: true
     })
     property real canvasZoom: 1.0
     property real canvasPanX: 0
@@ -120,7 +122,47 @@ Scope {
     property var _lastDragRoot: null
     property real _lastDragX: 0
     property real _lastDragY: 0
+    property double _lastSnapSfxMs: 0
+    property double _lastUiSfxMs: 0
+    property string _lastSnapSfxKey: ""
     property var _activeProcs: []
+
+    function playLabsSfx(name, volScale) {
+        if (labsSettings && labsSettings.sfxEnabled === false) return;
+        if (!moduleDir || !name) return;
+        if (name === "ui-click") {
+            const now = Date.now();
+            if (now - _lastUiSfxMs < 45) return;
+            _lastUiSfxMs = now;
+        }
+        const v = Math.max(0.0, Math.min(1.0, 0.72 * (volScale !== undefined ? volScale : 1.0)));
+        if (v <= 0.001) return;
+        Quickshell.execDetached(["pw-play", "--volume=" + v.toFixed(2), moduleDir + "/sounds/" + name + ".wav"]);
+    }
+
+    function _playPlanDropSfx(actionKind) {
+        if (actionKind === "wrap-row" || actionKind === "wrap-column" || actionKind === "wrap-setting-row" || actionKind === "wrap-setting-group") {
+            playLabsSfx("assemble-wrap", 0.78);
+        } else if (actionKind === "insert-inside" || actionKind === "route-split-pane") {
+            playLabsSfx("nest-frame", 0.74);
+        } else {
+            playLabsSfx("drop-component", 0.74);
+        }
+    }
+
+    function _maybePlaySnapSfx() {
+        if (!dropTargetId) {
+            _lastSnapSfxKey = "";
+            return;
+        }
+        const key = dropSurface + ":" + dropTargetId + ":" + dropPosition + ":" + (dropValid ? "1" : "0");
+        if (key === _lastSnapSfxKey) return;
+        _lastSnapSfxKey = key;
+        const now = Date.now();
+        if (now - _lastSnapSfxMs < 55) return;
+        _lastSnapSfxMs = now;
+        playLabsSfx("hover-snap", dropValid ? 0.34 : 0.24);
+    }
 
     readonly property var activePage: {
         void treeRevision;
@@ -208,6 +250,7 @@ Scope {
         if (api && typeof api.notifyStatus === "function") {
             api.notifyStatus("Pailabs settings reset to defaults");
         }
+        playLabsSfx("ui-click", 0.55);
     }
 
     function setCanvasZoom(val) {
@@ -218,17 +261,20 @@ Scope {
     function zoomIn() {
         const step = Number((labsSettings && labsSettings.zoomStep) || 0.1);
         setCanvasZoom(canvasZoom + step);
+        playLabsSfx("ui-click", 0.36);
     }
 
     function zoomOut() {
         const step = Number((labsSettings && labsSettings.zoomStep) || 0.1);
         setCanvasZoom(canvasZoom - step);
+        playLabsSfx("ui-click", 0.36);
     }
 
     function resetZoom() {
         canvasZoom = 1.0;
         canvasPanX = 0;
         canvasPanY = 0;
+        playLabsSfx("ui-click", 0.48);
     }
 
     function runCli(args, stdinPayload, callback) {
@@ -333,12 +379,14 @@ Scope {
             root.busy = false;
             if (res && res.ok) {
                 root.refreshProjects();
+                root.playLabsSfx("page-create", 0.76);
                 if (openRoomAfter) {
                     root._activateLoadedProject(res.project, res.projectDir);
                     root.roomOpen = true;
                 }
             } else if (api && res && res.error) {
                 api.notifyStatus(res.error);
+                root.playLabsSfx("drop-invalid", 0.68);
             }
             if (typeof cb === "function") cb(Boolean(res && res.ok), res);
         });
@@ -410,9 +458,11 @@ Scope {
             if (res && res.ok) {
                 root.dirty = false;
                 if (api) api.notifyStatus("Saved " + (root.activeProject.meta.name || root.activeProjectId));
+                root.playLabsSfx("save-ok", 0.76);
                 root.refreshProjects();
             } else if (api && res && res.error) {
                 api.notifyStatus(res.error);
+                root.playLabsSfx("drop-invalid", 0.70);
             }
             if (typeof cb === "function") cb(Boolean(res && res.ok), res);
         });
@@ -443,9 +493,11 @@ Scope {
                     root.activeProjectId = "";
                 }
                 if (api) api.notifyStatus("Deleted " + id);
+                root.playLabsSfx("page-delete", 0.76);
                 root.refreshProjects();
             } else if (api && res && res.error) {
                 api.notifyStatus(res.error);
+                root.playLabsSfx("drop-invalid", 0.68);
             }
             if (typeof cb === "function") cb(Boolean(res && res.ok), res);
         });
@@ -520,6 +572,7 @@ Scope {
         historyRevision += 1;
         treeRevision += 1;
         if (api) api.notifyStatus("Undo");
+        playLabsSfx("undo", 0.68);
     }
 
     function redo() {
@@ -535,16 +588,20 @@ Scope {
         historyRevision += 1;
         treeRevision += 1;
         if (api) api.notifyStatus("Redo");
+        playLabsSfx("redo", 0.68);
     }
 
-    function selectPage(pageId) {
-        selectedPageId = String(pageId || "");
+    function selectPage(pageId, silent) {
+        const nextId = String(pageId || "");
+        const changed = (nextId !== "" && nextId !== selectedPageId);
+        selectedPageId = nextId;
         const pg = activePage;
         selectedNodeId = (pg && pg.root) ? pg.root.id : "";
         drillScopeId = "";
         previewPageId = selectedPageId;
         previewModalId = "";
         treeRevision += 1;
+        if (changed && !silent) playLabsSfx("page-switch", 0.56);
     }
 
     function updatePageField(pageId, key, value) {
@@ -565,6 +622,7 @@ Scope {
         const pid = String(pageId || selectedPageId || "");
         if (activeProject.pages.length <= 1) {
             if (api) api.notifyStatus("Cannot delete the last page");
+            playLabsSfx("drop-invalid", 0.65);
             return false;
         }
         const idx = activeProject.pages.findIndex(function(p) { return p && p.id === pid; });
@@ -590,6 +648,7 @@ Scope {
         if (previewModalId === pid) previewModalId = "";
         treeRevision += 1;
         if (api) api.notifyStatus("Deleted page: " + deletedTitle);
+        playLabsSfx("page-delete", 0.78);
         return true;
     }
 
@@ -653,6 +712,7 @@ Scope {
         drillScopeId = frameId;
         selectedNodeId = chosen.id;
         treeRevision += 1;
+        playLabsSfx("ui-toggle-on", 0.50);
         return true;
     }
 
@@ -663,6 +723,7 @@ Scope {
         selectedNodeId = prevScope;
         drillScopeId = parentInfo ? parentInfo.parent.id : "";
         treeRevision += 1;
+        playLabsSfx("ui-toggle-off", 0.50);
         return true;
     }
 
@@ -671,6 +732,7 @@ Scope {
         next[nodeId] = !next[nodeId];
         collapsedNodes = next;
         treeRevision += 1;
+        playLabsSfx(next[nodeId] ? "ui-toggle-off" : "ui-toggle-on", 0.42);
     }
 
     function insertFromPalette(kind, typeOrPreset, customMeta, targetId, position) {
@@ -694,6 +756,7 @@ Scope {
         }
         const preferredTarget = targetId || selectedNodeId || activePage.root.id;
         let resolvedId = newNode.id;
+        let appliedAction = "insert-inside";
         mutateActiveProject(function(proj) {
             const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
             if (!pg || !pg.root) return;
@@ -702,6 +765,7 @@ Scope {
             const dragInfo = { kind: "palette", type: newNode.type, surface: "tree", relX: 0.5 };
             const plan = Schema.planDrop(pg.root, dragInfo, preferredTarget, side);
             if (plan && plan.valid) {
+                appliedAction = plan.actionKind || "insert-sibling";
                 const applied = Schema.applyPlannedDrop(pg.root, dragInfo, plan, newNode);
                 if (applied) resolvedId = applied;
             } else {
@@ -711,6 +775,7 @@ Scope {
         }, true);
         selectedNodeId = resolvedId;
         treeRevision += 1;
+        _playPlanDropSfx(appliedAction);
     }
 
     function deleteSelectedNode(nodeId) {
@@ -728,6 +793,7 @@ Scope {
         }, true);
         selectedNodeId = nextSel;
         treeRevision += 1;
+        playLabsSfx("drop-trash", 0.72);
     }
 
     function wrapSelectedNode(wrapperType, nodeId) {
@@ -742,6 +808,7 @@ Scope {
         }, true);
         selectedNodeId = wrapId;
         treeRevision += 1;
+        playLabsSfx("assemble-wrap", 0.78);
     }
 
     function unwrapSelectedFrame(nodeId) {
@@ -758,6 +825,7 @@ Scope {
         }, true);
         selectedNodeId = nextSel;
         treeRevision += 1;
+        playLabsSfx("unwrap-frame", 0.72);
     }
 
     function duplicateSelectedNode(nodeId) {
@@ -772,6 +840,7 @@ Scope {
         }, true);
         selectedNodeId = dupId;
         treeRevision += 1;
+        playLabsSfx("copy-dup", 0.66);
     }
 
     function moveSelectedSibling(delta) {
@@ -781,6 +850,7 @@ Scope {
             if (!pg || !pg.root) return;
             Schema.moveSibling(pg.root, root.selectedNodeId, delta);
         }, true);
+        playLabsSfx("hover-snap", 0.55);
     }
 
     function _regenNodeIds(node) {
@@ -805,6 +875,7 @@ Scope {
         _clipboardNode = Schema.cloneDeep(n);
         clipboardRevision += 1;
         if (api) api.notifyStatus("Copied " + (n.name || n.type));
+        playLabsSfx("copy-dup", 0.56);
         return true;
     }
 
@@ -831,17 +902,23 @@ Scope {
         selectedNodeId = cloned.id;
         treeRevision += 1;
         if (api) api.notifyStatus("Pasted " + (cloned.name || cloned.type));
+        playLabsSfx("drop-component", 0.70);
         return true;
     }
 
     function toggleNodeHidden(nodeId) {
         const tid = nodeId || selectedNodeId;
         if (!activePage || !activePage.root || !tid || tid === activePage.root.id) return;
+        let nowHidden = false;
         mutateActiveProject(function(proj) {
             const pg = proj.pages.find(function(p) { return p.id === root.selectedPageId; }) || proj.pages[0];
             const n = pg ? Schema.findNode(pg.root, tid) : null;
-            if (n) n.hidden = !n.hidden;
+            if (n) {
+                n.hidden = !n.hidden;
+                nowHidden = Boolean(n.hidden);
+            }
         }, true);
+        playLabsSfx(nowHidden ? "ui-toggle-off" : "ui-toggle-on", 0.52);
     }
 
     function requestNodeContextMenu(nodeId, hostX, hostY) {
@@ -930,6 +1007,7 @@ Scope {
                         timestamp: ts
                     };
                     root.refreshProjects();
+                    root.playLabsSfx("save-ok", 0.80);
                     if (api && typeof api.reloadModule === "function") {
                         api.reloadModule(res.appId, true, function(reloaded) {
                             if (reloaded) api.notifyStatus("Running " + res.appId);
@@ -949,6 +1027,7 @@ Scope {
                         timestamp: ts
                     };
                     if (api) api.notifyStatus("Build failed");
+                    root.playLabsSfx("drop-invalid", 0.75);
                 }
                 if (typeof cb === "function") cb(Boolean(res && res.ok), res);
             });
@@ -980,6 +1059,7 @@ Scope {
                         timestamp: ts
                     };
                     if (api) api.notifyStatus("Exported to " + res.targetDir);
+                    root.playLabsSfx("save-ok", 0.80);
                 } else {
                     root.buildLog = {
                         ok: false,
@@ -992,6 +1072,7 @@ Scope {
                         timestamp: ts
                     };
                     if (api && res && res.error) api.notifyStatus(res.error);
+                    root.playLabsSfx("drop-invalid", 0.75);
                 }
                 if (typeof cb === "function") cb(Boolean(res && res.ok), res);
             });
@@ -1239,6 +1320,7 @@ Scope {
         dropRect = null;
         dropReceiverRect = null;
         _dropPlan = null;
+        _lastSnapSfxKey = "";
     }
 
     function startPaletteDrag(kind, typeOrPreset, label, icon, customMeta, startX, startY) {
@@ -1254,6 +1336,7 @@ Scope {
         _lastDragX = startX;
         _lastDragY = startY;
         _resetDropFeedback();
+        playLabsSfx("pickup", 0.68);
     }
 
     function startTreeDrag(nodeId, label, icon, startX, startY) {
@@ -1270,6 +1353,7 @@ Scope {
         _lastDragX = startX;
         _lastDragY = startY;
         _resetDropFeedback();
+        playLabsSfx("pickup", 0.68);
     }
 
     function updateDragPointer(rootItem, gx, gy) {
@@ -1300,6 +1384,7 @@ Scope {
                 dropRect = null;
                 dropReceiverRect = null;
                 _dropPlan = null;
+                _maybePlaySnapSfx();
                 return;
             }
         }
@@ -1364,6 +1449,7 @@ Scope {
                 dropRect = treeBestRect;
                 dropReceiverRect = null;
                 _dropPlan = tPlan;
+                _maybePlaySnapSfx();
                 return;
             }
         }
@@ -1514,6 +1600,7 @@ Scope {
         dropRect = (tEntry && tEntry.item) ? _itemRect(tEntry.item, rootItem) : picked.rect;
         dropReceiverRect = (rEntry && rEntry.item) ? _itemRect(rEntry.item, rootItem) : null;
         _dropPlan = plan;
+        _maybePlaySnapSfx();
     }
 
     function commitDrag() {
@@ -1533,7 +1620,10 @@ Scope {
             if (api) api.notifyStatus("Deleted node");
             return;
         }
-        if (!valid || !plan || !plan.valid) return;
+        if (!valid || !plan || !plan.valid) {
+            playLabsSfx("drop-invalid", 0.70);
+            return;
+        }
 
         let newNode = null;
         if (kind === "palette") {
@@ -1557,6 +1647,7 @@ Scope {
         }, true);
         if (focusId) selectedNodeId = focusId;
         treeRevision += 1;
+        _playPlanDropSfx(plan.actionKind);
     }
 
     function cancelDrag() {

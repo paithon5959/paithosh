@@ -67,6 +67,7 @@ Item {
         cfgPrefW = Number((p.island && p.island.preferredWidth) || 920);
         cfgPrefH = Number((p.island && p.island.preferredHeight) || 626);
         settingsOpen = true;
+        service.playLabsSfx("modal-open", 0.52);
     }
 
     function saveSettings() {
@@ -89,12 +90,14 @@ Item {
             p.island.preferredHeight = root.cfgPrefH;
         }, true);
         settingsOpen = false;
+        service.playLabsSfx("save-ok", 0.68);
     }
 
     // --- State Editor ---
     function openState() {
         stateModal.openManager();
         stateOpen = true;
+        if (service) service.playLabsSfx("modal-open", 0.52);
     }
 
     // --- Page Manager ---
@@ -107,6 +110,7 @@ Item {
         newPageKind = "screen";
         newPageIcon = "layout";
         pageOpen = true;
+        if (service) service.playLabsSfx("modal-open", 0.52);
     }
 
     function addPage() {
@@ -129,7 +133,8 @@ Item {
                 root: Schema.createNode("column", { name: t + " Root" })
             });
         }, true);
-        service.selectPage(pid);
+        service.selectPage(pid, true);
+        service.playLabsSfx("page-create", 0.80);
         pageOpen = false;
     }
 
@@ -140,11 +145,13 @@ Item {
         if (!page || !service || !service.activeProject || !Array.isArray(service.activeProject.pages)) return;
         if (service.activeProject.pages.length <= 1) {
             if (api) api.notifyStatus("Cannot delete the last page");
+            service.playLabsSfx("drop-invalid", 0.65);
             return;
         }
         deletePageTargetId = String(page.id || "");
         deletePageTargetTitle = String(page.title || page.id || "this page");
         deletePageOpen = true;
+        service.playLabsSfx("modal-open", 0.52);
     }
 
     function confirmDeletePage() {
@@ -218,9 +225,11 @@ Item {
             if (ok) {
                 root.customWarnings = (res && res.warnings) ? res.warnings : [];
                 if (root.api) root.api.notifyStatus("Saved " + root.customName + ".qml");
+                if (root.service) root.service.playLabsSfx("save-ok", 0.68);
                 root.customOpen = false;
             } else {
                 root.customError = (res && res.error) ? res.error : "Could not save component";
+                if (root.service) root.service.playLabsSfx("drop-invalid", 0.68);
                 customModal.shake();
             }
         });
@@ -281,6 +290,7 @@ Item {
     // --- Unsaved Close Confirmation ---
     function openUnsavedClose() {
         unsavedCloseOpen = true;
+        if (service) service.playLabsSfx("modal-open", 0.52);
     }
 
     function discardAndClose() {

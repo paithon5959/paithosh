@@ -203,6 +203,7 @@ UI.Modal {
         if (api && typeof api.notifyStatus === "function") {
             api.notifyStatus(replaced ? ("Updated state: " + rawKey) : ("Added state: " + rawKey));
         }
+        service.playLabsSfx("page-create", 0.62);
         Qt.callLater(function() {
             if (varsFlick) {
                 varsFlick.contentY = Math.max(0, varsFlick.contentHeight - varsFlick.height);
@@ -224,6 +225,7 @@ UI.Modal {
         if (api && typeof api.notifyStatus === "function") {
             api.notifyStatus("Created state: " + k);
         }
+        service.playLabsSfx("page-create", 0.62);
     }
 
     function deleteStateVar(keyName) {
@@ -232,19 +234,23 @@ UI.Modal {
         service.mutateActiveProject(function(p) {
             p.state = (p.state || []).filter(function(it) { return it && it.key !== keyName; });
         }, true);
+        service.playLabsSfx("drop-trash", 0.62);
     }
 
     function togglePersist(keyName) {
         if (!service || !keyName) return;
+        let nowPersist = false;
         service.mutateActiveProject(function(p) {
             if (!Array.isArray(p.state)) return;
             for (let i = 0; i < p.state.length; ++i) {
                 if (p.state[i] && p.state[i].key === keyName) {
                     p.state[i].persist = !Boolean(p.state[i].persist);
+                    nowPersist = Boolean(p.state[i].persist);
                     break;
                 }
             }
         }, true);
+        service.playLabsSfx(nowPersist ? "ui-toggle-on" : "ui-toggle-off", 0.48);
     }
 
     function startEdit(item) {

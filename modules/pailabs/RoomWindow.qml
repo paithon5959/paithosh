@@ -344,7 +344,11 @@ FloatingWindow {
                                         }
                                         MouseArea {
                                             anchors.fill: parent
-                                            onClicked: if (win.service) win.service.viewportPreset = modelData.id
+                                            onClicked: {
+                                                if (!win.service) return;
+                                                win.service.viewportPreset = modelData.id;
+                                                win.service.playLabsSfx("ui-click", 0.52);
+                                            }
                                         }
                                     }
                                 }
@@ -361,6 +365,7 @@ FloatingWindow {
                                 const nextMode = win.isPreview ? "design" : "preview";
                                 const curPage = win.displayedPage;
                                 win.service.canvasMode = nextMode;
+                                win.service.playLabsSfx(nextMode === "preview" ? "ui-toggle-on" : "ui-toggle-off", 0.62);
                                 if (nextMode === "preview") {
                                     win.service.resetPreviewState();
                                     if (curPage && curPage.kind === "modal") {
@@ -414,6 +419,7 @@ FloatingWindow {
                             fixedHeight: 30
                             onClicked: {
                                 if (!win.service) return;
+                                win.service.playLabsSfx("ui-click", 0.55);
                                 const startDir = (win.service.labsSettings && win.service.labsSettings.defaultExportDir)
                                     ? win.service.labsSettings.defaultExportDir
                                     : ((Quickshell.env("HOME") || "/tmp") + "/Desktop");
@@ -447,7 +453,10 @@ FloatingWindow {
                             fixedWidth: 28
                             fixedHeight: 28
                             horizontalPadding: 0
-                            onClicked: win.requestCloseRoom()
+                            onClicked: {
+                                if (win.service) win.service.playLabsSfx("ui-click", 0.50);
+                                win.requestCloseRoom();
+                            }
                         }
                     }
                 }
@@ -950,7 +959,11 @@ FloatingWindow {
 
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: if (win.service) win.service.debugDrawerOpen = !win.service.debugDrawerOpen
+                                onClicked: {
+                                    if (!win.service) return;
+                                    win.service.debugDrawerOpen = !win.service.debugDrawerOpen;
+                                    win.service.playLabsSfx(win.service.debugDrawerOpen ? "ui-toggle-on" : "ui-toggle-off", 0.50);
+                                }
                             }
                         }
 

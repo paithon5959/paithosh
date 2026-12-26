@@ -557,5 +557,37 @@ class TestPailabsCli(PailabsTestBase):
         self.assertFalse(rt_mod.exists())
 
 
+class TestPailabsSfxAssets(unittest.TestCase):
+    def test_sfx_wavs_valid_and_referenced(self) -> None:
+        import re
+        import struct
+        import wave
+
+        mod_dir = SCRIPT_DIR.parent
+        sounds_dir = mod_dir / "sounds"
+        referenced_set = set()
+        for qml in mod_dir.glob("*.qml"):
+            src = qml.read_text(encoding="utf-8")
+            referenced_set.update(re.findall(r'playLabsSfx\("([a-z0-9-]+)"', src))
+        referenced = sorted(referenced_set)
+        self.assertGreaterEqual(len(referenced), 15)
+
+        on_disk = sorted(p.stem for p in sounds_dir.glob("*.wav"))
+        self.assertEqual(on_disk, referenced, "Unused or missing SFX WAV assets")
+
+        for name in referenced:
+            wav_path = sounds_dir / f"{name}.wav"
+            self.assertTrue(wav_path.is_file(), f"Missing SFX asset: {wav_path}")
+            with wave.open(str(wav_path), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getframerate(), 48000)
+                nframes = wf.getnframes()
+                self.assertGreater(nframes, 480)
+                raw = wf.readframes(nframes)
+                samples = struct.unpack(f"<{nframes}h", raw)
+                self.assertGreater(max(abs(s) for s in samples), 1000)
+
+
 if __name__ == "__main__":
     unittest.main()

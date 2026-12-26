@@ -696,6 +696,22 @@ FocusScope {
                                     onToggled: (v) => { if (root.moduleService) root.moduleService.updateLabsSetting("showExperimentalBanner", v); }
                                 }
                             }
+
+                            UI.SettingRow {
+                                showDivider: true
+                                iconName: "media-vol-high"
+                                title: "Editor Sound Effects"
+                                subtitle: "Play tactile SFX when dragging, dropping, and assembling frames"
+
+                                UI.Toggle {
+                                    checked: !root.moduleService || !root.moduleService.labsSettings || root.moduleService.labsSettings.sfxEnabled !== false
+                                    onToggled: (v) => {
+                                        if (!root.moduleService) return;
+                                        root.moduleService.updateLabsSetting("sfxEnabled", v);
+                                        if (v) root.moduleService.playLabsSfx("ui-toggle-on", 0.56);
+                                    }
+                                }
+                            }
                         }
 
                         Text {

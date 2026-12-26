@@ -115,7 +115,10 @@ Rectangle {
                             id: tabMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: root.paletteTab = tabBtn.modelData.key
+                            onClicked: {
+                                root.paletteTab = tabBtn.modelData.key;
+                                if (root.service) root.service.playLabsSfx("ui-click", 0.48);
+                            }
                         }
                     }
                 }
@@ -566,6 +569,7 @@ Rectangle {
                                     root.service.requestNodeContextMenu(treeRow.node.id, pt.x, pt.y);
                                 } else {
                                     root.service.selectNode(treeRow.node.id);
+                                    root.service.playLabsSfx("ui-click", 0.36);
                                 }
                             }
                             onDoubleClicked: (mouse) => {
