@@ -51,6 +51,7 @@
     }
   ],
   "configFiles": [
-    "appconfig/music/mixcloud.json"
+    "appconfig/music/mixcloud.json",
+    "appconfig/music/backups"
   ]
 }

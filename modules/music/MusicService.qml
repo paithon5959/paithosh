@@ -24,7 +24,8 @@ Scope {
 
     readonly property string configDir: (Quickshell.env("HOME") || "/tmp") + "/.config/paithosh"
     readonly property string statePath: configDir + "/appconfig/music/mixcloud.json"
-    readonly property string backupDir: configDir + "/backups"
+    readonly property string backupDir: configDir + "/appconfig/music/backups"
+    readonly property string legacyBackupDir: configDir + "/backups"
     readonly property string _daemonScript: root.moduleDir + "/scripts/paithosh-mixcloud.py"
 
     // Dependency & daemon status
@@ -367,8 +368,20 @@ Scope {
 
     Process {
         id: stateWriter
-        property string payload: "{}"
-        command: ["sh", "-c", "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"", "sh", root.statePath, payload]
+        property string payload: ""
+        stdinEnabled: false
+        command: [
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$1\")\" && tmp=\"$1.tmp.$$\" && trap 'rm -f \"$tmp\"' EXIT && cat > \"$tmp\" && mv -f \"$tmp\" \"$1\"",
+            "sh", root.statePath
+        ]
+        onStarted: {
+            if (payload !== "") {
+                stateWriter.write(payload);
+                stateWriter.payload = "";
+            }
+            stateWriter.stdinEnabled = false;
+        }
         onExited: root.refreshStateDiagnostics()
     }
 
@@ -377,8 +390,8 @@ Scope {
         property string outBuf: ""
         command: [
             "sh", "-c",
-            "sz=$(stat -c%s \"$1\" 2>/dev/null || echo 0); bc=$(ls -1 \"$2\"/mixcloud-backup-*.json 2>/dev/null | wc -l); echo \"$sz $bc\"",
-            "sh", root.statePath, root.backupDir
+            "sz=$(stat -c%s \"$1\" 2>/dev/null || echo 0); bc=$(ls -1 \"$2\"/mixcloud-backup-*.json \"$3\"/mixcloud-backup-*.json 2>/dev/null | wc -l); echo \"$sz $bc\"",
+            "sh", root.statePath, root.backupDir, root.legacyBackupDir
         ]
         stdout: StdioCollector { onStreamFinished: diagProc.outBuf = text }
         onExited: (code) => {
@@ -392,12 +405,20 @@ Scope {
     Process {
         id: backupProc
         property string outPath: ""
-        property string payload: "{}"
+        property string payload: ""
+        stdinEnabled: false
         command: [
             "sh", "-c",
-            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"",
-            "sh", outPath, payload
+            "mkdir -p \"$(dirname \"$1\")\" && tmp=\"$1.tmp.$$\" && trap 'rm -f \"$tmp\"' EXIT && cat > \"$tmp\" && mv -f \"$tmp\" \"$1\"",
+            "sh", outPath
         ]
+        onStarted: {
+            if (payload !== "") {
+                backupProc.write(payload);
+                backupProc.payload = "";
+            }
+            backupProc.stdinEnabled = false;
+        }
         onExited: (code) => {
             if (code === 0) {
                 root.lastBackupOk = true;
@@ -415,8 +436,8 @@ Scope {
         property string outBuf: ""
         command: [
             "sh", "-c",
-            "f=$(ls -1t \"$1\"/mixcloud-backup-*.json 2>/dev/null | head -n 1); [ -n \"$f\" ] && cat \"$f\"",
-            "sh", root.backupDir
+            "f=$(ls -1t \"$1\"/mixcloud-backup-*.json \"$2\"/mixcloud-backup-*.json 2>/dev/null | head -n 1); [ -n \"$f\" ] && cat \"$f\"",
+            "sh", root.backupDir, root.legacyBackupDir
         ]
         stdout: StdioCollector { onStreamFinished: restoreProc.outBuf = text }
         onExited: (code) => {
@@ -652,6 +673,7 @@ Scope {
         if (!root._loaded) return;
         stateWriter.payload = JSON.stringify(root.buildStatePayload(), null, 2);
         stateWriter.running = false;
+        stateWriter.stdinEnabled = true;
         stateWriter.running = true;
     }
 
@@ -2463,6 +2485,7 @@ Scope {
         backupProc.outPath = root.backupDir + "/mixcloud-backup-" + stamp + ".json";
         backupProc.payload = root.getExportJson();
         backupProc.running = false;
+        backupProc.stdinEnabled = true;
         backupProc.running = true;
     }
 
