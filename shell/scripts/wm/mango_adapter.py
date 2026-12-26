@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 import re
@@ -51,6 +53,33 @@ def _read_kv_map(path: Path) -> dict[str, str]:
     return res
 
 
+@contextmanager
+def _config_lock():
+    lock_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    lock_path = os.path.join(lock_dir, f"paithosh-mango-cfg-{os.getuid()}.lock")
+    with open(lock_path, "w", encoding="utf-8") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        yield
+
+
+def _is_fcitx_running() -> bool:
+    uid = str(os.getuid())
+    for proc in ("fcitx5", "fcitx"):
+        try:
+            res = subprocess.run(
+                ["pgrep", "-u", uid, "-x", proc],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+                check=False,
+            )
+            if res.returncode == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def cmd_read_input() -> int:
     kv = _read_kv_map(cfg_dir() / "paithosh.conf")
     kv_main = _read_kv_map(cfg_dir() / "config.conf")
@@ -68,6 +97,7 @@ def cmd_read_input() -> int:
         "touchpadDisableWhileTyping": merged.get("disable_while_typing", "1") == "1",
         "touchpadScrollFactor": 1.0,
         "touchpads": [],
+        "fcitxRunning": _is_fcitx_running(),
     }
     print(json.dumps(out))
     return 0
@@ -76,22 +106,23 @@ def cmd_read_input() -> int:
 def cmd_write_input(payload_json: str) -> int:
     data = json.loads(payload_json)
     pconf = cfg_dir() / "paithosh.conf"
-    txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
-    updates = {
-        "xkb_rules_layout": str(data.get("kbLayout") or "us"),
-        "xkb_rules_variant": str(data.get("kbVariant") or ""),
-        "xkb_rules_options": str(data.get("kbOptions") or ""),
-        "repeat_delay": str(int(data.get("repeatDelay", 600))),
-        "repeat_rate": str(int(data.get("repeatRate", 25))),
-        "accel_speed": f"{float(data.get('mouseSensitivity', 0.0)):.2f}",
-        "accel_profile": "1" if data.get("accelProfile") == "flat" else "2",
-        "natural_scrolling": "1" if data.get("touchpadNaturalScroll") else "0",
-        "tap_to_click": "1" if data.get("touchpadTapToClick", True) else "0",
-        "disable_while_typing": "1" if data.get("touchpadDisableWhileTyping", True) else "0",
-    }
-    for k, v in updates.items():
-        txt = _upsert_kv(txt, k, v)
-    atomic_write(pconf, txt)
+    with _config_lock():
+        txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
+        updates = {
+            "xkb_rules_layout": str(data.get("kbLayout") or "us"),
+            "xkb_rules_variant": str(data.get("kbVariant") or ""),
+            "xkb_rules_options": str(data.get("kbOptions") or ""),
+            "repeat_delay": str(int(data.get("repeatDelay", 600))),
+            "repeat_rate": str(int(data.get("repeatRate", 25))),
+            "accel_speed": f"{float(data.get('mouseSensitivity', 0.0)):.2f}",
+            "accel_profile": "1" if data.get("accelProfile") == "flat" else "2",
+            "natural_scrolling": "1" if data.get("touchpadNaturalScroll") else "0",
+            "tap_to_click": "1" if data.get("touchpadTapToClick", True) else "0",
+            "disable_while_typing": "1" if data.get("touchpadDisableWhileTyping", True) else "0",
+        }
+        for k, v in updates.items():
+            txt = _upsert_kv(txt, k, v)
+        atomic_write(pconf, txt)
     reload_live()
     return 0
 
@@ -135,29 +166,30 @@ def cmd_read_keybinds() -> int:
 def cmd_write_keybinds(payload_json: str) -> int:
     binds = json.loads(payload_json)
     pconf = cfg_dir() / "paithosh.conf"
-    existing = pconf.read_text(encoding="utf-8", errors="ignore").splitlines() if pconf.is_file() else []
-    kept = [ln for ln in existing if not ln.strip().startswith("bind=")]
-    new_binds: list[str] = []
-    for b in binds:
-        if not isinstance(b, dict):
-            continue
-        cmd = str(b.get("command") or b.get("actionLua") or "").strip()
-        is_ro = bool(b.get("readOnly"))
-        for c in b.get("combos") or []:
-            combo = str(c.get("combo") or "")
-            parts = [p.strip() for p in combo.split("+") if p.strip()]
-            if not parts:
+    with _config_lock():
+        existing = pconf.read_text(encoding="utf-8", errors="ignore").splitlines() if pconf.is_file() else []
+        kept = [ln for ln in existing if not ln.strip().startswith("bind=")]
+        new_binds: list[str] = []
+        for b in binds:
+            if not isinstance(b, dict):
                 continue
-            mods = "+".join(parts[:-1]) if len(parts) > 1 else "none"
-            key = parts[-1]
-            if is_ro and " " in cmd:
-                act, arg = cmd.split(" ", 1)
-                new_binds.append(f"bind={mods},{key},{act},{arg}")
-            elif is_ro:
-                new_binds.append(f"bind={mods},{key},{cmd}")
-            else:
-                new_binds.append(f"bind={mods},{key},spawn,{cmd}")
-    atomic_write(pconf, "\n".join(kept + new_binds) + "\n")
+            cmd = str(b.get("command") or b.get("actionLua") or "").strip()
+            is_ro = bool(b.get("readOnly"))
+            for c in b.get("combos") or []:
+                combo = str(c.get("combo") or "")
+                parts = [p.strip() for p in combo.split("+") if p.strip()]
+                if not parts:
+                    continue
+                mods = "+".join(parts[:-1]) if len(parts) > 1 else "none"
+                key = parts[-1]
+                if is_ro and " " in cmd:
+                    act, arg = cmd.split(" ", 1)
+                    new_binds.append(f"bind={mods},{key},{act},{arg}")
+                elif is_ro:
+                    new_binds.append(f"bind={mods},{key},{cmd}")
+                else:
+                    new_binds.append(f"bind={mods},{key},spawn,{cmd}")
+        atomic_write(pconf, "\n".join(kept + new_binds) + "\n")
     reload_live()
     print("ok")
     return 0
@@ -169,10 +201,25 @@ def cmd_reset_keybinds(repo_root: str) -> int:
         sys.stderr.write("Default mango paithosh.conf not found\n")
         return 1
     txt = src.read_text(encoding="utf-8").replace("@PAITHOSH_ROOT@", repo_root)
-    atomic_write(cfg_dir() / "paithosh.conf", txt)
+    with _config_lock():
+        atomic_write(cfg_dir() / "paithosh.conf", txt)
     reload_live()
     print("ok")
     return 0
+
+
+def _format_monitorrule(out: str, mode: str, pos: str, scale: str, tr: str) -> str:
+    """Format MangoWM monitorrule using numeric x,y,width,height,refresh fields (omit non-numeric tails)."""
+    parts = [out, "0.5", "1", "tile", str(tr), str(scale)]
+    pm = re.fullmatch(r"(-?\d+)[,x](-?\d+)", str(pos or "").strip())
+    if pm:
+        parts.extend([pm.group(1), pm.group(2)])
+        mm = re.fullmatch(r"(\d+)x(\d+)(?:@(\d+(?:\.\d+)?)(?:Hz)?)?", str(mode or "").strip(), re.IGNORECASE)
+        if mm:
+            parts.extend([mm.group(1), mm.group(2)])
+            if mm.group(3):
+                parts.append(mm.group(3))
+    return "monitorrule=" + ",".join(parts)
 
 
 def cmd_apply_display(args: list[str]) -> int:
@@ -180,14 +227,15 @@ def cmd_apply_display(args: list[str]) -> int:
         return 0
     out, mode, pos, scale, tr = args[:5]
     pconf = cfg_dir() / "paithosh.conf"
-    txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
-    line = f"monitorrule={out},0.5,1,tile,{tr},{scale},{pos},{mode}"
-    pat = re.compile(rf"^monitorrule={re.escape(out)},.*$", re.MULTILINE)
-    if pat.search(txt):
-        txt = pat.sub(line, txt, count=1)
-    else:
-        txt = txt.rstrip() + "\n" + line + "\n"
-    atomic_write(pconf, txt)
+    with _config_lock():
+        txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
+        line = _format_monitorrule(out, mode, pos, scale, tr)
+        pat = re.compile(rf"^monitorrule={re.escape(out)},.*$", re.MULTILINE)
+        if pat.search(txt):
+            txt = pat.sub(line, txt, count=1)
+        else:
+            txt = txt.rstrip() + "\n" + line + "\n"
+        atomic_write(pconf, txt)
     return 0
 
 
@@ -213,38 +261,42 @@ def cmd_read_visual() -> int:
 def cmd_write_visual(payload_json: str) -> int:
     data = json.loads(payload_json)
     pconf = cfg_dir() / "paithosh.conf"
-    txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
-    if "gapsIn" in data:
-        txt = _upsert_kv(txt, "gappih", str(int(data["gapsIn"])))
-        txt = _upsert_kv(txt, "gappiv", str(int(data["gapsIn"])))
-    if "gapsOut" in data:
-        txt = _upsert_kv(txt, "gappoh", str(int(data["gapsOut"])))
-        txt = _upsert_kv(txt, "gappov", str(int(data["gapsOut"])))
-    if "borderSize" in data:
-        txt = _upsert_kv(txt, "borderpx", str(int(data["borderSize"])))
-    if "cornerRounding" in data:
-        txt = _upsert_kv(txt, "border_radius", str(int(data["cornerRounding"])))
-    if "blurEnabled" in data:
-        txt = _upsert_kv(txt, "blur", "1" if data["blurEnabled"] else "0")
-    if "blurSize" in data:
-        txt = _upsert_kv(txt, "blur_params_radius", str(int(data["blurSize"])))
-    if "blurPasses" in data:
-        txt = _upsert_kv(txt, "blur_params_num_passes", str(int(data["blurPasses"])))
-    if "shadowEnabled" in data:
-        txt = _upsert_kv(txt, "shadows", "1" if data["shadowEnabled"] else "0")
-    if "animationsEnabled" in data:
-        txt = _upsert_kv(txt, "animations", "1" if data["animationsEnabled"] else "0")
-    if "inactiveOpacity" in data:
-        txt = _upsert_kv(txt, "unfocused_opacity", f"{float(data['inactiveOpacity']):.2f}")
-    tc = data.get("themeColors") or {}
-    if tc:
-        m = re.search(r"([0-9a-fA-F]{6})", str(tc.get("border_active_a", "")))
-        if m:
-            txt = _upsert_kv(txt, "focuscolor", "0x" + m.group(1) + "ff")
-        m2 = re.search(r"([0-9a-fA-F]{6})", str(tc.get("border_inactive", "")))
-        if m2:
-            txt = _upsert_kv(txt, "bordercolor", "0x" + m2.group(1) + "55")
-    atomic_write(pconf, txt)
+    with _config_lock():
+        txt = pconf.read_text(encoding="utf-8", errors="ignore") if pconf.is_file() else ""
+        if "gapsIn" in data:
+            txt = _upsert_kv(txt, "gappih", str(int(data["gapsIn"])))
+            txt = _upsert_kv(txt, "gappiv", str(int(data["gapsIn"])))
+        if "gapsOut" in data:
+            txt = _upsert_kv(txt, "gappoh", str(int(data["gapsOut"])))
+            txt = _upsert_kv(txt, "gappov", str(int(data["gapsOut"])))
+        if "borderSize" in data:
+            txt = _upsert_kv(txt, "borderpx", str(int(data["borderSize"])))
+        if "cornerRounding" in data:
+            txt = _upsert_kv(txt, "border_radius", str(int(data["cornerRounding"])))
+        if "blurEnabled" in data:
+            txt = _upsert_kv(txt, "blur", "1" if data["blurEnabled"] else "0")
+        if "blurSize" in data:
+            txt = _upsert_kv(txt, "blur_params_radius", str(int(data["blurSize"])))
+        if "blurPasses" in data:
+            txt = _upsert_kv(txt, "blur_params_num_passes", str(int(data["blurPasses"])))
+        if "shadowEnabled" in data:
+            txt = _upsert_kv(txt, "shadows", "1" if data["shadowEnabled"] else "0")
+        if "animationsEnabled" in data:
+            txt = _upsert_kv(txt, "animations", "1" if data["animationsEnabled"] else "0")
+        if "inactiveOpacity" in data:
+            txt = _upsert_kv(txt, "unfocused_opacity", f"{float(data['inactiveOpacity']):.2f}")
+        if "layoutName" in data:
+            layout_val = "floating" if str(data["layoutName"]).strip().lower() == "floating" else "tile"
+            txt = _upsert_kv(txt, "default_layout", layout_val)
+        tc = data.get("themeColors") or {}
+        if tc:
+            m = re.search(r"([0-9a-fA-F]{6})", str(tc.get("border_active_a", "")))
+            if m:
+                txt = _upsert_kv(txt, "focuscolor", "0x" + m.group(1) + "ff")
+            m2 = re.search(r"([0-9a-fA-F]{6})", str(tc.get("border_inactive", "")))
+            if m2:
+                txt = _upsert_kv(txt, "bordercolor", "0x" + m2.group(1) + "55")
+        atomic_write(pconf, txt)
     reload_live()
     return 0
 

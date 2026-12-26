@@ -12,12 +12,14 @@ Scope {
     readonly property string _runtimeStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-toplevel-state.json"
 
     Component.onCompleted: {
-        const adapterFile = "MangoAdapter.qml";
-        const comp = Qt.createComponent(adapterFile);
-        if (comp.status === Component.Ready) {
-            _subAdapter = comp.createObject(backend, { service: backend.service });
-        } else {
-            console.warn("[paithosh] Failed to load wlroots sub-adapter:", adapterFile, comp.errorString());
+        if (service.compositorId === "mangowm") {
+            const adapterFile = "MangoAdapter.qml";
+            const comp = Qt.createComponent(adapterFile);
+            if (comp.status === Component.Ready) {
+                _subAdapter = comp.createObject(backend, { service: backend.service });
+            } else {
+                console.warn("[paithosh] Failed to load wlroots sub-adapter:", adapterFile, comp.errorString());
+            }
         }
         refreshMonitorDetails();
         stateWriteTimer.restart();
@@ -129,6 +131,10 @@ Scope {
                         const pos = o.position || { x: 0, y: 0 };
                         out.push({
                             name: o.name || ("Output-" + (i + 1)),
+                            make: String(o.make || ""),
+                            model: String(o.model || ""),
+                            serial: String(o.serial || ""),
+                            description: String(o.description || ""),
                             width: curW,
                             height: curH,
                             refreshRate: Math.round(curHz),
@@ -367,12 +373,40 @@ Scope {
         }
     }
 
+    property int _pendingMoveWs: 0
+
+    Timer {
+        id: moveTagTimer
+        interval: 40
+        repeat: false
+        onTriggered: {
+            const ws = backend._pendingMoveWs;
+            backend._pendingMoveWs = 0;
+            if (ws >= 1 && _subAdapter && _subAdapter.moveWindowToWorkspace) {
+                _subAdapter.moveWindowToWorkspace(ws);
+            }
+        }
+    }
+
+    function closeActiveWindow() {
+        const tl = ToplevelManager.activeToplevel;
+        if (tl && tl.close) tl.close();
+        else if (_subAdapter && _subAdapter.closeActiveWindow) _subAdapter.closeActiveWindow();
+    }
+
+    function toggleFloating() {
+        if (_subAdapter && _subAdapter.toggleFloating) _subAdapter.toggleFloating();
+    }
+
+    function togglePin() {
+        if (_subAdapter && _subAdapter.togglePin) _subAdapter.togglePin();
+    }
+
     function moveWindowToWorkspace(id, wsId, _silent) {
         if (!service.caps.overviewMoveWindow) return;
         focusWindow(id);
-        if (_subAdapter && _subAdapter.moveWindowToWorkspace) {
-            _subAdapter.moveWindowToWorkspace(wsId);
-        }
+        _pendingMoveWs = wsId;
+        moveTagTimer.restart();
     }
 
     function activeWorkspaceWindowCount() {
@@ -431,17 +465,74 @@ Scope {
         }
         if (!primary || !ext || primary === ext) return;
         const pDet = service.monitorDetails.find(m => m.name === primary);
+        const eDet = service.monitorDetails.find(m => m.name === ext);
         const pw = pDet ? (pDet.width || 1920) : 1920;
         const ph = pDet ? (pDet.height || 1080) : 1080;
+        const ew = eDet ? (eDet.width || 1920) : 1920;
+        const eh = eDet ? (eDet.height || 1080) : 1080;
         let args = ["wlr-randr"];
         if (mode === "extend-right") args = args.concat(["--output", primary, "--on", "--pos", "0,0", "--output", ext, "--on", "--pos", pw + ",0"]);
-        else if (mode === "extend-left") args = args.concat(["--output", ext, "--on", "--pos", "0,0", "--output", primary, "--on", "--pos", pw + ",0"]);
+        else if (mode === "extend-left") args = args.concat(["--output", ext, "--on", "--pos", "0,0", "--output", primary, "--on", "--pos", ew + ",0"]);
         else if (mode === "extend-down") args = args.concat(["--output", primary, "--on", "--pos", "0,0", "--output", ext, "--on", "--pos", "0," + ph]);
-        else if (mode === "extend-up") args = args.concat(["--output", ext, "--on", "--pos", "0,0", "--output", primary, "--on", "--pos", "0," + ph]);
+        else if (mode === "extend-up") args = args.concat(["--output", ext, "--on", "--pos", "0,0", "--output", primary, "--on", "--pos", "0," + eh]);
         else if (mode === "mirror") args = args.concat(["--output", primary, "--on", "--pos", "0,0", "--output", ext, "--on", "--pos", "0,0"]);
         else if (mode === "ext-only") args = args.concat(["--output", primary, "--off", "--output", ext, "--on", "--pos", "0,0"]);
         else return;
         Quickshell.execDetached(args);
+        refreshDelayTimer.restart();
+    }
+
+    function applyNewDisplayConfig(output, layoutMode, modeStr, persist) {
+        if (!output) return;
+        const primary = service.resolvedPrimaryName();
+        const isVirtual = service._isVirtualOutput(output);
+        const pDet = service.monitorDetails.find(m => m.name === primary);
+        const eDet = service.monitorDetails.find(m => m.name === output);
+        const pw = pDet ? (pDet.width || 1920) : 1920;
+        const ph = pDet ? (pDet.height || 1080) : 1080;
+        const modeMatch = String(modeStr || "").match(/^(\d+)x(\d+)/);
+        const ew = modeMatch ? parseInt(modeMatch[1], 10) : (eDet ? (eDet.width || 1920) : 1920);
+        const eh = modeMatch ? parseInt(modeMatch[2], 10) : (eDet ? (eDet.height || 1080) : 1080);
+
+        const args = ["wlr-randr"];
+        let posForPersist = "auto";
+        const useExtArgs = function(pos) {
+            args.push("--output", output, "--on");
+            if (modeStr && modeStr !== "preferred") args.push("--mode", modeStr);
+            args.push("--scale", "1", "--transform", "normal", "--pos", pos);
+        };
+        if (!primary || primary === output) {
+            posForPersist = "0,0";
+            useExtArgs("0,0");
+        } else if (layoutMode === "extend-left") {
+            posForPersist = "0,0";
+            useExtArgs("0,0");
+            args.push("--output", primary, "--on", "--pos", ew + ",0");
+        } else if (layoutMode === "extend-up") {
+            posForPersist = "0,0";
+            useExtArgs("0,0");
+            args.push("--output", primary, "--on", "--pos", "0," + eh);
+        } else if (layoutMode === "extend-down") {
+            posForPersist = "0," + ph;
+            args.push("--output", primary, "--on", "--pos", "0,0");
+            useExtArgs("0," + ph);
+        } else if (layoutMode === "mirror") {
+            posForPersist = "0,0";
+            args.push("--output", primary, "--on", "--pos", "0,0");
+            useExtArgs("0,0");
+        } else if (layoutMode === "ext-only" && !isVirtual) {
+            posForPersist = "0,0";
+            args.push("--output", primary, "--off");
+            useExtArgs("0,0");
+        } else {
+            posForPersist = pw + ",0";
+            args.push("--output", primary, "--on", "--pos", "0,0");
+            useExtArgs(pw + ",0");
+        }
+        Quickshell.execDetached(args);
+        if (persist && !isVirtual && layoutMode !== "mirror" && _subAdapter && _subAdapter.persistDisplay) {
+            _subAdapter.persistDisplay(output, modeStr, posForPersist, 1, 0);
+        }
         refreshDelayTimer.restart();
     }
 
@@ -462,7 +553,7 @@ Scope {
     }
 
     function syncThemeColors(c) { if (_subAdapter && _subAdapter.syncThemeColors) _subAdapter.syncThemeColors(c); }
-    function applyReduceMotion() {}
+    function applyReduceMotion(reduce) { if (_subAdapter && _subAdapter.applyReduceMotion) _subAdapter.applyReduceMotion(reduce); }
     function setAnimationsEnabled() { if (_subAdapter && _subAdapter.setAnimationsEnabled) _subAdapter.setAnimationsEnabled(); }
     function setSpringCurve() {}
     function setBlurConfig() { if (_subAdapter && _subAdapter.setBlurConfig) _subAdapter.setBlurConfig(); }

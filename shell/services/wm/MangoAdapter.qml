@@ -10,7 +10,11 @@ Scope {
 
     readonly property string _cfgScript: Quickshell.shellDir + "/scripts/wm/mango_adapter.py"
     property int _activeTag: 1
+    property var _activeTagsByMonitor: ({})
     property var _occupiedTags: ({})
+    property var _pendingVisualExtra: ({})
+    property bool _visualDirty: false
+    property bool _flushAgain: false
 
     Component.onCompleted: {
         versionProc.running = true;
@@ -64,10 +68,23 @@ Scope {
                     if (parts[i] === "tag") {
                         const tagIdx = parseInt(parts[i + 1], 10);
                         const state = parseInt(parts[i + 2], 10);
+                        const monName = (i >= 1 && parts[i - 1]) ? parts[i - 1] : "";
                         if (tagIdx >= 1 && tagIdx <= 10) {
                             if (state === 1) {
+                                let changed = false;
+                                if (monName !== "") {
+                                    const next = Object.assign({}, adapter._activeTagsByMonitor);
+                                    if (next[monName] !== tagIdx) {
+                                        next[monName] = tagIdx;
+                                        adapter._activeTagsByMonitor = next;
+                                        changed = true;
+                                    }
+                                }
                                 if (adapter._activeTag !== tagIdx) {
                                     adapter._activeTag = tagIdx;
+                                    changed = true;
+                                }
+                                if (changed) {
                                     service.workspaceEvent(String(tagIdx));
                                 }
                             }
@@ -80,7 +97,10 @@ Scope {
         }
     }
 
-    function workspaceIdFor(_screen) {
+    function workspaceIdFor(screen) {
+        if (screen && screen.name && _activeTagsByMonitor[screen.name]) {
+            return _activeTagsByMonitor[screen.name];
+        }
         if (WindowManager && WindowManager.windowsets) {
             const list = WindowManager.windowsets;
             for (let i = 0; i < list.length; ++i) {
@@ -124,7 +144,32 @@ Scope {
         Quickshell.execDetached(["python3", _cfgScript, "apply-display", output, mode, pos, String(scale), String(transform)]);
     }
 
-    function _writeVisual(extra) {
+    Timer {
+        id: visualFlushTimer
+        interval: 180
+        repeat: false
+        onTriggered: adapter._flushVisual()
+    }
+
+    Process {
+        id: visualWriteProc
+        onExited: () => {
+            if (adapter._flushAgain) {
+                adapter._flushAgain = false;
+                visualFlushTimer.restart();
+            }
+        }
+    }
+
+    function _flushVisual() {
+        if (!_visualDirty) return;
+        if (visualWriteProc.running) {
+            _flushAgain = true;
+            return;
+        }
+        const extra = _pendingVisualExtra || {};
+        _pendingVisualExtra = ({});
+        _visualDirty = false;
         const payload = Object.assign({
             gapsIn: service.gapsIn,
             gapsOut: service.gapsOut,
@@ -135,10 +180,29 @@ Scope {
             blurEnabled: service.blurEnabled,
             blurSize: service.blurSize,
             blurPasses: service.blurPasses,
-            animationsEnabled: service.animationsEnabled,
+            animationsEnabled: service.animationsEnabled && !service.reduceMotionActive,
             layoutName: service.layoutName
-        }, extra || {});
-        Quickshell.execDetached(["python3", _cfgScript, "write-visual", JSON.stringify(payload)]);
+        }, extra);
+        visualWriteProc.command = ["python3", _cfgScript, "write-visual", JSON.stringify(payload)];
+        visualWriteProc.running = true;
+    }
+
+    function _writeVisual(extra) {
+        _pendingVisualExtra = Object.assign({}, _pendingVisualExtra || {}, extra || {});
+        _visualDirty = true;
+        visualFlushTimer.restart();
+    }
+
+    function closeActiveWindow() {
+        Quickshell.execDetached(["mmsg", "-d", "killclient"]);
+    }
+
+    function toggleFloating() {
+        Quickshell.execDetached(["mmsg", "-d", "togglefloating"]);
+    }
+
+    function applyReduceMotion(reduce) {
+        _writeVisual({ animationsEnabled: reduce ? false : service.animationsEnabled });
     }
 
     function syncThemeColors(c) { _writeVisual({ themeColors: c }); }
