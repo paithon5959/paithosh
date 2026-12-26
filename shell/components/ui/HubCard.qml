@@ -47,6 +47,7 @@ Rectangle {
     Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
     RowLayout {
+        z: 2
         anchors.fill: parent
         anchors.leftMargin: Theme.cardPadding
         anchors.rightMargin: Theme.cardPadding
