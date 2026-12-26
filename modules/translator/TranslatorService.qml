@@ -11,7 +11,6 @@ Scope {
     required property string moduleId
     required property string moduleDir
 
-    readonly property string configRelPath: "appconfig/translator/translator.json"
     readonly property string workerScript: root.moduleDir + "/scripts/paithosh-translate.py"
 
     // Persisted settings
@@ -87,19 +86,25 @@ Scope {
     function _loadConfig() {
         if (!root.api || typeof root.api.readConfig !== "function") return;
         try {
-            const raw = root.api.readConfig(root.configRelPath);
-            if (!raw || typeof raw !== "object") return;
-            if (typeof raw.targetLang === "string" && raw.targetLang !== "") root.targetLang = raw.targetLang;
-            if (typeof raw.ocrLangs === "string" && raw.ocrLangs !== "") root.ocrLangs = raw.ocrLangs;
-            if (typeof raw.autoRefreshMs === "number") root.autoRefreshMs = Math.max(1000, Math.min(5000, Math.round(raw.autoRefreshMs)));
-            if (typeof raw.overlayOpacity === "number") root.overlayOpacity = Math.max(0.70, Math.min(1.0, raw.overlayOpacity));
+            root.api.readConfig(root.moduleId, {
+                targetLang: root.targetLang,
+                ocrLangs: root.ocrLangs,
+                autoRefreshMs: root.autoRefreshMs,
+                overlayOpacity: root.overlayOpacity
+            }, function(raw, ok) {
+                if (!ok || !raw || typeof raw !== "object") return;
+                if (typeof raw.targetLang === "string" && raw.targetLang !== "") root.targetLang = raw.targetLang;
+                if (typeof raw.ocrLangs === "string" && raw.ocrLangs !== "") root.ocrLangs = raw.ocrLangs;
+                if (typeof raw.autoRefreshMs === "number") root.autoRefreshMs = Math.max(1000, Math.min(5000, Math.round(raw.autoRefreshMs)));
+                if (typeof raw.overlayOpacity === "number") root.overlayOpacity = Math.max(0.70, Math.min(1.0, raw.overlayOpacity));
+            });
         } catch (e) {}
     }
 
     function _saveConfig() {
         if (!root.api || typeof root.api.writeConfig !== "function") return;
         try {
-            root.api.writeConfig(root.configRelPath, {
+            root.api.writeConfig(root.moduleId, {
                 targetLang: root.targetLang,
                 ocrLangs: root.ocrLangs,
                 autoRefreshMs: root.autoRefreshMs,
@@ -154,7 +159,8 @@ Scope {
                 text: "Live Translate",
                 tone: "accent",
                 actionIcon: "close",
-                onClick: function() { root.dismissOverlay(); }
+                onClick: function() { root.dismissOverlay(); },
+                onActionClick: function() { root.dismissOverlay(); }
             });
         } else if (typeof root.api.clearSplitPill === "function") {
             root.api.clearSplitPill(root.moduleId);

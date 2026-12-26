@@ -28,6 +28,17 @@
       }
     },
     {
+      "id": "slurp",
+      "probe": "bin:slurp",
+      "required": false,
+      "label": "Wayland Region Selection (CLI)",
+      "packages": {
+        "arch": "slurp",
+        "fedora": "slurp",
+        "debian": "slurp"
+      }
+    },
+    {
       "id": "tesseract",
       "probe": "bin:tesseract",
       "required": true,

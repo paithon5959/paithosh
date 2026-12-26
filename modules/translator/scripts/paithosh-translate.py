@@ -280,6 +280,46 @@ def _run_ocr(img_path: str, ocr_langs: str) -> List[dict]:
     return _run_tesseract(img_path, ocr_langs)
 
 
+def _split_long_text(text: str, max_len: int = 4000) -> List[Tuple[str, str]]:
+    """Split text into (chunk, sep_after) pairs with len(chunk) <= max_len."""
+    out: List[Tuple[str, str]] = []
+    pos = 0
+    n = len(text)
+    while n - pos > max_len:
+        end = pos + max_len
+        window = text[pos:end]
+        cut = window.rfind("\n")
+        if cut > 0:
+            out.append((text[pos:pos + cut], "\n"))
+            pos = pos + cut + 1
+            continue
+        sent_cut = -1
+        for sep in (". ", "! ", "? ", "。", "！", "？"):
+            idx = window.rfind(sep)
+            if idx >= 0:
+                cand = idx + len(sep)
+                if cand > sent_cut:
+                    sent_cut = cand
+        if sent_cut > 0:
+            piece = text[pos:pos + sent_cut]
+            if piece.endswith(" "):
+                out.append((piece[:-1], " "))
+            else:
+                out.append((piece, ""))
+            pos += sent_cut
+            continue
+        ws_cut = max(window.rfind(" "), window.rfind("\t"))
+        if ws_cut > 0:
+            out.append((text[pos:pos + ws_cut], text[pos + ws_cut]))
+            pos = pos + ws_cut + 1
+            continue
+        out.append((window, ""))
+        pos = end
+    if pos < n:
+        out.append((text[pos:], ""))
+    return out
+
+
 def _translate_batch(texts: List[str], source: str, target: str) -> List[str]:
     if not texts:
         return []
@@ -287,6 +327,15 @@ def _translate_batch(texts: List[str], source: str, target: str) -> List[str]:
     sep = "\n␞\n"
     joined = sep.join(texts)
     if len(joined) > 4200:
+        if len(texts) == 1:
+            parts_out: List[str] = []
+            for chunk, sep_after in _split_long_text(texts[0], 4000):
+                if chunk.strip():
+                    parts_out.append(_translate_batch([chunk], source, target)[0])
+                else:
+                    parts_out.append(chunk)
+                parts_out.append(sep_after)
+            return ["".join(parts_out)]
         mid = len(texts) // 2
         return _translate_batch(texts[:mid], source, target) + _translate_batch(
             texts[mid:], source, target
@@ -343,6 +392,40 @@ def _self_test() -> None:
     assert _poly_to_bbox([[10, 20], [110, 20], [110, 50], [10, 50]]) == (10, 20, 100, 30)
     assert _is_cjk_langs("jpn+eng") is True
     assert _is_cjk_langs("eng+vie") is False
+    for sample in (
+        ("line one\n" * 600).rstrip("\n"),
+        ("Sentence one. " * 400).rstrip(" "),
+        ("word " * 1000).rstrip(" "),
+        "a" * 9000,
+    ):
+        chunks = _split_long_text(sample, 4000)
+        assert len(chunks) >= 2 and all(len(c) <= 4000 for c, _ in chunks)
+        assert "".join(c + s for c, s in chunks) == sample
+    orig_urlopen = urllib.request.urlopen
+
+    class _FakeResp:
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> "_FakeResp":
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    def _fake_urlopen(req, timeout=8):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)["q"][0]
+        return _FakeResp(json.dumps([[[q, q]]]).encode("utf-8"))
+
+    urllib.request.urlopen = _fake_urlopen
+    try:
+        long_text = "word " * 1000
+        assert _translate_batch([long_text.strip()], "en", "vi") == [long_text.strip()]
+    finally:
+        urllib.request.urlopen = orig_urlopen
     print("paithosh-translate.py self-test OK")
 
 
