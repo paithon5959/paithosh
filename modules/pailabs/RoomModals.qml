@@ -40,6 +40,7 @@ Item {
     }
 
     // --- App Settings state ---
+    property string cfgSettingsTab: "general"
     property string cfgName: ""
     property string cfgVersion: "1.0.0"
     property string cfgDesc: ""
@@ -90,7 +91,11 @@ Item {
         cfgDetachable = Boolean(!p.island || p.island.detachable !== false);
         cfgPrefW = Number((p.island && p.island.preferredWidth) || 920);
         cfgPrefH = Number((p.island && p.island.preferredHeight) || 626);
+        cfgSettingsTab = "general";
         settingsOpen = true;
+        Qt.callLater(function() {
+            if (settingsFlick) settingsFlick.contentY = 0;
+        });
         service.playLabsSfx("modal-open", 0.52);
     }
 
@@ -129,8 +134,8 @@ Item {
             if (!p.island) p.island = {};
             p.island.attachable = root.cfgAttachable;
             p.island.detachable = root.cfgDetachable;
-            p.island.preferredWidth = root.cfgPrefW;
-            p.island.preferredHeight = root.cfgPrefH;
+            p.island.preferredWidth = Math.max(480, Math.min(1600, Math.round(Number(root.cfgPrefW) || 920)));
+            p.island.preferredHeight = Math.max(360, Math.min(1080, Math.round(Number(root.cfgPrefH) || 626)));
         }, true);
         settingsOpen = false;
         service.playLabsSfx("save-ok", 0.68);
@@ -360,223 +365,641 @@ Item {
     UI.Modal {
         open: root.settingsOpen
         title: "App Settings"
-        subtitle: "Manifest metadata, Island behavior, and optional CLI backend folder."
-        cardWidth: 460
+        subtitle: "Configure identity, sidebar navigation, and Dynamic Island behavior."
+        cardWidth: 560
         cancelText: "Cancel"
         confirmText: "Apply Settings"
         onClosed: root.settingsOpen = false
         onConfirmed: root.saveSettings()
 
-        RowLayout {
+        UI.SegmentTab {
             Layout.fillWidth: true
-            spacing: 8
-            UI.InputField { Layout.fillWidth: true; surface: "pill"; placeholder: "App name"; text: root.cfgName; onTextChanged: root.cfgName = text }
-            UI.InputField { Layout.preferredWidth: 92; surface: "pill"; fontFamily: Theme.fontMono; placeholder: "1.0.0"; text: root.cfgVersion; onTextChanged: root.cfgVersion = text }
-        }
-        UI.InputField { Layout.fillWidth: true; surface: "pill"; placeholder: "Short description"; text: root.cfgDesc; onTextChanged: root.cfgDesc = text }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            UI.Dropdown {
-                Layout.fillWidth: true
-                options: Schema.CATEGORIES
-                currentValue: root.cfgCategory
-                menuHost: root.menuHost
-                onSelected: (v) => { root.cfgCategory = String(v); }
-            }
-            UI.Dropdown {
-                Layout.fillWidth: true
-                options: Schema.ICON_CHOICES.map(function(n) { return { value: n, label: n, iconName: n }; })
-                currentValue: root.cfgIcon
-                menuHost: root.menuHost
-                onSelected: (v) => { root.cfgIcon = String(v); }
+            options: [
+                { value: "general", label: "General", iconName: "sliders" },
+                { value: "sidebar", label: "Sidebar", iconName: "layout", tag: root.cfgSharedSidebar ? "ON" : "OFF" },
+                { value: "island", label: "Island & Window", iconName: "maximize" }
+            ]
+            currentValue: root.cfgSettingsTab
+            onSelected: (v) => {
+                root.cfgSettingsTab = String(v);
+                if (settingsFlick) settingsFlick.contentY = 0;
             }
         }
-        Rectangle {
+
+        Flickable {
+            id: settingsFlick
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            radius: Theme.radiusControl
-            color: Theme.pillBg
-            border.width: 1
-            border.color: Theme.borderSubtle
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 4
-                spacing: 6
-
-                SvgIcon {
-                    sourceName: "folder"
-                    iconSize: 14
-                    color: Theme.textMuted
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideMiddle
-                    text: root.cfgBackendDir !== "" ? root.cfgBackendDir : "No backend folder selected"
-                    color: root.cfgBackendDir !== "" ? Theme.text : Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                }
-                UI.Button {
-                    visible: root.cfgBackendDir !== ""
-                    variant: "subtle"
-                    iconName: "close"
-                    fixedWidth: 26
-                    fixedHeight: 26
-                    horizontalPadding: 0
-                    onClicked: root.cfgBackendDir = ""
-                }
-                UI.Button {
-                    variant: "secondary"
-                    text: "Browse"
-                    fixedHeight: 28
-                    onClicked: {
-                        if (!root.service) return;
-                        root.service.pickFolder("Select Backend Folder", root.cfgBackendDir, function(res) {
-                            if (res && res.ok && !res.cancelled && res.path) {
-                                root.cfgBackendDir = res.path;
-                            } else if ((!res || !res.ok) && root.api) {
-                                root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
-                            }
-                        });
-                    }
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: "Shared Sidebar layout"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-            UI.Toggle { checked: root.cfgSharedSidebar; onToggled: (v) => root.cfgSharedSidebar = v }
-        }
-        ColumnLayout {
-            visible: root.cfgSharedSidebar
-            Layout.fillWidth: true
-            spacing: 8
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Text { Layout.fillWidth: true; text: "Sidebar width"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-                UI.SegmentTab {
-                    options: [
-                        { value: "compact", label: "Compact (224)" },
-                        { value: "standard", label: "Standard (248)" }
-                    ]
-                    currentValue: root.cfgSidebarCompact ? "compact" : "standard"
-                    onSelected: (v) => { root.cfgSidebarCompact = (String(v) === "compact"); }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Text { Layout.fillWidth: true; text: "Show sidebar header"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-                UI.Toggle { checked: root.cfgSidebarShowHeader; onToggled: (v) => root.cfgSidebarShowHeader = v }
-            }
-
-            RowLayout {
-                visible: root.cfgSidebarShowHeader
-                Layout.fillWidth: true
-                spacing: 8
-                UI.InputField { Layout.fillWidth: true; surface: "pill"; placeholder: "Sidebar title"; text: root.cfgSidebarTitle; onTextChanged: root.cfgSidebarTitle = text }
-                UI.Dropdown {
-                    Layout.preferredWidth: 140
-                    options: Schema.ICON_CHOICES.map(function(n) { return { value: n, label: n, iconName: n }; })
-                    currentValue: root.cfgSidebarIcon
-                    menuHost: root.menuHost
-                    onSelected: (v) => { root.cfgSidebarIcon = String(v); }
-                }
-            }
-
-            UI.InputField {
-                visible: root.cfgSidebarShowHeader
-                Layout.fillWidth: true
-                surface: "pill"
-                placeholder: "Sidebar subtitle (optional)"
-                text: root.cfgSidebarSubtitle
-                onTextChanged: root.cfgSidebarSubtitle = text
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Text { Layout.fillWidth: true; text: "Search bar"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-                UI.Toggle { checked: root.cfgSidebarSearchable; onToggled: (v) => root.cfgSidebarSearchable = v }
-            }
-
-            UI.InputField {
-                visible: root.cfgSidebarSearchable
-                Layout.fillWidth: true
-                surface: "pill"
-                placeholder: "Search placeholder"
-                text: root.cfgSidebarSearchPlaceholder
-                onTextChanged: root.cfgSidebarSearchPlaceholder = text
-            }
+            Layout.preferredHeight: 370
+            contentWidth: width
+            contentHeight: settingsBodyCol.implicitHeight + 4
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
             ColumnLayout {
-                visible: Array.isArray(root.cfgPagePositions) && root.cfgPagePositions.length > 0
-                Layout.fillWidth: true
-                spacing: 6
+                id: settingsBodyCol
+                width: settingsFlick.width
+                spacing: 12
 
-                Text {
-                    text: "Sidebar Page Placement"
-                    color: Theme.textMuted
-                    font.family: Theme.fontSans
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
+                // --- TAB 1: GENERAL ---
+                ColumnLayout {
+                    visible: root.cfgSettingsTab === "general"
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    UI.SectionLabel {
+                        text: "App Identity"
+                        topPadding: 2
+                    }
+
+                    UI.SettingGroup {
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: Theme.cardPadding
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "App name"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.InputField {
+                                        Layout.fillWidth: true
+                                        surface: "pill"
+                                        placeholder: "App name"
+                                        text: root.cfgName
+                                        onTextChanged: root.cfgName = text
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.preferredWidth: 104
+                                    spacing: 4
+                                    Text {
+                                        text: "Version"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.InputField {
+                                        Layout.fillWidth: true
+                                        surface: "pill"
+                                        fontFamily: Theme.fontMono
+                                        placeholder: "1.0.0"
+                                        text: root.cfgVersion
+                                        onTextChanged: root.cfgVersion = text
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text {
+                                    text: "Description"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                }
+                                UI.InputField {
+                                    Layout.fillWidth: true
+                                    surface: "pill"
+                                    placeholder: "Shown in Launcher and Module Manager"
+                                    text: root.cfgDesc
+                                    onTextChanged: root.cfgDesc = text
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "Category"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.Dropdown {
+                                        Layout.fillWidth: true
+                                        options: Schema.CATEGORIES
+                                        currentValue: root.cfgCategory
+                                        menuHost: root.menuHost
+                                        onSelected: (v) => { root.cfgCategory = String(v); }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "App icon"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.Dropdown {
+                                        Layout.fillWidth: true
+                                        options: Schema.ICON_CHOICES.map(function(n) { return { value: n, label: n, iconName: n }; })
+                                        currentValue: root.cfgIcon
+                                        menuHost: root.menuHost
+                                        onSelected: (v) => { root.cfgIcon = String(v); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    UI.SectionLabel {
+                        text: "CLI Backend"
+                        topPadding: 2
+                    }
+
+                    UI.SettingGroup {
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: Theme.cardPadding
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: "Backend scripts folder (optional)"
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: "Bundled into the exported module so your UI can run helper scripts via api.runBackend."
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusControl
+                                color: Theme.pillBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 4
+                                    spacing: 6
+
+                                    SvgIcon {
+                                        sourceName: "folder"
+                                        iconSize: 14
+                                        color: Theme.textMuted
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        elide: Text.ElideMiddle
+                                        text: root.cfgBackendDir !== "" ? root.cfgBackendDir : "No folder selected"
+                                        color: root.cfgBackendDir !== "" ? Theme.text : Theme.textMuted
+                                        font.family: root.cfgBackendDir !== "" ? Theme.fontMono : Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.Button {
+                                        visible: root.cfgBackendDir !== ""
+                                        variant: "subtle"
+                                        iconName: "close"
+                                        fixedWidth: 26
+                                        fixedHeight: 26
+                                        horizontalPadding: 0
+                                        onClicked: root.cfgBackendDir = ""
+                                    }
+                                    UI.Button {
+                                        variant: "secondary"
+                                        text: "Browse"
+                                        fixedHeight: 28
+                                        onClicked: {
+                                            if (!root.service) return;
+                                            root.service.pickFolder("Select Backend Folder", root.cfgBackendDir, function(res) {
+                                                if (res && res.ok && !res.cancelled && res.path) {
+                                                    root.cfgBackendDir = res.path;
+                                                } else if ((!res || !res.ok) && root.api) {
+                                                    root.api.notifyStatus((res && res.error) ? res.error : "Folder picker unavailable");
+                                                }
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
-                Repeater {
-                    model: root.cfgPagePositions || []
-                    delegate: RowLayout {
-                        required property var modelData
-                        required property int index
+                // --- TAB 2: SIDEBAR ---
+                ColumnLayout {
+                    visible: root.cfgSettingsTab === "sidebar"
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    UI.SettingGroup {
+                        UI.SettingRow {
+                            showDivider: false
+                            title: "Shared Sidebar layout"
+                            subtitle: "Show a persistent left navigation panel across all Screen pages."
+                            UI.Toggle {
+                                checked: root.cfgSharedSidebar
+                                onToggled: (v) => root.cfgSharedSidebar = v
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: !root.cfgSharedSidebar
                         Layout.fillWidth: true
-                        spacing: 8
+                        implicitHeight: disabledHintCol.implicitHeight + 32
+                        radius: Theme.radiusCard
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.borderSubtle
 
-                        SvgIcon {
-                            visible: (modelData.icon || "") !== ""
-                            sourceName: modelData.icon || ""
-                            iconSize: 13
-                            color: Theme.textSub
+                        ColumnLayout {
+                            id: disabledHintCol
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 4
+
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "Sidebar is disabled"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: "Each Screen page renders full-width without a shared navigation rail. Enable Shared Sidebar above to customize width, header, search, and page placement."
+                                color: Theme.textSub
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: root.cfgSharedSidebar
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        UI.SectionLabel {
+                            text: "Appearance & Header"
+                            topPadding: 2
                         }
 
-                        Text {
+                        UI.SettingGroup {
+                            UI.SettingRow {
+                                showDivider: false
+                                title: "Sidebar width"
+                                subtitle: "Compact (224px) fits mini-apps; Standard (248px) matches Settings."
+                                UI.SegmentTab {
+                                    options: [
+                                        { value: "compact", label: "Compact", tag: "224" },
+                                        { value: "standard", label: "Standard", tag: "248" }
+                                    ]
+                                    currentValue: root.cfgSidebarCompact ? "compact" : "standard"
+                                    onSelected: (v) => { root.cfgSidebarCompact = (String(v) === "compact"); }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                title: "Show sidebar header"
+                                subtitle: "Display icon, title, and optional subtitle at the top."
+                                UI.Toggle {
+                                    checked: root.cfgSidebarShowHeader
+                                    onToggled: (v) => root.cfgSidebarShowHeader = v
+                                }
+                            }
+
+                            ColumnLayout {
+                                visible: root.cfgSidebarShowHeader
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Theme.cardPadding
+                                Layout.rightMargin: Theme.cardPadding
+                                Layout.bottomMargin: 12
+                                spacing: 8
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Text {
+                                            text: "Header title"
+                                            color: Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                        }
+                                        UI.InputField {
+                                            Layout.fillWidth: true
+                                            surface: "pill"
+                                            placeholder: "Sidebar title"
+                                            text: root.cfgSidebarTitle
+                                            onTextChanged: root.cfgSidebarTitle = text
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.preferredWidth: 148
+                                        spacing: 4
+                                        Text {
+                                            text: "Header icon"
+                                            color: Theme.textSub
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                        }
+                                        UI.Dropdown {
+                                            Layout.fillWidth: true
+                                            options: Schema.ICON_CHOICES.map(function(n) { return { value: n, label: n, iconName: n }; })
+                                            currentValue: root.cfgSidebarIcon
+                                            menuHost: root.menuHost
+                                            onSelected: (v) => { root.cfgSidebarIcon = String(v); }
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "Header subtitle (optional)"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.InputField {
+                                        Layout.fillWidth: true
+                                        surface: "pill"
+                                        placeholder: "e.g. Workspace or version label"
+                                        text: root.cfgSidebarSubtitle
+                                        onTextChanged: root.cfgSidebarSubtitle = text
+                                    }
+                                }
+                            }
+
+                            UI.SettingRow {
+                                title: "Sidebar search bar"
+                                subtitle: "Filter sidebar pages by title as you type."
+                                UI.Toggle {
+                                    checked: root.cfgSidebarSearchable
+                                    onToggled: (v) => root.cfgSidebarSearchable = v
+                                }
+                            }
+
+                            ColumnLayout {
+                                visible: root.cfgSidebarSearchable
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Theme.cardPadding
+                                Layout.rightMargin: Theme.cardPadding
+                                Layout.bottomMargin: 12
+                                spacing: 4
+
+                                Text {
+                                    text: "Search placeholder"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                }
+                                UI.InputField {
+                                    Layout.fillWidth: true
+                                    surface: "pill"
+                                    placeholder: "Search"
+                                    text: root.cfgSidebarSearchPlaceholder
+                                    onTextChanged: root.cfgSidebarSearchPlaceholder = text
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: Array.isArray(root.cfgPagePositions) && root.cfgPagePositions.length > 0
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: modelData.title || modelData.id
-                            color: Theme.text
-                            font.family: Theme.fontSans
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                UI.SectionLabel {
+                                    text: "Page Placement"
+                                    topPadding: 2
+                                }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: "Pin to main Top list or Bottom footer"
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            UI.SettingGroup {
+                                Repeater {
+                                    model: root.cfgPagePositions || []
+                                    delegate: UI.SettingRow {
+                                        required property var modelData
+                                        required property int index
+                                        showDivider: index > 0
+                                        iconName: modelData.icon || ""
+                                        title: modelData.title || modelData.id
+
+                                        UI.SegmentTab {
+                                            options: [
+                                                { value: "top", label: "Top" },
+                                                { value: "bottom", label: "Bottom" }
+                                            ]
+                                            currentValue: modelData.position === "bottom" ? "bottom" : "top"
+                                            onSelected: (v) => {
+                                                const next = root.cfgPagePositions.slice();
+                                                next[index] = Object.assign({}, next[index], { position: String(v) === "bottom" ? "bottom" : "top" });
+                                                root.cfgPagePositions = next;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // --- TAB 3: ISLAND & WINDOW ---
+                ColumnLayout {
+                    visible: root.cfgSettingsTab === "island"
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    UI.SectionLabel {
+                        text: "Display Modes"
+                        topPadding: 2
+                    }
+
+                    UI.SettingGroup {
+                        UI.SettingRow {
+                            showDivider: false
+                            title: "Attachable to Dynamic Island"
+                            subtitle: "Open this app expanded inside the Dynamic Island pill."
+                            UI.Toggle {
+                                checked: root.cfgAttachable
+                                onToggled: (v) => root.cfgAttachable = v
+                            }
                         }
 
-                        UI.SegmentTab {
-                            options: [
-                                { value: "top", label: "Top" },
-                                { value: "bottom", label: "Bottom" }
-                            ]
-                            currentValue: modelData.position === "bottom" ? "bottom" : "top"
-                            onSelected: (v) => {
-                                const next = root.cfgPagePositions.slice();
-                                next[index] = Object.assign({}, next[index], { position: String(v) === "bottom" ? "bottom" : "top" });
-                                root.cfgPagePositions = next;
+                        UI.SettingRow {
+                            title: "Detachable window"
+                            subtitle: "Allow dragging the app strip out into a floating window."
+                            UI.Toggle {
+                                checked: root.cfgDetachable
+                                onToggled: (v) => root.cfgDetachable = v
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: !root.cfgAttachable && !root.cfgDetachable
+                        Layout.fillWidth: true
+                        implicitHeight: warnRow.implicitHeight + 18
+                        radius: Theme.radiusControl
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.40)
+
+                        RowLayout {
+                            id: warnRow
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            spacing: 8
+
+                            SvgIcon {
+                                sourceName: "alert-triangle"
+                                iconSize: 15
+                                color: Theme.warn
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                wrapMode: Text.WordWrap
+                                text: "Both display modes are off — enable at least one so users can open this app."
+                                color: Theme.warn
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    UI.AdvancedSection {
+                        title: "Preferred Dimensions"
+                        subtitle: "Default expanded size inside Island or Detached Window"
+                        iconName: "settings"
+                        expanded: false
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: Theme.cardPadding
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "Preferred width (px)"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.InputField {
+                                        Layout.fillWidth: true
+                                        surface: "pill"
+                                        fontFamily: Theme.fontMono
+                                        placeholder: "920"
+                                        text: String(root.cfgPrefW)
+                                        onTextChanged: {
+                                            const n = parseInt(text, 10);
+                                            if (!isNaN(n)) root.cfgPrefW = n;
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text {
+                                        text: "Preferred height (px)"
+                                        color: Theme.textSub
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+                                    UI.InputField {
+                                        Layout.fillWidth: true
+                                        surface: "pill"
+                                        fontFamily: Theme.fontMono
+                                        placeholder: "626"
+                                        text: String(root.cfgPrefH)
+                                        onTextChanged: {
+                                            const n = parseInt(text, 10);
+                                            if (!isNaN(n)) root.cfgPrefH = n;
+                                        }
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    elide: Text.ElideRight
+                                    text: "Clamped to screen bounds automatically."
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                }
+                                UI.Button {
+                                    variant: "subtle"
+                                    text: "Reset 920 × 626"
+                                    fixedHeight: 26
+                                    onClicked: {
+                                        root.cfgPrefW = 920;
+                                        root.cfgPrefH = 626;
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: "Attachable to Dynamic Island"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-            UI.Toggle { checked: root.cfgAttachable; onToggled: (v) => root.cfgAttachable = v }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: "Detachable window"; color: Theme.textSub; font.family: Theme.fontSans; font.pixelSize: 12 }
-            UI.Toggle { checked: root.cfgDetachable; onToggled: (v) => root.cfgDetachable = v }
         }
     }
 
