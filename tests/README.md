@@ -9,13 +9,13 @@ Quick commands to test Paithosh without messing up your daily desktop setup.
 cargo test --manifest-path backend/Cargo.toml
 
 # Python tests (CLI, installer parity, shell updater)
-python3 -m pytest tests/backend/
+python3 -m unittest discover -s tests/backend -p 'test_*.py' -v
 ```
 
 ## Installer
 
 ```bash
-# Quick script checks
+# Interactive dry-run GUI installer preview (opens a window; not a headless script test)
 bash installer/test_installer.sh
 
 # Full container test (more details in tests/installer/README.md)

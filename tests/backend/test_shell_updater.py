@@ -1332,5 +1332,41 @@ class TestPrebuiltManifestUpdater(UpdaterTestMixin, unittest.TestCase):
             self.assertEqual(st["paithoshStaleReason"], "outdated")
 
 
+class TestUrlHandlerRegistration(unittest.TestCase, UpdaterTestMixin):
+    def test_42_update_shell_registers_url_handler_idempotently(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, _, local = self._create_repo_pair(base)
+            stub_bin = base / "stub_bin"
+            stub_bin.mkdir()
+            mime_log = base / "xdg_mime.log"
+            xdg_mime = stub_bin / "xdg-mime"
+            xdg_mime.write_text(
+                f'#!/usr/bin/env bash\necho "$*" >> "{mime_log}"\nexit 0\n',
+                encoding="utf-8",
+            )
+            xdg_mime.chmod(0o755)
+            upd_db = stub_bin / "update-desktop-database"
+            upd_db.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            upd_db.chmod(0o755)
+
+            extra_env = {"PATH": f"{stub_bin}:{MINIMAL_PATH}"}
+            upd1 = self._run_update(base, local, "main", extra_env=extra_env)
+            self.assertEqual(upd1.returncode, 0, upd1.stderr + upd1.stdout)
+
+            desktop = base / "home" / ".local" / "share" / "applications" / "paithosh-url.desktop"
+            self.assertTrue(desktop.is_file(), f"Expected {desktop} to be created by update-shell.sh")
+            content1 = desktop.read_text(encoding="utf-8")
+            self.assertIn("MimeType=x-scheme-handler/paithosh;", content1)
+            self.assertIn("open-url %u", content1)
+            self.assertTrue(mime_log.is_file(), "Expected xdg-mime to register x-scheme-handler/paithosh")
+            self.assertIn("default paithosh-url.desktop x-scheme-handler/paithosh", mime_log.read_text(encoding="utf-8"))
+
+            upd2 = self._run_update(base, local, "main", extra_env=extra_env)
+            self.assertEqual(upd2.returncode, 0, upd2.stderr + upd2.stdout)
+            content2 = desktop.read_text(encoding="utf-8")
+            self.assertEqual(content1, content2, "Repeated update-shell.sh runs must keep desktop file identical")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

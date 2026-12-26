@@ -914,6 +914,16 @@ class Test05SoftwareAndModules(unittest.TestCase):
                 self.assertIn("FP:install -y --noninteractive --system flathub org.videolan.VLC", log_txt)
                 self.assertIn("FP:uninstall -y --noninteractive org.videolan.VLC", log_txt)
 
+    def test_module_manifests_declare_required_deps(self) -> None:
+        dl_manifest = json.loads((REPO_ROOT / "modules" / "downloads" / "module.json").read_text(encoding="utf-8"))
+        dl_deps = {d["id"]: d for d in dl_manifest.get("dependencies", []) if isinstance(d, dict)}
+        self.assertIn("cargo", dl_deps, "modules/downloads/module.json must declare cargo dependency")
+        self.assertTrue(dl_deps["cargo"].get("required"), "cargo dependency in downloads module must be required")
+
+        tr_manifest = json.loads((REPO_ROOT / "modules" / "translator" / "module.json").read_text(encoding="utf-8"))
+        tr_deps = {d["id"]: d for d in tr_manifest.get("dependencies", []) if isinstance(d, dict)}
+        self.assertIn("slurp", tr_deps, "modules/translator/module.json must declare slurp dependency")
+
 
 class TestModuleWatch(unittest.TestCase):
     def test_module_watch_syncs_installed_module(self) -> None:
@@ -1441,6 +1451,72 @@ class TestOpenFile(unittest.TestCase):
 
             self.assertEqual([c["bin"] for c in calls], ["qs", "dolphin"])
             self.assertEqual(calls[1]["args"], [str(target_dir.resolve())])
+
+
+class TestOpenUrl(unittest.TestCase):
+    def _make_qs_stub(self, bin_dir: Path, log_path: Path) -> None:
+        script = bin_dir / "qs"
+        script.write_text(
+            f"#!{sys.executable}\n"
+            f"import json, sys\n"
+            f"with open({str(log_path)!r}, 'a', encoding='utf-8') as f:\n"
+            f"    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+
+    def _read_log(self, log_path: Path) -> list[list[str]]:
+        if not log_path.exists():
+            return []
+        return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def test_rejects_query_fragment_extra_segments_encoded_separators_and_reserved_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            shell_dir = root / "shell"
+            bin_dir.mkdir()
+            shell_dir.mkdir()
+            (shell_dir / "shell.qml").write_text("// stub\n", encoding="utf-8")
+            log_path = root / "calls.jsonl"
+            self._make_qs_stub(bin_dir, log_path)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", PAITHOSH_SHELL_DIR=str(shell_dir))
+
+            invalid_uris = (
+                "paithosh://software/music?ref=web",
+                "paithosh://software/music#top",
+                "paithosh://software/music/extra",
+                "paithosh://software/music%2Fextra",
+                "paithosh://software/music%3Ffoo=1",
+                "paithosh://software/music%23frag",
+                "paithosh://software/..%2Fetc",
+                "paithosh://software/settings",
+                "paithosh://software/files",
+                "paithosh://software/software",
+            )
+            for uri in invalid_uris:
+                res = run_rust("open-url", [uri], env=env)
+                self.assertNotEqual(res.returncode, 0, f"Expected rejection for {uri!r}, got exit 0")
+            self.assertEqual(self._read_log(log_path), [], "qs must not be invoked for invalid URIs")
+
+    def test_valid_software_uri_dispatches_request_module_install(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            shell_dir = root / "shell"
+            bin_dir.mkdir()
+            shell_dir.mkdir()
+            (shell_dir / "shell.qml").write_text("// stub\n", encoding="utf-8")
+            log_path = root / "calls.jsonl"
+            self._make_qs_stub(bin_dir, log_path)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", PAITHOSH_SHELL_DIR=str(shell_dir))
+
+            res = run_rust("open-url", ["paithosh://software/music"], env=env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                self._read_log(log_path),
+                [["ipc", "-p", str(shell_dir), "call", "paithosh", "requestModuleInstall", "music"]],
+            )
 
 
 class TestCommandPaletteCli(unittest.TestCase):
