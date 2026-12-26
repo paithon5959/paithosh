@@ -5,6 +5,7 @@ Canvas {
     id: root
 
     property real progress: 0
+    property real maxValue: 0
     property bool active: false
     property bool indeterminate: false
     property real cornerRadius: Theme.islandRadius
@@ -16,7 +17,7 @@ Canvas {
     readonly property real _targetFrac: {
         const raw = Number(progress || 0);
         if (!isFinite(raw) || raw <= 0) return 0.0;
-        const norm = raw > 1.0 ? (raw / 100.0) : raw;
+        const norm = maxValue > 0 ? (raw / maxValue) : (raw > 1.0 ? (raw / 100.0) : raw);
         return Math.max(0.0, Math.min(1.0, norm));
     }
 
@@ -24,8 +25,7 @@ Canvas {
     property real _indetPhase: 0.0
 
     Behavior on _displayFrac {
-        enabled: !Theme.reduceMotion
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic }
     }
 
     readonly property color _resolvedColor: {
@@ -44,18 +44,16 @@ Canvas {
     visible: opacity > 0.01
 
     Behavior on opacity {
-        enabled: !Theme.reduceMotion
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic }
     }
     Behavior on activeColor {
-        enabled: !Theme.reduceMotion
-        ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+        ColorAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic }
     }
 
     NumberAnimation on _indetPhase {
         from: 0.0
         to: 1.0
-        duration: 1400
+        duration: Math.max(400, Math.round(1400 / Math.max(0.1, Theme.speedMultiplier)))
         loops: Animation.Infinite
         running: root.active && root.indeterminate && !Theme.reduceMotion && root.visible
     }

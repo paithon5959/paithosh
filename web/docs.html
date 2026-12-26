@@ -1065,8 +1065,8 @@ api.offAll("my-mod")</pre></div>
             </div>
 
             <!-- 8. UI.ProgressBar -->
-            <div class="doc-card" data-filter="progressbar bar percent">
-              <div class="doc-card-head"><span class="doc-name">8. UI.ProgressBar</span><span class="doc-desc">Horizontal bar with optional mono percentage.</span></div>
+            <div class="doc-card" data-filter="progressbar bar percent maxvalue">
+              <div class="doc-card-head"><span class="doc-name">8. UI.ProgressBar</span><span class="doc-desc">Horizontal bar with optional mono percentage. Set <code class="inline">maxValue</code> (&gt; 0) for explicit scaling.</span></div>
               <div class="doc-preview">
                 <div class="ui-progress-track"><div class="ui-progress-fill" id="pb-fill" style="width:60%;"></div></div>
                 <span class="ui-mono" id="pb-val">60%</span>
@@ -1084,8 +1084,8 @@ api.offAll("my-mod")</pre></div>
             </div>
 
             <!-- 9. UI.ProgressIsland -->
-            <div class="doc-card" data-filter="progressisland ring island">
-              <div class="doc-card-head"><span class="doc-name">9. UI.ProgressIsland</span><span class="doc-desc">Perimeter ring around the Island. Drive it with <code class="inline">api.setProgress</code>.</span></div>
+            <div class="doc-card" data-filter="progressisland ring island maxvalue">
+              <div class="doc-card-head"><span class="doc-name">9. UI.ProgressIsland</span><span class="doc-desc">Perimeter ring around the Island. Optional <code class="inline">maxValue</code> (&gt; 0) scales <code class="inline">progress</code> explicitly. Drive it with <code class="inline">api.setProgress</code>.</span></div>
               <div class="doc-preview"><button class="ui-btn primary" onclick="switchSection('api'); showRingDemo()">Try it on the Island</button></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.setProgress("my-mod", { progress: 0.65, tone: "accent" })</pre></div>
             </div>

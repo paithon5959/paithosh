@@ -7,6 +7,7 @@ ColumnLayout {
     id: root
 
     property real value: 0
+    property real maxValue: 0
     property string tone: "accent" // "accent" | "ok" | "info" | "warn" | "danger"
     property bool indeterminate: false
     property string label: ""
@@ -17,7 +18,7 @@ ColumnLayout {
     readonly property real normalizedValue: {
         const raw = Number(value || 0);
         if (!isFinite(raw) || raw <= 0) return 0.0;
-        const norm = raw > 1.0 ? (raw / 100.0) : raw;
+        const norm = maxValue > 0 ? (raw / maxValue) : (raw > 1.0 ? (raw / 100.0) : raw);
         return Math.max(0.0, Math.min(1.0, norm));
     }
 
@@ -94,8 +95,8 @@ ColumnLayout {
             property real _indetPhase: 0
 
             Behavior on width {
-                enabled: !root.indeterminate && !Theme.reduceMotion
-                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                enabled: !root.indeterminate
+                NumberAnimation { duration: Theme.animMs(240, 90); easing.type: Easing.OutCubic }
             }
 
             SequentialAnimation on _indetPhase {
