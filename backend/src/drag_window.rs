@@ -62,7 +62,6 @@ pub enum HitZone {
 #[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct ClientRect {
-    pub address: String,
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -71,8 +70,6 @@ pub struct ClientRect {
     pub mapped: bool,
     pub hidden: bool,
     pub fullscreen: i64,
-    pub workspace_id: i64,
-    pub focus_history_id: i64,
 }
 
 #[cfg(test)]
@@ -541,7 +538,6 @@ mod tests {
 
     fn sample_floating() -> ClientRect {
         ClientRect {
-            address: "0x1234".into(),
             x: 100,
             y: 200,
             w: 600,
@@ -550,8 +546,6 @@ mod tests {
             mapped: true,
             hidden: false,
             fullscreen: 0,
-            workspace_id: 1,
-            focus_history_id: 0,
         }
     }
 
