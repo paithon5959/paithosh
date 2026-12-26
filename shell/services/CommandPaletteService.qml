@@ -13,6 +13,8 @@ Singleton {
         { key: "oled", name: "OLED Pure" },
         { key: "nord", name: "Nord Frost" },
         { key: "mica", name: "Mica Monochrome" },
+        { key: "catppuccin", name: "Catppuccin Mocha" },
+        { key: "mica-dark", name: "Mica Dark" },
         { key: "adaptive", name: "Adaptive" }
     ]
 
@@ -27,16 +29,16 @@ Singleton {
         { name: "remote",   alias: "rem", argHint: "[on|off]",                desc: "Toggle or set Remote Desktop",       icon: "monitor",    category: "System",  argCompletions: ["on", "off"] },
         { name: "mute",     alias: "m",   argHint: "[on|off]",                desc: "Toggle or set audio mute",           icon: "volume-x",   category: "Audio",   argCompletions: ["on", "off"] },
         { name: "vol",      alias: "vol", argHint: "<0-100|+N|-N|mute>",      desc: "Set or adjust output volume",        icon: "volume",     category: "Audio",   argCompletions: ["mute", "unmute", "toggle"] },
-        { name: "bri",      alias: "b",   argHint: "<5-100|+N|-N>",           desc: "Set or adjust screen brightness",    icon: "sun",        category: "Display", argCompletions: [] },
+        { name: "bri",      alias: "b",   argHint: "<10-100|+N|-N>",          desc: "Set or adjust screen brightness",    icon: "sun",        category: "Display", argCompletions: [] },
         { name: "night",    alias: "n",   argHint: "[on|off]",                desc: "Toggle or set night brightness mode",icon: "moon",       category: "Display", argCompletions: ["on", "off"] },
-        { name: "theme",    alias: "t",   argHint: "[preset]",                desc: "Switch or cycle theme preset",       icon: "palette",    category: "Display", argCompletions: ["oled", "nord", "mica", "adaptive"] },
-        { name: "ws",       alias: "w",   argHint: "<1-9>",                   desc: "Switch to workspace",                icon: "layers",     category: "Window",  argCompletions: ["1", "2", "3", "4", "5", "6", "7", "8", "9"] },
+        { name: "theme",    alias: "t",   argHint: "[preset]",                desc: "Switch or cycle theme preset",       icon: "palette",    category: "Display", argCompletions: ["oled", "nord", "mica", "catppuccin", "mica-dark", "adaptive"] },
+        { name: "ws",       alias: "w",   argHint: "<1-10>",                  desc: "Switch to workspace",                icon: "layers",     category: "Window",  argCompletions: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] },
         { name: "kill",     alias: "k",   argHint: "",                        desc: "Close active focused window",        icon: "close",      category: "Window",  argCompletions: [] },
         { name: "float",    alias: "f",   argHint: "",                        desc: "Toggle floating on active window",   icon: "maximize",   category: "Window",  argCompletions: [] },
         { name: "pin",      alias: "p",   argHint: "",                        desc: "Toggle pin on active window",        icon: "circle-dot", category: "Window",  argCompletions: [] },
         { name: "layout",   alias: "lay", argHint: "[tiling|floating|toggle]",desc: "Switch new-window spawn mode (tiling / floating)", icon: "layout", category: "Window", argCompletions: ["tiling", "floating", "toggle"] },
         { name: "file",     alias: "fm",  argHint: "[--detach] [path]",       desc: "Open folder or file in Paithosh Files", icon: "folder",  category: "Tools",   argCompletions: ["--detach"] },
-        { name: "settings", alias: "set", argHint: "[page]",                  desc: "Open Paithosh Settings",             icon: "settings",   category: "Tools",   argCompletions: ["home", "display", "sound", "input", "performance", "updates", "backup", "storage", "accessibility", "wifi", "vpn", "discord_rpc", "kde_connect", "appearance", "keybind", "layout", "lockscreen", "about"] },
+        { name: "settings", alias: "set", argHint: "[page]",                  desc: "Open Paithosh Settings",             icon: "settings",   category: "Tools",   argCompletions: ["home", "system", "network", "personalization", "display", "sound", "input", "performance", "updates", "backup", "storage", "accessibility", "wifi", "vpn", "discord_rpc", "kde_connect", "appearance", "keybind", "layout", "lockscreen", "about"] },
         { name: "software", alias: "sw",  argHint: "[app]",                   desc: "Open Paithosh Software Manager",     icon: "packages",   category: "Tools",   argCompletions: [] },
         { name: "shot",     alias: "s",   argHint: "",                        desc: "Capture area screenshot to clipboard", icon: "scissors", category: "Tools",   argCompletions: [] },
         { name: "clean",    alias: "c",   argHint: "",                        desc: "Clear clipboard & notifications",    icon: "trash",      category: "Tools",   argCompletions: [] },
@@ -60,7 +62,7 @@ Singleton {
         onTriggered: {
             const ws = root._pendingWs;
             root._pendingWs = 0;
-            if (ws >= 1 && ws <= 9) {
+            if (ws >= 1 && ws <= 10) {
                 CompositorService.switchWorkspace(ws);
             }
         }
@@ -106,19 +108,8 @@ Singleton {
     }
 
     Process {
-        id: hyprProc
-        running: false
-    }
-
-    Process {
         id: shotProc
         running: false
-    }
-
-    function _dispatchHypr(dispatcher, arg) {
-        hyprProc.running = false;
-        hyprProc.command = arg ? ["hyprctl", "dispatch", dispatcher, String(arg)] : ["hyprctl", "dispatch", dispatcher];
-        hyprProc.running = true;
     }
 
     function _findCommand(token) {
@@ -221,9 +212,9 @@ Singleton {
         }
         if (name === "bri") {
             const n = _parseNumericArg(arg);
-            if (!n) return { desc: "Expected 5-100, +N, or -N", invalid: true };
+            if (!n) return { desc: "Expected 10-100, +N, or -N", invalid: true };
             if (n.relative) return { desc: (n.delta >= 0 ? "Increase" : "Decrease") + " screen brightness by " + Math.abs(n.delta) + "%", invalid: false };
-            const clamped = Math.max(5, Math.min(100, n.value));
+            const clamped = Math.max(10, Math.min(100, n.value));
             return { desc: "Set screen brightness to " + clamped + "%", invalid: false };
         }
         if (name === "dnd" || name === "rec" || name === "remote" || name === "night" || name === "mute") {
@@ -244,12 +235,12 @@ Singleton {
         }
         if (name === "theme") {
             const preset = _findThemePreset(arg);
-            if (!preset) return { desc: "Unknown preset (oled, nord, mica, adaptive)", invalid: true };
+            if (!preset) return { desc: "Unknown preset (oled, nord, mica, catppuccin, mica-dark, adaptive)", invalid: true };
             return { desc: "Switch theme to " + preset.name, invalid: false };
         }
         if (name === "ws") {
             const ws = parseInt(arg, 10);
-            if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 9) return { desc: "Expected workspace 1-9", invalid: true };
+            if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 10) return { desc: "Expected workspace 1-10", invalid: true };
             return { desc: "Switch to workspace " + ws, invalid: false };
         }
         if (name === "layout") {
@@ -522,12 +513,12 @@ Singleton {
             return finish(true, "Volume set to " + v + "%");
         } else if (name === "bri") {
             const n = _parseNumericArg(arg);
-            if (!n) return { ok: false, message: "Expected 5-100, +N, or -N" };
+            if (!n) return { ok: false, message: "Expected 10-100, +N, or -N" };
             if (n.relative) {
                 BrightnessService.adjustBrightness(n.delta);
                 return finish(true, "Adjusted brightness by " + (n.delta >= 0 ? "+" : "") + n.delta + "%");
             }
-            const b = Math.max(5, Math.min(100, n.value));
+            const b = Math.max(10, Math.min(100, n.value));
             BrightnessService.setBrightness(b, true);
             return finish(true, "Brightness set to " + b + "%");
         } else if (name === "night") {
@@ -546,7 +537,7 @@ Singleton {
         } else if (name === "theme") {
             if (arg !== "") {
                 const preset = _findThemePreset(arg);
-                if (!preset) return { ok: false, message: "Unknown theme preset: " + arg + " (oled, nord, mica, adaptive)" };
+                if (!preset) return { ok: false, message: "Unknown theme preset: " + arg + " (oled, nord, mica, catppuccin, mica-dark, adaptive)" };
                 Theme.applyPreset(preset.name);
                 return finish(true, "Theme switched to " + preset.name);
             }
@@ -561,27 +552,28 @@ Singleton {
             return finish(true, "Theme switched to " + themePresets[idx].name);
         } else if (name === "ws") {
             const ws = parseInt(arg, 10);
-            if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 9) {
-                return { ok: false, message: "Expected workspace 1-9" };
+            if (!/^\d+$/.test(arg) || isNaN(ws) || ws < 1 || ws > 10) {
+                return { ok: false, message: "Expected workspace 1-10" };
             }
             if (fromCli) {
                 CompositorService.switchWorkspace(ws);
                 return { ok: true, message: "Switched to workspace " + ws };
             }
             // Close the search popover first so releasing WlrKeyboardFocus.Exclusive
-            // commits before Hyprland processes the workspace focus switch.
+            // commits before the compositor processes the workspace focus switch.
             if (shellState) shellState.closePopovers();
             root._pendingWs = ws;
             wsSwitchTimer.restart();
             return { ok: true, message: "Switched to workspace " + ws };
         } else if (name === "kill") {
-            _dispatchHypr("killactive", "");
+            if (LockService.locked) return { ok: false, message: "Screen is locked" };
+            CompositorService.closeActiveWindow();
             return finish(true, "Closed active window");
         } else if (name === "float") {
-            _dispatchHypr("togglefloating", "");
+            CompositorService.toggleFloating();
             return finish(true, "Toggled floating");
         } else if (name === "pin") {
-            _dispatchHypr("pin", "");
+            CompositorService.togglePin();
             return finish(true, "Toggled pin");
         } else if (name === "layout") {
             const low = arg.toLowerCase();
@@ -596,6 +588,7 @@ Singleton {
             CompositorService.setLayout(target);
             return finish(true, "New windows will spawn " + (target === "floating" ? "Floating" : "Tiling"));
         } else if (name === "file") {
+            if (LockService.locked) return { ok: false, message: "Screen is locked" };
             const f = _parseFileArg(arg);
             if (shellState) {
                 const expanded = _expandHome(f.rawPath);
@@ -611,6 +604,7 @@ Singleton {
             }
             return { ok: false, message: "Shell state unavailable" };
         } else if (name === "settings") {
+            if (LockService.locked) return { ok: false, message: "Screen is locked" };
             if (shellState) {
                 const page = arg !== "" ? arg : "home";
                 shellState.settingsPage = page;
@@ -623,6 +617,7 @@ Singleton {
             ModuleApi.openSoftware(arg);
             return { ok: true, message: arg !== "" ? ("Opened Software (" + arg + ")") : "Opened Software Manager" };
         } else if (name === "shot") {
+            if (LockService.locked) return { ok: false, message: "Screen is locked" };
             shotProc.running = false;
             shotProc.command = ["bash", Quickshell.shellDir + "/scripts/screenshot.sh", "region-clip", Quickshell.shellDir];
             shotProc.running = true;
@@ -632,6 +627,7 @@ Singleton {
             NotificationService.clearAll();
             return finish(true, "Cleared clipboard and notifications");
         } else if (name === "backup") {
+            if (LockService.locked) return { ok: false, message: "Screen is locked" };
             if (shellState) {
                 shellState.settingsPage = "backup";
                 shellState.openIslandApp("settings", null);

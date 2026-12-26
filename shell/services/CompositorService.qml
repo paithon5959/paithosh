@@ -495,6 +495,22 @@ Singleton {
         if (_backend && _backend.closeAllWindows) _backend.closeAllWindows();
     }
 
+    function closeActiveWindow() {
+        if (_backend && _backend.closeActiveWindow) _backend.closeActiveWindow();
+        else if (isHyprland) Quickshell.execDetached(["hyprctl", "dispatch", "killactive"]);
+        else if (ToplevelManager.activeToplevel && ToplevelManager.activeToplevel.close) ToplevelManager.activeToplevel.close();
+    }
+
+    function toggleFloating() {
+        if (_backend && _backend.toggleFloating) _backend.toggleFloating();
+        else if (isHyprland) Quickshell.execDetached(["hyprctl", "dispatch", "togglefloating"]);
+    }
+
+    function togglePin() {
+        if (_backend && _backend.togglePin) _backend.togglePin();
+        else if (isHyprland) Quickshell.execDetached(["hyprctl", "dispatch", "pin"]);
+    }
+
     function moveWindowToWorkspace(address, wsId, silent) {
         if (!wsId || wsId < 1) return;
         if (_backend && _backend.moveWindowToWorkspace) {
@@ -672,15 +688,18 @@ Singleton {
     }
 
     readonly property var _themePresets: ({
-        oled:     { gaps: [6, 12, 1], deco: [18, true, 0.96], blur: [true, 6, 2, 0.12],  spring: [260, 23] },
-        mica:     { gaps: [8, 16, 1], deco: [14, true, 0.92], blur: [true, 12, 3, 0.22], spring: [240, 24] },
-        minimal:  { gaps: [4, 8, 1],  deco: [6, false, 1.0],  blur: [false, 4, 1, 0.0],  spring: [420, 30] },
-        ocean:    { gaps: [6, 12, 2], deco: [16, true, 0.94], blur: [true, 9, 2, 0.18],  spring: [280, 22] },
-        adaptive: { gaps: [6, 12, 1], deco: [16, true, 0.95], blur: [true, 8, 2, 0.16],  spring: [270, 23] }
+        oled:        { gaps: [6, 12, 1], deco: [18, true, 0.96], blur: [true, 6, 2, 0.12],  spring: [260, 23] },
+        nord:        { gaps: [6, 12, 2], deco: [16, true, 0.94], blur: [true, 9, 2, 0.18],  spring: [280, 22] },
+        mica:        { gaps: [8, 16, 1], deco: [14, true, 0.92], blur: [true, 12, 3, 0.22], spring: [240, 24] },
+        catppuccin:  { gaps: [6, 12, 2], deco: [16, true, 0.94], blur: [true, 10, 2, 0.18], spring: [280, 22] },
+        "mica-dark": { gaps: [4, 8, 1],  deco: [6, false, 1.0],  blur: [false, 4, 1, 0.0],  spring: [420, 30] },
+        adaptive:    { gaps: [6, 12, 1], deco: [16, true, 0.95], blur: [true, 8, 2, 0.16],  spring: [270, 23] }
     })
 
     function applyThemePreset(key) {
-        const p = _themePresets[key];
+        // Map legacy compositorKey aliases still emitted by Theme.qml
+        const resolved = key === "ocean" ? "nord" : (key === "minimal" ? "mica-dark" : key);
+        const p = _themePresets[resolved];
         if (!p) return;
         setGapsAndBorder(p.gaps[0], p.gaps[1], p.gaps[2]);
         setDecoration(p.deco[0], p.deco[1], p.deco[2]);
