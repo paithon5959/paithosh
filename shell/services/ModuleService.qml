@@ -13,6 +13,8 @@ Singleton {
     property bool loading: false
     property int revision: 0
     property int serviceRevision: 0
+    property var serviceErrors: ({})
+    property int serviceErrorRevision: 0
     property var hotRevisions: ({})
     property var _services: ({})
     property var _pendingCallbacks: []
@@ -55,8 +57,14 @@ Singleton {
         return r > 0 ? (url + "?rev=" + r) : url;
     }
 
+    // software.rs defaults omitted allowBackground to false; keep existing 0-dep
+    // background modules running until manifests explicitly declare allowBackground.
+    readonly property var _legacyBackgroundIds: ["agent-helper", "automation", "tasks"]
+
     function _isForegroundOnly(m) {
-        return Boolean(m && Array.isArray(m.deps) && m.deps.length > 0 && !m.allowBackground);
+        if (!m || m.allowBackground === true) return false;
+        if (Array.isArray(m.deps) && m.deps.length > 0) return true;
+        return _legacyBackgroundIds.indexOf(String(m.id || "")) === -1;
     }
 
     function _isAppOpen(id) {
@@ -195,6 +203,7 @@ Singleton {
                 if (typeof onDone === "function") onDone(false);
                 return;
             }
+            setServiceError(target, "");
             const next = Object.assign({}, hotRevisions);
             next[target] = Number(next[target] || 0) + 1;
             hotRevisions = next;
@@ -244,6 +253,26 @@ Singleton {
         serviceRevision += 1;
     }
 
+    function setServiceError(id, msg) {
+        const target = String(id || "").trim();
+        if (target === "") return;
+        const text = String(msg || "").trim();
+        const prev = String(serviceErrors[target] || "");
+        if (prev === text) return;
+        const next = Object.assign({}, serviceErrors);
+        if (text === "") delete next[target];
+        else next[target] = text;
+        serviceErrors = next;
+        serviceErrorRevision += 1;
+    }
+
+    function getServiceError(id) {
+        void serviceErrorRevision;
+        const target = String(id || "").trim();
+        if (target === "") return "";
+        return String(serviceErrors[target] || "");
+    }
+
     function resolveViewUrl(id) {
         const mod = getModule(id);
         if (!mod || !mod.installDir || !mod.entryView) return "";
@@ -286,6 +315,7 @@ Singleton {
         }
         ModuleApi.cleanupModule(target);
         unregisterServiceInstance(target);
+        setServiceError(target, "");
         // Remove from serviceModel immediately so Loader destroys its service synchronously
         for (let i = serviceModel.count - 1; i >= 0; --i) {
             if (serviceModel.get(i).moduleId === target) {
@@ -332,6 +362,22 @@ Singleton {
                         root.catalog = parsed;
                         const inst = parsed.filter(function(m) { return Boolean(m && m.installed); });
                         root.installedModules = inst;
+                        const instSet = {};
+                        for (let i = 0; i < inst.length; ++i) instSet[inst[i].id] = true;
+                        const errKeys = Object.keys(root.serviceErrors);
+                        if (errKeys.length > 0) {
+                            const nextErrs = {};
+                            let changed = false;
+                            for (let i = 0; i < errKeys.length; ++i) {
+                                const k = errKeys[i];
+                                if (instSet[k]) nextErrs[k] = root.serviceErrors[k];
+                                else changed = true;
+                            }
+                            if (changed) {
+                                root.serviceErrors = nextErrs;
+                                root.serviceErrorRevision += 1;
+                            }
+                        }
                         root._syncServiceModel(inst);
                         root.revision += 1;
                     }

@@ -1187,6 +1187,20 @@ ShellRoot {
         property string settingsPage: "home"
         property string settingsSpotlight: ""
         property string softwareFocusModule: ""
+        property var softwareFocusRequest: null
+        property int _softwareFocusToken: 0
+        function requestSoftwareFocus(moduleId, intent) {
+            const id = String(moduleId || "").trim();
+            if (id === "") return;
+            _softwareFocusToken += 1;
+            softwareFocusRequest = {
+                id: id,
+                intent: String(intent || "browse"),
+                token: _softwareFocusToken
+            };
+            softwareFocusModule = id;
+            showIslandApp("software", null);
+        }
         property string pickerMode: "upload"
         property string pickerResultPath: ""
         property var onPickerSelected: null
@@ -3171,6 +3185,14 @@ ShellRoot {
                     ModuleService.registerServiceInstance(modId, item);
                 }
             }
+            onStatusChanged: {
+                if (modId === "") return;
+                if (status === Loader.Error) {
+                    ModuleService.setServiceError(modId, "Module service failed to load");
+                } else if (status === Loader.Ready) {
+                    ModuleService.setServiceError(modId, "");
+                }
+            }
             Component.onDestruction: {
                 if (modId !== "") ModuleService.unregisterServiceInstance(modId);
                 if (source.toString() !== "") source = "";
@@ -3278,6 +3300,13 @@ ShellRoot {
         function openSoftware(focusId: string): void {
             if (LockService.locked) return;
             ModuleApi.openSoftware(focusId);
+        }
+
+        function requestModuleInstall(moduleId: string): void {
+            if (LockService.locked) return;
+            const id = String(moduleId || "").trim();
+            if (id === "") return;
+            stateObj.requestSoftwareFocus(id, "install");
         }
 
         function openModule(id: string): void {

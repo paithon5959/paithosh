@@ -372,11 +372,13 @@ FloatingWindow {
                     readonly property var _mod: root.activeModule
                     readonly property string _svcRev: String(ModuleService.serviceRevision)
                     readonly property var _svcObj: (_mod && _mod.id) ? ModuleService.getService(_mod.id) : null
+                    readonly property string _svcError: (_mod && _mod.id) ? ModuleService.getServiceError(_mod.id) : ""
+                    readonly property bool _hasLoadError: _mod !== null && (_svcError !== "" || status === Loader.Error)
                     readonly property bool _readyToLoad: _mod !== null && (!_mod.entryService || _mod.entryService === "" || _svcObj !== null)
                     readonly property string _targetUrl: _readyToLoad ? ModuleService.resolveViewUrl(_mod.id) : ""
 
                     active: root.visible && _mod !== null && _readyToLoad
-                    visible: _mod !== null
+                    visible: _mod !== null && !_hasLoadError
 
                     function syncSource() {
                         void _svcRev;
@@ -403,6 +405,85 @@ FloatingWindow {
                     on_TargetUrlChanged: syncSource()
                     on_SvcObjChanged: syncSource()
                     onLoaded: if (item && root.visible) Qt.callLater(() => { if (item) item.forceActiveFocus(); })
+                }
+
+                Item {
+                    id: moduleErrorPane
+                    anchors.fill: parent
+                    clip: true
+                    opacity: moduleAppLoader._hasLoadError ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.surfaceBg
+                    }
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 48, 380)
+                        spacing: 12
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter
+                            width: 42
+                            height: 42
+                            radius: 12
+                            color: Theme.surfaceRaised
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                sourceName: "alert-triangle"
+                                iconSize: 20
+                                color: Theme.dangerText
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            text: (moduleAppLoader._mod && (moduleAppLoader._mod.name || moduleAppLoader._mod.id)) || "Module"
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            text: moduleAppLoader._svcError !== "" ? moduleAppLoader._svcError : "Module view failed to load"
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+
+                        RowLayout {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.topMargin: 4
+                            spacing: 8
+
+                            UI.Button {
+                                text: "Reload"
+                                variant: "primary"
+                                iconName: "refresh"
+                                onClicked: if (moduleAppLoader._mod) ModuleApi.reloadModule(moduleAppLoader._mod.id, true, null)
+                            }
+
+                            UI.Button {
+                                text: "Open Software"
+                                variant: "secondary"
+                                iconName: "packages"
+                                onClicked: if (moduleAppLoader._mod) ModuleApi.openSoftware(moduleAppLoader._mod.id)
+                            }
+                        }
+                    }
                 }
 
                 Loader {
