@@ -325,8 +325,7 @@ Singleton {
             }
         }
 
-        Timer {
-            id: scanFlushTimer
+        property Timer scanFlushTimer: Timer {
             interval: 150
             repeat: false
             onTriggered: scanProc._tryFinish(true)
@@ -417,8 +416,7 @@ Singleton {
             postConnectTimer.restart();
         }
 
-        Timer {
-            id: connectFlushTimer
+        property Timer connectFlushTimer: Timer {
             interval: 150
             repeat: false
             onTriggered: connectProc._tryFinish(true)
@@ -480,8 +478,7 @@ Singleton {
             root.refreshNetworks(false);
         }
 
-        Timer {
-            id: profileFlushTimer
+        property Timer profileFlushTimer: Timer {
             interval: 150
             repeat: false
             onTriggered: profileActionProc._tryFinish(true)

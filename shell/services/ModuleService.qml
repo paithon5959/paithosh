@@ -393,8 +393,7 @@ Singleton {
             }
         }
 
-        Timer {
-            id: probeFlushTimer
+        property Timer probeFlushTimer: Timer {
             interval: 150
             repeat: false
             onTriggered: probeProc._tryFinish(true)

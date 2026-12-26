@@ -69,8 +69,7 @@ Singleton {
                 destroy();
             }
 
-            Timer {
-                id: flushTimer
+            property Timer flushTimer: Timer {
                 interval: 150
                 repeat: false
                 onTriggered: proc._finish()
