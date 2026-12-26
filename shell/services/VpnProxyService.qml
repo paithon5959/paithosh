@@ -722,12 +722,17 @@ Singleton {
     Process {
         id: tsActionProc
         property string actionKind: ""
+        property bool _stdoutHandled: false
+        onRunningChanged: if (running) _stdoutHandled = false
         stdout: StdioCollector {
             onStreamFinished: {
+                const raw = (this.text || "").trim();
+                if (raw === "") return;
+                tsActionProc._stdoutHandled = true;
                 root.tsBusy = false;
                 root.tsMethodsBusy = false;
                 try {
-                    const d = JSON.parse(this.text);
+                    const d = JSON.parse(raw);
                     if (d.ok) {
                         root.tsError = "";
                         if (d.needsLogin) {
@@ -747,6 +752,17 @@ Singleton {
                 }
                 root.refreshTailscale();
             }
+        }
+        onExited: function(code) {
+            Qt.callLater(function() {
+                if (tsActionProc.running || tsActionProc._stdoutHandled) return;
+                root.tsBusy = false;
+                root.tsMethodsBusy = false;
+                if (code !== 0) {
+                    root.tsError = "Tailscale command failed (exit " + code + ")";
+                }
+                root.refreshTailscale();
+            });
         }
     }
 }

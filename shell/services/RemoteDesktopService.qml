@@ -264,26 +264,46 @@ Singleton {
 
     Process {
         id: actionProc
+        property bool _stdoutHandled: false
+        onRunningChanged: if (running) _stdoutHandled = false
         stdout: StdioCollector {
             onStreamFinished: {
+                const raw = (this.text || "").trim();
+                if (raw === "") return;
+                actionProc._stdoutHandled = true;
                 root.busy = false;
                 try {
-                    const d = JSON.parse(this.text);
+                    const d = JSON.parse(raw);
                     if (!d.ok && d.error) root.lastError = String(d.error);
                     else root.lastError = "";
                 } catch (e) {}
                 root.refreshStatus();
             }
         }
+        onExited: function(code) {
+            Qt.callLater(function() {
+                if (actionProc.running || actionProc._stdoutHandled) return;
+                root.busy = false;
+                if (code !== 0) {
+                    root.lastError = "Remote desktop command failed (exit " + code + ")";
+                }
+                root.refreshStatus();
+            });
+        }
     }
 
     Process {
         id: pairProc
+        property bool _stdoutHandled: false
+        onRunningChanged: if (running) _stdoutHandled = false
         stdout: StdioCollector {
             onStreamFinished: {
+                const raw = (this.text || "").trim();
+                if (raw === "") return;
+                pairProc._stdoutHandled = true;
                 root.pairBusy = false;
                 try {
-                    const d = JSON.parse(this.text);
+                    const d = JSON.parse(raw);
                     if (d.ok) {
                         root.pairMessage = "Device paired successfully";
                         root.pairError = "";
@@ -297,6 +317,15 @@ Singleton {
                 }
                 root.refreshStatus();
             }
+        }
+        onExited: function(code) {
+            Qt.callLater(function() {
+                if (pairProc.running || pairProc._stdoutHandled) return;
+                root.pairBusy = false;
+                root.pairError = code !== 0 ? ("Pairing failed (exit " + code + ")") : "Pairing request returned no response";
+                root.pairMessage = "";
+                root.refreshStatus();
+            });
         }
     }
 }
