@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 Scope {
     id: root
@@ -9,16 +8,19 @@ Scope {
     required property string moduleId
     required property string moduleDir
 
-    readonly property string dataPath: (Quickshell.env("HOME") || "") + "/.config/paithosh/appconfig/tasks/tasks.json"
-
     property var tasks: []
     property int revision: 0
     property string statusBanner: ""
     property string statusTone: "" // "ok" | "warn" | ""
     property bool alarmActive: false
+    property int _dateTick: 0
 
-    readonly property string todayIso: _formatDateIso(new Date())
+    readonly property string todayIso: {
+        void root._dateTick;
+        return _formatDateIso(new Date());
+    }
     readonly property string tomorrowIso: {
+        void root._dateTick;
         const d = new Date();
         d.setDate(d.getDate() + 1);
         return _formatDateIso(d);
@@ -128,11 +130,11 @@ Scope {
     }
 
     function _save() {
-        const payload = JSON.stringify({
+        if (!root.api || typeof root.api.writeConfig !== "function") return;
+        root.api.writeConfig(root.moduleId, {
             version: 1,
             tasks: root.tasks
-        }, null, 2);
-        storeFile.setText(payload + "\n");
+        });
     }
 
     function addTask(title, dateIso, timeRaw, remind) {
@@ -287,26 +289,12 @@ Scope {
         }
     }
 
-    FileView {
-        id: storeFile
-        path: root.dataPath
-        blockLoading: false
-        onLoaded: {
-            try {
-                const parsed = JSON.parse(storeFile.text() || "{}");
-                const list = Array.isArray(parsed.tasks) ? parsed.tasks : [];
-                root.tasks = root._sortTasks(list);
-                root.revision += 1;
-                root._checkReminders();
-            } catch (e) {
-                root.tasks = [];
-                root.revision += 1;
-            }
-        }
-        onLoadFailed: {
-            root.tasks = [];
-            root.revision += 1;
-        }
+    Timer {
+        id: dateTickTimer
+        interval: 60000
+        repeat: true
+        running: true
+        onTriggered: root._dateTick += 1
     }
 
     Timer {
@@ -336,12 +324,24 @@ Scope {
         }
     }
 
+    Component.onCompleted: {
+        if (root.api && typeof root.api.readConfig === "function") {
+            root.api.readConfig(root.moduleId, { version: 1, tasks: [] }, function(parsed, ok) {
+                const list = (ok && parsed && Array.isArray(parsed.tasks)) ? parsed.tasks : [];
+                root.tasks = root._sortTasks(list);
+                root.revision += 1;
+                root._checkReminders();
+            });
+        }
+    }
+
     Component.onDestruction: {
+        dateTickTimer.stop();
         reminderTimer.stop();
         bannerTimer.stop();
         alarmTimer.stop();
-        if (root.api && typeof root.api.clearStatus === "function") {
-            root.api.clearStatus(root.moduleId);
+        if (root.api && typeof root.api.cleanupModule === "function") {
+            root.api.cleanupModule(root.moduleId);
         }
     }
 }

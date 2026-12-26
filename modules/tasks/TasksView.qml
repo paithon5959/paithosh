@@ -483,6 +483,58 @@ FocusScope {
                     }
                 }
 
+                // Active alarm banner
+                Rectangle {
+                    id: alarmBannerRect
+                    readonly property bool shown: Boolean(root.moduleService && root.moduleService.alarmActive)
+
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: shown ? 44 : 0
+                    visible: Layout.preferredHeight > 1
+                    opacity: shown ? 1.0 : 0.0
+                    radius: 10
+                    clip: true
+                    color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                    border.width: 1
+                    border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.45)
+
+                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        SvgIcon {
+                            sourceName: "bell"
+                            iconSize: 15
+                            color: Theme.warn
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: "Reminder alarm is ringing"
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        UI.Button {
+                            text: "Stop Alarm"
+                            iconName: "close"
+                            variant: "primary"
+                            fixedHeight: 28
+                            radius: 8
+                            onClicked: if (root.moduleService) root.moduleService.stopAlarm()
+                        }
+                    }
+                }
+
                 // Transient status banner
                 Rectangle {
                     id: bannerRect
