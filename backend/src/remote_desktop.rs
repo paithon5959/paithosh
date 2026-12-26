@@ -7,7 +7,7 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::UdpSocket;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -137,14 +137,17 @@ fn write_secret_atomic(path: &Path, content: &str) -> io::Result<()> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no parent dir"))?;
     fs::create_dir_all(parent)?;
     let pid = unsafe { libc::getpid() };
-    let tmp = parent.join(format!(".paithosh-rd-secret-{pid}.tmp"));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!(".paithosh-rd-secret-{pid}-{nanos}.tmp"));
     let res = (|| -> io::Result<()> {
         let mut f = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
+            .mode(0o600)
             .open(&tmp)?;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
         fs::rename(&tmp, path)?;
@@ -164,6 +167,45 @@ fn load_config() -> RemoteDesktopConfig {
     let mut cfg: RemoteDesktopConfig = serde_json::from_str(&raw).unwrap_or_default();
     sanitize_config(&mut cfg);
     cfg
+}
+
+fn is_valid_vd_resolution(res: &str) -> bool {
+    let (dims, rate_opt) = match res.split_once('@') {
+        Some((d, r)) => (d, Some(r)),
+        None => (res, None),
+    };
+    let Some((w_str, h_str)) = dims.split_once('x') else {
+        return false;
+    };
+    if w_str.is_empty()
+        || h_str.is_empty()
+        || !w_str.bytes().all(|b| b.is_ascii_digit())
+        || !h_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>()) else {
+        return false;
+    };
+    if !(320..=15360).contains(&w) || !(240..=8640).contains(&h) {
+        return false;
+    }
+    if let Some(rate) = rate_opt {
+        let (int_p, frac_ok) = match rate.split_once('.') {
+            Some((i, f)) => (i, !f.is_empty() && f.len() <= 2 && f.bytes().all(|b| b.is_ascii_digit())),
+            None => (rate, true),
+        };
+        if int_p.is_empty() || !int_p.bytes().all(|b| b.is_ascii_digit()) || !frac_ok {
+            return false;
+        }
+        let Ok(hz) = rate.parse::<f64>() else {
+            return false;
+        };
+        if !(24.0..=240.0).contains(&hz) {
+            return false;
+        }
+    }
+    true
 }
 
 fn sanitize_config(cfg: &mut RemoteDesktopConfig) {
@@ -190,6 +232,9 @@ fn sanitize_config(cfg: &mut RemoteDesktopConfig) {
     }
     if !matches!(cfg.vd_resolution_mode.as_str(), "auto" | "fixed") {
         cfg.vd_resolution_mode = "auto".to_string();
+    }
+    if !is_valid_vd_resolution(&cfg.vd_resolution) {
+        cfg.vd_resolution = "1920x1080".to_string();
     }
     if cfg.vd_refresh_rate < 24 || cfg.vd_refresh_rate > 240 {
         cfg.vd_refresh_rate = 60;
@@ -578,7 +623,16 @@ pub fn format_virtual_monitor_rule(
     primary_name: &str,
 ) -> String {
     let mode = if cfg.vd_resolution_mode == "fixed" {
-        format!("{}@{}", cfg.vd_resolution, cfg.vd_refresh_rate)
+        let safe_res = if is_valid_vd_resolution(&cfg.vd_resolution) {
+            cfg.vd_resolution.as_str()
+        } else {
+            "1920x1080"
+        };
+        if safe_res.contains('@') {
+            safe_res.to_string()
+        } else {
+            format!("{safe_res}@{}", cfg.vd_refresh_rate)
+        }
     } else {
         let w = if client_w >= 640 { client_w } else { 1920 };
         let h = if client_h >= 480 { client_h } else { 1080 };
@@ -1141,9 +1195,14 @@ fn cmd_prep_connect() -> i32 {
 fn kill_inhibit_pid() {
     if let Ok(raw) = fs::read_to_string(inhibit_pid_path())
         && let Ok(pid) = raw.trim().parse::<u32>()
+        && pid > 1
+        && let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline"))
     {
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        let cmdline_str = String::from_utf8_lossy(&cmdline);
+        if cmdline_str.contains("systemd-inhibit") && cmdline_str.contains("paithosh-remote") {
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
         }
     }
     let _ = fs::remove_file(inhibit_pid_path());
@@ -1362,5 +1421,24 @@ origin_web_ui_allowed = wan
         assert_eq!(pick_primary_monitor_name(&mons, Some("DP-9")), "eDP-1");
         assert_eq!(pick_primary_monitor_name(&mons, Some("PAITHOSH-VIRTUAL")), "eDP-1");
         assert_eq!(pick_primary_monitor_name(&mons, None), "eDP-1");
+    }
+
+    #[test]
+    fn test_vd_resolution_validation_blocks_lua_injection() {
+        assert!(is_valid_vd_resolution("1920x1080"));
+        assert!(is_valid_vd_resolution("2560x1440@120"));
+        assert!(is_valid_vd_resolution("1920x1080@59.94"));
+        assert!(!is_valid_vd_resolution("1920x1080\"}}); os.execute(\"id\") --"));
+        assert!(!is_valid_vd_resolution("0x0"));
+        assert!(!is_valid_vd_resolution("abcxdef"));
+        assert!(!is_valid_vd_resolution("1920x1080@999"));
+
+        let mut cfg = RemoteDesktopConfig {
+            vd_resolution_mode: "fixed".to_string(),
+            vd_resolution: "1920x1080\"}}); os.execute(\"id\") --".to_string(),
+            ..RemoteDesktopConfig::default()
+        };
+        sanitize_config(&mut cfg);
+        assert_eq!(cfg.vd_resolution, "1920x1080");
     }
 }
