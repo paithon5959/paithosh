@@ -124,6 +124,7 @@ Rectangle {
 
             ColumnLayout {
                 id: bodyCol
+                readonly property Item _contextHoverHost: root
                 visible: children.length > 0
                 Layout.fillWidth: true
                 spacing: 10

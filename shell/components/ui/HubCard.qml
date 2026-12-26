@@ -104,6 +104,7 @@ Rectangle {
 
         RowLayout {
             id: ctrlSlot
+            readonly property Item _contextHoverHost: root
             visible: root.hasControl
             z: 2
             spacing: Theme.controlSpacing

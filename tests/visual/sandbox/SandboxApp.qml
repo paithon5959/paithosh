@@ -276,36 +276,58 @@ FloatingWindow {
                 }
 
                 // 2b. UI.ContextHover showcase
-                RowLayout {
+                ColumnLayout {
                     anchors.centerIn: parent
+                    width: Math.min(parent.width - 48, 460)
                     spacing: 14
                     visible: root.activeWidget === "context-hover"
 
-                    UI.Button {
-                        text: "Approach Rate 9.1"
-                        iconName: "info"
-                        UI.ContextHover {
-                            forceOpen: root.demoHoverOpen
-                            title: "Approach Rate"
-                            description: "Affects how early objects appear on screen relative to their hit time."
-                            placement: "bottom"
-                            details: [
-                                { label: "Approach time", value: "584 ms" }
-                            ]
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 14
+
+                        UI.Button {
+                            text: "Approach Rate 9.1"
+                            iconName: "info"
+                            UI.ContextHover {
+                                forceOpen: root.demoHoverOpen
+                                title: "Approach Rate"
+                                description: "Affects how early objects appear on screen relative to their hit time."
+                                placement: "bottom"
+                                details: [
+                                    { label: "Approach time", value: "584 ms" }
+                                ]
+                            }
+                        }
+
+                        UI.Button {
+                            text: "Hover Image Card"
+                            variant: "subtle"
+                            iconName: "eye"
+                            UI.ContextHover {
+                                title: "Preview Media"
+                                description: "Supports static images, animated GIFs, and muted looping videos."
+                                placement: "top"
+                                details: [
+                                    { label: "Mode", value: "Lazy-loaded" }
+                                ]
+                            }
                         }
                     }
 
-                    UI.Button {
-                        text: "Hover Image Card"
-                        variant: "subtle"
-                        iconName: "eye"
-                        UI.ContextHover {
-                            title: "Preview Media"
-                            description: "Supports static images, animated GIFs, and muted looping videos."
-                            placement: "top"
-                            details: [
-                                { label: "Mode", value: "Lazy-loaded" }
-                            ]
+                    UI.SettingGroup {
+                        Layout.fillWidth: true
+                        UI.SettingRow {
+                            iconName: "sliders"
+                            title: "Setting Row Hover Target"
+                            subtitle: "Hover anywhere on this row — not just the Action button."
+                            showDivider: false
+                            UI.Button { text: "Action" }
+                            UI.ContextHover {
+                                title: "Full SettingRow Target"
+                                description: "Auto-reparents out of ctrlSlot to cover the entire SettingRow."
+                                placement: "bottom"
+                            }
                         }
                     }
                 }

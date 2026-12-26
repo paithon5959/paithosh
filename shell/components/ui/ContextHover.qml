@@ -7,9 +7,11 @@ import "../common"
 
 Item {
     id: root
-    anchors.fill: parent
-    z: 1
+    visible: false
+    width: 0
+    height: 0
 
+    property Item target: null
     property bool enabled: true
     property string title: ""
     property string description: ""
@@ -19,7 +21,7 @@ Item {
     property real mediaHeight: 140
     property string placement: "auto" // "auto" | "top" | "bottom" | "left" | "right"
     property bool followCursor: false
-    property int delayMs: 320
+    property int delayMs: 500
     property real maxWidth: 280
     property Component contentItem: null
     property bool forceOpen: false
@@ -43,31 +45,43 @@ Item {
     }
 
     property bool _hoverOpen: false
+    readonly property Item resolvedTarget: root.target
+        || (root.parent && root.parent._contextHoverHost ? root.parent._contextHoverHost : root.parent)
     readonly property bool isOpen: (root.forceOpen || (root.enabled && root._hoverOpen)) && root.hasContent
 
     property real _cursorX: 0
     property real _cursorY: 0
     property string _resolvedSide: "bottom"
 
+    function _attachToHost() {
+        if (!root.target && root.parent && root.parent._contextHoverHost && root.parent._contextHoverHost !== root.parent) {
+            root.parent = root.parent._contextHoverHost;
+        }
+    }
+
+    Component.onCompleted: _attachToHost()
+    onParentChanged: _attachToHost()
+
     function _reposition() {
+        const tgt = root.resolvedTarget;
         const ov = Overlay.overlay;
-        if (!ov || !root.parent) return;
+        if (!ov || !tgt) return;
 
         const w = Math.max(120, Math.min(root.maxWidth, card.implicitWidth > 0 ? card.implicitWidth : root.maxWidth));
         const h = Math.max(40, card.implicitHeight > 0 ? card.implicitHeight : 64);
         const margin = 8;
         const gap = 8;
 
-        const topLeft = root.parent.mapToItem(ov, 0, 0);
-        const pw = root.parent.width;
-        const ph = root.parent.height;
+        const topLeft = tgt.mapToItem(ov, 0, 0);
+        const pw = tgt.width;
+        const ph = tgt.height;
 
         let x = 0;
         let y = 0;
         let side = String(root.placement || "auto").toLowerCase();
 
         if (root.followCursor && !root.forceOpen) {
-            const pt = root.mapToItem(ov, root._cursorX, root._cursorY);
+            const pt = tgt.mapToItem(ov, root._cursorX, root._cursorY);
             x = pt.x + 14;
             y = pt.y + 18;
             if (x + w + margin > ov.width) x = pt.x - w - 12;
@@ -142,7 +156,8 @@ Item {
 
     HoverHandler {
         id: hoverHandler
-        enabled: root.enabled && root.hasContent
+        parent: root.resolvedTarget
+        enabled: root.enabled && root.hasContent && root.resolvedTarget !== null
         onHoveredChanged: {
             if (hovered) {
                 root._cursorX = point.position.x;
@@ -159,10 +174,14 @@ Item {
         }
         onPointChanged: {
             if (!hovered) return;
+            const dx = point.position.x - root._cursorX;
+            const dy = point.position.y - root._cursorY;
             root._cursorX = point.position.x;
             root._cursorY = point.position.y;
             if (root.followCursor && root.isOpen) {
                 root._reposition();
+            } else if (!root._hoverOpen && root.delayMs > 0 && (dx * dx + dy * dy) > 4) {
+                openTimer.restart();
             }
         }
     }

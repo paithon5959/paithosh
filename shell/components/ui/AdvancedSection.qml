@@ -112,6 +112,7 @@ Rectangle {
 
         ColumnLayout {
             id: advCol
+            readonly property Item _contextHoverHost: root
             width: parent.width
             spacing: 0
         }

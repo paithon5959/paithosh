@@ -175,7 +175,7 @@ Rectangle {
                 mediaType: prev.mediaType !== undefined ? String(prev.mediaType) : "auto",
                 placement: prev.placement !== undefined ? String(prev.placement) : "auto",
                 followCursor: prev.followCursor !== undefined ? Boolean(prev.followCursor) : false,
-                delayMs: prev.delayMs !== undefined ? Number(prev.delayMs) : 320,
+                delayMs: prev.delayMs !== undefined ? Number(prev.delayMs) : 500,
                 details: Array.isArray(prev.details) ? prev.details.slice() : []
             };
             next[field] = val;
@@ -1227,11 +1227,11 @@ Rectangle {
                     PropInput {
                         label: "Delay ms"
                         mono: true
-                        placeholder: "320"
-                        value: parent.parent.ch && parent.parent.ch.delayMs !== undefined ? String(parent.parent.ch.delayMs) : "320"
+                        placeholder: "500"
+                        value: parent.parent.ch && parent.parent.ch.delayMs !== undefined ? String(parent.parent.ch.delayMs) : "500"
                         onEdited: (v) => {
                             const n = parseInt(v, 10);
-                            root.setContextHover("delayMs", isNaN(n) ? 320 : Math.max(0, n));
+                            root.setContextHover("delayMs", isNaN(n) ? 500 : Math.max(0, n));
                         }
                     }
 

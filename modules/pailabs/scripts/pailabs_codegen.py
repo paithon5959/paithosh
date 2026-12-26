@@ -619,7 +619,7 @@ def _emit_context_hover(node: dict[str, Any], indent: int) -> str:
         lines.append(f"{inner}placement: {_qstr(place)}")
     if follow:
         lines.append(f"{inner}followCursor: true")
-    if isinstance(delay, (int, float)) and int(delay) != 320:
+    if isinstance(delay, (int, float)) and int(delay) != 500:
         lines.append(f"{inner}delayMs: {max(0, int(delay))}")
     if isinstance(details, list) and len(details) > 0:
         clean_details = [

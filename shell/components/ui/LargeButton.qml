@@ -51,6 +51,7 @@ Rectangle {
 
         Item {
             id: leadingSlot
+            readonly property Item _contextHoverHost: root
             visible: root.hasLeading
             Layout.preferredWidth: childrenRect.width
             Layout.preferredHeight: childrenRect.height

@@ -132,6 +132,7 @@ Item {
 
         RowLayout {
             id: ctrlSlot
+            readonly property Item _contextHoverHost: root
             spacing: Theme.controlSpacing
             enabled: !root.isUnsupported
         }

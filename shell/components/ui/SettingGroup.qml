@@ -23,6 +23,7 @@ Rectangle {
 
     ColumnLayout {
         id: groupCol
+        readonly property Item _contextHoverHost: root
         width: parent.width
         spacing: 0
     }

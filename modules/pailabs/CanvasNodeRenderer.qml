@@ -1244,19 +1244,20 @@ Item {
                 }
             }
         }
+    }
 
-        UI.ContextHover {
-            enabled: root.previewMode && root.hasContextHover
-            forceOpen: !root.previewMode && root.hasContextHover && Boolean(root.service && root.node && root.service.previewHoverNodeId === root.node.id)
-            title: root.contextHover && root.contextHover.title ? String(root.contextHover.title) : ""
-            description: root.contextHover && root.contextHover.description ? String(root.contextHover.description) : ""
-            mediaSource: root.contextHover && root.contextHover.mediaSource ? String(root.contextHover.mediaSource) : ""
-            mediaType: root.contextHover && root.contextHover.mediaType ? String(root.contextHover.mediaType) : "auto"
-            mediaHeight: root.contextHover && root.contextHover.mediaHeight > 0 ? Number(root.contextHover.mediaHeight) : 140
-            placement: root.contextHover && root.contextHover.placement ? String(root.contextHover.placement) : "auto"
-            followCursor: Boolean(root.contextHover && root.contextHover.followCursor)
-            delayMs: root.contextHover && root.contextHover.delayMs !== undefined ? Number(root.contextHover.delayMs) : 320
-            details: (root.contextHover && Array.isArray(root.contextHover.details)) ? root.contextHover.details : []
-        }
+    UI.ContextHover {
+        target: root
+        enabled: root.previewMode && root.hasContextHover
+        forceOpen: !root.previewMode && root.hasContextHover && Boolean(root.service && root.node && root.service.previewHoverNodeId === root.node.id)
+        title: root.contextHover && root.contextHover.title ? String(root.contextHover.title) : ""
+        description: root.contextHover && root.contextHover.description ? String(root.contextHover.description) : ""
+        mediaSource: root.contextHover && root.contextHover.mediaSource ? String(root.contextHover.mediaSource) : ""
+        mediaType: root.contextHover && root.contextHover.mediaType ? String(root.contextHover.mediaType) : "auto"
+        mediaHeight: root.contextHover && root.contextHover.mediaHeight > 0 ? Number(root.contextHover.mediaHeight) : 140
+        placement: root.contextHover && root.contextHover.placement ? String(root.contextHover.placement) : "auto"
+        followCursor: Boolean(root.contextHover && root.contextHover.followCursor)
+        delayMs: root.contextHover && root.contextHover.delayMs !== undefined ? Number(root.contextHover.delayMs) : 500
+        details: (root.contextHover && Array.isArray(root.contextHover.details)) ? root.contextHover.details : []
     }
 }
