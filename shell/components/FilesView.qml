@@ -1306,7 +1306,7 @@ FocusScope {
                 confirmLabel = "\"" + targetName + "\" already exists in " + displayPath(currentPath) + ".";
                 confirmSub = "Saving will overwrite its current contents.";
                 confirmOpen = true;
-                if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
+                confirmModal.forceActiveFocus();
                 return;
             }
         }
@@ -1657,7 +1657,7 @@ FocusScope {
         }
         confirmSub = permanent ? "This action cannot be undone." : "You can restore items later from Trash.";
         confirmOpen = true;
-        if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
+        confirmModal.forceActiveFocus();
     }
 
     function requestEmptyTrash() {
@@ -1667,7 +1667,7 @@ FocusScope {
         confirmLabel = "Permanently delete all items in Trash?";
         confirmSub = "This action cannot be undone.";
         confirmOpen = true;
-        if (confirmLoader.item) confirmLoader.item.forceActiveFocus();
+        confirmModal.forceActiveFocus();
     }
 
     function executeConfirm() {

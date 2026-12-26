@@ -186,7 +186,11 @@ Item {
         scale: rowMouse.pressed ? 0.98 : 1.0
 
         onSelectedChanged: {
-            if (selected) Qt.callLater(function() { if (root && rowRoot) root.ensureSelectedVisible(rowRoot); });
+            if (selected) {
+                const r = root;
+                const rr = rowRoot;
+                Qt.callLater(function() { if (r && rr) r.ensureSelectedVisible(rr); });
+            }
         }
 
         Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
