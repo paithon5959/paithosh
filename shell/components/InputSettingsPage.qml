@@ -69,19 +69,6 @@ ColumnLayout {
         InputService.activeTab = nextTab;
     }
 
-    function _openSelectMenu(anchorItem, items, minW, maxH) {
-        if (!root.selectMenu || !root.menuRoot) return;
-        const mw = Math.max(minW || 196, anchorItem.width);
-        const pt = anchorItem.mapToItem(root.menuRoot, anchorItem.width - mw, anchorItem.height + 4);
-        root.selectMenu.menuWidth = mw;
-        root.selectMenu.openAt(pt.x, pt.y, items, {
-            anchorHeight: anchorItem.height,
-            gap: 4,
-            maxHeight: maxH || 280,
-            alignRight: true
-        });
-    }
-
     // ---------- Canonical UI.* Adapter Primitives ----------
     component SectionHdr: UI.SectionLabel {}
 
@@ -100,47 +87,6 @@ ColumnLayout {
     component ValueSlider: UI.Slider {
         sliderWidth: 136
         Layout.preferredWidth: 215
-    }
-
-    component SelectChip: Rectangle {
-        id: sc
-        property string currentText: ""
-        signal clicked()
-        implicitHeight: Theme.controlHeight
-        height: Theme.controlHeight; radius: Theme.radiusControl; clip: true
-        implicitWidth: Math.max(120, scRow.implicitWidth + 18)
-        color: Theme.surfaceRaised
-        border.width: 1
-        border.color: scMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: scMouse.pressed ? Theme.pressScaleBtn : 1.0
-        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            color: Theme.cardHover
-            opacity: scMouse.containsMouse ? 1.0 : 0.0
-            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-        }
-
-        RowLayout {
-            id: scRow
-            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-            Text {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: sc.currentText
-                color: Theme.text
-                font.family: Theme.fontSans; font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-            SvgIcon { sourceName: "chevron-right"; iconSize: 12; color: Theme.textMuted; rotation: 90 }
-        }
-        MouseArea {
-            id: scMouse
-            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor
-            onClicked: sc.clicked()
-        }
     }
 
     component AdvancedCard: UI.AdvancedSection {
@@ -418,26 +364,27 @@ ColumnLayout {
                         placeholder: "Filter..."
                         onTextChanged: root.layoutFilterQuery = text
                     }
-                    SelectChip {
+                    UI.Dropdown {
                         id: kbLayoutChip
+                        menuRef: root.selectMenu
+                        menuHost: root.menuRoot
+                        minMenuWidth: 240
+                        maxMenuHeight: 300
+                        currentValue: InputService.primaryLayout
                         currentText: InputService.layoutLabelFor(InputService.primaryLayout)
-                        onClicked: {
+                        options: {
                             const q = root.layoutFilterQuery.trim().toLowerCase();
                             const items = [];
                             const all = InputService.availableLayouts || [];
                             for (let i = 0; i < all.length; ++i) {
                                 const it = all[i];
                                 if (q !== "" && it.description.toLowerCase().indexOf(q) === -1 && it.code.toLowerCase().indexOf(q) === -1) continue;
-                                items.push({
-                                    text: it.description,
-                                    shortcut: it.code,
-                                    checked: it.code === InputService.primaryLayout,
-                                    action: () => InputService.setPrimaryLayout(it.code)
-                                });
+                                items.push({ value: it.code, label: it.description + " (" + it.code + ")" });
                             }
-                            if (items.length === 0) items.push({ text: "No matching layouts", enabled: false });
-                            root._openSelectMenu(kbLayoutChip, items, 240, 300);
+                            if (items.length === 0) items.push({ value: "", label: "No matching layouts", enabled: false });
+                            return items;
                         }
+                        onSelected: (val) => InputService.setPrimaryLayout(String(val))
                     }
                 }
             }
@@ -446,8 +393,13 @@ ColumnLayout {
                 iconName: "layers"
                 title: "Layout Variant"
                 subtitle: "Regional variant for the selected keyboard layout"
-                SelectChip {
+                UI.Dropdown {
                     id: kbVarChip
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 220
+                    maxMenuHeight: 260
+                    currentValue: InputService.primaryVariant
                     currentText: {
                         const vars = InputService.variantsForLayout(InputService.primaryLayout);
                         for (let i = 0; i < vars.length; ++i) {
@@ -455,20 +407,11 @@ ColumnLayout {
                         }
                         return InputService.primaryVariant || "Default";
                     }
-                    onClicked: {
-                        const vars = InputService.variantsForLayout(InputService.primaryLayout);
-                        const items = [];
-                        for (let i = 0; i < vars.length; ++i) {
-                            const v = vars[i];
-                            items.push({
-                                text: v.description,
-                                shortcut: v.code,
-                                checked: v.code === InputService.primaryVariant,
-                                action: () => InputService.setPrimaryVariant(v.code)
-                            });
-                        }
-                        root._openSelectMenu(kbVarChip, items, 220, 260);
-                    }
+                    options: (InputService.variantsForLayout(InputService.primaryLayout) || []).map((v) => ({
+                        value: v.code,
+                        label: v.code ? (v.description + " (" + v.code + ")") : v.description
+                    }))
+                    onSelected: (val) => InputService.setPrimaryVariant(String(val))
                 }
             }
 
@@ -505,23 +448,24 @@ ColumnLayout {
                 iconName: "globe"
                 title: "Secondary Layout"
                 subtitle: "Optional extra layout for quick XKB toggling"
-                SelectChip {
+                UI.Dropdown {
                     id: secLayoutChip
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 230
+                    maxMenuHeight: 280
+                    currentValue: InputService.secondaryLayout
                     currentText: InputService.secondaryLayout !== "" ? InputService.layoutLabelFor(InputService.secondaryLayout) : "None"
-                    onClicked: {
-                        const items = [{ text: "None", checked: InputService.secondaryLayout === "", action: () => InputService.setSecondaryLayout("") }];
+                    options: {
+                        const items = [{ value: "", label: "None" }];
                         const all = InputService.availableLayouts || [];
                         for (let i = 0; i < all.length; ++i) {
                             const it = all[i];
-                            items.push({
-                                text: it.description,
-                                shortcut: it.code,
-                                checked: it.code === InputService.secondaryLayout,
-                                action: () => InputService.setSecondaryLayout(it.code)
-                            });
+                            items.push({ value: it.code, label: it.description + " (" + it.code + ")" });
                         }
-                        root._openSelectMenu(secLayoutChip, items, 230, 280);
+                        return items;
                     }
+                    onSelected: (val) => InputService.setSecondaryLayout(String(val))
                 }
             }
 
@@ -529,8 +473,13 @@ ColumnLayout {
                 iconName: "keyboard"
                 title: "Layout Switch Hotkey"
                 subtitle: "Shortcut to cycle between active XKB layouts"
-                SelectChip {
+                UI.Dropdown {
                     id: switchOptChip
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 200
+                    maxMenuHeight: 220
+                    currentValue: InputService.kbOptions
                     currentText: {
                         const opts = InputService.switchOptions || [];
                         for (let i = 0; i < opts.length; ++i) {
@@ -538,19 +487,8 @@ ColumnLayout {
                         }
                         return InputService.kbOptions || "None";
                     }
-                    onClicked: {
-                        const opts = InputService.switchOptions || [];
-                        const items = [];
-                        for (let i = 0; i < opts.length; ++i) {
-                            const o = opts[i];
-                            items.push({
-                                text: o.label,
-                                checked: o.id === InputService.kbOptions,
-                                action: () => InputService.setKbOptions(o.id)
-                            });
-                        }
-                        root._openSelectMenu(switchOptChip, items, 200, 220);
-                    }
+                    options: (InputService.switchOptions || []).map((o) => ({ value: o.id, label: o.label }))
+                    onSelected: (val) => InputService.setKbOptions(String(val))
                 }
             }
         }
@@ -778,15 +716,18 @@ ColumnLayout {
                 iconName: "gauge"
                 title: "Mouse Acceleration"
                 subtitle: "Choose Flat for raw 1:1 gaming or Adaptive for velocity boost"
-                SelectChip {
+                UI.Dropdown {
                     id: accelChip
-                    currentText: InputService.accelProfile === "flat" ? "Flat (Off / Raw)" : "Adaptive (Accelerated)"
-                    onClicked: {
-                        root._openSelectMenu(accelChip, [
-                            { text: "Flat (Off / Raw)", checked: InputService.accelProfile === "flat", action: () => InputService.setAccelProfile("flat") },
-                            { text: "Adaptive (Accelerated)", checked: InputService.accelProfile === "adaptive", action: () => InputService.setAccelProfile("adaptive") }
-                        ], 210, 140);
-                    }
+                    menuRef: root.selectMenu
+                    menuHost: root.menuRoot
+                    minMenuWidth: 210
+                    maxMenuHeight: 140
+                    currentValue: InputService.accelProfile
+                    options: [
+                        { value: "flat", label: "Flat (Off / Raw)" },
+                        { value: "adaptive", label: "Adaptive (Accelerated)" }
+                    ]
+                    onSelected: (val) => InputService.setAccelProfile(String(val))
                 }
             }
 

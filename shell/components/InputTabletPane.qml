@@ -147,19 +147,6 @@ ColumnLayout {
         }
     }
 
-    function _openSelectMenu(anchorItem, items, minW, maxH) {
-        if (!root.selectMenu || !root.menuRoot) return;
-        const mw = Math.max(minW || 196, anchorItem.width);
-        const pt = anchorItem.mapToItem(root.menuRoot, anchorItem.width - mw, anchorItem.height + 4);
-        root.selectMenu.menuWidth = mw;
-        root.selectMenu.openAt(pt.x, pt.y, items, {
-            anchorHeight: anchorItem.height,
-            gap: 4,
-            maxHeight: maxH || 280,
-            alignRight: true
-        });
-    }
-
     function _fmtExact(val, maxDec) {
         const n = Number(val);
         if (isNaN(n)) return "0";
@@ -287,31 +274,54 @@ ColumnLayout {
         return map[k] || (ev.text ? ev.text.toUpperCase() : "Z");
     }
 
-    function _openBindingMenu(anchorItem, slot, currentBinding) {
-        const defaultAdap = slot === "TipButton" ? "Tip" : (slot === "EraserButton" ? "Eraser" : (slot === "PenButton0" ? "Button 1" : "Button 2"));
-        const items = [
-            { text: "Disabled", checked: !currentBinding, action: () => root._applyBindingPreset(slot, "disabled", "") },
-            { text: "Adaptive: " + defaultAdap, action: () => root._applyBindingPreset(slot, "adaptive", defaultAdap) },
-            { separator: true },
-            { text: "Mouse Left", action: () => root._applyBindingPreset(slot, "mouse", "Left") },
-            { text: "Mouse Right", action: () => root._applyBindingPreset(slot, "mouse", "Right") },
-            { text: "Mouse Middle", action: () => root._applyBindingPreset(slot, "mouse", "Middle") },
-            { text: "Mouse Back", action: () => root._applyBindingPreset(slot, "mouse", "Backward") },
-            { text: "Mouse Forward", action: () => root._applyBindingPreset(slot, "mouse", "Forward") },
-            { text: "Mouse Scroll Up", action: () => root._applyBindingPreset(slot, "scroll", "Up") },
-            { text: "Mouse Scroll Down", action: () => root._applyBindingPreset(slot, "scroll", "Down") },
-            { separator: true },
-            { text: "Artist Mode", action: () => root._applyBindingPreset(slot, "artist", slot === "TipButton" ? "Pen Tip" : "Stylus Button 1") },
-            {
-                text: "Key Binding (Single Key)...",
-                action: () => {
-                    root._applyBindingPreset(slot, "key", "Z");
-                    root.capturingBindingSlot = slot;
-                    keyCaptureScope.forceActiveFocus();
-                }
+    function _bindingValue(b) {
+        if (!b) return "disabled";
+        const path = String(b.Path || "");
+        const st = Array.isArray(b.Settings) ? b.Settings : [];
+        let val = "";
+        for (let i = 0; i < st.length; ++i) {
+            if (st[i] && (st[i].Property === "Binding" || st[i].Property === "Key" || st[i].Property === "Button" || st[i].Property === "Direction")) {
+                val = String(st[i].Value || "");
+                break;
             }
+        }
+        if (path.indexOf("AdaptiveBinding") !== -1) return "adaptive";
+        if (path.indexOf("MouseScrollBinding") !== -1) return "scroll:" + val;
+        if (path.indexOf("MouseBinding") !== -1) return "mouse:" + val;
+        if (path.indexOf("KeyBinding") !== -1 && path.indexOf("Multi") === -1) return "key";
+        if (path.indexOf("LinuxArtistMode") !== -1) return "artist";
+        return "";
+    }
+
+    function _bindingOptions(slot) {
+        const defaultAdap = slot === "TipButton" ? "Tip" : (slot === "EraserButton" ? "Eraser" : (slot === "PenButton0" ? "Button 1" : "Button 2"));
+        return [
+            { value: "disabled", label: "Disabled" },
+            { value: "adaptive", label: "Adaptive: " + defaultAdap },
+            { value: "mouse:Left", label: "Mouse Left" },
+            { value: "mouse:Right", label: "Mouse Right" },
+            { value: "mouse:Middle", label: "Mouse Middle" },
+            { value: "mouse:Backward", label: "Mouse Back" },
+            { value: "mouse:Forward", label: "Mouse Forward" },
+            { value: "scroll:Up", label: "Mouse Scroll Up" },
+            { value: "scroll:Down", label: "Mouse Scroll Down" },
+            { value: "artist", label: "Artist Mode" },
+            { value: "key", label: "Key Binding (Single Key)..." }
         ];
-        root._openSelectMenu(anchorItem, items, 220, 340);
+    }
+
+    function _selectBinding(slot, val) {
+        const v = String(val);
+        if (v === "disabled") root._applyBindingPreset(slot, "disabled", "");
+        else if (v === "adaptive") root._applyBindingPreset(slot, "adaptive", slot === "TipButton" ? "Tip" : (slot === "EraserButton" ? "Eraser" : (slot === "PenButton0" ? "Button 1" : "Button 2")));
+        else if (v.indexOf("mouse:") === 0) root._applyBindingPreset(slot, "mouse", v.slice(6));
+        else if (v.indexOf("scroll:") === 0) root._applyBindingPreset(slot, "scroll", v.slice(7));
+        else if (v === "artist") root._applyBindingPreset(slot, "artist", slot === "TipButton" ? "Pen Tip" : "Stylus Button 1");
+        else if (v === "key") {
+            root._applyBindingPreset(slot, "key", "Z");
+            root.capturingBindingSlot = slot;
+            keyCaptureScope.forceActiveFocus();
+        }
     }
 
     function _getFilterEntry(path) {
@@ -487,35 +497,6 @@ ColumnLayout {
         }
     }
 
-    component TabSelectChip: Rectangle {
-        id: tsc
-        property string currentText: ""
-        signal clicked()
-        implicitHeight: Theme.controlHeight
-        height: Theme.controlHeight; radius: Theme.radiusControl; clip: true
-        implicitWidth: Math.max(120, tscRow.implicitWidth + 18)
-        color: Theme.surfaceRaised
-        border.width: 1; border.color: tscM.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle
-        scale: tscM.pressed ? Theme.pressScaleBtn : 1.0
-        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            color: Theme.cardHover
-            opacity: tscM.containsMouse ? 1.0 : 0.0
-            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-        }
-
-        RowLayout {
-            id: tscRow; anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: tsc.currentText; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12; elide: Text.ElideRight }
-            SvgIcon { sourceName: "chevron-right"; iconSize: 12; color: Theme.textMuted; rotation: 90 }
-        }
-        MouseArea { id: tscM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor; onClicked: tsc.clicked() }
-    }
-
     component TabSwitch: UI.Toggle {}
 
     // ---------- Monochrome Header Banner ("Only for osu! players") ----------
@@ -688,23 +669,23 @@ ColumnLayout {
                 Layout.fillWidth: true; implicitHeight: 52
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                    TabSelectChip {
+                    UI.Dropdown {
                         id: tabletPickChip
                         Layout.fillWidth: true
+                        menuRef: root.selectMenu
+                        menuHost: root.menuRoot
+                        minMenuWidth: 240
+                        maxMenuHeight: 200
+                        currentValue: TabletService.selectedTabletIndex
                         currentText: root.draftTabletInfo ? root.draftTabletInfo.name : (root.draftProfile ? root.draftProfile.Tablet : "No tablet detected")
-                        onClicked: {
-                            const items = [];
+                        options: {
                             const tabs = TabletService.tablets || [];
-                            for (let i = 0; i < tabs.length; ++i) {
-                                const idx = i;
-                                items.push({
-                                    text: tabs[i].name,
-                                    checked: idx === TabletService.selectedTabletIndex,
-                                    action: () => { TabletService.selectedTabletIndex = idx; }
-                                });
-                            }
-                            if (items.length === 0) items.push({ text: "No tablet connected", enabled: false });
-                            root._openSelectMenu(tabletPickChip, items, 240, 200);
+                            if (tabs.length === 0) return [{ value: -1, label: "No tablet connected", enabled: false }];
+                            return tabs.map((t, idx) => ({ value: idx, label: t.name }));
+                        }
+                        onSelected: (val) => {
+                            const idx = Number(val);
+                            if (idx >= 0) TabletService.selectedTabletIndex = idx;
                         }
                     }
                     UI.Button {
@@ -713,22 +694,20 @@ ColumnLayout {
                         subtle: true; fixedHeight: 30; radius: 8
                         onClicked: TabletService.detectTablets()
                     }
-                    TabSelectChip {
+                    UI.Dropdown {
                         id: modeChip
+                        menuRef: root.selectMenu
+                        menuHost: root.menuRoot
+                        minMenuWidth: 190
+                        maxMenuHeight: 160
+                        currentValue: root.outputModePath
                         currentText: root._outputModeLabel(root.outputModePath)
-                        onClicked: {
-                            const modes = [
-                                { label: "Absolute Mode", path: "OpenTabletDriver.Desktop.Output.AbsoluteMode" },
-                                { label: "Relative Mode", path: "OpenTabletDriver.Desktop.Output.RelativeMode" },
-                                { label: "Artist Mode", path: "OpenTabletDriver.Desktop.Output.LinuxArtistMode" }
-                            ];
-                            const items = modes.map((m) => ({
-                                text: m.label,
-                                checked: root.outputModePath === m.path,
-                                action: () => TabletService.mutateActiveProfile((p) => { p.OutputMode = { Path: m.path, Settings: [], Enable: true }; }, true)
-                            }));
-                            root._openSelectMenu(modeChip, items, 190, 160);
-                        }
+                        options: [
+                            { value: "OpenTabletDriver.Desktop.Output.AbsoluteMode", label: "Absolute Mode" },
+                            { value: "OpenTabletDriver.Desktop.Output.RelativeMode", label: "Relative Mode" },
+                            { value: "OpenTabletDriver.Desktop.Output.LinuxArtistMode", label: "Artist Mode" }
+                        ]
+                        onSelected: (val) => TabletService.mutateActiveProfile((p) => { p.OutputMode = { Path: String(val), Settings: [], Enable: true }; }, true)
                     }
                 }
             }
@@ -1816,10 +1795,14 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Text { Layout.preferredWidth: 112; text: "Tip Binding"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12 }
-                    TabSelectChip {
+                    UI.Dropdown {
                         id: tipBindChip; Layout.fillWidth: true
+                        menuRef: root.selectMenu; menuHost: root.menuRoot
+                        minMenuWidth: 220; maxMenuHeight: 340
+                        currentValue: root._bindingValue(root.bindingsCfg.TipButton)
                         currentText: root._bindingLabel(root.bindingsCfg.TipButton)
-                        onClicked: root._openBindingMenu(tipBindChip, "TipButton", root.bindingsCfg.TipButton)
+                        options: root._bindingOptions("TipButton")
+                        onSelected: (val) => root._selectBinding("TipButton", val)
                     }
                     UI.Button {
                         visible: root._isKeyBinding(root.bindingsCfg.TipButton)
@@ -1843,10 +1826,14 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Text { Layout.preferredWidth: 112; text: "Eraser Binding"; color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12 }
-                    TabSelectChip {
+                    UI.Dropdown {
                         id: eraserBindChip; Layout.fillWidth: true
+                        menuRef: root.selectMenu; menuHost: root.menuRoot
+                        minMenuWidth: 220; maxMenuHeight: 340
+                        currentValue: root._bindingValue(root.bindingsCfg.EraserButton)
                         currentText: root._bindingLabel(root.bindingsCfg.EraserButton)
-                        onClicked: root._openBindingMenu(eraserBindChip, "EraserButton", root.bindingsCfg.EraserButton)
+                        options: root._bindingOptions("EraserButton")
+                        onSelected: (val) => root._selectBinding("EraserButton", val)
                     }
                     UI.Button {
                         visible: root._isKeyBinding(root.bindingsCfg.EraserButton)
@@ -1876,10 +1863,14 @@ ColumnLayout {
                         readonly property string slotId: "PenButton" + modelData
                         Layout.fillWidth: true; spacing: 8
                         Text { Layout.preferredWidth: 112; text: "Pen Button " + (modelData + 1); color: Theme.text; font.family: Theme.fontSans; font.pixelSize: 12 }
-                        TabSelectChip {
+                        UI.Dropdown {
                             id: penBtnChip; Layout.fillWidth: true
+                            menuRef: root.selectMenu; menuHost: root.menuRoot
+                            minMenuWidth: 220; maxMenuHeight: 340
+                            currentValue: root._bindingValue(curBtn)
                             currentText: root._bindingLabel(curBtn)
-                            onClicked: root._openBindingMenu(penBtnChip, slotId, curBtn)
+                            options: root._bindingOptions(slotId)
+                            onSelected: (val) => root._selectBinding(slotId, val)
                         }
                         UI.Button {
                             visible: root._isKeyBinding(curBtn)
@@ -1947,22 +1938,25 @@ ColumnLayout {
 
                 RowLayout {
                     Layout.fillWidth: true; spacing: 6
-                    TabSelectChip {
+                    UI.Dropdown {
                         id: profPickChip
                         Layout.preferredWidth: 165
+                        menuRef: root.selectMenu
+                        menuHost: root.menuRoot
+                        minMenuWidth: 210
+                        maxMenuHeight: 220
+                        currentValue: TabletService.activeProfileName
                         currentText: TabletService.profiles.length > 0 ? (TabletService.activeProfileName || TabletService.profiles[0].name) : "No saved profiles"
-                        onClicked: {
-                            const items = (TabletService.profiles || []).map((p) => ({
-                                text: p.name,
-                                shortcut: p.filterCount + "f",
-                                checked: p.name === TabletService.activeProfileName,
-                                action: () => {
-                                    root.profileNameInput = p.name;
-                                    TabletService.loadProfile(p.name);
-                                }
-                            }));
-                            if (items.length === 0) items.push({ text: "No saved profiles", enabled: false });
-                            root._openSelectMenu(profPickChip, items, 210, 220);
+                        options: {
+                            const profs = TabletService.profiles || [];
+                            if (profs.length === 0) return [{ value: "", label: "No saved profiles", enabled: false }];
+                            return profs.map((p) => ({ value: p.name, label: p.name + " (" + p.filterCount + "f)" }));
+                        }
+                        onSelected: (val) => {
+                            const name = String(val);
+                            if (name === "") return;
+                            root.profileNameInput = name;
+                            TabletService.loadProfile(name);
                         }
                     }
                     Rectangle {

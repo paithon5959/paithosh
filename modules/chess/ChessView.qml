@@ -366,20 +366,6 @@ FocusScope {
         subtitle: "Fine-tune raw skill level and search duration"
     }
 
-    component CtrlSwitch: UI.Toggle {}
-
-    component CtrlSlider: UI.Slider {
-        unit: ""
-    }
-
-    component CtrlBtn: UI.Button {
-        property bool ghost: true
-        variant: danger ? "danger" : ((!ghost || active) ? "primary" : "secondary")
-        fixedHeight: 30
-        radius: 8
-        iconSize: 13
-    }
-
     component MiniBoardThumb: Rectangle {
         id: miniRoot
         property var boardArray: []
@@ -1476,7 +1462,7 @@ FocusScope {
 
                                 Repeater {
                                     model: chess.openingBranches.slice(0, 6)
-                                    delegate: CtrlBtn {
+                                    delegate: UI.Button {
                                         required property var modelData
                                         height: 24
                                         active: !!modelData.isMain
@@ -1489,7 +1475,7 @@ FocusScope {
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 26
                                     text: "Back"
@@ -1497,7 +1483,7 @@ FocusScope {
                                     enabled: chess.openingPath.length > 0 && !chess.busy
                                     onClicked: chess.rewindOpeningStep()
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 26
                                     text: "Exit"
@@ -1589,7 +1575,7 @@ FocusScope {
 
                                     Repeater {
                                         model: chess.candidates
-                                        delegate: CtrlBtn {
+                                        delegate: UI.Button {
                                             required property var modelData
                                             fillWidth: true
                                             height: 24
@@ -1638,7 +1624,7 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
                                 // Mode toggle: B&B (Branch & Bound) vs All (Brute-force)
-                                CtrlBtn {
+                                UI.Button {
                                     height: 20
                                     text: chess.explainMode === "all" ? "Brute" : "B&B"
                                     active: chess.explainMode === "all"
@@ -1778,20 +1764,20 @@ FocusScope {
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     text: "Why"
                                     height: 24
                                     active: root.showExplain
                                     onClicked: root.showExplain = !root.showExplain
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     text: "PGN"
                                     iconName: "copy"
                                     height: 24
                                     visible: chess.history.length > 0
                                     onClicked: chess.copyPgn()
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     text: "FEN"
                                     iconName: "copy"
                                     height: 24
@@ -1921,14 +1907,14 @@ FocusScope {
                                 Layout.bottomMargin: 6
                                 spacing: 4
 
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 24
                                     text: "|<"
                                     enabled: chess.viewPly > 0
                                     onClicked: chess.jumpToPly(0)
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 24
                                     text: "<"
@@ -1943,33 +1929,33 @@ FocusScope {
                                     font.family: Theme.fontMono
                                     font.pixelSize: 10
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 24
                                     text: ">"
                                     enabled: chess.viewPly < chess.history.length
                                     onClicked: chess.jumpToPly(chess.viewPly + 1)
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     fillWidth: true
                                     height: 24
                                     text: ">|"
                                     enabled: chess.viewPly < chess.history.length
                                     onClicked: chess.jumpToPly(chess.history.length)
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     visible: chess.hasStockfish && chess.history.length > 0
                                     height: 24
                                     text: "Grade"
                                     enabled: !chess.busy
                                     onClicked: chess.gradeGame()
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     visible: chess.hasMainlineBackup
                                     height: 24
                                     text: "PGN"
                                     iconName: "undo"
-                                    ghost: false
+                                    variant: "primary"
                                     onClicked: {
                                         root.selectedSq = "";
                                         root.showHint = false;
@@ -1980,14 +1966,14 @@ FocusScope {
                         }
                     }
 
-                    // Uniform Settings CtrlBtn Action Grid
+                    // Uniform Settings UI.Button Action Grid
                     GridLayout {
                         Layout.fillWidth: true
                         columns: 3
                         rowSpacing: 6
                         columnSpacing: 6
 
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: "New"
                             iconName: "plus"
@@ -1997,7 +1983,7 @@ FocusScope {
                                 chess.newGame("");
                             }
                         }
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: "Undo"
                             iconName: "undo"
@@ -2008,7 +1994,7 @@ FocusScope {
                                 chess.undoMove();
                             }
                         }
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: "Hint"
                             iconName: "sparkles"
@@ -2019,13 +2005,13 @@ FocusScope {
                                 if (root.showHint) chess.requestAnalyze();
                             }
                         }
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: "Flip"
                             iconName: "refresh"
                             onClicked: chess.updatePrefs({ boardFlipped: !chess.boardFlipped })
                         }
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: root.savedFlash ? "Saved" : "Save"
                             iconName: root.savedFlash ? "check" : "download"
@@ -2036,7 +2022,7 @@ FocusScope {
                                 savedFlashTimer.restart();
                             }
                         }
-                        CtrlBtn {
+                        UI.Button {
                             fillWidth: true
                             text: chess.deepBusy ? "Thinking" : "Deep"
                             iconName: "flask"
@@ -2091,15 +2077,15 @@ FocusScope {
                                 elide: Text.ElideRight
                             }
                         }
-                        CtrlBtn {
+                        UI.Button {
                             text: "Settings"
                             iconName: "sliders"
                             onClicked: chess.activeSection = "engine"
                         }
-                        CtrlBtn {
+                        UI.Button {
                             text: chess.deepBusy ? "Thinking..." : "Run Deep Think"
                             iconName: "flask"
-                            ghost: false
+                            variant: "primary"
                             enabled: chess.hasStockfish && !chess.deepBusy
                             onClicked: chess.requestDeepAnalyze()
                         }
@@ -2135,7 +2121,7 @@ FocusScope {
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                             }
-                            CtrlBtn {
+                            UI.Button {
                                 height: 24
                                 text: "Re-analyze"
                                 iconName: "refresh"
@@ -2529,18 +2515,18 @@ FocusScope {
                                             Layout.topMargin: 2
                                             spacing: 8
 
-                                            CtrlBtn {
+                                            UI.Button {
                                                 height: 28
                                                 text: scenCard.isExpanded ? "Hide Details" : "Inspect Details"
                                                 iconName: "chevron-right"
                                                 active: scenCard.isExpanded
                                                 onClicked: root.expandedScenarioRank = (scenCard.isExpanded ? -1 : modelData.rank)
                                             }
-                                            CtrlBtn {
+                                            UI.Button {
                                                 height: 28
                                                 text: "Simulate on Board"
                                                 iconName: "play"
-                                                ghost: false
+                                                variant: "primary"
                                                 onClicked: {
                                                     const ucis = (modelData.pvMoves || []).map(m => m.uci);
                                                     root.selectedSq = "";
@@ -2828,11 +2814,11 @@ FocusScope {
                                 font.family: Theme.fontSans
                                 font.pixelSize: 12
                             }
-                            CtrlBtn {
+                            UI.Button {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: "Start Deep Analysis"
                                 iconName: "flask"
-                                ghost: false
+                                variant: "primary"
                                 enabled: chess.hasStockfish && !chess.deepBusy
                                 onClicked: chess.requestDeepAnalyze()
                             }
@@ -2879,10 +2865,10 @@ FocusScope {
                         onCleared: chess.searchOpenings("", chess.openingLevel)
                     }
 
-                    CtrlBtn { text: "All"; active: chess.openingLevel === "all"; onClicked: chess.searchOpenings(chess.openingQuery, "all", chess.openingSort) }
-                    CtrlBtn { text: "Beginner"; active: chess.openingLevel === "beginner"; onClicked: chess.searchOpenings(chess.openingQuery, "beginner", chess.openingSort) }
-                    CtrlBtn { text: "Ordinary"; active: chess.openingLevel === "ordinary"; onClicked: chess.searchOpenings(chess.openingQuery, "ordinary", chess.openingSort) }
-                    CtrlBtn { text: "Advanced"; active: chess.openingLevel === "advanced"; onClicked: chess.searchOpenings(chess.openingQuery, "advanced", chess.openingSort) }
+                    UI.Button { text: "All"; active: chess.openingLevel === "all"; onClicked: chess.searchOpenings(chess.openingQuery, "all", chess.openingSort) }
+                    UI.Button { text: "Beginner"; active: chess.openingLevel === "beginner"; onClicked: chess.searchOpenings(chess.openingQuery, "beginner", chess.openingSort) }
+                    UI.Button { text: "Ordinary"; active: chess.openingLevel === "ordinary"; onClicked: chess.searchOpenings(chess.openingQuery, "ordinary", chess.openingSort) }
+                    UI.Button { text: "Advanced"; active: chess.openingLevel === "advanced"; onClicked: chess.searchOpenings(chess.openingQuery, "advanced", chess.openingSort) }
                 }
 
                 RowLayout {
@@ -2900,9 +2886,9 @@ FocusScope {
                         font.family: Theme.fontSans
                         font.pixelSize: 11
                     }
-                    CtrlBtn { height: 24; text: "Most Played"; iconName: "sparkles"; active: chess.openingSort === "popular"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "popular") }
-                    CtrlBtn { height: 24; text: "Level"; active: chess.openingSort === "level"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "level") }
-                    CtrlBtn { height: 24; text: "ECO"; active: chess.openingSort === "eco"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "eco") }
+                    UI.Button { height: 24; text: "Most Played"; iconName: "sparkles"; active: chess.openingSort === "popular"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "popular") }
+                    UI.Button { height: 24; text: "Level"; active: chess.openingSort === "level"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "level") }
+                    UI.Button { height: 24; text: "ECO"; active: chess.openingSort === "eco"; onClicked: chess.searchOpenings(chess.openingQuery, chess.openingLevel, "eco") }
                 }
 
                 // Dictionary Results List
@@ -3026,7 +3012,7 @@ FocusScope {
                                     }
                                 }
 
-                                CtrlBtn {
+                                UI.Button {
                                     text: "Practice"
                                     iconName: "play"
                                     onClicked: chess.startOpening(opRow.modelData.id)
@@ -3091,10 +3077,10 @@ FocusScope {
                                 }
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Save"
                                 iconName: "plus"
-                                ghost: false
+                                variant: "primary"
                                 onClicked: {
                                     chess.saveSlot(slotNameInput.text);
                                     slotNameInput.text = "";
@@ -3130,7 +3116,7 @@ FocusScope {
                                 }
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Load"
                                 iconName: "upload"
                                 onClicked: {
@@ -3192,10 +3178,10 @@ FocusScope {
                                 }
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Load"
                                 iconName: "upload"
-                                ghost: false
+                                variant: "primary"
                                 onClicked: {
                                     const cleaned = pgnInput.text.trim();
                                     if (cleaned.length > 0) {
@@ -3225,7 +3211,7 @@ FocusScope {
                                 title: modelData.name || "Saved Position"
                                 subtitle: (modelData.turn === "w" ? "White" : "Black") + " • " + (modelData.moveCount || 0) + " moves • " + (modelData.evalLabel || "0.0") + " • " + (modelData.savedAt || "")
 
-                                CtrlBtn {
+                                UI.Button {
                                     text: "Load"
                                     iconName: "upload"
                                     onClicked: {
@@ -3233,7 +3219,7 @@ FocusScope {
                                         chess.activeSection = "play";
                                     }
                                 }
-                                CtrlBtn {
+                                UI.Button {
                                     iconName: "trash"
                                     danger: true
                                     onClicked: chess.deleteSlot(modelData.id)
@@ -3358,9 +3344,9 @@ FocusScope {
                             title: "Play Mode"
                             subtitle: "Play against the engine, local 2-player, or free analysis"
 
-                            CtrlBtn { text: "vs Engine"; active: chess.playMode === "ai"; onClicked: chess.updatePrefs({ playMode: "ai" }) }
-                            CtrlBtn { text: "Local 2P"; active: chess.playMode === "local"; onClicked: chess.updatePrefs({ playMode: "local" }) }
-                            CtrlBtn { text: "Analysis"; active: chess.playMode === "analysis"; onClicked: chess.updatePrefs({ playMode: "analysis" }) }
+                            UI.Button { text: "vs Engine"; active: chess.playMode === "ai"; onClicked: chess.updatePrefs({ playMode: "ai" }) }
+                            UI.Button { text: "Local 2P"; active: chess.playMode === "local"; onClicked: chess.updatePrefs({ playMode: "local" }) }
+                            UI.Button { text: "Analysis"; active: chess.playMode === "analysis"; onClicked: chess.updatePrefs({ playMode: "analysis" }) }
                         }
 
                         SettingRow {
@@ -3368,8 +3354,8 @@ FocusScope {
                             title: "Your Side"
                             subtitle: "Piece color when playing against the engine"
 
-                            CtrlBtn { text: "White"; active: chess.playerColor === "w"; onClicked: chess.updatePrefs({ playerColor: "w", boardFlipped: false }) }
-                            CtrlBtn { text: "Black"; active: chess.playerColor === "b"; onClicked: chess.updatePrefs({ playerColor: "b", boardFlipped: true }) }
+                            UI.Button { text: "White"; active: chess.playerColor === "w"; onClicked: chess.updatePrefs({ playerColor: "w", boardFlipped: false }) }
+                            UI.Button { text: "Black"; active: chess.playerColor === "b"; onClicked: chess.updatePrefs({ playerColor: "b", boardFlipped: true }) }
                         }
 
                         SettingRow {
@@ -3377,7 +3363,7 @@ FocusScope {
                             title: "Auto-Evaluate Moves"
                             subtitle: "Update win probability and best line after each move"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: chess.autoAnalyze
                                 onToggled: nextVal => chess.updatePrefs({ autoAnalyze: nextVal })
                             }
@@ -3388,7 +3374,7 @@ FocusScope {
                             title: "Flip Board Orientation"
                             subtitle: "View the chessboard from Black's perspective"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: chess.boardFlipped
                                 onToggled: nextVal => chess.updatePrefs({ boardFlipped: nextVal })
                             }
@@ -3408,7 +3394,7 @@ FocusScope {
                                     ? chess.chessComStatus
                                     : "Open Dynamic Island, import PGN, and grade automatically after each game")
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: chess.chessComAutoImport
                                 onToggled: nextVal => chess.saveChessComConfig(chessComUserInput.text, nextVal)
                             }
@@ -3419,7 +3405,7 @@ FocusScope {
                             title: "Show Board After Finishing a Game"
                             subtitle: "Automatically open the Chess board in Dynamic Island when a game is imported"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: chess.chessComOpenBoard
                                 onToggled: nextVal => chess.updatePrefs({ chessComOpenBoard: nextVal })
                             }
@@ -3441,13 +3427,13 @@ FocusScope {
                                 onAccepted: chess.saveChessComConfig(text, chess.chessComAutoImport)
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Save"
                                 active: chessComUserInput.text.trim() !== chess.chessComUsername
                                 onClicked: chess.saveChessComConfig(chessComUserInput.text, chessComUserInput.text.trim() !== "" ? true : chess.chessComAutoImport)
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: chess.chessComPolling ? "Syncing..." : "Import Latest"
                                 enabled: !chess.chessComPolling && chessComUserInput.text.trim() !== ""
                                 onClicked: {
@@ -3464,12 +3450,12 @@ FocusScope {
                             title: "Instant Browser Bridge (Optional)"
                             subtitle: "Skips Chess.com API cache (<1s import). Open brave://extensions, turn on Developer mode, click Load unpacked, and paste the copied folder path."
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Copy Path"
                                 onClicked: chess.copyExtensionPath()
                             }
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Open Folder"
                                 onClicked: chess.openExtensionFolder()
                             }
@@ -3483,7 +3469,7 @@ FocusScope {
                             title: "Engine Skill Level"
                             subtitle: "Raw engine strength from 0 (beginner) to 20 (maximum)"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 0
                                 to: 20
                                 stepSize: 1
@@ -3498,7 +3484,7 @@ FocusScope {
                             title: "Search Think Time"
                             subtitle: "Time allocated per engine move and evaluation pass"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 100
                                 to: 2500
                                 stepSize: 100
@@ -3513,7 +3499,7 @@ FocusScope {
                             title: "Deep Root Search Time"
                             subtitle: "Initial deep MultiPV search duration before rolling out scenarios"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 1000
                                 to: 12000
                                 stepSize: 500
@@ -3528,7 +3514,7 @@ FocusScope {
                             title: "Deep Scenario Branches"
                             subtitle: "Number of highest-likelihood continuations to forecast"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 2
                                 to: 5
                                 stepSize: 1
@@ -3543,7 +3529,7 @@ FocusScope {
                             title: "Deep Rollout Horizon"
                             subtitle: "Maximum plies simulated forward per scenario (up to endgame)"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 8
                                 to: 80
                                 stepSize: 4
@@ -3558,7 +3544,7 @@ FocusScope {
                             title: "Deep Rollout Chunk Time"
                             subtitle: "Engine budget per continuation chunk during full-game rollout"
 
-                            CtrlSlider {
+                            UI.Slider {
                                 from: 150
                                 to: 800
                                 stepSize: 50
@@ -3589,7 +3575,7 @@ FocusScope {
 
             Repeater {
                 model: ["q", "r", "b", "n"]
-                delegate: CtrlBtn {
+                delegate: UI.Button {
                     required property string modelData
                     text: modelData.toUpperCase()
                     fixedWidth: 48

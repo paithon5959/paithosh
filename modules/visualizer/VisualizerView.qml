@@ -38,13 +38,6 @@ FocusScope {
         }
     }
 
-    component ToggleSwitch: UI.Toggle {}
-
-    component TuneSlider: UI.Slider {
-        showValue: false
-        fillSlider: true
-    }
-
     // PresetCard following Paithosh r: 11, earned active accent border + fill
     component PresetCard: Rectangle {
         id: pc
@@ -192,7 +185,7 @@ FocusScope {
                         }
                     }
 
-                    ToggleSwitch {
+                    UI.Toggle {
                         checked: root.isEnabled
                         onToggled: function(v) {
                             if (root.moduleService) root.moduleService.setSetting("enabled", v);
@@ -315,7 +308,9 @@ FocusScope {
                                     }
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 3
                                     to: 180
@@ -435,7 +430,7 @@ FocusScope {
                                 }
                             }
 
-                            ToggleSwitch {
+                            UI.Toggle {
                                 checked: root.pauseOnFullscreen
                                 onToggled: function(v) {
                                     if (root.moduleService) root.moduleService.setSetting("pauseOnFullscreen", v);
@@ -554,7 +549,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 0
                                     to: 85
@@ -592,7 +589,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 24
                                     to: 96
@@ -630,7 +629,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 40
                                     to: 200
@@ -668,7 +669,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 70
                                     to: 130
@@ -706,7 +709,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
 
-                                TuneSlider {
+                                UI.Slider {
+                                    showValue: false
+                                    fillSlider: true
                                     Layout.fillWidth: true
                                     from: 1
                                     to: 8

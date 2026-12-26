@@ -91,15 +91,6 @@ FocusScope {
 
     component SettingRow: UI.SettingRow {}
 
-    component CtrlSwitch: UI.Toggle {}
-
-    component CtrlBtn: UI.Button {
-        fixedHeight: 30
-        radius: 8
-        horizontalPadding: 12
-        fontSize: 12
-    }
-
     component QuickTile: Rectangle {
         id: qTile
         property string iconName: ""
@@ -952,7 +943,7 @@ FocusScope {
                             return r + " reused • " + l + " launched • " + s + " stashed";
                         }
 
-                        CtrlBtn {
+                        UI.Button {
                             text: "Close & Restore"
                             iconName: "close"
                             danger: true
@@ -1015,7 +1006,7 @@ FocusScope {
                             title: "Shortcut Trigger"
                             subtitle: root.settingsObj.modifier + " + 1..9  •  Close: " + root.settingsObj.modifier + " + " + root.settingsObj.closeKey
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Configure"
                                 onClicked: root.activePage = "settings"
                             }
@@ -1026,7 +1017,7 @@ FocusScope {
                             title: "Window Isolation"
                             subtitle: "Stashes non-preset windows into " + String(root.settingsObj.stashWorkspace || "special:paithosh_auto_stash")
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Sync Binds"
                                 onClicked: if (root.moduleService) root.moduleService.syncBinds(false)
                             }
@@ -1046,7 +1037,7 @@ FocusScope {
                             title: "Global Shortcuts"
                             subtitle: Boolean(root.settingsObj.keybindsEnabled) ? (root.settingsObj.modifier + " active") : "Shortcuts paused"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: Boolean(root.settingsObj.keybindsEnabled)
                                 onToggled: root.updateSettings(function(s) { s.keybindsEnabled = !s.keybindsEnabled; }, "Shortcuts updated")
                             }
@@ -1058,7 +1049,7 @@ FocusScope {
                             title: "Focus Workspace"
                             subtitle: Boolean(root.settingsObj.focusFirstWorkspace) ? "Jump to preset workspace" : "Stay on current workspace"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: Boolean(root.settingsObj.focusFirstWorkspace)
                                 onToggled: root.updateSettings(function(s) { s.focusFirstWorkspace = !s.focusFirstWorkspace; }, "Focus updated")
                             }
@@ -1121,7 +1112,7 @@ FocusScope {
                             }
                         }
 
-                        CtrlBtn {
+                        UI.Button {
                             readonly property bool isThisRunning: root.activeSession !== null && root.currentPreset !== null && root.activeSession.activePresetId === root.currentPreset.id
                             text: isThisRunning ? "Close" : "Run"
                             iconName: isThisRunning ? "close" : "play"
@@ -1134,7 +1125,7 @@ FocusScope {
                             }
                         }
 
-                        CtrlBtn {
+                        UI.Button {
                             text: "Delete"
                             iconName: "trash"
                             danger: true
@@ -1320,7 +1311,7 @@ FocusScope {
                             font.weight: Font.Medium
                         }
 
-                        CtrlBtn {
+                        UI.Button {
                             text: "Add App"
                             iconName: "plus"
                             active: true
@@ -1424,7 +1415,7 @@ FocusScope {
                                     }
                                 }
 
-                                CtrlBtn {
+                                UI.Button {
                                     text: ""
                                     iconName: "trash"
                                     danger: true
@@ -1479,7 +1470,7 @@ FocusScope {
                             title: "Global Preset Shortcuts"
                             subtitle: "Activate slots 1–9 and close active preset from anywhere"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: Boolean(root.settingsObj.keybindsEnabled)
                                 onToggled: root.updateSettings(function(s) { s.keybindsEnabled = !s.keybindsEnabled; }, "Keybinds updated")
                             }
@@ -1494,7 +1485,7 @@ FocusScope {
                                 spacing: 6
                                 Repeater {
                                     model: root.modifierOptions
-                                    delegate: CtrlBtn {
+                                    delegate: UI.Button {
                                         required property string modelData
                                         text: modelData
                                         fontFamily: Theme.fontMono
@@ -1517,7 +1508,7 @@ FocusScope {
                                 spacing: 6
                                 Repeater {
                                     model: root.closeKeyOptions
-                                    delegate: CtrlBtn {
+                                    delegate: UI.Button {
                                         required property string modelData
                                         text: modelData
                                         fontFamily: Theme.fontMono
@@ -1534,7 +1525,7 @@ FocusScope {
                             title: "Focus Preset Workspace"
                             subtitle: "Switch directly to the preset's focus workspace when activated"
 
-                            CtrlSwitch {
+                            UI.Toggle {
                                 checked: Boolean(root.settingsObj.focusFirstWorkspace)
                                 onToggled: root.updateSettings(function(s) { s.focusFirstWorkspace = !s.focusFirstWorkspace; }, "Focus updated")
                             }
@@ -1545,7 +1536,7 @@ FocusScope {
                             title: "Hyprland Keybind Sync"
                             subtitle: (root.moduleService && root.moduleService.statusMessage) ? root.moduleService.statusMessage : "Apply bindings live without restarting Hyprland"
 
-                            CtrlBtn {
+                            UI.Button {
                                 text: "Sync Now"
                                 active: true
                                 onClicked: if (root.moduleService) root.moduleService.syncBinds(false)
@@ -1644,19 +1635,19 @@ FocusScope {
                     font.weight: Font.Bold
                 }
 
-                CtrlBtn {
+                UI.Button {
                     text: "Installed"
                     active: root.addModalTab === "installed"
                     onClicked: root.addModalTab = "installed"
                 }
 
-                CtrlBtn {
+                UI.Button {
                     text: "Custom"
                     active: root.addModalTab === "custom"
                     onClicked: root.addModalTab = "custom"
                 }
 
-                CtrlBtn {
+                UI.Button {
                     text: ""
                     iconName: "close"
                     horizontalPadding: 8
@@ -1840,7 +1831,7 @@ FocusScope {
 
                 Item { Layout.fillHeight: true }
 
-                CtrlBtn {
+                UI.Button {
                     Layout.alignment: Qt.AlignRight
                     text: "Add Custom App"
                     iconName: "plus"
