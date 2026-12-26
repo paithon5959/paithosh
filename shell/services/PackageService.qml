@@ -1099,17 +1099,33 @@ Singleton {
         const auditP = root.shellProjectRoot + "/installer/lib/audit.sh";
         const applyP = root.shellProjectRoot + "/installer/lib/apply.sh";
         const cmdScript =
-            'AUDIT=$(bash "$1" --json --wm "$3"); ' +
-            'PKGS=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(\\",\\".join(p[\\"pkg\\"] for p in d[\\"packages\\"] if not p[\\"installed\\"] and (p.get(\\"required\\") or p.get(\\"group\\")==\\"core\\") and p.get(\\"pkg\\")))" "$AUDIT"); ' +
-            'bash "$2" --wm "$3" --packages "$PKGS" --sync-wm true --autostart true --setup-portals true --install-sddm false --install-paisho false';
-        depsAuditProc._callbacks.push(function() {
-            installingDeps = false;
-            CompositorService.refreshInstalledCompositors();
-        });
-        installDepsProc.command = ["bash", "-c", cmdScript, "sh", auditP, applyP, clean];
+            'set -e; ' +
+            'AUDIT=$(bash "$1" --json --wm "$3" </dev/null); ' +
+            'PKGS=$(python3 -c \'import json,sys; d=json.loads(sys.argv[1]); print(",".join(p["pkg"] for p in d["packages"] if not p["installed"] and (p.get("required") or p.get("group")=="core") and p.get("pkg")))\' "$AUDIT" </dev/null); ' +
+            'exec bash "$2" --wm "$3" --packages "$PKGS" --sync-wm true --autostart true --setup-portals true --install-sddm false --install-paisho false --sudo-stdin';
         triggerStatusEvent("Installing " + clean + "...", "info", false);
-        installDepsProc.running = false;
-        installDepsProc.running = true;
+        BackupService.runPrivileged(
+            "Install " + clean,
+            "Install required packages and configure " + clean + " session.",
+            "Install " + clean,
+            ["bash", "-c", cmdScript, "sh", auditP, applyP, clean],
+            (ok, parsed, out, err) => {
+                root.installingDeps = false;
+                if (ok) {
+                    root.depsError = "";
+                    root.triggerStatusEvent("Installed " + clean, "ok", true);
+                    CompositorService.refreshInstalledCompositors();
+                    root.checkRequiredDeps();
+                } else {
+                    const msg = BackupService.cleanErrorMessage(parsed, err, "Authentication cancelled or " + clean + " install failed");
+                    root.depsError = msg;
+                    root.triggerStatusEvent("Install " + clean + " failed", "danger", true);
+                }
+            },
+            null,
+            true,
+            true
+        );
     }
 
     function clearHyprFileDiff() {
