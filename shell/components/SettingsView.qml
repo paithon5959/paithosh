@@ -1633,7 +1633,7 @@ Item {
                                 onTriggered: root.openPage("storage")
                             }
                             HubCard {
-                                iconName: "hard-drive"; title: "Accessibility"; subtitle: "Drag window, mouse emulation, recording & assist"
+                                iconName: "sliders"; title: "Accessibility"; subtitle: "Drag window, mouse emulation, recording & assist"
                                 pillText: ScreenRecordService.preset === "low" ? "Low Storage" : (ScreenRecordService.preset === "high" ? "High Quality" : (ScreenRecordService.preset === "custom" ? "Custom" : "Standard"))
                                 onTriggered: root.openPage("accessibility")
                             }
@@ -9420,7 +9420,7 @@ Item {
                                                 SettingRow {
                                                     id: blurThreshRow
                                                     width: parent.width
-                                                    iconName: "zap"
+                                                    iconName: "bolt"
                                                     title: "Activation Speed"
                                                     subtitle: CursorService.motionBlurThreshold <= 0
                                                         ? "Always active • Blurs even during slow pointer movement"
