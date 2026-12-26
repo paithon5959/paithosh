@@ -186,7 +186,7 @@ Singleton {
     }
 
     function syncDaemon() {
-        if (enabled && BackendService.ready) {
+        if (enabled && CompositorService.caps.mouseEmulation && BackendService.ready) {
             if (!BackendService.isWorkerRunning("mouse-emu")) {
                 BackendService.startWorker("mouse-emu", ["daemon"]);
                 pushConfigTimer.restart();
@@ -211,7 +211,7 @@ Singleton {
             if (BackendService.ready) root.syncDaemon();
         }
         function onDaemonStarted() {
-            if (root.enabled) pushConfigTimer.restart();
+            if (root.enabled && CompositorService.caps.mouseEmulation) pushConfigTimer.restart();
         }
     }
 
@@ -220,6 +220,7 @@ Singleton {
         interval: 60
         repeat: false
         onTriggered: {
+            if (!CompositorService.caps.mouseEmulation) return;
             BackendService.sendWorker("mouse-emu", root._daemonPayload());
         }
     }

@@ -125,12 +125,16 @@ Singleton {
     }
 
     function refreshStatus() {
-        if (!BackendService.ready || statusProc.running) return;
+        if (!CompositorService.caps.virtualHeadlessMonitor || !BackendService.ready || statusProc.running) return;
         statusProc.command = BackendService.internalCmd("remote-desktop", settingsPageOpen ? ["status"] : ["status", "--light"]);
         statusProc.running = true;
     }
 
     function setRunning(enable) {
+        if (enable && !CompositorService.caps.virtualHeadlessMonitor) {
+            lastError = "Remote Desktop requires Hyprland";
+            return;
+        }
         if (!BackendService.ready || busy) return;
         busy = true;
         lastError = "";
@@ -185,7 +189,7 @@ Singleton {
     }
 
     function _maybeAutoStart() {
-        if (_autoStartedOnce || !BackendService.ready || !autoStart) return;
+        if (_autoStartedOnce || !CompositorService.caps.virtualHeadlessMonitor || !BackendService.ready || !autoStart) return;
         _autoStartedOnce = true;
         if (!running && available) {
             setRunning(true);
@@ -208,7 +212,7 @@ Singleton {
         interval: 120
         repeat: false
         onTriggered: {
-            if (!BackendService.ready) return;
+            if (!CompositorService.caps.virtualHeadlessMonitor || !BackendService.ready) return;
             const args = ["apply-config", JSON.stringify(root.exportConfig())];
             if (root._pendingRestartOnApply) args.push("--restart");
             root._pendingRestartOnApply = false;
@@ -221,7 +225,7 @@ Singleton {
         id: pollTimer
         interval: (root.settingsPageOpen && root.running) ? 2000 : 10000
         repeat: true
-        running: BackendService.ready && (root.running || root.settingsPageOpen)
+        running: CompositorService.caps.virtualHeadlessMonitor && BackendService.ready && (root.running || root.settingsPageOpen)
         onTriggered: root.refreshStatus()
     }
 

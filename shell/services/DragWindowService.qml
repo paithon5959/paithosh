@@ -88,7 +88,7 @@ Singleton {
     }
 
     function syncDaemon() {
-        if (enabled && BackendService.ready) {
+        if (enabled && CompositorService.isHyprland && BackendService.ready) {
             if (!BackendService.isWorkerRunning("drag-window")) {
                 BackendService.startWorker("drag-window", ["daemon"]);
             }
@@ -119,6 +119,7 @@ Singleton {
         interval: 60
         repeat: false
         onTriggered: {
+            if (!CompositorService.isHyprland) return;
             const payload = root._daemonPayload();
             writeCfgProc.command = [
                 "sh", "-c",

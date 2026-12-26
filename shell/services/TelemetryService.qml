@@ -699,7 +699,9 @@ Singleton {
             "printf 'ARCH=%s\\n' \"$(uname -m)\"; " +
             "printf 'HOST=%s\\n' \"$(uname -n)\"; " +
             "printf 'SHELL=%s\\n' \"$(basename \"${SHELL:-sh}\")\"; " +
-            "printf 'HYPR=%s\\n' \"$(hyprctl version 2>/dev/null | head -n1 | sed 's/Hyprland \\([^, ]*\\).*/Hyprland \\1/')\"; " +
+            (CompositorService.isHyprland
+                ? "printf 'HYPR=%s\\n' \"$(hyprctl version 2>/dev/null | head -n1 | sed 's/Hyprland \\([^, ]*\\).*/Hyprland \\1/')\"; "
+                : "") +
             "printf 'CPU=%s\\n' \"$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')\"; " +
             "printf 'THREADS=%s\\n' \"$(nproc 2>/dev/null || echo 1)\"; " +
             "printf 'CORES=%s\\n' \"$(grep -m1 'cpu cores' /proc/cpuinfo | cut -d: -f2- | tr -d ' ')\"; " +
