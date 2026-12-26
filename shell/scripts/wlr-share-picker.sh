@@ -14,23 +14,23 @@ fi
 if command -v qs >/dev/null 2>&1; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     SHELL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-    if qs -p "$SHELL_DIR" ipc show 2>/dev/null | grep -q "target paithosh"; then
-        RES_FILE="$(mktemp /tmp/paithosh-wlr-portal-XXXXXX)"
-        rm -f "$RES_FILE"
-        qs -p "$SHELL_DIR" ipc call paithosh openPortalPicker "$RES_FILE" "" >/dev/null 2>&1 || true
-        for _ in $(seq 1 300); do
-            if [[ -s "$RES_FILE" ]]; then
-                RAW="$(cat "$RES_FILE" 2>/dev/null || true)"
-                rm -f "$RES_FILE"
-                if [[ "$RAW" == "[SELECTION]/screen:"* ]]; then
-                    printf '%s\n' "${RAW#\[SELECTION\]/screen:}"
-                    exit 0
+    if qs -p "$SHELL_DIR" ipc show 2>/dev/null | grep -q "target portal"; then
+        TMPDIR="$(mktemp -d)"
+        trap 'rm -rf "$TMPDIR"' EXIT
+        RES_FILE="$TMPDIR/result"
+        if qs -p "$SHELL_DIR" ipc call portal open "$RES_FILE" "" >/dev/null 2>&1; then
+            for _ in $(seq 1 300); do
+                if [[ -s "$RES_FILE" ]]; then
+                    RAW="$(cat "$RES_FILE" 2>/dev/null || true)"
+                    if [[ "$RAW" == "[SELECTION]/screen:"* ]]; then
+                        printf '%s\n' "${RAW#\[SELECTION\]/screen:}"
+                        exit 0
+                    fi
+                    exit 1
                 fi
-                exit 1
-            fi
-            sleep 0.1
-        done
-        rm -f "$RES_FILE"
+                sleep 0.1
+            done
+        fi
     fi
 fi
 
