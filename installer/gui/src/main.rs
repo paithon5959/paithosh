@@ -18,7 +18,7 @@ use platform::x11::X11Backend;
 use platform::{CursorKind, DisplayBackend, WindowEvent};
 use render::Canvas;
 use serde::Deserialize;
-use state::{BarPosition, InstallerState, PkgPreset, UpdateStream};
+use state::{BarPosition, InstallerState, PkgPreset, UpdateStream, WmChoice};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -58,6 +58,12 @@ struct EvalInput {
     audit_json: String,
     #[serde(default)]
     dry_run: bool,
+    #[serde(default)]
+    wm: Option<String>,
+    #[serde(default)]
+    build_mango_source: Option<bool>,
+    #[serde(default)]
+    modules: Vec<String>,
     #[serde(default)]
     pkg_preset: Option<String>,
     #[serde(default)]
@@ -103,6 +109,20 @@ fn run_eval_state(repo_root: &Path) -> i32 {
     };
 
     let mut st = InstallerState::new(inp.dry_run);
+    st.load_ecosystem_modules(repo_root);
+    if let Some(ref wm) = inp.wm {
+        st.opt_wm = if wm == "mangowm" {
+            WmChoice::MangoWm
+        } else {
+            WmChoice::Hyprland
+        };
+    }
+    if let Some(v) = inp.build_mango_source {
+        st.opt_build_mango_source = v;
+    }
+    for m in &inp.modules {
+        st.opt_modules.insert(m.clone(), true);
+    }
     if !inp.audit_json.trim().is_empty() {
         let _ = st.apply_audit_json(&inp.audit_json);
     }
@@ -185,6 +205,8 @@ fn run_eval_state(repo_root: &Path) -> i32 {
         .collect();
 
     let out = serde_json::json!({
+        "wm": st.opt_wm.as_str(),
+        "modules": st.selected_module_ids(),
         "missingCoreCount": st.missing_core_count,
         "missingExtraCount": st.missing_extra_packages.len(),
         "installedExtraCount": st.installed_extra_packages.len(),
@@ -413,12 +435,14 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
 
     let mut st = InstallerState::new(is_dry_run);
     st.load_ecosystem_modules(repo_root);
+    st.has_backend = repo_root.join("backend").is_dir();
     let mut ui = UiEngine::new(&st.opt_theme, backend.is_standalone_window());
     if backend.is_standalone_window() {
         ui.splash = SplashState::settled();
     }
 
-    spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
+    let mut audit_generation: u64 = 1;
+    spawn_audit(repo_root, st.opt_wm.as_str(), audit_generation, tx.clone(), wake.clone());
     spawn_release_fetch(tx.clone(), wake.clone());
 
     let (mut lw, mut lh, mut scale) = backend.size_and_scale();
@@ -460,25 +484,35 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
         }
 
         while let Ok(msg) = rx.try_recv() {
-            need_redraw = true;
             match msg {
-                WorkerMsg::AuditOk(data) => {
+                WorkerMsg::AuditOk(audit_gen, data) => {
+                    if audit_gen != audit_generation {
+                        continue;
+                    }
+                    need_redraw = true;
                     if let Ok(raw) = serde_json::to_string(&data) {
                         let _ = st.apply_audit_json(&raw);
                     }
                 }
-                WorkerMsg::AuditErr(err) => {
+                WorkerMsg::AuditErr(audit_gen, err) => {
+                    if audit_gen != audit_generation {
+                        continue;
+                    }
+                    need_redraw = true;
                     st.loading_audit = false;
                     st.audit_error = err;
                 }
                 WorkerMsg::ReleaseOk(rel) => {
+                    need_redraw = true;
                     st.loading_release = false;
                     st.release = rel;
                 }
                 WorkerMsg::ReleaseFailed => {
+                    need_redraw = true;
                     st.loading_release = false;
                 }
                 WorkerMsg::ApplyLine { is_stderr, line } => {
+                    need_redraw = true;
                     if is_stderr {
                         st.parse_apply_stderr_line(&line);
                     } else {
@@ -486,6 +520,7 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                     }
                 }
                 WorkerMsg::ApplyExited(code) => {
+                    need_redraw = true;
                     st.handle_apply_exit(code);
                     if code == 0 {
                         play_sound(repo_root, SoundCue::Done);
@@ -615,15 +650,20 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
                                 HitAction::RetryAudit => {
                                     st.loading_audit = true;
                                     st.audit_error.clear();
-                                    spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
+                                    audit_generation = audit_generation.wrapping_add(1);
+                                    spawn_audit(repo_root, st.opt_wm.as_str(), audit_generation, tx.clone(), wake.clone());
                                 }
                                 HitAction::SetWm(wm) => {
                                     if st.opt_wm != wm {
                                         st.opt_wm = wm;
                                         st.loading_audit = true;
                                         st.audit_error.clear();
-                                        spawn_audit(repo_root, st.opt_wm.as_str(), tx.clone(), wake.clone());
+                                        audit_generation = audit_generation.wrapping_add(1);
+                                        spawn_audit(repo_root, st.opt_wm.as_str(), audit_generation, tx.clone(), wake.clone());
                                     }
+                                }
+                                HitAction::ToggleBuildMangoSource => {
+                                    st.opt_build_mango_source = !st.opt_build_mango_source;
                                 }
                                 HitAction::SetStream(s) => st.opt_update_stream = s,
                                 HitAction::SetSyncHypr(v) => {
@@ -795,7 +835,7 @@ fn run_gui(repo_root: &Path, is_dry_run: bool, wayland_only: bool, x11_only: boo
             || ui.theme_blender.is_animating()
             || ui.tweens.any_active()
             || ui.is_scrolling()
-            || ui.splash.scrim_alpha > 0.15;
+            || ui.is_step_sliding();
         let timeout_ms = if !backend.can_present() {
             50
         } else if animating {

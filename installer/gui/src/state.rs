@@ -52,6 +52,22 @@ fn default_none() -> String {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct CompositorConfigs {
+    #[serde(default)]
+    pub mango_exists: bool,
+    #[serde(default)]
+    pub mango_managed_by_paithosh: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompositorsAudit {
+    #[serde(default)]
+    pub configs: CompositorConfigs,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct PackageSpec {
     #[serde(default)]
     pub id: String,
@@ -61,6 +77,8 @@ pub struct PackageSpec {
     pub required: bool,
     #[serde(default)]
     pub opt_in_only: bool,
+    #[serde(default)]
+    pub source_build_available: bool,
     #[serde(default)]
     pub bin: String,
     #[serde(default)]
@@ -76,6 +94,8 @@ pub struct PackageSpec {
 pub struct AuditData {
     #[serde(default)]
     pub distro: DistroInfo,
+    #[serde(default)]
+    pub compositors: CompositorsAudit,
     #[serde(default)]
     pub configs: ConfigAudit,
     #[serde(default)]
@@ -194,6 +214,9 @@ pub struct InstallerState {
     pub hypr_config_kind: String,
     pub hypr_managed_by_paithosh: bool,
     pub hypr_lua_supported: Option<bool>,
+    pub mango_exists: bool,
+    pub mango_managed_by_paithosh: bool,
+    pub has_backend: bool,
     pub paithosh_exists: bool,
     pub polkit_agent_active: bool,
     pub sudo_not_required: bool,
@@ -260,6 +283,9 @@ impl InstallerState {
             hypr_config_kind: "none".to_string(),
             hypr_managed_by_paithosh: false,
             hypr_lua_supported: None,
+            mango_exists: false,
+            mango_managed_by_paithosh: false,
+            has_backend: false,
             paithosh_exists: false,
             polkit_agent_active: false,
             sudo_not_required: false,
@@ -350,6 +376,8 @@ impl InstallerState {
         };
         self.hypr_managed_by_paithosh = data.configs.hypr_managed_by_paithosh;
         self.hypr_lua_supported = data.configs.hypr_lua_supported;
+        self.mango_exists = data.compositors.configs.mango_exists;
+        self.mango_managed_by_paithosh = data.compositors.configs.mango_managed_by_paithosh;
         self.paithosh_exists = data.configs.paithosh_exists;
         self.polkit_agent_active = data.configs.polkit_agent_active;
         self.sudo_not_required = data.configs.sudo_not_required;
@@ -422,29 +450,14 @@ impl InstallerState {
                 }
                 false
             }
-            "glob" => arg.split(';').map(str::trim).filter(|s| !s.is_empty()).any(|pat| {
-                if !pat.contains('*') {
-                    return Path::new(pat).exists();
-                }
-                let p = Path::new(pat);
-                let Some(parent) = p.parent() else {
-                    return false;
-                };
-                let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
-                    return false;
-                };
-                let Ok(entries) = std::fs::read_dir(parent) else {
-                    return false;
-                };
-                let (pref, suff) = fname.split_once('*').unwrap_or((fname, ""));
-                entries.flatten().any(|e| {
-                    e.file_name()
-                        .to_str()
-                        .is_some_and(|n| n.starts_with(pref) && n.ends_with(suff))
-                })
-            }),
+            "glob" => arg.split(';').map(str::trim).filter(|s| !s.is_empty()).any(glob_exists),
             _ => false,
         }
+    }
+
+    pub fn mango_source_build_available(&self) -> bool {
+        self.opt_wm == WmChoice::MangoWm
+            && self.packages.iter().any(|p| p.source_build_available)
     }
 
     pub fn load_ecosystem_modules(&mut self, repo_root: &Path) {
@@ -592,7 +605,10 @@ impl InstallerState {
     }
 
     pub fn needs_privileged_ops(&self) -> bool {
-        !self.selected_pkg_list().is_empty() || self.opt_install_paisho || self.opt_install_sddm
+        !self.selected_pkg_list().is_empty()
+            || self.opt_install_paisho
+            || self.opt_install_sddm
+            || self.has_backend
     }
 
     pub fn needs_sudo_prompt(&self) -> bool {
@@ -794,6 +810,65 @@ impl InstallerState {
     }
 }
 
+fn wildcard_match(pat: &str, text: &str) -> bool {
+    if !pat.contains('*') {
+        return pat == text;
+    }
+    let mut parts = pat.split('*');
+    let first = parts.next().unwrap_or("");
+    if !text.starts_with(first) {
+        return false;
+    }
+    let mut rest = &text[first.len()..];
+    let last = pat.rsplit('*').next().unwrap_or("");
+    let mid: Vec<&str> = parts.collect();
+    for (i, part) in mid.iter().enumerate() {
+        if i + 1 == mid.len() {
+            return rest.ends_with(last);
+        }
+        let Some(pos) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[pos + part.len()..];
+    }
+    true
+}
+
+fn glob_match_parts(base: &Path, parts: &[&str]) -> bool {
+    let Some((&seg, rest)) = parts.split_first() else {
+        return base.exists();
+    };
+    if seg.is_empty() {
+        return glob_match_parts(base, rest);
+    }
+    if !seg.contains('*') {
+        let next = base.join(seg);
+        return next.exists() && glob_match_parts(&next, rest);
+    }
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        e.file_name()
+            .to_str()
+            .is_some_and(|n| wildcard_match(seg, n))
+            && glob_match_parts(&e.path(), rest)
+    })
+}
+
+fn glob_exists(pat: &str) -> bool {
+    if !pat.contains('*') {
+        return Path::new(pat).exists();
+    }
+    let (base, rem) = if let Some(stripped) = pat.strip_prefix('/') {
+        (Path::new("/"), stripped)
+    } else {
+        (Path::new("."), pat)
+    };
+    let parts: Vec<&str> = rem.split('/').collect();
+    glob_match_parts(base, &parts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -884,6 +959,39 @@ mod tests {
         assert!(st.needs_sudo_prompt()); // SDDM still true
         st.opt_install_sddm = false;
         assert!(!st.needs_sudo_prompt());
+        st.has_backend = true;
+        assert!(st.needs_sudo_prompt()); // backend/ requires installing /usr/local/bin/paithosh
+    }
+
+    #[test]
+    fn mango_audit_and_dir_glob() {
+        let raw = serde_json::json!({
+            "distro": { "id": "fedora", "family": "fedora", "pkgMgr": "dnf5", "pretty": "Fedora" },
+            "compositors": {
+                "configs": { "mangoExists": true, "mangoManagedByPaithosh": true }
+            },
+            "configs": {},
+            "packages": [
+                { "id": "mango", "group": "core", "required": false, "optInOnly": true, "sourceBuildAvailable": true, "pkg": "", "label": "MangoWM", "installed": false }
+            ]
+        })
+        .to_string();
+        let mut st = InstallerState::new(false);
+        st.opt_wm = WmChoice::MangoWm;
+        st.apply_audit_json(&raw).unwrap();
+        assert!(st.mango_exists);
+        assert!(st.mango_managed_by_paithosh);
+        assert!(st.mango_source_build_available());
+
+        let tmp = std::env::temp_dir().join(format!("paithosh-glob-{}", std::process::id()));
+        let target = tmp.join("lib64/sub/libdemo.so");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"").unwrap();
+        let pat = format!("glob:{}/lib*/sub/lib*.so", tmp.display());
+        assert!(InstallerState::probe_satisfied(&pat));
+        let miss = format!("glob:{}/lib*/sub/missing*.so", tmp.display());
+        assert!(!InstallerState::probe_satisfied(&miss));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

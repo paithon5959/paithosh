@@ -19,6 +19,7 @@ pub enum HitAction {
     RetryAudit,
     SetStream(UpdateStream),
     SetWm(WmChoice),
+    ToggleBuildMangoSource,
     SetSyncHypr(bool),
     ToggleBackupHypr,
     SetPkgPreset(PkgPreset),
@@ -121,12 +122,16 @@ impl UiEngine {
                 dirty = true;
             }
         }
-        if self.splash.scrim_alpha > 0.15 {
+        if !self.splash.done && self.splash.scrim_alpha > 0.15 {
             self.snow_tick = (self.snow_tick + dt_ms / 9500.0).rem_euclid(1.0);
             dirty = true;
         }
         self.caret_ms = (self.caret_ms + dt_ms) % 1000.0;
         dirty
+    }
+
+    pub fn is_step_sliding(&self) -> bool {
+        self.step_slide_elapsed < 220.0
     }
 
     pub fn is_scrolling(&self) -> bool {
@@ -676,14 +681,19 @@ impl UiEngine {
         c.fill_rounded_rect(badge_r, 6.0, t.accent.with_alpha_f(0.16));
         c.draw_text(fonts, &state.release.version, badge_r.x + 7.0, badge_r.y + 4.0, FontFamily::Mono, FontWeight::DemiBold, 11.0, t.accent);
 
-        let sub = fonts.elide_right("Minimal Dynamic Island desktop shell for Hyprland & Quickshell.", FontFamily::Sans, FontWeight::Regular, 12.0, tw);
+        let sub_full = format!("Minimal Dynamic Island desktop shell for {} & Quickshell.", state.opt_wm.label());
+        let sub = fonts.elide_right(&sub_full, FontFamily::Sans, FontWeight::Regular, 12.0, tw);
         c.draw_text(fonts, &sub, tx, hero_r.y + 49.0, FontFamily::Sans, FontWeight::Regular, 12.0, t.text_sub);
         c.pop_clip();
         y += 106.0;
 
         // DIY Project Note at bottom
+        let note_text = format!(
+            "Paithosh is a personal DIY shell for {}. You stay in full control of every package and config change \u{2014} keeping a backup of your setup is always a good idea.",
+            state.opt_wm.label()
+        );
         let note_lines = fonts.wrap_lines(
-            "Paithosh is a personal DIY shell for Hyprland. You stay in full control of every package and config change \u{2014} keeping a backup of your setup is always a good idea.",
+            &note_text,
             FontFamily::Sans,
             FontWeight::Regular,
             11.0,
@@ -837,9 +847,35 @@ impl UiEngine {
                     y += eg_h + 10.0;
                 }
 
-                c.draw_text(fonts, &format!("{} Configuration & Backup", state.opt_wm.label()), body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
+                if state.mango_source_build_available() {
+                    let br = FRect::new(body_r.x, y, view_w, 58.0);
+                    let bh = self.is_hovered(br);
+                    let bsc = self.tweens.animate("sc:mango_src", 1.0, if self.is_pressed("mango_src") { 0.99 } else { 1.0 }, 140.0, Easing::OutBack(135));
+                    let sr = Self::scale_rect(br, bsc);
+                    c.push_clip(sr, 12.0);
+                    c.fill_rounded_rect(sr, 12.0, if bh { t.card_hover } else { t.card_bg });
+                    c.stroke_rounded_rect(sr, 12.0, 1.0, if state.opt_build_mango_source { t.accent.with_alpha_f(0.42) } else { t.border_subtle });
+                    let iw = FRect::new(sr.x + 14.0, sr.y + 14.0, 30.0, 30.0);
+                    c.fill_rounded_rect(iw, 8.0, if state.opt_build_mango_source { t.accent.with_alpha_f(0.16) } else { t.surface_raised });
+                    c.stroke_rounded_rect(iw, 8.0, 1.0, if state.opt_build_mango_source { t.accent.with_alpha_f(0.35) } else { t.border_subtle });
+                    c.draw_icon(icons, "terminal", iw.x + 7.5, iw.y + 7.5, 15.0, Some(if state.opt_build_mango_source { t.accent } else { t.text_sub }), 0.0);
+                    let tw = (sr.w - 118.0).max(10.0);
+                    c.draw_text(fonts, &fonts.elide_right("Build MangoWM from source", FontFamily::Sans, FontWeight::Medium, 13.0, tw), sr.x + 56.0, sr.y + 12.0, FontFamily::Sans, FontWeight::Medium, 13.0, t.text);
+                    c.draw_text(fonts, &fonts.elide_right("Clone and build MangoWM via meson/ninja on this distro", FontFamily::Sans, FontWeight::Regular, 11.0, tw), sr.x + 56.0, sr.y + 30.0, FontFamily::Sans, FontWeight::Regular, 11.0, t.text_sub);
+                    self.draw_switch(c, t, "mango_src", sr.x + sr.w - 52.0, sr.y + 18.0, state.opt_build_mango_source, bh);
+                    c.pop_clip();
+                    self.push_hit(br, HitAction::ToggleBuildMangoSource, "mango_src", false);
+                    y += 70.0;
+                }
+
+                let is_mango = state.opt_wm == WmChoice::MangoWm;
+                let wm_lbl = state.opt_wm.label();
+                let cfg_dir = if is_mango { "~/.config/mango" } else { "~/.config/hypr" };
+                let wm_cfg_exists = if is_mango { state.mango_exists } else { state.hypr_exists };
+
+                c.draw_text(fonts, &format!("{wm_lbl} Configuration & Backup"), body_r.x, y, FontFamily::Sans, FontWeight::DemiBold, 11.0, t.text_muted);
                 y += 20.0;
-                if state.opt_wm == WmChoice::Hyprland && state.hypr_exists {
+                if wm_cfg_exists {
                     let hg_h = 175.0;
                     let hg = FRect::new(body_r.x, y, view_w, hg_h);
                     c.push_clip(hg, 12.0);
@@ -852,21 +888,36 @@ impl UiEngine {
                     c.draw_icon(icons, "alert-triangle", iw.x + 7.5, iw.y + 7.5, 15.0, Some(WARN), 0.0);
 
                     let hx = hg.x + 54.0;
-                    c.draw_text(fonts, "Existing ~/.config/hypr detected", hx, hg.y + 13.0, FontFamily::Sans, FontWeight::DemiBold, 13.0, t.text);
-                    let kind_lbl = match state.hypr_config_kind.as_str() {
-                        "lua" => "Lua",
-                        "conf" => "conf",
-                        _ => "custom",
+                    let detected_title = format!("Existing {cfg_dir} detected");
+                    c.draw_text(fonts, &detected_title, hx, hg.y + 13.0, FontFamily::Sans, FontWeight::DemiBold, 13.0, t.text);
+                    let meta = if is_mango {
+                        if state.mango_managed_by_paithosh {
+                            "managed".to_string()
+                        } else {
+                            "existing".to_string()
+                        }
+                    } else {
+                        let kind_lbl = match state.hypr_config_kind.as_str() {
+                            "lua" => "Lua",
+                            "conf" => "conf",
+                            _ => "custom",
+                        };
+                        format!("{} files \u{2022} {kind_lbl}", state.hypr_files)
                     };
-                    let meta = format!("{} files \u{2022} {kind_lbl}", state.hypr_files);
                     let mw = fonts.measure_width(&meta, FontFamily::Mono, FontWeight::Medium, 10.0) + 10.0;
-                    let title_w = fonts.measure_width("Existing ~/.config/hypr detected", FontFamily::Sans, FontWeight::DemiBold, 13.0);
+                    let title_w = fonts.measure_width(&detected_title, FontFamily::Sans, FontWeight::DemiBold, 13.0);
                     let mr = FRect::new((hx + title_w + 8.0).min(hg.x + hg.w - 14.0 - mw), hg.y + 13.0, mw, 18.0);
                     c.fill_rounded_rect(mr, 5.0, WARN.with_alpha_f(0.14));
                     c.draw_text(fonts, &meta, mr.x + 5.0, mr.y + 2.5, FontFamily::Mono, FontWeight::Medium, 10.0, WARN);
 
                     let h_sub = if state.opt_sync_hypr {
-                        "Replace ~/.config/hypr with Paithosh modular Lua defaults."
+                        if is_mango {
+                            "Replace ~/.config/mango with Paithosh MangoWM defaults."
+                        } else {
+                            "Replace ~/.config/hypr with Paithosh modular Lua defaults."
+                        }
+                    } else if is_mango {
+                        "Keep existing config and source paithosh.conf."
                     } else if state.hypr_config_kind == "lua" {
                         "Keep existing config and only add Paithosh autostart."
                     } else {
@@ -875,8 +926,9 @@ impl UiEngine {
                     c.draw_text(fonts, &fonts.elide_right(h_sub, FontFamily::Sans, FontWeight::Regular, 11.0, hg.x + hg.w - 14.0 - hx), hx, hg.y + 33.0, FontFamily::Sans, FontWeight::Regular, 11.0, t.text_sub);
 
                     let m_w = (hg.w - 28.0 - 8.0) * 0.5;
+                    let default_sub = if is_mango { "Clean MangoWM setup" } else { "Clean modular Lua setup" };
                     let modes = [
-                        (true, "Replace with Defaults", "Clean modular Lua setup", "code"),
+                        (true, "Replace with Defaults", default_sub, "code"),
                         (false, "Keep Existing Config", "Only inject autostart", "folder"),
                     ];
                     for (mi, (val, mt, ms, mic)) in modes.iter().enumerate() {
@@ -911,15 +963,16 @@ impl UiEngine {
 
                     let btx = bkp_r.x + 56.0;
                     let btw = (bkp_r.w - 118.0).max(10.0);
-                    c.draw_text(fonts, &fonts.elide_right("Backup old Hyprland config", FontFamily::Sans, FontWeight::Medium, 13.0, btw), btx, bkp_r.y + 10.0, FontFamily::Sans, FontWeight::Medium, 13.0, t.text);
+                    let bkp_title = format!("Backup old {wm_lbl} config");
+                    c.draw_text(fonts, &fonts.elide_right(&bkp_title, FontFamily::Sans, FontWeight::Medium, 13.0, btw), btx, bkp_r.y + 10.0, FontFamily::Sans, FontWeight::Medium, 13.0, t.text);
                     let (b_sub, b_fam) = if state.opt_backup_hypr {
-                        ("Saves snapshot to ~/.config/hypr.bak.<timestamp>", FontFamily::Mono)
+                        (format!("Saves snapshot to {cfg_dir}.bak.<timestamp>"), FontFamily::Mono)
                     } else if state.opt_sync_hypr {
-                        ("Overwrite ~/.config/hypr without backup", FontFamily::Sans)
+                        (format!("Overwrite {cfg_dir} without backup"), FontFamily::Sans)
                     } else {
-                        ("Update existing config in-place", FontFamily::Sans)
+                        ("Update existing config in-place".to_string(), FontFamily::Sans)
                     };
-                    c.draw_text(fonts, &fonts.elide_right(b_sub, b_fam, FontWeight::Regular, 11.0, btw), btx, bkp_r.y + 28.0, b_fam, FontWeight::Regular, 11.0, t.text_sub);
+                    c.draw_text(fonts, &fonts.elide_right(&b_sub, b_fam, FontWeight::Regular, 11.0, btw), btx, bkp_r.y + 28.0, b_fam, FontWeight::Regular, 11.0, t.text_sub);
                     self.draw_switch(c, t, "bkp_hypr", bkp_r.x + bkp_r.w - 52.0, bkp_r.y + 16.0, state.opt_backup_hypr, bkp_h);
                     c.pop_clip();
                     self.push_hit(bkp_r, HitAction::ToggleBackupHypr, "bkp_hypr", false);
@@ -937,9 +990,16 @@ impl UiEngine {
                     c.stroke_rounded_rect(iw, 8.0, 1.0, if state.opt_sync_hypr { t.accent.with_alpha_f(0.35) } else { t.border_subtle });
                     c.draw_icon(icons, "code", iw.x + 7.5, iw.y + 7.5, 15.0, Some(if state.opt_sync_hypr { t.accent } else { t.text_sub }), 0.0);
                     let tw = (sr.w - 118.0).max(10.0);
-                    c.draw_text(fonts, &fonts.elide_right("Install Paithosh Hyprland Defaults", FontFamily::Sans, FontWeight::Medium, 13.0, tw), sr.x + 56.0, sr.y + 12.0, FontFamily::Sans, FontWeight::Medium, 13.0, t.text);
+                    let sync_title = format!("Install Paithosh {wm_lbl} Defaults");
+                    c.draw_text(fonts, &fonts.elide_right(&sync_title, FontFamily::Sans, FontWeight::Medium, 13.0, tw), sr.x + 56.0, sr.y + 12.0, FontFamily::Sans, FontWeight::Medium, 13.0, t.text);
                     let s_txt = if state.opt_sync_hypr {
-                        "Copies modular Lua config (binds, monitors, theme) to ~/.config/hypr"
+                        if is_mango {
+                            "Copies MangoWM config (config.conf, paithosh.conf) to ~/.config/mango"
+                        } else {
+                            "Copies modular Lua config (binds, monitors, theme) to ~/.config/hypr"
+                        }
+                    } else if is_mango {
+                        "Skipped \u{2014} only a minimal paithosh.conf autostart will be created"
                     } else {
                         "Skipped \u{2014} only a minimal hyprland.conf autostart will be created"
                     };
@@ -951,7 +1011,7 @@ impl UiEngine {
                 }
 
                 // Lua warning banner
-                if state.hypr_lua_supported == Some(false) && state.opt_sync_hypr {
+                if !is_mango && state.hypr_lua_supported == Some(false) && state.opt_sync_hypr {
                     let lines = fonts.wrap_lines(
                         "Installed Hyprland binary does not appear to link liblua. Hyprland 0.57+ with Lua support is required for Paithosh's modular Lua configuration.",
                         FontFamily::Sans,
@@ -981,7 +1041,8 @@ impl UiEngine {
                 c.stroke_rounded_rect(note_r, 12.0, 1.0, t.border_subtle);
                 c.draw_icon(icons, "info", note_r.x + 14.0, note_r.y + 14.0, 15.0, Some(t.text_sub), 0.0);
                 c.draw_text(fonts, "What gets touched", note_r.x + 38.0, note_r.y + 12.0, FontFamily::Sans, FontWeight::DemiBold, 12.0, t.text);
-                c.draw_text(fonts, &fonts.elide_right("~/.config/hypr (with optional backup) \u{2022} ~/.config/paithosh/settings.json \u{2022} ~/.local/bin", FontFamily::Mono, FontWeight::Regular, 10.0, view_w - 52.0), note_r.x + 38.0, note_r.y + 34.0, FontFamily::Mono, FontWeight::Regular, 10.0, t.text_sub);
+                let touched = format!("{cfg_dir} (with optional backup) \u{2022} ~/.config/paithosh/settings.json \u{2022} ~/.local/bin");
+                c.draw_text(fonts, &fonts.elide_right(&touched, FontFamily::Mono, FontWeight::Regular, 10.0, view_w - 52.0), note_r.x + 38.0, note_r.y + 34.0, FontFamily::Mono, FontWeight::Regular, 10.0, t.text_sub);
                 c.draw_text(fonts, &fonts.elide_right("Your personal files and other dotfiles are never modified.", FontFamily::Sans, FontWeight::Regular, 11.0, view_w - 52.0), note_r.x + 38.0, note_r.y + 50.0, FontFamily::Sans, FontWeight::Regular, 11.0, t.text_muted);
                 c.pop_clip();
                 y += 84.0;
@@ -1343,14 +1404,17 @@ impl UiEngine {
                 y += 134.0;
 
                 // Paisho Session, Autostart & Portals Toggle Cards
-                let auto_sub = if state.opt_sync_hypr || state.hypr_config_kind == "lua" {
+                let auto_title = format!("{} Autostart", state.opt_wm.label());
+                let auto_sub = if state.opt_wm == WmChoice::MangoWm {
+                    "Launch Paithosh automatically in ~/.config/mango/paithosh.conf"
+                } else if state.opt_sync_hypr || state.hypr_config_kind == "lua" {
                     "Launch Paithosh automatically in Hyprland Lua config"
                 } else {
                     "Launch Paithosh automatically in ~/.config/hypr/hyprland.conf"
                 };
                 let toggles = [
                     ("paisho", "shield", "Paisho Session (Blackspace Recovery)", "Registers Paithosh (paisho) session for automatic crash recovery", state.opt_install_paisho, HitAction::TogglePaisho),
-                    ("autostart", "bolt", "Hyprland Autostart", auto_sub, state.opt_autostart, HitAction::ToggleAutostart),
+                    ("autostart", "bolt", auto_title.as_str(), auto_sub, state.opt_autostart, HitAction::ToggleAutostart),
                     ("portals", "layers", "XDG Desktop Portals", "Register Paithosh Screen Share picker & FileChooser portal", state.opt_setup_portals, HitAction::TogglePortals),
                 ];
                 for (tid, ic, title, sub, val, act) in toggles {
@@ -1476,8 +1540,14 @@ impl UiEngine {
         let col_w = (view_w - 12.0) * 0.5;
         let card_h = 112.0;
 
-        let backup_line = if !state.hypr_exists {
-            if state.opt_sync_hypr { "Fresh Lua defaults" } else { "Minimal autostart" }
+        let is_mango = state.opt_wm == WmChoice::MangoWm;
+        let wm_cfg_exists = if is_mango { state.mango_exists } else { state.hypr_exists };
+        let backup_line = if !wm_cfg_exists {
+            if state.opt_sync_hypr {
+                if is_mango { "Fresh MangoWM defaults" } else { "Fresh Lua defaults" }
+            } else {
+                "Minimal autostart"
+            }
         } else if state.opt_sync_hypr {
             if state.opt_backup_hypr { "Replace + Backup" } else { "Replace (no backup)" }
         } else if state.opt_backup_hypr {
@@ -1513,8 +1583,9 @@ impl UiEngine {
             if state.opt_setup_portals { "On" } else { "Off" }
         );
 
+        let backup_title = format!("Backup & {}", state.opt_wm.label());
         let cards = [
-            ("Backup & Hyprland", "archive", backup_line.to_string(), stream_line.to_string()),
+            (backup_title.as_str(), "archive", backup_line.to_string(), stream_line.to_string()),
             ("Addons & Packages", "download", pkgs_line, format!("Apps: {mods_line}")),
             ("Theme & Island", "palette", theme_line, format!("Est. footprint: ~{} MB", state.estimated_install_mb())),
             ("Shell & Session", "shield", shell_flags, auto_flags),

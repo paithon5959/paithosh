@@ -8,8 +8,8 @@ use std::thread;
 
 #[derive(Debug, Clone)]
 pub enum WorkerMsg {
-    AuditOk(AuditData),
-    AuditErr(String),
+    AuditOk(u64, AuditData),
+    AuditErr(u64, String),
     ReleaseOk(ReleaseInfo),
     ReleaseFailed,
     ApplyLine { is_stderr: bool, line: String },
@@ -94,7 +94,7 @@ impl Drop for WakePipe {
     }
 }
 
-pub fn spawn_audit(repo_root: &Path, wm: &str, tx: Sender<WorkerMsg>, wake: WakeFd) {
+pub fn spawn_audit(repo_root: &Path, wm: &str, generation: u64, tx: Sender<WorkerMsg>, wake: WakeFd) {
     let script = repo_root.join("installer/lib/audit.sh");
     let wm_str = wm.to_string();
     thread::spawn(move || {
@@ -116,27 +116,27 @@ pub fn spawn_audit(repo_root: &Path, wm: &str, tx: Sender<WorkerMsg>, wake: Wake
                     } else {
                         stderr
                     };
-                    let _ = tx.send(WorkerMsg::AuditErr(msg));
+                    let _ = tx.send(WorkerMsg::AuditErr(generation, msg));
                 } else if stdout.is_empty() {
                     let msg = if stderr.is_empty() {
                         "System audit produced no output.".to_string()
                     } else {
                         stderr
                     };
-                    let _ = tx.send(WorkerMsg::AuditErr(msg));
+                    let _ = tx.send(WorkerMsg::AuditErr(generation, msg));
                 } else {
                     match serde_json::from_str::<AuditData>(&stdout) {
                         Ok(data) => {
-                            let _ = tx.send(WorkerMsg::AuditOk(data));
+                            let _ = tx.send(WorkerMsg::AuditOk(generation, data));
                         }
                         Err(e) => {
-                            let _ = tx.send(WorkerMsg::AuditErr(format!("Audit parse error: {e}")));
+                            let _ = tx.send(WorkerMsg::AuditErr(generation, format!("Audit parse error: {e}")));
                         }
                     }
                 }
             }
             Err(e) => {
-                let _ = tx.send(WorkerMsg::AuditErr(format!("Failed to run audit.sh: {e}")));
+                let _ = tx.send(WorkerMsg::AuditErr(generation, format!("Failed to run audit.sh: {e}")));
             }
         }
         wake.notify();
@@ -306,13 +306,18 @@ pub fn play_sound(repo_root: &Path, cue: SoundCue) {
     if !path.is_file() {
         return;
     }
-    let _ = Command::new("pw-play")
+    if let Ok(mut child) = Command::new("pw-play")
         .arg(format!("--volume={vol}"))
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
+        .spawn()
+    {
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 pub fn spawn_post_install_launcher(cmd: &[String]) {
