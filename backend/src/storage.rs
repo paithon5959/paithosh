@@ -40,6 +40,8 @@ const USER_CACHE_KEEP_PREFIXES: &[&str] = &[
     "qtshadercache",
     "hyprland",
     "quickshell",
+    "paithosh",
+    "mango",
 ];
 
 #[derive(Debug, Clone, Serialize)]
