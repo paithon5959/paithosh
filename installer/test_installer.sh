@@ -616,15 +616,10 @@ PY
     git -C "$sh_test/work" push -q -u origin master --tags
     git clone -q --no-local --depth 1 --branch master "file://$sh_test/origin.git" "$sh_test/local"
 
-    python3 - "$REPO_ROOT/shell/services/PackageService.qml" "$sh_test/local" "$sh_test/home" <<'PY'
-import re, subprocess, sys
-qml = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r'id:\s*shellCheckProc[\s\S]*?command:\s*\[\s*"sh",\s*"-c",\s*((?:"(?:[^"\\]|\\.)*"\s*\+\s*)*"(?:[^"\\]|\\.)*")', qml)
-assert m, "Could not locate shellCheckProc command in PackageService.qml"
-parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
-script = bytes("".join(parts), "utf-8").decode("unicode_escape")
+    python3 - "$REPO_ROOT/shell/scripts/paithosh-update-check.sh" "$sh_test/local" "$sh_test/home" <<'PY'
+import subprocess, sys
 res = subprocess.run(
-    ["sh", "-c", script, "sh", sys.argv[2], "release"],
+    ["bash", sys.argv[1], "shell-check", sys.argv[2], "release"],
     env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": sys.argv[3]},
     capture_output=True, text=True, check=True
 )
@@ -634,24 +629,11 @@ assert kv.get("BEHIND") == "0", f"Shallow clone release false behind: {kv}"
 assert kv.get("AHEAD") == "1", f"Expected AHEAD=1 vs v1.1: {kv}"
 PY
 
-    # 7l. PackageService.qml checkProc DNF parser must handle multi-kernel, multilib, epoch, and stop at Obsoleting packages
-    python3 - "$REPO_ROOT/shell/services/PackageService.qml" "$TMP_HOME" <<'PY'
-import os, re, subprocess, sys
-qml = open(sys.argv[1], encoding="utf-8").read()
+    # 7l. paithosh-update-check.sh pkg-check DNF parser must handle multi-kernel, multilib, epoch, and stop at Obsoleting packages
+    python3 - "$REPO_ROOT/shell/scripts/paithosh-update-check.sh" "$TMP_HOME" <<'PY'
+import os, subprocess, sys
+helper = sys.argv[1]
 tmp_home = sys.argv[2]
-m = re.search(r'id:\s*checkProc[\s\S]*?command:\s*\[\s*"sh",\s*"-c",\s*\[([\s\S]*?)\]\.join\("\\n"\)', qml)
-assert m, "Could not locate checkProc in PackageService.qml"
-parts = re.findall(r"'((?:[^'\\]|\\.)*)'", m.group(1))
-def js_unescape(s):
-    out = []; i = 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s):
-            nxt = s[i+1]
-            out.append({"n":"\n","t":"\t","\\":"\\","'":"'",'"':'"'}.get(nxt, "\\"+nxt))
-            i += 2
-        else: out.append(s[i]); i += 1
-    return "".join(out)
-script = "\n".join(js_unescape(p) for p in parts)
 
 mock_bin = os.path.join(tmp_home, "mock-dnf-bin")
 os.makedirs(mock_bin, exist_ok=True)
@@ -683,7 +665,7 @@ EOF""")
 stub("python3", f'exec "{sys.executable}" "$@"')
 
 res = subprocess.run(
-    ["sh", "-c", script, "_", "0", "0"],
+    ["bash", helper, "pkg-check", "0", "0", ""],
     env={"PATH": mock_bin + ":/usr/bin:/bin", "HOME": tmp_home},
     capture_output=True, text=True, check=True
 )

@@ -20,6 +20,7 @@ UPDATE_SH = REPO_ROOT / "installer" / "lib" / "update-shell.sh"
 APPLY_SH = REPO_ROOT / "installer" / "lib" / "apply.sh"
 INSTALL_SH = REPO_ROOT / "install.sh"
 PKG_QML = REPO_ROOT / "shell" / "services" / "PackageService.qml"
+UPDATE_CHECK_SH = REPO_ROOT / "shell" / "scripts" / "paithosh-update-check.sh"
 RUST_BIN = REPO_ROOT / "backend" / "target" / "release" / "paithosh"
 
 MINIMAL_PATH = "/usr/local/bin:/usr/bin:/bin"
@@ -33,17 +34,6 @@ def git(repo: Path, *args: str, check: bool = True, env: dict[str, str] | None =
         text=True,
         env=env,
     )
-
-
-def extract_shell_check_script() -> str:
-    qml = PKG_QML.read_text(encoding="utf-8")
-    m = re.search(
-        r'id:\s*shellCheckProc[\s\S]*?command:\s*\[\s*"sh",\s*"-c",\s*((?:"(?:[^"\\]|\\.)*"\s*\+\s*)*"(?:[^"\\]|\\.)*")',
-        qml,
-    )
-    assert m, "Could not locate shellCheckProc command in PackageService.qml"
-    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
-    return bytes("".join(parts), "utf-8").decode("unicode_escape")
 
 
 class UpdaterTestMixin:
@@ -181,9 +171,8 @@ class UpdaterTestMixin:
 
     def _run_check(self, base: Path, local: Path, stream: str = "main", extra_env: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         env = self._build_env(base, extra_env)
-        script = extract_shell_check_script()
         res = subprocess.run(
-            ["sh", "-c", script, "sh", str(local), stream],
+            ["bash", str(UPDATE_CHECK_SH), "shell-check", str(local), stream],
             env=env,
             capture_output=True,
             text=True,
