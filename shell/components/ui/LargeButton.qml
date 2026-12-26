@@ -29,6 +29,7 @@ Rectangle {
     height: cardHeight
     radius: Theme.radiusLargeCard
     clip: true
+    activeFocusOnTab: root.enabled
     opacity: spotlightMatched ? (enabled ? 1.0 : 0.42) : 0.28
     color: (spotlightActive && spotlightMatched)
         ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
@@ -39,10 +40,32 @@ Rectangle {
         : ((root.enabled && cardMouse.containsMouse) ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle)
     scale: (root.enabled && cardMouse.pressed) ? Theme.pressScaleCard : 1.0
 
-    Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled) {
+            root.clicked();
+            root.triggered();
+            event.accepted = true;
+        }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled) {
+            root.clicked();
+            root.triggered();
+            event.accepted = true;
+        }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled) {
+            root.clicked();
+            root.triggered();
+            event.accepted = true;
+        }
+    }
+
+    Behavior on opacity { NumberAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
     RowLayout {
         anchors.fill: parent
@@ -128,6 +151,17 @@ Rectangle {
                 maximumLineCount: root.wrapSubtitle ? 2 : 1
             }
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius
+        color: "transparent"
+        border.width: 1.5
+        border.color: Theme.accent
+        opacity: (root.activeFocus && root.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
     }
 
     MouseArea {

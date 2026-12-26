@@ -27,8 +27,7 @@ Item {
     opacity: spotlightMatched ? (isUnsupported ? 0.52 : 1.0) : 0.28
 
     Behavior on opacity {
-        enabled: !Theme.reduceMotion
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic }
     }
 
     Rectangle {
@@ -43,8 +42,8 @@ Item {
             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
             : "transparent"
 
-        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animMs(160, 90); easing.type: Easing.OutCubic } }
     }
 
     Rectangle {

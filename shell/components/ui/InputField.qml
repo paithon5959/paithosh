@@ -72,7 +72,6 @@ ColumnLayout {
                     : (hoverHandler.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24) : Theme.borderSubtle))
 
             Behavior on border.color {
-                enabled: !Theme.reduceMotion
                 ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
             }
 
@@ -100,7 +99,6 @@ ColumnLayout {
                         ? Theme.dangerText
                         : (input.activeFocus ? Theme.accent : Theme.textMuted)
                     Behavior on color {
-                        enabled: !Theme.reduceMotion
                         ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                     }
                 }
@@ -136,8 +134,7 @@ ColumnLayout {
                         visible: opacity > 0.01
                         elide: Text.ElideRight
                         Behavior on opacity {
-                            enabled: !Theme.reduceMotion
-                            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic }
                         }
                     }
                 }
@@ -150,16 +147,16 @@ ColumnLayout {
                     clip: true
                     scale: clearMouse.pressed ? 0.85 : 1.0
 
-                    Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on width { enabled: !Theme.reduceMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                    Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(140, 90); easing.type: Easing.OutCubic } }
+                    Behavior on width { NumberAnimation { duration: Theme.animMs(140, 90); easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
 
                     SvgIcon {
                         anchors.centerIn: parent
                         sourceName: "close"
                         iconSize: 11
                         color: clearMouse.containsMouse ? Theme.text : Theme.textMuted
-                        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 120 } }
+                        Behavior on color { ColorAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {

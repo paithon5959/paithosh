@@ -17,8 +17,8 @@ Rectangle {
     clip: true
 
     Behavior on implicitHeight {
-        enabled: root.animateHeight && !Theme.reduceMotion
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        enabled: root.animateHeight
+        NumberAnimation { duration: Theme.animMs(180, 90); easing.type: Easing.OutCubic }
     }
 
     ColumnLayout {

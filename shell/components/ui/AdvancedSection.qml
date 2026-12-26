@@ -23,8 +23,8 @@ Rectangle {
         : Theme.borderSubtle
     clip: true
 
-    Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-    Behavior on border.color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
     Rectangle {
         id: advHeader
@@ -34,8 +34,14 @@ Rectangle {
         color: (root.enabled && advMouse.containsMouse) ? Theme.cardHover : "transparent"
         scale: (root.enabled && advMouse.pressed) ? 0.99 : 1.0
 
-        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
-        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.hoverMs; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.hoverMs
+                easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                easing.overshoot: Theme.springOvershoot
+            }
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -47,7 +53,7 @@ Rectangle {
                 sourceName: root.iconName
                 iconSize: 15
                 color: (root.enabled && (advMouse.containsMouse || root.expanded)) ? Theme.text : Theme.textMuted
-                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
             }
 
             ColumnLayout {
@@ -83,8 +89,8 @@ Rectangle {
                 iconSize: 14
                 color: (root.enabled && (advMouse.containsMouse || root.expanded)) ? Theme.text : Theme.textSub
                 rotation: root.expanded ? 90 : 0
-                Behavior on rotation { enabled: !Theme.reduceMotion; NumberAnimation { duration: Math.max(80, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
-                Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
+                Behavior on rotation { NumberAnimation { duration: Theme.animMs(Math.round(Theme.smoothMs * 0.8), 90); easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
             }
         }
 
@@ -107,8 +113,8 @@ Rectangle {
         visible: root.expanded || height > 1 || opacity > 0.01
         clip: true
 
-        Behavior on height { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
-        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Math.max(60, Math.round(Theme.smoothMs * 0.8)); easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.animMs(Math.round(Theme.smoothMs * 0.8), 90); easing.type: Easing.OutCubic } }
 
         ColumnLayout {
             id: advCol

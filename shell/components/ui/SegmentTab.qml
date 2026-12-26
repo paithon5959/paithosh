@@ -74,6 +74,19 @@ Rectangle {
     readonly property real _innerWidth: Math.max(0, width - trackPadding * 2 - Math.max(0, _count - 1) * segmentSpacing)
     readonly property real _cellWidth: _count > 0 ? (_innerWidth / _count) : 0
 
+    function _stepTab(delta) {
+        const arr = root._list;
+        if (!arr || arr.length === 0) return;
+        let idx = root.activeIndex;
+        for (let step = 0; step < arr.length; ++step) {
+            idx = idx < 0 ? (delta > 0 ? 0 : arr.length - 1) : ((idx + delta + arr.length) % arr.length);
+            if (root._optEnabled(arr[idx])) {
+                root.selected(root._optValue(arr[idx]), root._optLabel(arr[idx]));
+                return;
+            }
+        }
+    }
+
     implicitWidth: Math.max(120, _count * 84 + trackPadding * 2)
     implicitHeight: tabHeight
     height: tabHeight
@@ -82,6 +95,40 @@ Rectangle {
     border.color: Theme.borderSubtle
     opacity: enabled ? 1.0 : 0.42
     clip: true
+    activeFocusOnTab: root.enabled && root._count > 0
+
+    Keys.onLeftPressed: (event) => {
+        if (root.enabled) {
+            root._stepTab(-1);
+            event.accepted = true;
+        }
+    }
+    Keys.onRightPressed: (event) => {
+        if (root.enabled) {
+            root._stepTab(1);
+            event.accepted = true;
+        }
+    }
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled) {
+            root._stepTab(1);
+            event.accepted = true;
+        }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled && root.activeIndex >= 0 && root.activeIndex < root._count) {
+            const it = root._list[root.activeIndex];
+            if (root._optEnabled(it)) root.selected(root._optValue(it), root._optLabel(it));
+            event.accepted = true;
+        }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled && root.activeIndex >= 0 && root.activeIndex < root._count) {
+            const it = root._list[root.activeIndex];
+            if (root._optEnabled(it)) root.selected(root._optValue(it), root._optLabel(it));
+            event.accepted = true;
+        }
+    }
 
     // Sliding active thumb (1:1 synced with segment grid)
     Rectangle {
@@ -99,15 +146,13 @@ Rectangle {
             : Theme.borderSubtle
 
         Behavior on x {
-            enabled: !Theme.reduceMotion
             NumberAnimation {
                 duration: Theme.springMs
-                easing.type: Easing.OutBack
-                easing.overshoot: 0.75
+                easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                easing.overshoot: Theme.reduceMotion ? 0.0 : 0.75
             }
         }
         Behavior on border.color {
-            enabled: !Theme.reduceMotion
             ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
         }
     }
@@ -140,10 +185,9 @@ Rectangle {
                 scale: (root.enabled && optEnabled && tabMouse.pressed) ? Theme.pressScaleBtn : 1.0
 
                 Behavior on scale {
-                    enabled: !Theme.reduceMotion
                     NumberAnimation {
                         duration: Theme.hoverMs
-                        easing.type: Easing.OutBack
+                        easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
                         easing.overshoot: Theme.springOvershoot
                     }
                 }
@@ -156,7 +200,6 @@ Rectangle {
                         : "transparent"
 
                     Behavior on color {
-                        enabled: !Theme.reduceMotion
                         ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                     }
                 }
@@ -176,7 +219,6 @@ Rectangle {
                         Layout.alignment: Qt.AlignVCenter
 
                         Behavior on color {
-                            enabled: !Theme.reduceMotion
                             ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                         }
                     }
@@ -193,7 +235,6 @@ Rectangle {
                         elide: Text.ElideRight
 
                         Behavior on color {
-                            enabled: !Theme.reduceMotion
                             ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
                         }
                     }
@@ -233,5 +274,16 @@ Rectangle {
                 }
             }
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius
+        color: "transparent"
+        border.width: 1.5
+        border.color: Theme.accent
+        opacity: (root.activeFocus && root.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic } }
     }
 }
