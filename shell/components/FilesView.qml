@@ -124,34 +124,34 @@ FocusScope {
             property: "revealFlashStrength"
             from: 0.0
             to: 1.0
-            duration: Math.max(80, Math.round((Theme.reduceMotion ? 90 : 180) / Theme.speedMultiplier))
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 90 : 180) / Math.max(0.1, Theme.speedMultiplier)))
             easing.type: Easing.OutCubic
         }
         PauseAnimation {
-            duration: Math.max(80, Math.round((Theme.reduceMotion ? 320 : 260) / Theme.speedMultiplier))
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 320 : 260) / Math.max(0.1, Theme.speedMultiplier)))
         }
         NumberAnimation {
             target: root
             property: "revealFlashStrength"
             to: Theme.reduceMotion ? 0.55 : 0.42
-            duration: Math.max(80, Math.round((Theme.reduceMotion ? 100 : 200) / Theme.speedMultiplier))
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 100 : 200) / Math.max(0.1, Theme.speedMultiplier)))
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
             target: root
             property: "revealFlashStrength"
             to: Theme.reduceMotion ? 0.55 : 1.0
-            duration: Math.max(80, Math.round((Theme.reduceMotion ? 10 : 190) / Theme.speedMultiplier))
+            duration: Math.max(80, Math.round((Theme.reduceMotion ? 10 : 190) / Math.max(0.1, Theme.speedMultiplier)))
             easing.type: Easing.OutCubic
         }
         PauseAnimation {
-            duration: Math.max(120, Math.round((Theme.reduceMotion ? 260 : 520) / Theme.speedMultiplier))
+            duration: Math.max(120, Math.round((Theme.reduceMotion ? 260 : 520) / Math.max(0.1, Theme.speedMultiplier)))
         }
         NumberAnimation {
             target: root
             property: "revealFlashStrength"
             to: 0.0
-            duration: Math.max(120, Math.round((Theme.reduceMotion ? 180 : 520) / Theme.speedMultiplier))
+            duration: Math.max(120, Math.round((Theme.reduceMotion ? 180 : 520) / Math.max(0.1, Theme.speedMultiplier)))
             easing.type: Easing.OutCubic
         }
         onStopped: {
@@ -195,6 +195,8 @@ FocusScope {
     property int _localSearchSeq: 0
     property int lastSelectedIdx: -1
     property string statusMessage: ""
+    property var undoStack: []
+    property bool _undoBusy: false
     property string loadError: ""
     property string diskInfo: ""
     property bool isLoading: true
@@ -1035,7 +1037,7 @@ FocusScope {
                     if (kept.length === 0) root.lastSelectedIdx = -1;
                 }
             }
-            if (!root.statusMessage || / items?$/.test(root.statusMessage)) {
+            if (!root.statusMessage || /^\d+ items?$/.test(root.statusMessage)) {
                 root.statusMessage = items.length + (items.length === 1 ? " item" : " items");
             }
         });
@@ -1548,7 +1550,10 @@ FocusScope {
                     finishTransfer("Error: " + (err || "operation failed"));
                     statusMessage = err || "Paste failed";
                 } else {
-                    if (isCut) FileService.clearClipboard();
+                    if (isCut) {
+                        _recordMoveUndo(paths, dest);
+                        FileService.clearClipboard();
+                    }
                     finishTransfer("Completed in " + displayPath(dest));
                     refreshCurrent();
                 }
@@ -1611,12 +1616,25 @@ FocusScope {
                 refreshCurrent();
             });
         } else if (inputModalMode === "rename") {
-            FileService.renameItem(inputModalTargetPath, val, (ok, err) => {
+            const oldPath = inputModalTargetPath;
+            const slash = oldPath.lastIndexOf("/");
+            const parent = slash > 0 ? oldPath.slice(0, slash) : "/";
+            const oldName = slash >= 0 ? oldPath.slice(slash + 1) : oldPath;
+            const newPath = (parent === "/" ? "" : parent) + "/" + val;
+            FileService.renameItem(oldPath, val, (ok, err) => {
                 if (!root) return;
                 if (!ok) {
                     inputModalError = err || "Rename failed";
                     inputModal.shake();
                     return;
+                }
+                if (val !== oldName) {
+                    pushUndo({
+                        op: "rename",
+                        oldPath: oldPath,
+                        newPath: newPath,
+                        label: "rename \"" + oldName + "\""
+                    });
                 }
                 inputModalOpen = false;
                 root.forceActiveFocus();
@@ -1675,6 +1693,13 @@ FocusScope {
         FileService.deleteItems(paths, permanent, (ok, err) => {
             if (!root) return;
             if (!ok) statusMessage = err || "Delete failed";
+            else if (!permanent) {
+                pushUndo({
+                    op: "trash",
+                    paths: paths,
+                    label: "trash " + paths.length + (paths.length === 1 ? " item" : " items")
+                });
+            }
             selectedPaths = [];
             lastSelectedIdx = -1;
             refreshCurrent();
@@ -1692,6 +1717,112 @@ FocusScope {
             lastSelectedIdx = -1;
             refreshCurrent();
         });
+    }
+
+    function pushUndo(entry) {
+        if (!entry || !entry.op) return;
+        const next = (undoStack || []).slice(-19);
+        next.push(entry);
+        undoStack = next;
+    }
+
+    function _recordMoveUndo(paths, destDir) {
+        const items = [];
+        for (let i = 0; i < paths.length; ++i) {
+            const p = paths[i];
+            if (!p) continue;
+            const srcDir = parentPathOf(p);
+            if (!srcDir || srcDir === destDir) continue;
+            const base = p.split("/").pop();
+            if (!base) continue;
+            items.push({ from: p, to: (destDir === "/" ? "" : destDir) + "/" + base, srcDir: srcDir });
+        }
+        if (items.length > 0) {
+            pushUndo({
+                op: "move",
+                srcDir: items[0].srcDir,
+                destDir: destDir,
+                items: items,
+                label: "move " + items.length + (items.length === 1 ? " item" : " items")
+            });
+        }
+    }
+
+    function _undoMoveGroups(groups, idx, doneCb) {
+        if (idx >= groups.length) {
+            doneCb(true, "");
+            return;
+        }
+        const g = groups[idx];
+        FileService.moveItems(g.tos, g.srcDir, (ok, err) => {
+            if (!ok) {
+                doneCb(false, err);
+                return;
+            }
+            _undoMoveGroups(groups, idx + 1, doneCb);
+        });
+    }
+
+    function performUndo() {
+        if (_undoBusy || !undoStack || undoStack.length === 0) return;
+        const next = undoStack.slice();
+        const entry = next.pop();
+        undoStack = next;
+        _undoBusy = true;
+
+        const finish = (ok, okMsg, errMsg) => {
+            if (!root) return;
+            root._undoBusy = false;
+            root.statusMessage = ok ? okMsg : (errMsg || "Undo failed");
+            root.selectedPaths = [];
+            root.lastSelectedIdx = -1;
+            if (root.virtualMode === "" && !root.archiverActive && !root.isDeepSearch && !root.isLoading) {
+                root.silentRefreshCurrent();
+            } else {
+                root.refreshCurrent();
+            }
+        };
+
+        if (entry.op === "rename") {
+            const slash = entry.oldPath.lastIndexOf("/");
+            const oldName = slash >= 0 ? entry.oldPath.slice(slash + 1) : entry.oldPath;
+            FileService.renameItem(entry.newPath, oldName, (ok, err) => {
+                finish(ok, "Undid rename to \"" + oldName + "\"", "Undo rename failed: " + (err || "item unavailable"));
+            });
+        } else if (entry.op === "move") {
+            const items = entry.items || [];
+            const byDir = {};
+            const groups = [];
+            for (let i = 0; i < items.length; ++i) {
+                const it = items[i];
+                const dir = it.srcDir || entry.srcDir;
+                if (!dir || !it.to) continue;
+                if (!byDir[dir]) {
+                    byDir[dir] = [];
+                    groups.push({ srcDir: dir, tos: byDir[dir] });
+                }
+                byDir[dir].push(it.to);
+            }
+            if (groups.length === 0) {
+                finish(false, "", "Undo move failed: no items recorded");
+                return;
+            }
+            const count = items.length;
+            _undoMoveGroups(groups, 0, (ok, err) => {
+                finish(ok, "Undid move of " + count + (count === 1 ? " item" : " items"), "Undo move failed: " + (err || "item unavailable"));
+            });
+        } else if (entry.op === "trash") {
+            const paths = entry.paths || [];
+            if (paths.length === 0) {
+                finish(false, "", "Undo trash failed: no items recorded");
+                return;
+            }
+            FileService.restoreOriginalPaths(paths, (ok, err) => {
+                finish(ok, "Restored " + paths.length + (paths.length === 1 ? " item" : " items") + " from Trash", "Undo trash failed: " + (err || "item unavailable"));
+            });
+        } else {
+            _undoBusy = false;
+        }
     }
 
     function compressItems(items) {
@@ -2245,6 +2376,15 @@ FocusScope {
                     finishTransfer("Error: " + (err || "move failed"));
                     statusMessage = err || "Move failed";
                 } else {
+                    if (isTrash) {
+                        pushUndo({
+                            op: "trash",
+                            paths: paths,
+                            label: "trash " + paths.length + (paths.length === 1 ? " item" : " items")
+                        });
+                    } else {
+                        _recordMoveUndo(paths, destDir);
+                    }
                     root.selectedPaths = [];
                     finishTransfer("Moved to " + displayPath(destDir));
                     refreshCurrent();
@@ -2386,6 +2526,9 @@ FocusScope {
             event.accepted = true;
         } else if (!isPicker && !isInTrash && ctrl && event.key === Qt.Key_V && FileService.clipboardPaths.length > 0 && virtualMode === "") {
             performPaste();
+            event.accepted = true;
+        } else if (!isPicker && !archiverActive && ctrl && !shift && !alt && event.key === Qt.Key_Z && undoStack.length > 0) {
+            performUndo();
             event.accepted = true;
         } else if (!isPicker && !isInTrash && event.key === Qt.Key_F2 && selectedPaths.length === 1 && virtualMode === "") {
             const p = getPrimarySelectedItem();
@@ -2655,6 +2798,7 @@ FocusScope {
 
                             Rectangle {
                                 width: 3; height: overviewNav.isActive ? 15 : 6; radius: 2
+                                clip: true
                                 anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.accent
                                 opacity: overviewNav.isActive ? 1.0 : 0.0
@@ -2756,6 +2900,7 @@ FocusScope {
 
                                         Rectangle {
                                             width: 3; height: isActive ? 15 : 6; radius: 2
+                                            clip: true
                                             anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
                                             color: Theme.accent
                                             opacity: isActive ? 1.0 : 0.0
@@ -2905,6 +3050,7 @@ FocusScope {
 
                                                 Rectangle {
                                                     width: 3; height: driveRow.isActive ? 16 : 6; radius: 2
+                                                    clip: true
                                                     anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
                                                     color: Theme.accent
                                                     opacity: driveRow.isActive ? 1.0 : 0.0
@@ -3038,6 +3184,7 @@ FocusScope {
 
                                         Rectangle {
                                             width: 3; height: isActive ? 15 : 6; radius: 2
+                                            clip: true
                                             anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
                                             color: Theme.accent
                                             opacity: isActive ? 1.0 : 0.0
@@ -3103,6 +3250,7 @@ FocusScope {
 
                             Rectangle {
                                 width: 3; height: rootNavItem.isActive ? 15 : 6; radius: 2
+                                clip: true
                                 anchors.left: parent.left; anchors.leftMargin: 3; anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.accent
                                 opacity: rootNavItem.isActive ? 1.0 : 0.0
@@ -3173,6 +3321,7 @@ FocusScope {
 
                         Rectangle {
                             Layout.fillWidth: true; height: 4; radius: 2
+                            clip: true
                             color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
                             Rectangle {
                                 height: parent.height; radius: 2
@@ -3433,6 +3582,17 @@ FocusScope {
                     }
 
                     // Right Action Cluster
+                    UI.Button {
+                        id: undoBtn
+                        visible: !root.isPicker && !root.archiverActive && root.undoStack.length > 0
+                        iconName: "undo"; iconSize: 13
+                        text: "Undo"
+                        fontSize: 11; horizontalPadding: 8; fixedHeight: 30; radius: 8
+                        variant: "subtle"
+                        enabled: !root._undoBusy
+                        onClicked: root.performUndo()
+                    }
+
                     UI.Button {
                         id: sortBtn
                         visible: !root.archiverActive
@@ -4200,7 +4360,8 @@ FocusScope {
                         anchors.fill: parent
                         clip: true
                         interactive: false
-                        reuseItems: false
+                        boundsBehavior: Flickable.StopAtBounds
+                        reuseItems: true
                         cacheBuffer: 240
                         readonly property real targetViewportWidth: Math.max(200, filesViewportRow.width - (root.showPreviewPanel ? previewPanelHost.targetWidth : 0))
                         readonly property int cols: Math.max(2, Math.floor((targetViewportWidth - 10) / 160))
@@ -4282,6 +4443,16 @@ FocusScope {
 
                             onPathChanged: gridThumbBox.loadThumb()
                             onTypeChanged: gridThumbBox.loadThumb()
+                            GridView.onPooled: {
+                                gridThumbBox.videoThumbUrl = "";
+                                gridDelegate.opacity = 1.0;
+                                gridDelegate.scale = 1.0;
+                            }
+                            GridView.onReused: {
+                                gridDelegate.opacity = 1.0;
+                                gridDelegate.scale = 1.0;
+                                gridThumbBox.loadThumb();
+                            }
 
                             Rectangle {
                                 id: gridCard
@@ -4338,10 +4509,10 @@ FocusScope {
                                     }
                                 }
 
-                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                Behavior on color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                Behavior on border.color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                Behavior on scale { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(140 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                Behavior on color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                Behavior on border.color { enabled: !gridDelegate.isRevealFlash; ColorAnimation { duration: Math.max(70, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: Math.max(80, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -4388,7 +4559,7 @@ FocusScope {
                                                 sourceSize: Qt.size(320, 200)
                                                 opacity: status === Image.Ready ? 1 : 0
                                                 visible: opacity > 0.01
-                                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                             }
                                         }
                                         SvgIcon {
@@ -4398,7 +4569,7 @@ FocusScope {
                                             color: itemColor
                                             opacity: gridPreviewImg.status === Image.Ready ? 0.0 : 1.0
                                             visible: opacity > 0.01
-                                            Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on opacity { NumberAnimation { duration: Math.max(80, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                         Rectangle {
                                             z: 2
@@ -4484,7 +4655,7 @@ FocusScope {
                         anchors.fill: parent
                         clip: true
                         color: "transparent"
-                        Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(150 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(150 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -4521,19 +4692,19 @@ FocusScope {
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 4
                                         scale: hdrNameMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         Text {
                                             text: "Name"
                                             color: root.sortBy === "name" ? Theme.text : (hdrNameMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "name"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
@@ -4548,19 +4719,19 @@ FocusScope {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         spacing: 3
                                         scale: hdrModMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "mtime"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                         Text {
                                             text: "Modified"
                                             color: root.sortBy === "mtime" ? Theme.text : (hdrModMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
@@ -4575,19 +4746,19 @@ FocusScope {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         spacing: 3
                                         scale: hdrSizeMouse.pressed ? 0.96 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                        Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
                                         SvgIcon {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: root.sortBy === "size"
                                             sourceName: "arrow-up"; iconSize: 11; color: Theme.accent
                                             rotation: root.sortAsc ? 0 : 180
-                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on rotation { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                         Text {
                                             text: "Size"
                                             color: root.sortBy === "size" ? Theme.text : (hdrSizeMouse.containsMouse ? Theme.textSub : Theme.textMuted)
                                             font.family: Theme.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
-                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                            Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                         }
                                     }
                                 }
@@ -4600,7 +4771,8 @@ FocusScope {
                             Layout.fillHeight: true
                             clip: true
                             interactive: false
-                            reuseItems: false
+                            boundsBehavior: Flickable.StopAtBounds
+                            reuseItems: true
                             cacheBuffer: 240
                             spacing: 0
                             model: root.isListView ? viewModel : emptyModel
@@ -4618,20 +4790,20 @@ FocusScope {
                             Transition {
                                 id: listAddTrans
                                 ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Math.max(80, Math.round(190 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
-                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: Math.max(80, Math.round(210 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Math.max(80, Math.round(190 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: Math.max(80, Math.round(210 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
                                 }
                             }
                             Transition {
                                 id: listRemoveTrans
                                 ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; to: 0.0; duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
-                                    NumberAnimation { property: "scale"; to: 0.94; duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "opacity"; to: 0.0; duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; to: 0.94; duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
                                 }
                             }
                             Transition {
                                 id: listMoveTrans
-                                NumberAnimation { properties: "x,y"; duration: Math.max(90, Math.round(240 / Theme.speedMultiplier)); easing.type: Easing.OutCubic }
+                                NumberAnimation { properties: "x,y"; duration: Math.max(90, Math.round(240 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic }
                             }
 
                             add: (root._transitionsEnabled && !Theme.reduceMotion) ? listAddTrans : null
@@ -4673,6 +4845,18 @@ FocusScope {
 
                                 onPathChanged: listThumbBox.loadThumb()
                                 onTypeChanged: listThumbBox.loadThumb()
+                                ListView.onPooled: {
+                                    listThumbBox.videoThumbUrl = "";
+                                    rowMouse._marqueeActive = false;
+                                    listDelegate.opacity = 1.0;
+                                    listDelegate.scale = 1.0;
+                                }
+                                ListView.onReused: {
+                                    rowMouse._marqueeActive = false;
+                                    listDelegate.opacity = 1.0;
+                                    listDelegate.scale = 1.0;
+                                    listThumbBox.loadThumb();
+                                }
 
                                 Rectangle {
                                     id: listCard
@@ -4705,7 +4889,7 @@ FocusScope {
                                         color: Theme.accent
                                         opacity: listDelegate.isSel ? 1.0 : 0.0
                                         visible: opacity > 0.01
-                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(130 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(130 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                     }
 
                                     // Full-width bottom hairline separator
@@ -4717,7 +4901,7 @@ FocusScope {
                                         color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.09)
                                         opacity: (listDelegate.index < viewModel.count - 1 && !listDelegate.isSel && !rowMouse.containsMouse && !listFolderDrop.containsDrag) ? 1.0 : 0.0
                                         visible: opacity > 0.01
-                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                        Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                     }
 
                                     Drag.active: listDragHandler.active
@@ -4753,10 +4937,10 @@ FocusScope {
                                         }
                                     }
 
-                                    Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                    Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                    Behavior on border.color { ColorAnimation { duration: Math.max(60, Math.round(120 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(140 / Theme.speedMultiplier)); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
+                                    Behavior on opacity { NumberAnimation { duration: Math.max(60, Math.round(140 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                    Behavior on color { ColorAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { ColorAnimation { duration: Math.max(60, Math.round(120 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: Math.max(70, Math.round(140 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
@@ -4793,7 +4977,7 @@ FocusScope {
                                                     sourceSize: Qt.size(40, 40)
                                                     opacity: status === Image.Ready ? 1 : 0
                                                     visible: opacity > 0.01
-                                                    Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                                    Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                                 }
                                             }
                                             // Quiet hairline border only for image/video thumbnails
@@ -4805,7 +4989,7 @@ FocusScope {
                                                 border.color: Theme.borderSubtle
                                                 opacity: listPreviewImg.status === Image.Ready ? 1.0 : 0.0
                                                 visible: opacity > 0.01
-                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                             }
                                             SvgIcon {
                                                 anchors.centerIn: parent
@@ -4814,7 +4998,7 @@ FocusScope {
                                                 color: itemColor
                                                 opacity: listPreviewImg.status === Image.Ready ? 0.0 : 1.0
                                                 visible: opacity > 0.01
-                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Theme.speedMultiplier)); easing.type: Easing.OutCubic } }
+                                                Behavior on opacity { NumberAnimation { duration: Math.max(70, Math.round(160 / Math.max(0.1, Theme.speedMultiplier))); easing.type: Easing.OutCubic } }
                                             }
                                         }
 
@@ -5161,6 +5345,7 @@ FocusScope {
                             spacing: 4
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
+                            reuseItems: true
                             model: tabsModel
 
                             add: Transition {
@@ -5368,7 +5553,7 @@ FocusScope {
                                 Text {
                                     anchors.fill: parent; verticalAlignment: Text.AlignVCenter
                                     text: root.pickerDirectory ? ("Current: " + root.displayPath(root.currentPath)) : "Select a file or type filename..."
-                                    color: Theme.textMuted; font.family: Theme.fontSans; font.pixelSize: 11
+                                    color: Theme.textMuted; font.family: root.pickerDirectory ? Theme.fontMono : Theme.fontSans; font.pixelSize: 11
                                     opacity: (nameField.text === "" && nameField.preeditText === "") ? 1.0 : 0.0
                                     visible: opacity > 0.01
                                     elide: Text.ElideRight
@@ -5480,6 +5665,7 @@ FocusScope {
             id: passwordField
             password: true
             clearable: false
+            surface: "pill"
             fieldHeight: 34
             placeholder: "Archive password..."
             onAccepted: root.submitPassword()
@@ -5503,6 +5689,7 @@ FocusScope {
         UI.InputField {
             id: modalTextField
             clearable: false
+            surface: "pill"
             fieldHeight: 34
             onTextChanged: if (root.inputModalError !== "") root.inputModalError = ""
             onAccepted: root.submitInputModal()

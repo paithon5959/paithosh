@@ -997,6 +997,53 @@ Singleton {
         });
     }
 
+    function restoreOriginalPaths(origPaths, cb) {
+        if (!origPaths || origPaths.length === 0) return;
+        const script = [
+            "import json, os, sys, urllib.parse",
+            "home = os.path.expanduser('~')",
+            "info_dir = os.path.join(home, '.local/share/Trash/info')",
+            "files_dir = os.path.join(home, '.local/share/Trash/files')",
+            "want = set(os.path.abspath(p) for p in sys.argv[1:])",
+            "best = {}",
+            "if os.path.isdir(info_dir):",
+            "    for fn in os.listdir(info_dir):",
+            "        if not fn.endswith('.trashinfo'): continue",
+            "        tname = fn[:-10]",
+            "        if not os.path.lexists(os.path.join(files_dir, tname)): continue",
+            "        ip = os.path.join(info_dir, fn)",
+            "        orig = None; ddate = ''",
+            "        try:",
+            "            mt = os.path.getmtime(ip)",
+            "            with open(ip, 'r', encoding='utf-8', errors='replace') as f:",
+            "                for line in f:",
+            "                    if line.startswith('Path='): orig = urllib.parse.unquote(line[5:].strip())",
+            "                    elif line.startswith('DeletionDate='): ddate = line[13:].strip()",
+            "        except OSError: continue",
+            "        if not orig: continue",
+            "        if not os.path.isabs(orig): orig = os.path.join(home, orig)",
+            "        key = os.path.abspath(orig)",
+            "        if key in want:",
+            "            prev = best.get(key)",
+            "            if prev is None or (ddate, mt) >= (prev[0], prev[1]):",
+            "                best[key] = (ddate, mt, tname)",
+            "print(json.dumps([v[2] for v in best.values()]))"
+        ].join("\n");
+        runCmd(["python3", "-c", script].concat(origPaths), (ok, out, err) => {
+            if (!ok) {
+                if (cb) cb(false, (err || "").trim() || "Could not locate trashed item(s)");
+                return;
+            }
+            let names = [];
+            try { names = JSON.parse((out || "").trim() || "[]"); } catch (e) {}
+            if (!names || names.length === 0) {
+                if (cb) cb(false, "Item is no longer in Trash");
+                return;
+            }
+            restoreFromTrash(names, cb);
+        });
+    }
+
     function emptyTrash(cb) {
         runCmd(["python3", _opsScript, "empty-trash"], (ok, out, err) => {
             if (ok) SoundService.playTrashEmpty();
