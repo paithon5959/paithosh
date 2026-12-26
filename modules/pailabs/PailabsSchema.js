@@ -38,7 +38,37 @@ var PRESETS = [
     { id: "preset_grid", label: "Preset Card Grid", icon: "grid", desc: "3-column LargeButton cards" },
     { id: "quick_hub", label: "Quick Hub 2×2", icon: "layers", desc: "2×2 HubCard navigation grid" },
     { id: "cli_runner", label: "CLI Command Runner", icon: "terminal", desc: "Input + Run button + mono output" },
-    { id: "action_bar", label: "Form Action Bar", icon: "check", desc: "Right-aligned Cancel & Primary" }
+    { id: "action_bar", label: "Form Action Bar", icon: "check", desc: "Right-aligned Cancel & Primary" },
+    { id: "hero_quick_grid", label: "Hero + 3-Col Cards", icon: "home", desc: "Heading, 3-col cards & toggle group" },
+    { id: "hub_stack_list", label: "Hub Link Stack", icon: "list", desc: "Label + stacked nav cards with pills" },
+    { id: "hub_pair_row", label: "2-Col Link Row", icon: "external-link", desc: "Label + 2-col compact shortcut cards" },
+    { id: "tabbed_group_view", label: "Tabbed Group View", icon: "layout", desc: "Heading + SegmentTab + grouped controls" },
+    { id: "dropdown_stack_group", label: "Dropdown Stack Group", icon: "chevron-right", desc: "Grouped dropdown rows & trailing toggle" },
+    { id: "mixer_slider_group", label: "Device & Slider Group", icon: "sliders", desc: "Dropdown, sliders & mute toggle rows" },
+    { id: "preset4_dropdown_adv", label: "4-Col Cards + Advanced", icon: "grid", desc: "4-col cards, dropdowns & extra sliders" },
+    { id: "slider_seg_toggles", label: "Slider, Mode & Toggles", icon: "sliders", desc: "Slider, SegmentTab & toggle switches" },
+    { id: "preset3_progress_card", label: "3-Col Cards + Bar", icon: "gauge", desc: "3-col mode cards & progress card" },
+    { id: "toggle_group_adv", label: "Toggles + Advanced Tune", icon: "sparkles", desc: "Toggle rows with collapsed slider panel" },
+    { id: "status_action_card", label: "Status Banner + Progress", icon: "bolt", desc: "Icon status card, CTA, bar & options" },
+    { id: "dual_action_groups", label: "Dual Action Groups", icon: "archive", desc: "Two grouped sections with row buttons" },
+    { id: "usage_bars_cleanup", label: "Usage Bars + Actions", icon: "hard-drive", desc: "Stacked progress bars & action rows" },
+    { id: "preset4_toggles_adv", label: "4-Col Cards + Toggles", icon: "grid", desc: "4-col cards, toggles & collapsed tuning" },
+    { id: "preset3_toggle_dropdown", label: "3-Col Cards + Options", icon: "layers", desc: "3-col cards, toggle & dropdown row" },
+    { id: "toggle_active_list", label: "Toggle + Active List", icon: "list", desc: "Master toggle, active card & item list" },
+    { id: "toggles_input_apply", label: "Toggles + Inline Input", icon: "link", desc: "Grouped toggles with input & apply bar" },
+    { id: "preset3_chips_group", label: "3-Col Cards + Chips", icon: "check", desc: "3-col cards, toggle & multi-select chips" },
+    { id: "preset3_device_card", label: "3-Col Cards + Item Card", icon: "square-rounded", desc: "3-col cards, dual-action card & toggle" },
+    { id: "preset3_featured_toggle", label: "3-Col Selector + Toggle", icon: "palette", desc: "3-col choice cards & single toggle row" },
+    { id: "copy_apply_input_card", label: "Code Share Input Card", icon: "copy", desc: "Description, mono input, copy & apply" },
+    { id: "triple_slider_group", label: "Triple Slider Group", icon: "sliders", desc: "Three grouped numeric range sliders" },
+    { id: "media_card_schedule", label: "Preview Card + Tabs", icon: "image", desc: "Item card, SegmentTab & schedule rows" },
+    { id: "search_key_list", label: "Search + Mono List", icon: "search", desc: "Search field + mono-subtitle action rows" },
+    { id: "seg_sliders_group", label: "Modes & Dual Sliders", icon: "grid-gap", desc: "SegmentTabs paired with dual slider rows" },
+    { id: "header_btn_ctrl_group", label: "Label CTA + Controls", icon: "layout", desc: "Section CTA row + tab, slider & dropdown" },
+    { id: "key_value_spec_group", label: "Key-Value Info Group", icon: "info", desc: "Mono info rows + collapsed detail group" },
+    { id: "status_card_grid", label: "2×2 Metric Card Grid", icon: "activity", desc: "2-col icon cards with mono status text" },
+    { id: "warning_confirm_card", label: "Warning Confirm Card", icon: "alert-triangle", desc: "Alert card with Cancel & danger button" },
+    { id: "sidebar_split_layout", label: "Sidebar + Main Split", icon: "layout", desc: "Two-pane nav sidebar & content workspace" }
 ];
 
 var ACTION_TYPES = [
@@ -290,6 +320,994 @@ function createPreset(presetId) {
                 createNode("spacer", {}),
                 createNode("button", { props: { text: "Cancel", variant: "secondary" } }),
                 createNode("button", { props: { text: "Save Changes", variant: "primary" } })
+            ]
+        });
+    }
+    if (presetId === "hero_quick_grid") {
+        return createNode("column", {
+            name: "Hero + 3-Col Cards",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("column", {
+                    name: "Hero Header",
+                    layout: { spacing: 2, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("heading", { props: { text: "Workspace", fontSize: 20 } }),
+                        createNode("text", { props: { text: "Quick access to featured sections and controls.", fontSize: 12, tone: "sub" } })
+                    ]
+                }),
+                createNode("sectionLabel", { props: { text: "Featured" } }),
+                createNode("grid", {
+                    name: "Featured Grid",
+                    props: { columns: 3 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Card A", subtitle: "Summary • Meta", iconName: "layers", active: false } }),
+                        createNode("largeButton", { props: { title: "Card B", subtitle: "Selected", iconName: "sparkles", active: true } }),
+                        createNode("largeButton", { props: { title: "Card C", subtitle: "72% • Active", iconName: "bolt", active: false } })
+                    ]
+                }),
+                createNode("sectionLabel", { props: { text: "Quick Controls" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Option One", subtitle: "Brief description of this toggle", iconName: "sliders", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Option Two", subtitle: "Secondary behavior switch", iconName: "check", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "hub_stack_list") {
+        return createNode("column", {
+            name: "Hub Link Stack",
+            layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Categories" } }),
+                createNode("hubCard", { props: { title: "Section One", subtitle: "Short description for this view", pillText: "12 items", iconName: "layers" } }),
+                createNode("hubCard", { props: { title: "Section Two", subtitle: "Short description for this view", pillText: "Active", iconName: "activity" } }),
+                createNode("hubCard", { props: { title: "Section Three", subtitle: "Short description for this view", pillText: "Default", iconName: "sliders" } }),
+                createNode("hubCard", { props: { title: "Section Four", subtitle: "Short description for this view", pillText: "48% used", iconName: "folder" } })
+            ]
+        });
+    }
+    if (presetId === "hub_pair_row") {
+        return createNode("column", {
+            name: "2-Col Link Row",
+            layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Related" } }),
+                createNode("grid", {
+                    props: { columns: 2 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("hubCard", { props: { title: "Link One", subtitle: "Open related section", pillText: "42", iconName: "external-link" } }),
+                        createNode("hubCard", { props: { title: "Link Two", subtitle: "Open related section", pillText: "New", iconName: "layers" } })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "tabbed_group_view") {
+        return createNode("column", {
+            name: "Tabbed Group View",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("heading", { props: { text: "Section Title", fontSize: 20 } }),
+                createNode("segmentTab", { props: { options: ["Tab A", "Tab B", "Tab C", "Tab D"], currentValue: "Tab A", accentThumb: false } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Selection", subtitle: "Choose one option from the menu", iconName: "list", showDivider: false },
+                            children: [createNode("dropdown", { props: { options: ["Option A", "Option B", "Option C"], currentValue: "Option A" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Alignment", subtitle: "Switch between two modes", iconName: "layout", showDivider: true },
+                            children: [createNode("segmentTab", { props: { options: ["Left", "Right"], currentValue: "Left", accentThumb: false } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "dropdown_stack_group") {
+        return createNode("column", {
+            name: "Dropdown Stack Group",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Configuration" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Primary Choice", subtitle: "Preset A • Value 01", iconName: "layers", showDivider: false, monoSubtitle: true },
+                            children: [createNode("dropdown", { props: { options: ["Option A", "Option B", "Option C"], currentValue: "Option A" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Scale Factor", subtitle: "Adjust relative multiplier", iconName: "maximize", showDivider: true },
+                            children: [createNode("dropdown", { props: { options: ["1.0x", "1.25x", "1.5x", "2.0x"], currentValue: "1.0x" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Interval", subtitle: "Sampling or update frequency", iconName: "activity", showDivider: true },
+                            children: [createNode("dropdown", { props: { options: ["Low", "Medium", "High"], currentValue: "Medium" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Extra Mode", subtitle: "Toggle optional behavior", iconName: "sparkles", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "mixer_slider_group") {
+        return createNode("column", {
+            name: "Device & Slider Group",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Levels" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Target", subtitle: "Active source or channel", iconName: "list", showDivider: false },
+                            children: [createNode("dropdown", { props: { options: ["Channel A", "Channel B", "Channel C"], currentValue: "Channel A" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Primary Level", subtitle: "Main range control", iconName: "sliders", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 100, stepSize: 2, value: 72, unit: "%" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Bypass", subtitle: "Temporarily disable output", iconName: "minus", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Secondary Level", subtitle: "Balance or offset control", iconName: "sliders", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 100, stepSize: 2, value: 64, unit: "%" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset4_dropdown_adv") {
+        return createNode("column", {
+            name: "4-Col Cards + Advanced",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Profiles" } }),
+                createNode("grid", {
+                    props: { columns: 4 },
+                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Fast", subtitle: "Low delay", iconName: "bolt", active: false } }),
+                        createNode("largeButton", { props: { title: "Balanced", subtitle: "Default", iconName: "sliders", active: true } }),
+                        createNode("largeButton", { props: { title: "Calm", subtitle: "Low rate", iconName: "moon", active: false } }),
+                        createNode("largeButton", { props: { title: "Custom", subtitle: "Manual", iconName: "edit", active: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Mode", subtitle: "Primary selection value", iconName: "list", showDivider: false },
+                            children: [createNode("dropdown", { props: { options: ["Alpha", "Beta", "Gamma", "Delta"], currentValue: "Alpha" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Variant", subtitle: "Secondary option value", iconName: "globe", showDivider: true },
+                            children: [createNode("dropdown", { props: { options: ["Standard", "Compact", "Wide"], currentValue: "Standard" } })]
+                        })
+                    ]
+                }),
+                createNode("advancedSection", {
+                    props: { title: "Fine Tuning", subtitle: "Additional numeric thresholds", expanded: false },
+                    children: [
+                        createNode("settingGroup", {
+                            children: [
+                                createNode("settingRow", {
+                                    props: { title: "Delay", subtitle: "Wait before action starts", iconName: "clock", showDivider: false },
+                                    children: [createNode("slider", { props: { from: 100, to: 800, stepSize: 10, value: 250, unit: "ms" } })]
+                                }),
+                                createNode("settingRow", {
+                                    props: { title: "Rate", subtitle: "Items processed per second", iconName: "activity", showDivider: true },
+                                    children: [createNode("slider", { props: { from: 10, to: 80, stepSize: 1, value: 35, unit: "/s" } })]
+                                })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "slider_seg_toggles") {
+        return createNode("column", {
+            name: "Slider, Mode & Toggles",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Behavior" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Sensitivity", subtitle: "Adjust response scaling", iconName: "sliders", showDivider: false },
+                            children: [createNode("slider", { props: { from: -100, to: 100, stepSize: 5, value: 0, unit: "%" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Curve Mode", subtitle: "Choose linear or adaptive response", iconName: "activity", showDivider: true },
+                            children: [createNode("segmentTab", { props: { options: ["Flat", "Adaptive"], currentValue: "Flat", accentThumb: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Option A", subtitle: "Enable first behavior flag", iconName: "circle-dot", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Option B", subtitle: "Enable second behavior flag", iconName: "circle-dot", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Option C", subtitle: "Enable third behavior flag", iconName: "circle-dot", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset3_progress_card") {
+        return createNode("column", {
+            name: "3-Col Cards + Bar",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Mode" } }),
+                createNode("grid", {
+                    props: { columns: 3 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Eco", subtitle: "Low usage", iconName: "moon", active: false } }),
+                        createNode("largeButton", { props: { title: "Balanced", subtitle: "Auto scaling", iconName: "gauge", active: true } }),
+                        createNode("largeButton", { props: { title: "Boost", subtitle: "Max speed", iconName: "bolt", active: false } })
+                    ]
+                }),
+                createNode("card", {
+                    layout: { spacing: 8, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("progressBar", { props: { label: "Capacity", value: 0.84, tone: "accent", showPercent: true } }),
+                        createNode("text", { props: { text: "Status • 84% remaining", fontSize: 11, mono: true, tone: "muted" } })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "toggle_group_adv") {
+        return createNode("column", {
+            name: "Toggles + Advanced Tune",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Options" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "First Switch", subtitle: "Toggle primary behavior on or off", iconName: "sliders", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Second Switch", subtitle: "Enable enhanced visual effects", iconName: "sparkles", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Third Switch", subtitle: "Use lightweight fallback mode", iconName: "contrast", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        })
+                    ]
+                }),
+                createNode("advancedSection", {
+                    props: { title: "Advanced Parameters", subtitle: "Optional raw multiplier", expanded: false },
+                    children: [
+                        createNode("settingGroup", {
+                            children: [
+                                createNode("settingRow", {
+                                    props: { title: "Scale Factor", subtitle: "Global multiplier value", iconName: "gauge", showDivider: false },
+                                    children: [createNode("slider", { props: { from: 25, to: 200, stepSize: 5, value: 100, unit: "%" } })]
+                                })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "status_action_card") {
+        return createNode("column", {
+            name: "Status Banner + Progress",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("card", {
+                    layout: { spacing: 10, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("row", {
+                            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("icon", { props: { iconName: "check", iconSize: 22 } }),
+                                createNode("column", {
+                                    layout: { spacing: 2, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("text", { props: { text: "Everything looks good", fontSize: 14, tone: "primary" } }),
+                                        createNode("text", { props: { text: "Last synced 12m ago • v1.0", fontSize: 11, mono: true, tone: "muted" } })
+                                    ]
+                                }),
+                                createNode("button", { props: { text: "Refresh", iconName: "refresh", variant: "primary" } })
+                            ]
+                        }),
+                        createNode("progressBar", { props: { label: "Progress", value: 1.0, tone: "accent", showPercent: true } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Channel", subtitle: "Select active source tier", iconName: "layers", showDivider: false },
+                            children: [createNode("dropdown", { props: { options: ["Standard", "Preview", "Archive"], currentValue: "Standard" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Auto Refresh", subtitle: "Run periodic check in background", iconName: "clock", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "dual_action_groups") {
+        return createNode("column", {
+            name: "Dual Action Groups",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Primary Actions" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Create Item", subtitle: "Save a new entry to the list", iconName: "archive", showDivider: false },
+                            children: [createNode("button", { props: { text: "Create", iconName: "plus", variant: "primary" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Restore Latest", subtitle: "2026-12-26 09:30 • v1.2", iconName: "restore", showDivider: true, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Restore", variant: "secondary" } })]
+                        })
+                    ]
+                }),
+                createNode("sectionLabel", { props: { text: "Secondary Actions" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Export Bundle", subtitle: "Save selected items to a file", iconName: "upload", showDivider: false },
+                            children: [createNode("button", { props: { text: "Export", iconName: "download", variant: "secondary" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "usage_bars_cleanup") {
+        return createNode("column", {
+            name: "Usage Bars + Actions",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Usage" } }),
+                createNode("card", {
+                    layout: { spacing: 10, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("progressBar", { props: { label: "Primary Quota (240 / 512)", value: 0.47, tone: "accent", showPercent: true } }),
+                        createNode("progressBar", { props: { label: "Temporary Files (6.4 GB)", value: 0.22, tone: "warn", showPercent: true } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Clear Temporary Items", subtitle: "Remove unused cached entries", iconName: "trash", showDivider: false },
+                            children: [createNode("button", { props: { text: "Clear", variant: "danger" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Archive Folder", subtitle: "Review older stored bundles", iconName: "folder", showDivider: true },
+                            children: [createNode("button", { props: { text: "Inspect", variant: "secondary" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset4_toggles_adv") {
+        return createNode("column", {
+            name: "4-Col Cards + Toggles",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Presets" } }),
+                createNode("grid", {
+                    props: { columns: 4 },
+                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Tight", subtitle: "Low • 5px", iconName: "bolt", active: false } }),
+                        createNode("largeButton", { props: { title: "Medium", subtitle: "Std • 8px", iconName: "sliders", active: true } }),
+                        createNode("largeButton", { props: { title: "Wide", subtitle: "Soft • 12px", iconName: "moon", active: false } }),
+                        createNode("largeButton", { props: { title: "Custom", subtitle: "Manual", iconName: "edit", active: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Feature A", subtitle: "Toggle primary behavior", iconName: "layout", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Feature B", subtitle: "Toggle secondary behavior", iconName: "maximize", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                }),
+                createNode("advancedSection", {
+                    props: { title: "Thresholds & Spacing", subtitle: "Fine-tune numeric values", expanded: false },
+                    children: [
+                        createNode("settingGroup", {
+                            children: [
+                                createNode("settingRow", {
+                                    props: { title: "Size", subtitle: "Base dimension in pixels", iconName: "move-vertical", showDivider: false },
+                                    children: [createNode("slider", { props: { from: 16, to: 64, stepSize: 2, value: 36, unit: "px" } })]
+                                }),
+                                createNode("settingRow", {
+                                    props: { title: "Threshold", subtitle: "Minimum trigger distance", iconName: "sliders", showDivider: true },
+                                    children: [createNode("slider", { props: { from: 2, to: 20, stepSize: 1, value: 8, unit: "px" } })]
+                                })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset3_toggle_dropdown") {
+        return createNode("column", {
+            name: "3-Col Cards + Options",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Speed Profiles" } }),
+                createNode("grid", {
+                    props: { columns: 3 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Slow", subtitle: "High precision", iconName: "sliders", active: false } }),
+                        createNode("largeButton", { props: { title: "Standard", subtitle: "Balanced pace", iconName: "gauge", active: true } }),
+                        createNode("largeButton", { props: { title: "Fast", subtitle: "Quick glide", iconName: "bolt", active: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Enable Mode", subtitle: "Activate this profile behavior", iconName: "check", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Easing Curve", subtitle: "Transition shape over time", iconName: "activity", showDivider: true },
+                            children: [createNode("dropdown", { props: { options: ["Linear", "Ease In", "Spring"], currentValue: "Ease In" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "toggle_active_list") {
+        return createNode("column", {
+            name: "Toggle + Active List",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Enable Service", subtitle: "Turn active connection on or off", iconName: "bolt", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                }),
+                createNode("card", {
+                    layout: { spacing: 8, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("row", {
+                            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("icon", { props: { iconName: "check", iconSize: 18 } }),
+                                createNode("column", {
+                                    layout: { spacing: 1, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("text", { props: { text: "Active Item", fontSize: 13, tone: "primary" } }),
+                                        createNode("text", { props: { text: "Connected • ID 1042", fontSize: 11, mono: true, tone: "muted" } })
+                                    ]
+                                }),
+                                createNode("button", { props: { text: "Stop", variant: "danger" } })
+                            ]
+                        })
+                    ]
+                }),
+                createNode("sectionLabel", { props: { text: "Available items" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Item One", subtitle: "Tier A • Ready", iconName: "layers", showDivider: false, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Select", variant: "secondary" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Item Two", subtitle: "Tier B • Idle", iconName: "layers", showDivider: true, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Select", variant: "secondary" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "toggles_input_apply") {
+        return createNode("column", {
+            name: "Toggles + Inline Input",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "ROUTING" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Channel A", subtitle: "mode-a • Primary route", iconName: "shield", showDivider: false, monoSubtitle: true },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Channel B", subtitle: "Secondary fallback route", iconName: "globe", showDivider: true },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                }),
+                createNode("sectionLabel", { props: { text: "ENDPOINT" } }),
+                createNode("row", {
+                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("inputField", { props: { placeholder: "Enter value or URL...", iconName: "link" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Apply", variant: "primary" } })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset3_chips_group") {
+        return createNode("column", {
+            name: "3-Col Cards + Chips",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Presets" } }),
+                createNode("grid", {
+                    props: { columns: 3 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Minimal", subtitle: "Basic fields", iconName: "minus", active: false } }),
+                        createNode("largeButton", { props: { title: "Standard", subtitle: "Recommended", iconName: "sparkles", active: true } }),
+                        createNode("largeButton", { props: { title: "Full", subtitle: "All fields", iconName: "activity", active: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Enable Sharing", subtitle: "Include selected tags in output", iconName: "check", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Visible Tags", subtitle: "Pick multiple items below", iconName: "eye", showDivider: true },
+                            children: [createNode("multiSelect", { props: { options: ["Tag A", "Tag B", "Tag C", "Tag D"], mode: "chips", selectedValues: ["Tag A", "Tag B"] } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset3_device_card") {
+        return createNode("column", {
+            name: "3-Col Cards + Item Card",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Quick Modes" } }),
+                createNode("grid", {
+                    props: { columns: 3 },
+                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Sync All", subtitle: "Full updates", iconName: "refresh", active: true } }),
+                        createNode("largeButton", { props: { title: "Quiet", subtitle: "Essential only", iconName: "bell-off", active: false } }),
+                        createNode("largeButton", { props: { title: "Paused", subtitle: "Manual", iconName: "close", active: false } })
+                    ]
+                }),
+                createNode("card", {
+                    layout: { spacing: 8, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("row", {
+                            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("icon", { props: { iconName: "square-rounded", iconSize: 18 } }),
+                                createNode("column", {
+                                    layout: { spacing: 1, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("text", { props: { text: "Target Item", fontSize: 13, tone: "primary" } }),
+                                        createNode("text", { props: { text: "Ready • 78% quota", fontSize: 11, mono: true, tone: "muted" } })
+                                    ]
+                                }),
+                                createNode("button", { props: { text: "Test", iconName: "bell", variant: "secondary" } }),
+                                createNode("button", { props: { text: "Send", iconName: "upload", variant: "primary" } })
+                            ]
+                        })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Auto Dispatch", subtitle: "Process dropped items immediately", iconName: "upload", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: true } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "preset3_featured_toggle") {
+        return createNode("column", {
+            name: "3-Col Selector + Toggle",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Style" } }),
+                createNode("grid", {
+                    props: { columns: 3 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("largeButton", { props: { title: "Option A", subtitle: "Default style", iconName: "circle", active: true } }),
+                        createNode("largeButton", { props: { title: "Option B", subtitle: "Alternate style", iconName: "sparkles", active: false } }),
+                        createNode("largeButton", { props: { title: "Option C", subtitle: "Minimal style", iconName: "layers", active: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Automatic Mode", subtitle: "Adapt selection dynamically", iconName: "palette", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "copy_apply_input_card") {
+        return createNode("column", {
+            name: "Code Share Input Card",
+            layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Share Token" } }),
+                createNode("card", {
+                    layout: { spacing: 8, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("text", { props: { text: "Copy or paste a share code to import a saved configuration.", fontSize: 12, tone: "sub" } }),
+                        createNode("row", {
+                            layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("inputField", { props: { placeholder: "token://v1/...", iconName: "code" }, layout: { fillWidth: true, fillHeight: false } }),
+                                createNode("button", { props: { text: "Copy", iconName: "copy", variant: "secondary" } }),
+                                createNode("button", { props: { text: "Apply", iconName: "check", variant: "primary" } })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "triple_slider_group") {
+        return createNode("column", {
+            name: "Triple Slider Group",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Parameters" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Value A", subtitle: "First numeric range control", iconName: "sliders", showDivider: false },
+                            children: [createNode("slider", { props: { from: 0, to: 100, stepSize: 1, value: 40, unit: "px" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Value B", subtitle: "Second numeric range control", iconName: "sliders", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 100, stepSize: 2, value: 80, unit: "%" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Value C", subtitle: "Third numeric range control", iconName: "sliders", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 24, stepSize: 1, value: 10, unit: "x" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "media_card_schedule") {
+        return createNode("column", {
+            name: "Preview Card + Tabs",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Preview" } }),
+                createNode("card", {
+                    layout: { spacing: 10, padding: 14, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("row", {
+                            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("icon", { props: { iconName: "image", iconSize: 22 } }),
+                                createNode("column", {
+                                    layout: { spacing: 1, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("text", { props: { text: "sample-asset.png", fontSize: 13, mono: true, tone: "primary" } }),
+                                        createNode("text", { props: { text: "1920×1080 • Ready", fontSize: 11, mono: true, tone: "muted" } })
+                                    ]
+                                }),
+                                createNode("button", { props: { text: "Browse", iconName: "folder", variant: "secondary" } })
+                            ]
+                        }),
+                        createNode("segmentTab", { props: { options: ["Mode A", "Mode B", "Mode C", "None"], currentValue: "Mode A", accentThumb: false } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Auto Cycle", subtitle: "Rotate active item on schedule", iconName: "refresh", showDivider: false },
+                            children: [createNode("toggle", { props: { checked: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Interval", subtitle: "Delay between each switch", iconName: "clock", showDivider: true },
+                            children: [createNode("slider", { props: { from: 5, to: 120, stepSize: 5, value: 30, unit: "m" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "search_key_list") {
+        return createNode("column", {
+            name: "Search + Mono List",
+            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("inputField", { props: { placeholder: "Filter items...", iconName: "search" }, layout: { fillWidth: true, fillHeight: false } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Action One", subtitle: "KEY + A", iconName: "bolt", showDivider: false, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Edit", variant: "secondary" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Action Two", subtitle: "KEY + B", iconName: "layers", showDivider: true, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Edit", variant: "secondary" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Action Three", subtitle: "KEY + C", iconName: "check", showDivider: true, monoSubtitle: true },
+                            children: [createNode("button", { props: { text: "Edit", variant: "secondary" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "seg_sliders_group") {
+        return createNode("column", {
+            name: "Modes & Dual Sliders",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Arrangement" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Mode", subtitle: "Choose active layout style", iconName: "layout", showDivider: false },
+                            children: [createNode("segmentTab", { props: { options: ["Auto", "Fixed", "Free"], currentValue: "Auto", accentThumb: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Inner Size", subtitle: "Spacing between elements", iconName: "grid-gap", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 24, stepSize: 1, value: 8, unit: "px" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Outer Size", subtitle: "Margin around container", iconName: "maximize", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 32, stepSize: 1, value: 12, unit: "px" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Anchor", subtitle: "Primary edge placement", iconName: "move-vertical", showDivider: true },
+                            children: [createNode("segmentTab", { props: { options: ["Start", "End"], currentValue: "Start", accentThumb: false } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "header_btn_ctrl_group") {
+        return createNode("column", {
+            name: "Label CTA + Controls",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("row", {
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("sectionLabel", { props: { text: "Section" } }),
+                        createNode("spacer", {}),
+                        createNode("button", { props: { text: "Preview", iconName: "eye", variant: "secondary" } })
+                    ]
+                }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", {
+                            props: { title: "Format", subtitle: "Toggle between two display styles", iconName: "clock", showDivider: false },
+                            children: [createNode("segmentTab", { props: { options: ["Style A", "Style B"], currentValue: "Style A", accentThumb: false } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Strength", subtitle: "Adjust intensity level", iconName: "sliders", showDivider: true },
+                            children: [createNode("slider", { props: { from: 0, to: 32, stepSize: 2, value: 16, unit: "px" } })]
+                        }),
+                        createNode("settingRow", {
+                            props: { title: "Timeout", subtitle: "Delay before auto action", iconName: "clock", showDivider: true },
+                            children: [createNode("dropdown", { props: { options: ["1 min", "5 min", "15 min", "Never"], currentValue: "5 min" } })]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "key_value_spec_group") {
+        return createNode("column", {
+            name: "Key-Value Info Group",
+            layout: { spacing: 12, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Summary" } }),
+                createNode("settingGroup", {
+                    children: [
+                        createNode("settingRow", { props: { title: "Field One", subtitle: "Value A • 2026", iconName: "info", showDivider: false, monoSubtitle: true } }),
+                        createNode("settingRow", { props: { title: "Field Two", subtitle: "Standard • Ready", iconName: "layers", showDivider: true, monoSubtitle: true } }),
+                        createNode("settingRow", { props: { title: "Field Three", subtitle: "8 units • Active", iconName: "cpu", showDivider: true, monoSubtitle: true } }),
+                        createNode("settingRow", { props: { title: "Field Four", subtitle: "6.2 / 16 • 38%", iconName: "activity", showDivider: true, monoSubtitle: true } })
+                    ]
+                }),
+                createNode("advancedSection", {
+                    props: { title: "Additional Details", subtitle: "Expand to view extra metadata", expanded: false },
+                    children: [
+                        createNode("settingGroup", {
+                            children: [
+                                createNode("settingRow", { props: { title: "Build ID", subtitle: "rel-2026.12", iconName: "terminal", showDivider: false, monoSubtitle: true } }),
+                                createNode("settingRow", { props: { title: "Profile", subtitle: "Default", iconName: "layers", showDivider: true, monoSubtitle: true } })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "status_card_grid") {
+        return createNode("column", {
+            name: "2×2 Metric Card Grid",
+            layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("sectionLabel", { props: { text: "Metrics" } }),
+                createNode("grid", {
+                    props: { columns: 2 },
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("card", {
+                            layout: { spacing: 4, padding: 14, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("row", {
+                                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("icon", { props: { iconName: "document", iconSize: 16 } }),
+                                        createNode("text", { props: { text: "Metric One", fontSize: 13, tone: "primary" } })
+                                    ]
+                                }),
+                                createNode("text", { props: { text: "Verified • No issues", fontSize: 11, mono: true, tone: "muted" } })
+                            ]
+                        }),
+                        createNode("card", {
+                            layout: { spacing: 4, padding: 14, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("row", {
+                                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("icon", { props: { iconName: "layers", iconSize: 16 } }),
+                                        createNode("text", { props: { text: "Metric Two", fontSize: 13, tone: "primary" } })
+                                    ]
+                                }),
+                                createNode("text", { props: { text: "Connected • Ready", fontSize: 11, mono: true, tone: "muted" } })
+                            ]
+                        }),
+                        createNode("card", {
+                            layout: { spacing: 4, padding: 14, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("row", {
+                                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("icon", { props: { iconName: "activity", iconSize: 16 } }),
+                                        createNode("text", { props: { text: "Metric Three", fontSize: 13, tone: "primary" } })
+                                    ]
+                                }),
+                                createNode("text", { props: { text: "Active • 12ms", fontSize: 11, mono: true, tone: "muted" } })
+                            ]
+                        }),
+                        createNode("card", {
+                            layout: { spacing: 4, padding: 14, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("row", {
+                                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                                    children: [
+                                        createNode("icon", { props: { iconName: "gauge", iconSize: 16 } }),
+                                        createNode("text", { props: { text: "Metric Four", fontSize: 13, tone: "primary" } })
+                                    ]
+                                }),
+                                createNode("text", { props: { text: "46% • Nominal", fontSize: 11, mono: true, tone: "muted" } })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "warning_confirm_card") {
+        return createNode("card", {
+            name: "Warning Confirm Card",
+            layout: { spacing: 10, padding: 14, fillWidth: true, fillHeight: false },
+            children: [
+                createNode("row", {
+                    layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("icon", { props: { iconName: "alert-triangle", iconSize: 20 } }),
+                        createNode("column", {
+                            layout: { spacing: 2, padding: 0, fillWidth: true, fillHeight: false },
+                            children: [
+                                createNode("text", { props: { text: "Delete Selected Item?", fontSize: 14, tone: "primary" } }),
+                                createNode("text", { props: { text: "This action permanently removes the item and cannot be undone.", fontSize: 12, tone: "sub", wrap: true } })
+                            ]
+                        })
+                    ]
+                }),
+                createNode("row", {
+                    layout: { spacing: 8, padding: 0, fillWidth: true, fillHeight: false },
+                    children: [
+                        createNode("spacer", {}),
+                        createNode("button", { props: { text: "Cancel", variant: "secondary" } }),
+                        createNode("button", { props: { text: "Delete", iconName: "trash", variant: "danger" } })
+                    ]
+                })
+            ]
+        });
+    }
+    if (presetId === "sidebar_split_layout") {
+        return createNode("split", {
+            name: "Sidebar + Main Split",
+            props: { splitRatio: 0.28 },
+            layout: { spacing: 10, padding: 0, fillWidth: true, fillHeight: true },
+            children: [
+                createNode("column", {
+                    name: "Sidebar Nav",
+                    layout: { spacing: 6, padding: 8, fillWidth: true, fillHeight: true },
+                    children: [
+                        createNode("inputField", { props: { placeholder: "Filter...", iconName: "search" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Overview", iconName: "home", variant: "secondary" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Section A", iconName: "layers", variant: "subtle" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Section B", iconName: "list", variant: "subtle" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Section C", iconName: "activity", variant: "subtle" }, layout: { fillWidth: true, fillHeight: false } }),
+                        createNode("button", { props: { text: "Section D", iconName: "info", variant: "subtle" }, layout: { fillWidth: true, fillHeight: false } })
+                    ]
+                }),
+                createNode("column", {
+                    name: "Workspace",
+                    layout: { spacing: 12, padding: 8, fillWidth: true, fillHeight: true },
+                    children: [
+                        createNode("heading", { props: { text: "Overview", fontSize: 20 } }),
+                        createNode("settingGroup", {
+                            children: [
+                                createNode("settingRow", {
+                                    props: { title: "Enable Feature", subtitle: "Primary option row", iconName: "sliders", showDivider: false },
+                                    children: [createNode("toggle", { props: { checked: true } })]
+                                }),
+                                createNode("settingRow", {
+                                    props: { title: "Intensity", subtitle: "Adjust scaling factor", iconName: "gauge", showDivider: true },
+                                    children: [createNode("slider", { props: { from: 0, to: 100, stepSize: 5, value: 60, unit: "%" } })]
+                                })
+                            ]
+                        })
+                    ]
+                })
             ]
         });
     }
