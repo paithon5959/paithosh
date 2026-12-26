@@ -112,6 +112,7 @@ fn spawn_worker(
     let (tx, rx) = mpsc::channel::<String>();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let worker_stop = Arc::clone(&stop);
+    let exit_stop = Arc::clone(&stop);
     let worker_id = id.clone();
     let worker_out = Arc::clone(&out);
 
@@ -129,7 +130,9 @@ fn spawn_worker(
             }));
             match res {
                 Ok(code) => {
-                    if let Ok(mut guard) = worker_out.lock() {
+                    if !exit_stop.load(Ordering::SeqCst)
+                        && let Ok(mut guard) = worker_out.lock()
+                    {
                         let _ = write_frame(&mut *guard, &worker_id, &format!("__EXIT__\t{code}"));
                     }
                 }
