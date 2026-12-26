@@ -41,6 +41,7 @@ const S_IFMT: u32 = 0o170000;
 const S_IFLNK: u32 = 0o120000;
 const S_IFREG: u32 = 0o100000;
 const S_IFDIR: u32 = 0o040000;
+const MAX_CD_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 struct ZipEntryMeta {
@@ -51,6 +52,7 @@ struct ZipEntryMeta {
     uncomp_size: u64,
     external_attr: u32,
     local_header_offset: u64,
+    has_data_descriptor: bool,
 }
 
 impl ZipEntryMeta {
@@ -120,7 +122,7 @@ impl PakZipReader {
 
         if eocd_pos >= 20 && &tail[eocd_pos - 20..eocd_pos - 16] == b"PK\x06\x07" {
             let z64_eocd_off = rd_u64(&tail[eocd_pos - 12..eocd_pos - 4]);
-            if z64_eocd_off + 56 <= file_len {
+            if z64_eocd_off.checked_add(56).is_some_and(|end| end <= file_len) {
                 file.seek(SeekFrom::Start(z64_eocd_off)).map_err(|e| e.to_string())?;
                 let mut z64 = [0u8; 56];
                 file.read_exact(&mut z64).map_err(|e| e.to_string())?;
@@ -132,7 +134,10 @@ impl PakZipReader {
             }
         }
 
-        if cd_offset.saturating_add(cd_size) > file_len {
+        if cd_size > MAX_CD_BYTES {
+            return Err("Central directory too large".to_string());
+        }
+        if !cd_offset.checked_add(cd_size).is_some_and(|end| end <= file_len) {
             return Err("Truncated central directory".to_string());
         }
         file.seek(SeekFrom::Start(cd_offset)).map_err(|e| e.to_string())?;
@@ -145,6 +150,7 @@ impl PakZipReader {
             if off + 46 > cd.len() || rd_u32(&cd[off..off + 4]) != CD_SIG {
                 return Err("Bad central directory entry".to_string());
             }
+            let flags = rd_u16(&cd[off + 8..off + 10]);
             let method = rd_u16(&cd[off + 10..off + 12]);
             let crc32 = rd_u32(&cd[off + 16..off + 20]);
             let mut comp_size = u64::from(rd_u32(&cd[off + 20..off + 24]));
@@ -195,6 +201,7 @@ impl PakZipReader {
                 uncomp_size,
                 external_attr,
                 local_header_offset: lfh_offset,
+                has_data_descriptor: (flags & 0x0008) != 0,
             });
             off = meta_end;
         }
@@ -217,7 +224,12 @@ impl PakZipReader {
         }
         let name_len = u64::from(rd_u16(&lfh[26..28]));
         let extra_len = u64::from(rd_u16(&lfh[28..30]));
-        Ok(entry.local_header_offset + 30 + name_len + extra_len)
+        entry
+            .local_header_offset
+            .checked_add(30)
+            .and_then(|v| v.checked_add(name_len))
+            .and_then(|v| v.checked_add(extra_len))
+            .ok_or_else(|| format!("Local header offset overflow for {}", entry.filename))
     }
 
     fn read_entry_bytes(&mut self, entry: &ZipEntryMeta) -> Result<Vec<u8>, String> {
@@ -239,7 +251,7 @@ impl PakZipReader {
             fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
                 self.inner.write_all(buf)?;
                 self.hasher.update(buf);
-                self.written += buf.len() as u64;
+                self.written = self.written.saturating_add(buf.len() as u64);
                 Ok(buf.len())
             }
             fn flush(&mut self) -> io::Result<()> {
@@ -254,18 +266,22 @@ impl PakZipReader {
         };
 
         let limited = (&mut self.file).take(entry.comp_size);
+        let max_out = entry.uncomp_size.saturating_add(1);
         match entry.compression_method {
             0 => {
-                let mut reader = BufReader::new(limited);
+                let mut reader = BufReader::new(limited).take(max_out);
                 io::copy(&mut reader, &mut sink).map_err(|e| e.to_string())?;
             }
             8 => {
-                let mut dec = DeflateDecoder::new(limited);
+                let mut dec = DeflateDecoder::new(limited).take(max_out);
                 io::copy(&mut dec, &mut sink).map_err(|e| e.to_string())?;
             }
             m => return Err(format!("Unsupported compression method {m} for {}", entry.filename)),
         }
 
+        if sink.written > entry.uncomp_size {
+            return Err(format!("Decompressed size exceeds declared limit for {}", entry.filename));
+        }
         let actual_crc = sink.hasher.finalize();
         if actual_crc != entry.crc32 || sink.written != entry.uncomp_size {
             return Err(format!("CRC-32 mismatch for {}", entry.filename));
@@ -449,6 +465,7 @@ impl PakZipWriter {
                 uncomp_size: actual_uncomp,
                 external_attr,
                 local_header_offset: lfh_offset,
+                has_data_descriptor: true,
             },
             dos_time,
             dos_date,
@@ -514,6 +531,7 @@ impl PakZipWriter {
                 uncomp_size,
                 external_attr,
                 local_header_offset: lfh_offset,
+                has_data_descriptor: false,
             },
             dos_time,
             dos_date,
@@ -560,11 +578,15 @@ impl PakZipWriter {
             let ver_need: u16 = if extra.is_empty() { 20 } else { 45 };
             let ver_made: u16 = (3 << 8) | ver_need; // UNIX create_system=3
 
+            let mut cd_flags: u16 = flag_utf8;
+            if e.has_data_descriptor {
+                cd_flags |= 0x0008;
+            }
             let mut cdh = Vec::with_capacity(46 + name_bytes.len() + extra.len());
             cdh.extend_from_slice(&CD_SIG.to_le_bytes());
             cdh.extend_from_slice(&ver_made.to_le_bytes());
             cdh.extend_from_slice(&ver_need.to_le_bytes());
-            cdh.extend_from_slice(&flag_utf8.to_le_bytes());
+            cdh.extend_from_slice(&cd_flags.to_le_bytes());
             cdh.extend_from_slice(&e.compression_method.to_le_bytes());
             cdh.extend_from_slice(&dos_time.to_le_bytes());
             cdh.extend_from_slice(&dos_date.to_le_bytes());
@@ -722,6 +744,27 @@ fn posix_normpath(path: &str) -> String {
     }
 }
 
+fn validate_symlink_target_within_root(entry_name: &str, target: &str) -> Result<(), String> {
+    if target.is_empty() || target.starts_with('/') || target.starts_with('\\') || target.contains('\0') {
+        return Err(format!("unsafe symlink target in {entry_name} -> {target}"));
+    }
+    let norm = entry_name.replace('\\', "/");
+    let trimmed_norm = norm.trim_end_matches('/');
+    let parent_dir = match trimmed_norm.rfind('/') {
+        Some(i) => &trimmed_norm[..i],
+        None => "",
+    };
+    let resolved = if parent_dir.is_empty() {
+        posix_normpath(target)
+    } else {
+        posix_normpath(&format!("{parent_dir}/{target}"))
+    };
+    if resolved == ".." || resolved.starts_with("../") || resolved.starts_with('/') {
+        return Err(format!("escaping symlink {entry_name} -> {target}"));
+    }
+    Ok(())
+}
+
 fn check_zip_entry_safety(entry: &ZipEntryMeta, reader: &mut PakZipReader) -> Result<(), String> {
     let name = &entry.filename;
     if name.is_empty() || name.starts_with('/') || name.starts_with('\\') || name.contains('\0') {
@@ -741,22 +784,7 @@ fn check_zip_entry_safety(entry: &ZipEntryMeta, reader: &mut PakZipReader) -> Re
             .read_entry_bytes(entry)
             .map_err(|e| format!("unreadable symlink {name}: {e}"))?;
         let target = String::from_utf8_lossy(&raw).trim_matches('\0').to_string();
-        if target.is_empty() || target.starts_with('/') || target.starts_with('\\') || target.contains('\0') {
-            return Err(format!("unsafe symlink target in {name} -> {target}"));
-        }
-        let trimmed_norm = norm.trim_end_matches('/');
-        let parent_dir = match trimmed_norm.rfind('/') {
-            Some(i) => &trimmed_norm[..i],
-            None => "",
-        };
-        let resolved = if parent_dir.is_empty() {
-            posix_normpath(&target)
-        } else {
-            posix_normpath(&format!("{parent_dir}/{target}"))
-        };
-        if resolved == ".." || resolved.starts_with("../") || resolved.starts_with('/') {
-            return Err(format!("escaping symlink {name} -> {target}"));
-        }
+        validate_symlink_target_within_root(name, &target)?;
     }
     Ok(())
 }
@@ -1423,13 +1451,109 @@ fn ensure_safe_extract_path(target_root_real: &Path, rel_name: &str) -> Result<P
     Ok(final_path)
 }
 
+fn validate_reader(reader: &mut PakZipReader, run_crc: bool) -> (Vec<String>, Vec<String>, String) {
+    let mut unsafe_paths: Vec<String> = Vec::new();
+    let snapshot = reader.entries.clone();
+    for info in &snapshot {
+        if let Err(reason) = check_zip_entry_safety(info, reader) {
+            unsafe_paths.push(reason);
+        }
+    }
+    let (_, _, folders, _, _, _) = summarize_archive(reader);
+    let bad_member = if run_crc {
+        reader.test_crc().unwrap_or_default()
+    } else {
+        String::new()
+    };
+    (unsafe_paths, folders, bad_member)
+}
+
+fn restore_from_reader(reader: &mut PakZipReader, target_root: &Path) -> Result<(u64, Vec<String>), String> {
+    let (unsafe_paths, folders, bad_member) = validate_reader(reader, true);
+    if !unsafe_paths.is_empty() {
+        return Err(format!("Blocked unsafe archive path(s): {}", unsafe_paths[0]));
+    }
+    if !bad_member.is_empty() {
+        return Err(format!("CRC-32 verification failed at entry: {bad_member}"));
+    }
+
+    let target_root_real = fs::canonicalize(target_root).unwrap_or_else(|_| target_root.to_path_buf());
+    let mut restored_count: u64 = 0;
+    let snapshot = reader.entries.clone();
+    for info in &snapshot {
+        if info.filename == MANIFEST_NAME {
+            continue;
+        }
+        let is_dir_entry = info.filename.ends_with('/') && info.uncomp_size == 0;
+        let clean_rel = info.filename.trim_end_matches('/');
+        if clean_rel.is_empty() {
+            continue;
+        }
+        let out_path = ensure_safe_extract_path(&target_root_real, clean_rel)?;
+
+        if info.is_symlink() {
+            let raw = reader.read_entry_bytes(info)?;
+            let link_target = String::from_utf8_lossy(&raw).trim_matches('\0').to_string();
+            validate_symlink_target_within_root(&info.filename, &link_target)?;
+            let out_path = ensure_safe_extract_path(&target_root_real, clean_rel)?;
+            if let Some(par) = out_path.parent() {
+                fs::create_dir_all(par).map_err(|e| e.to_string())?;
+                let par_real = fs::canonicalize(par).map_err(|e| e.to_string())?;
+                if par_real != target_root_real && !par_real.starts_with(&target_root_real) {
+                    return Err(format!("Symlink parent escapes root: {}", par.display()));
+                }
+            }
+            if let Ok(meta) = fs::symlink_metadata(&out_path) {
+                if meta.is_dir() && !meta.file_type().is_symlink() {
+                    fs::remove_dir_all(&out_path).map_err(|e| e.to_string())?;
+                } else {
+                    fs::remove_file(&out_path).map_err(|e| e.to_string())?;
+                }
+            }
+            symlink(&link_target, &out_path).map_err(|e| e.to_string())?;
+            restored_count += 1;
+        } else if is_dir_entry || info.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(par) = out_path.parent() {
+                fs::create_dir_all(par).map_err(|e| e.to_string())?;
+            }
+            if fs::symlink_metadata(&out_path).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+                let _ = fs::remove_file(&out_path);
+            }
+            let f = File::create(&out_path).map_err(|e| e.to_string())?;
+            let mut bw = BufWriter::new(f);
+            reader.stream_entry_to(info, &mut bw)?;
+            bw.flush().map_err(|e| e.to_string())?;
+            let perm_bits = (info.external_attr >> 16) & 0o0777;
+            if perm_bits != 0 {
+                let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(perm_bits));
+            }
+            restored_count += 1;
+        }
+    }
+    Ok((restored_count, folders))
+}
+
 fn cmd_restore(file_arg: &str, dest_arg: &str, mode: &str, home_arg: &str) {
     let pak_path = abs_path(file_arg);
     let home_dir = abs_path(home_arg);
 
-    let check = validate_pak(file_arg, true, false);
-    if check["ok"] != Value::Bool(true) {
-        emit(&check, 1);
+    if !pak_path.is_file() {
+        fail(&format!("File not found: {}", pak_path.display()), None, 1);
+    }
+
+    // Open ONCE and validate + extract from this single reader (no TOCTOU).
+    let mut reader = match PakZipReader::open(&pak_path) {
+        Ok(r) => r,
+        Err(_) => fail("Not a valid ZIP-based .pak archive", None, 1),
+    };
+    let (unsafe_paths, _, bad_member) = validate_reader(&mut reader, true);
+    if !unsafe_paths.is_empty() {
+        fail(&format!("Blocked unsafe archive path(s): {}", unsafe_paths[0]), None, 1);
+    }
+    if !bad_member.is_empty() {
+        fail(&format!("CRC-32 verification failed at entry: {bad_member}"), None, 1);
     }
 
     let base_name = pak_path
@@ -1487,79 +1611,27 @@ fn cmd_restore(file_arg: &str, dest_arg: &str, mode: &str, home_arg: &str) {
         tr
     };
 
-    let target_root_real = fs::canonicalize(&target_root).unwrap_or_else(|_| target_root.clone());
-    let mut restored_count: u64 = 0;
-
-    let res: Result<(), String> = (|| {
-        let mut reader = PakZipReader::open(&pak_path)?;
-        let snapshot = reader.entries.clone();
-        for info in &snapshot {
-            if info.filename == MANIFEST_NAME {
-                continue;
-            }
-            let is_dir_entry = info.filename.ends_with('/') && info.uncomp_size == 0;
-            let clean_rel = info.filename.trim_end_matches('/');
-            if clean_rel.is_empty() {
-                continue;
-            }
-            let out_path = ensure_safe_extract_path(&target_root_real, clean_rel)?;
-
-            if info.is_symlink() {
-                let raw = reader.read_entry_bytes(info)?;
-                let link_target = String::from_utf8_lossy(&raw).trim_matches('\0').to_string();
-                if let Some(par) = out_path.parent() {
-                    fs::create_dir_all(par).map_err(|e| e.to_string())?;
-                }
-                if let Ok(meta) = fs::symlink_metadata(&out_path) {
-                    if meta.is_dir() && !meta.file_type().is_symlink() {
-                        fs::remove_dir_all(&out_path).map_err(|e| e.to_string())?;
-                    } else {
-                        fs::remove_file(&out_path).map_err(|e| e.to_string())?;
-                    }
-                }
-                symlink(&link_target, &out_path).map_err(|e| e.to_string())?;
-                restored_count += 1;
-            } else if is_dir_entry || info.is_dir() {
-                fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
-            } else {
-                if let Some(par) = out_path.parent() {
-                    fs::create_dir_all(par).map_err(|e| e.to_string())?;
-                }
-                if fs::symlink_metadata(&out_path).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
-                    let _ = fs::remove_file(&out_path);
-                }
-                let f = File::create(&out_path).map_err(|e| e.to_string())?;
-                let mut bw = BufWriter::new(f);
-                reader.stream_entry_to(info, &mut bw)?;
-                bw.flush().map_err(|e| e.to_string())?;
-                let perm_bits = (info.external_attr >> 16) & 0o0777;
-                if perm_bits != 0 {
-                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(perm_bits));
-                }
-                restored_count += 1;
-            }
+    match restore_from_reader(&mut reader, &target_root) {
+        Ok((restored_count, folders)) => {
+            emit(
+                &json!({
+                    "ok": true,
+                    "destDir": target_root.to_string_lossy(),
+                    "mode": mode,
+                    "restoredCount": restored_count,
+                    "folders": folders,
+                }),
+                0,
+            );
         }
-        Ok(())
-    })();
-
-    if let Err(e) = res {
-        fail(
-            &format!("Restore failed: {e}"),
-            Some(&[("destDir", Value::String(target_root.to_string_lossy().into_owned()))]),
-            1,
-        );
+        Err(e) => {
+            fail(
+                &format!("Restore failed: {e}"),
+                Some(&[("destDir", Value::String(target_root.to_string_lossy().into_owned()))]),
+                1,
+            );
+        }
     }
-
-    emit(
-        &json!({
-            "ok": true,
-            "destDir": target_root.to_string_lossy(),
-            "mode": mode,
-            "restoredCount": restored_count,
-            "folders": check["folders"],
-        }),
-        0,
-    );
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -1702,5 +1774,144 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_tmp(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!("paithosh-pak-{label}-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn roundtrip_pack_validate_restore_and_cdh_flags() {
+        let tmp = test_tmp("roundtrip");
+        let src_file = tmp.join("hello.txt");
+        fs::write(&src_file, b"hello pak world").unwrap();
+        let pak_path = tmp.join("test.pak");
+
+        let mut writer = PakZipWriter::create(&pak_path).unwrap();
+        writer
+            .write_entry_file(&src_file, "cfg/hello.txt", (S_IFREG | 0o644) << 16, 0, (1 << 5) | 1)
+            .unwrap();
+        let link_target = b"hello.txt";
+        let mut h = CrcHasher::new();
+        h.update(link_target);
+        writer
+            .write_raw_payload(
+                "cfg/hello-link",
+                link_target,
+                0,
+                h.finalize(),
+                link_target.len() as u64,
+                link_target.len() as u64,
+                (S_IFLNK | 0o777) << 16,
+                0,
+                (1 << 5) | 1,
+            )
+            .unwrap();
+        writer.finish().unwrap();
+
+        let mut reader = PakZipReader::open(&pak_path).unwrap();
+        let e_file = reader.entries.iter().find(|e| e.filename == "cfg/hello.txt").unwrap();
+        assert!(e_file.has_data_descriptor);
+        let e_link = reader.entries.iter().find(|e| e.filename == "cfg/hello-link").unwrap();
+        assert!(!e_link.has_data_descriptor);
+
+        let dest = tmp.join("restored");
+        fs::create_dir_all(&dest).unwrap();
+        let (count, folders) = restore_from_reader(&mut reader, &dest).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(folders, vec!["cfg".to_string()]);
+        assert_eq!(fs::read(dest.join("cfg/hello.txt")).unwrap(), b"hello pak world");
+        assert_eq!(fs::read_link(dest.join("cfg/hello-link")).unwrap(), PathBuf::from("hello.txt"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn zip_bomb_exceeding_declared_size_is_rejected() {
+        let tmp = test_tmp("zipbomb");
+        let pak_path = tmp.join("bomb.pak");
+        let payload = vec![b'A'; 65536];
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::best());
+        enc.write_all(&payload).unwrap();
+        let comp = enc.finish().unwrap();
+        let mut h = CrcHasher::new();
+        h.update(&payload);
+
+        let mut writer = PakZipWriter::create(&pak_path).unwrap();
+        // Lie about uncomp_size: claim only 16 bytes when deflate expands to 65536 bytes.
+        writer
+            .write_raw_payload(
+                "bomb.txt",
+                &comp,
+                8,
+                h.finalize(),
+                comp.len() as u64,
+                16,
+                (S_IFREG | 0o644) << 16,
+                0,
+                (1 << 5) | 1,
+            )
+            .unwrap();
+        writer.finish().unwrap();
+
+        let mut reader = PakZipReader::open(&pak_path).unwrap();
+        let entry = reader.entries[0].clone();
+        let err = reader.stream_entry_to(&entry, &mut io::sink()).unwrap_err();
+        assert!(err.contains("exceeds declared limit"), "unexpected err: {err}");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn path_traversal_and_symlink_escape_are_rejected() {
+        let tmp = test_tmp("escape");
+        let pak_path = tmp.join("escape.pak");
+        let mut writer = PakZipWriter::create(&pak_path).unwrap();
+        let bad_entries = [
+            ("../evil.txt", b"x".as_slice(), S_IFREG | 0o644),
+            ("/etc/passwd", b"x".as_slice(), S_IFREG | 0o644),
+            ("cfg/escape", b"../../etc/passwd".as_slice(), S_IFLNK | 0o777),
+            ("cfg/abslink", b"/etc/shadow".as_slice(), S_IFLNK | 0o777),
+        ];
+        for (name, data, mode) in bad_entries {
+            let mut h = CrcHasher::new();
+            h.update(data);
+            writer
+                .write_raw_payload(
+                    name,
+                    data,
+                    0,
+                    h.finalize(),
+                    data.len() as u64,
+                    data.len() as u64,
+                    mode << 16,
+                    0,
+                    (1 << 5) | 1,
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap();
+
+        let mut reader = PakZipReader::open(&pak_path).unwrap();
+        let (unsafe_paths, _, _) = validate_reader(&mut reader, false);
+        assert_eq!(unsafe_paths.len(), 4);
+
+        let dest = tmp.join("out");
+        fs::create_dir_all(&dest).unwrap();
+        assert!(restore_from_reader(&mut reader, &dest).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
