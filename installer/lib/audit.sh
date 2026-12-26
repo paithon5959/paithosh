@@ -272,7 +272,6 @@ def pkg_name(fam, mgr, item_id):
         "qt5ct": {"arch": "qt5ct", "fedora": "qt5ct", "debian": "qt5ct"},
         "adw-gtk3": {"arch": "adw-gtk-theme", "fedora": "adw-gtk3-theme"},
         "xdg-portal-gtk": {"arch": "xdg-desktop-portal-gtk", "fedora": "xdg-desktop-portal-gtk", "debian": "xdg-desktop-portal-gtk"},
-        "hyprlock": {"arch": "hyprlock", "fedora": "hyprlock", "debian": "hyprlock"},
         "python3": {"arch": "python", "fedora": "python3", "debian": "python3"},
         "git": {"arch": "git", "fedora": "git", "debian": "git"},
         "tailscale": {"arch": "tailscale", "fedora": "tailscale", "debian": "tailscale"},
