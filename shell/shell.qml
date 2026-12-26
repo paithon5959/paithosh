@@ -3000,6 +3000,13 @@ ShellRoot {
     }
 
     Connections {
+        target: ModuleApi
+        function onConfirmOpenChanged() {
+            if (ModuleApi.confirmOpen) modalOverlayLoader.open();
+        }
+    }
+
+    Connections {
         target: BackupService
         function onAuthPromptOpenChanged() {
             if (BackupService.authPromptOpen && stateObj.islandApp !== "settings") modalOverlayLoader.open();
