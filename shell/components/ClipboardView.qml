@@ -226,6 +226,8 @@ Item {
                     required property int index
 
                     property bool removing: false
+                    property string _pendingRemoveRaw: ""
+                    property string _pendingRemoveId: ""
                     property string thumbUrl: ""
                     readonly property bool selected: index === root.sel
                     readonly property bool pinned: ClipboardService.isPinned(modelData.id)
@@ -244,10 +246,32 @@ Item {
                         });
                     }
 
+                    function flushPendingRemove() {
+                        if (removeTimer.running && _pendingRemoveId !== "") {
+                            removeTimer.stop();
+                            const raw = _pendingRemoveRaw;
+                            const id = _pendingRemoveId;
+                            _pendingRemoveRaw = "";
+                            _pendingRemoveId = "";
+                            removing = false;
+                            ClipboardService.deleteEntry(raw, id);
+                        }
+                    }
+
                     Component.onCompleted: loadThumb()
+                    Component.onDestruction: flushPendingRemove()
                     onModelDataChanged: {
+                        flushPendingRemove();
                         removing = false;
                         loadThumb();
+                    }
+                    ListView.onPooled: {
+                        flushPendingRemove();
+                        removing = false;
+                    }
+                    ListView.onReused: {
+                        flushPendingRemove();
+                        removing = false;
                     }
 
                     width: listView.width
@@ -276,7 +300,13 @@ Item {
                     Timer {
                         id: removeTimer
                         interval: Theme.reduceMotion ? 10 : 185
-                        onTriggered: ClipboardService.deleteEntry(rowWrapper.modelData.rawLine, rowWrapper.modelData.id)
+                        onTriggered: {
+                            const raw = rowWrapper._pendingRemoveRaw;
+                            const id = rowWrapper._pendingRemoveId;
+                            rowWrapper._pendingRemoveRaw = "";
+                            rowWrapper._pendingRemoveId = "";
+                            if (id !== "") ClipboardService.deleteEntry(raw, id);
+                        }
                     }
 
                     Rectangle {
@@ -475,8 +505,11 @@ Item {
                                 fixedHeight: 28
                                 radius: 9
                                 onClicked: {
+                                    if (rowWrapper.removing || !rowWrapper.modelData) return;
+                                    rowWrapper._pendingRemoveRaw = rowWrapper.modelData.rawLine;
+                                    rowWrapper._pendingRemoveId = rowWrapper.modelData.id;
                                     rowWrapper.removing = true;
-                                    removeTimer.start();
+                                    removeTimer.restart();
                                 }
                             }
                         }

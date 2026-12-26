@@ -671,6 +671,31 @@ Item {
                             id: rowWrap
                             required property var modelData
                             property bool removing: false
+                            property string _pendingRemoveId: ""
+
+                            function flushPendingRemove() {
+                                if (removeDelay.running && _pendingRemoveId !== "") {
+                                    removeDelay.stop();
+                                    const id = _pendingRemoveId;
+                                    _pendingRemoveId = "";
+                                    removing = false;
+                                    NotificationService.dismissById(id);
+                                }
+                            }
+
+                            onModelDataChanged: {
+                                flushPendingRemove();
+                                removing = false;
+                            }
+                            ListView.onPooled: {
+                                flushPendingRemove();
+                                removing = false;
+                            }
+                            ListView.onReused: {
+                                flushPendingRemove();
+                                removing = false;
+                            }
+                            Component.onDestruction: flushPendingRemove()
 
                             width: notifList.width
                             height: removing ? 0 : 64
@@ -684,7 +709,11 @@ Item {
                                 id: removeDelay
                                 interval: Theme.smoothMs
                                 repeat: false
-                                onTriggered: NotificationService.dismissById(rowWrap.modelData.id)
+                                onTriggered: {
+                                    const id = rowWrap._pendingRemoveId;
+                                    rowWrap._pendingRemoveId = "";
+                                    if (id !== "") NotificationService.dismissById(id);
+                                }
                             }
 
                             Rectangle {
@@ -781,7 +810,8 @@ Item {
                                         fixedHeight: 26
                                         radius: 6
                                         onClicked: {
-                                            if (!rowWrap.removing) {
+                                            if (!rowWrap.removing && rowWrap.modelData) {
+                                                rowWrap._pendingRemoveId = rowWrap.modelData.id;
                                                 rowWrap.removing = true;
                                                 removeDelay.restart();
                                             }
