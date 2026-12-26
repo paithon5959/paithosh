@@ -1203,6 +1203,59 @@ Singleton {
         nativeBuildProc.running = true;
     }
 
+    function installCargoAndRebuild(onDone) {
+        const cb = typeof onDone === "function" ? onDone : null;
+        if (installingDeps || buildingCoreBackends) {
+            if (cb) cb(false, "Another package or build task is in progress");
+            return;
+        }
+        const cmdScript =
+            'set -e; ' +
+            'if command -v pacman >/dev/null 2>&1; then exec pacman -S --needed --noconfirm rust; ' +
+            'elif command -v dnf5 >/dev/null 2>&1; then exec dnf5 install -y cargo rustc; ' +
+            'elif command -v dnf >/dev/null 2>&1; then exec dnf install -y cargo rustc; ' +
+            'elif command -v apt-get >/dev/null 2>&1; then apt-get update && exec apt-get install -y cargo rustc; ' +
+            'else echo "error: No supported package manager found to install Cargo" >&2; exit 1; fi';
+        installingDeps = true;
+        depsError = "";
+        shellUpdateStage = "Installing Rust toolchain (cargo)...";
+        triggerStatusEvent("Installing Rust toolchain (cargo)...", "info", false);
+        BackupService.runPrivileged(
+            "Install Rust Toolchain",
+            "Install cargo and rustc to build Paithosh native backends locally.",
+            "Install Cargo",
+            ["bash", "-c", cmdScript],
+            (ok, parsed, out, err) => {
+                root.installingDeps = false;
+                if (!ok) {
+                    const msg = BackupService.cleanErrorMessage(parsed, err, "Authentication cancelled or cargo install failed");
+                    root.depsError = msg;
+                    root.triggerStatusEvent("Cargo install failed", "danger", true);
+                    if (cb) cb(false, msg);
+                    return;
+                }
+                root.shellUpdateStage = "Building paithosh core backend...";
+                root.triggerStatusEvent("Building paithosh core backend...", "info", false);
+                root.ensureNativeBackends((buildOk, buildErr) => {
+                    if (!buildOk) {
+                        const msg = buildErr || "Cargo installed, but building paithosh core backend failed";
+                        root.depsError = msg;
+                        root.triggerStatusEvent("Core backend build failed", "danger", true);
+                        if (cb) cb(false, msg);
+                        return;
+                    }
+                    root.depsError = "";
+                    BackendService.refresh(() => {
+                        if (cb) cb(true, "");
+                    }, true);
+                });
+            },
+            null,
+            false,
+            false
+        );
+    }
+
     function installMissingCoreDeps(onDone) {
         const cb = typeof onDone === "function" ? onDone : null;
         if (installingDeps || buildingCoreBackends || root._shellScriptRunning) {
@@ -1672,7 +1725,18 @@ Singleton {
 
                     if (needsCargo) {
                         root.shellUpdateProgress = Math.max(root.shellUpdateProgress, 90);
-                        runNativeBuild();
+                        root.installCargoAndRebuild((ok, errMsg) => {
+                            if (!ok) {
+                                root._finishShellUpdate(
+                                    false,
+                                    errMsg || "Failed to install cargo and build paithosh core backend",
+                                    false, 0,
+                                    "Updated shell — backend build failed", "danger"
+                                );
+                                return;
+                            }
+                            root._finishShellUpdate(true, "", true, 400, "Paithosh updated — reloading...", "ok");
+                        });
                     } else if (backendBuildWarn) {
                         const msg = backendBuildErr || root.extractShellError(shellUpdateProc.errBuf) || "Failed to build paithosh core backend";
                         BackendService.refresh(() => {

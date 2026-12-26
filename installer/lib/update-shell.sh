@@ -92,6 +92,29 @@ main() {
                 ln -sf "$pbin" "${HOME:-/tmp}/.local/bin/paisho"
             fi
         fi
+        if [[ -f "${repo}/paisho/compositor/Cargo.toml" ]]; then
+            local cbin="${repo}/paisho/compositor/target/release/paisho-compositor"
+            if [[ ! -x "$cbin" ]] || [[ -n "$(find "${repo}/paisho/compositor/src" "${repo}/paisho/compositor/Cargo.toml" -newer "$cbin" 2>/dev/null | head -n1)" ]]; then
+                printf 'STAGE|82|Building fallback compositor...\n'
+                local clog rc=0
+                clog="$(mktemp /tmp/paithosh-fb-comp.XXXXXX)"
+                timeout "${PAITHOSH_CARGO_TIMEOUT:-600}" cargo build --release --locked --manifest-path "${repo}/paisho/compositor/Cargo.toml" >"$clog" 2>&1 || rc=$?
+                if [[ "$rc" -ne 0 ]]; then
+                    local cerr
+                    cerr="$(grep -E -m1 'error(\[E[0-9]+\])?:|linker .* not found' "$clog" 2>/dev/null || tail -n1 "$clog" 2>/dev/null || true)"
+                    cat "$clog" >&2 || true
+                    rm -f "$clog"
+                    echo "PAISHO_BUILD_WARN=1"
+                    [[ -n "$cerr" ]] && printf 'PAISHO_BUILD_ERR=%s\n' "${cerr//$'\r'/}"
+                    return 0
+                fi
+                rm -f "$clog"
+            fi
+            if [[ -x "$cbin" ]]; then
+                chmod +x "$cbin"
+                ln -sf "$cbin" "${HOME:-/tmp}/.local/bin/paisho-compositor"
+            fi
+        fi
     }
 
     local fetch_timeout="${PAITHOSH_GIT_TIMEOUT:-30}"
@@ -213,7 +236,7 @@ main() {
         stream="release"
         printf 'STAGE|30|Labwc capped at final release %s...\n' "$labwc_cap"
     else
-        local manifest_commit="" manifest_tag="" use_manifest=0
+        local manifest_commit="" manifest_tag="" use_manifest=0 manifest_fallback_local=0
         if [[ -f "$native_release_py" ]]; then
             manifest_tmp="$(mktemp /tmp/paithosh-manifest.XXXXXX.json)"
             local m_out="" m_err_file m_rc=0
@@ -238,7 +261,13 @@ main() {
                     echo "error: Failed to fetch published ${stream} build manifest" >&2
                 fi
                 rm -f "$m_err_file" "$manifest_tmp"
-                return 1
+                manifest_tmp=""
+                if command -v cargo >/dev/null 2>&1; then
+                    echo "warning: Falling back to local cargo build" >&2
+                    manifest_fallback_local=1
+                else
+                    return 1
+                fi
             fi
             rm -f "$m_err_file"
         fi
@@ -387,6 +416,7 @@ main() {
     local build_script="${dir}/installer/lib/build-native.sh"
     local -a bn_extra_args=(--stream "$stream")
     [[ -n "$manifest_tmp" && -f "$manifest_tmp" ]] && bn_extra_args+=(--manifest-file "$manifest_tmp")
+    [[ "${manifest_fallback_local:-0}" -eq 1 ]] && bn_extra_args+=(--local-only)
     if [[ -f "$build_script" ]]; then
         if [[ -f "${dir}/backend/Cargo.toml" ]]; then
             local b_err_file b_rc=0
@@ -614,6 +644,30 @@ fi
 
     if [[ -d "$sddm_dir" && -x "$bbin" ]]; then
         PAITHOSH_SDDM_SYS_DIR="$sddm_dir" "$bbin" __internal sync-sddm || true
+    fi
+
+    # Idempotently register paithosh:// URL scheme handler (user-level, zero root)
+    if [[ -n "${HOME:-}" ]]; then
+        local apps_dir="${HOME}/.local/share/applications"
+        local url_desktop="${apps_dir}/paithosh-url.desktop"
+        mkdir -p "$apps_dir"
+        local url_entry='[Desktop Entry]
+Type=Application
+Name=Paithosh URL Handler
+Exec=paithosh __internal open-url %u
+NoDisplay=true
+MimeType=x-scheme-handler/paithosh;'
+        if [[ ! -f "$url_desktop" ]] || [[ "$(cat "$url_desktop" 2>/dev/null)" != "$url_entry" ]]; then
+            printf '%s\n' "$url_entry" > "$url_desktop"
+            command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+        fi
+        if command -v xdg-mime >/dev/null 2>&1; then
+            local cur_handler
+            cur_handler="$(xdg-mime query default x-scheme-handler/paithosh 2>/dev/null || true)"
+            if [[ "$cur_handler" != "paithosh-url.desktop" ]]; then
+                xdg-mime default paithosh-url.desktop x-scheme-handler/paithosh || true
+            fi
+        fi
     fi
 
     printf 'STAGE|98|Finalizing update...\n'
