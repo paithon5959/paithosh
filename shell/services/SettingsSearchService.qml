@@ -83,7 +83,7 @@ QtObject {
         ]],
         ["appearance", "Appearance", [
             ["app-wallpaper-color", "Adjust colors based on what you see", "Automatically match Solid (3\u20135) or Gradient (10\u201312) colors to wallpaper", "adjust colors based on what you see wallpaper adaptive dynamic solid gradient match palette", "eye"],
-            ["app-wallpaper-color", "Adaptive Window Border", "Tint each window border to match the wallpaper behind it", "adaptive window border region wallpaper color hyprland dynamic border", "square"],
+            ["app-wallpaper-border", "Adaptive Window Border", "Tint each window border to match the wallpaper behind it", "adaptive window border region wallpaper color hyprland dynamic border", "square-rounded"],
             ["app-surface-theme", "Global Surface Theme", "Contrast & backdrop style synced across apps", "dark light surface contrast backdrop", "contrast"],
             ["app-accent-style", "Surface & Gradients", "Per-tier Shell, Surface & Accent gradient switches, angle & palette swatches", "accent color hue saturation gradient shell surface pillbg surfacebg angle", "sparkles"],
             ["app-theme-studio", "Theme Color & Gradient Studio", "Edit shell, surface, accent, raised, text & border colors with HSV & hex", "shell color pillbg surfacebg surface raised text border palette hex studio", "palette"],
