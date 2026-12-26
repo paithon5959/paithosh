@@ -2,38 +2,26 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Parse `paithosh://software/<app>` and return the validated lowercase module ID.
+/// Parse exact `paithosh://software/<app>` and return the validated module ID.
 pub fn parse_software_uri(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    let rest = trimmed
-        .strip_prefix("paithosh://")
-        .or_else(|| trimmed.strip_prefix("PAITHOSH://"))?;
-    // Strip query string and fragment
-    let path = rest.split(['?', '#']).next().unwrap_or("");
-    let mut parts = path.trim_matches('/').split('/');
+    let (scheme, rest) = trimmed.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("paithosh") {
+        return None;
+    }
+    if rest.contains('?') || rest.contains('#') || rest.contains('%') {
+        return None;
+    }
+    let mut parts = rest.split('/');
     let host = parts.next()?;
     if !host.eq_ignore_ascii_case("software") {
         return None;
     }
-    let app = parts.next()?.trim().to_ascii_lowercase();
-    if parts.next().is_some() || !is_valid_module_id(&app) {
+    let app = parts.next()?;
+    if parts.next().is_some() || !crate::software::is_valid_module_id(app) {
         return None;
     }
-    Some(app)
-}
-
-fn is_valid_module_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    if bytes.is_empty() || bytes.len() > 48 {
-        return false;
-    }
-    let first = bytes[0];
-    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
-        return false;
-    }
-    bytes
-        .iter()
-        .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    Some(app.to_string())
 }
 
 pub(crate) fn resolve_shell_dir() -> PathBuf {
@@ -76,7 +64,7 @@ pub fn run(args: &[String]) -> i32 {
         .arg("ipc")
         .arg("-p")
         .arg(&shell_dir)
-        .args(["call", "paithosh", "openSoftware", &app_id])
+        .args(["call", "paithosh", "requestModuleInstall", &app_id])
         .status();
 
     match status {
@@ -96,8 +84,8 @@ mod tests {
     #[test]
     fn parses_valid_software_uris() {
         assert_eq!(parse_software_uri("paithosh://software/music").as_deref(), Some("music"));
-        assert_eq!(parse_software_uri("paithosh://software/agent-helper/").as_deref(), Some("agent-helper"));
-        assert_eq!(parse_software_uri("PAITHOSH://Software/Chess?ref=web#top").as_deref(), Some("chess"));
+        assert_eq!(parse_software_uri("paithosh://software/agent-helper").as_deref(), Some("agent-helper"));
+        assert_eq!(parse_software_uri("PAITHOSH://Software/chess").as_deref(), Some("chess"));
     }
 
     #[test]
@@ -105,8 +93,18 @@ mod tests {
         assert_eq!(parse_software_uri("https://software/music"), None);
         assert_eq!(parse_software_uri("paithosh://settings/theme"), None);
         assert_eq!(parse_software_uri("paithosh://software/"), None);
+        assert_eq!(parse_software_uri("paithosh://software/music/"), None);
         assert_eq!(parse_software_uri("paithosh://software/music/extra"), None);
+        assert_eq!(parse_software_uri("paithosh://software/music?ref=web"), None);
+        assert_eq!(parse_software_uri("paithosh://software/music#top"), None);
+        assert_eq!(parse_software_uri("paithosh://software/music%3Ffoo=1"), None);
+        assert_eq!(parse_software_uri("paithosh://software/music%23frag"), None);
+        assert_eq!(parse_software_uri("paithosh://software/..%2Fetc"), None);
         assert_eq!(parse_software_uri("paithosh://software/../etc"), None);
         assert_eq!(parse_software_uri("paithosh://software/-bad"), None);
+        assert_eq!(parse_software_uri("paithosh://software/Chess"), None);
+        assert_eq!(parse_software_uri("paithosh://software/settings"), None);
+        assert_eq!(parse_software_uri("paithosh://software/files"), None);
+        assert_eq!(parse_software_uri("paithosh://software/software"), None);
     }
 }

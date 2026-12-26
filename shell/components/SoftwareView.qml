@@ -126,6 +126,7 @@ FocusScope {
     }
 
     function requestInstallModule(mod) {
+        _cancelPendingFocusModal();
         if (!mod || SoftwareService.isBusy) return;
         if (Array.isArray(mod.missingPackages) && mod.missingPackages.length > 0) {
             modalItem = mod;
@@ -189,6 +190,7 @@ FocusScope {
     readonly property bool modalHasRemovableDeps: modalKind === "remove" && modalItem !== null && modalItem.source === "modules" && modalRemovablePackages.length > 0
 
     function requestRemoveItem(source, item) {
+        _cancelPendingFocusModal();
         if (!item || SoftwareService.isBusy) return;
         modalItem = Object.assign({ source: source }, item);
         modalKind = "remove";
@@ -205,24 +207,104 @@ FocusScope {
         SoftwareService.removeItem("modules", item.id, { purgeData: purge, removeDeps: Boolean(removeDeps) }, null);
     }
 
-    property string pendingFocusModalId: ""
+    property string highlightedModuleId: ""
+    property int _lastHandledFocusToken: 0
+    property var _pendingFocusReq: null
+    property bool _pendingRevealToModal: false
+    property string _pendingModalModuleId: ""
+    property int _pendingModalToken: 0
+    property bool _clearingFilterForFocus: false
 
-    function tryOpenFocusedModuleModal(moduleId) {
-        const id = String(moduleId || "").trim();
-        if (id === "" || id.indexOf("__section:") === 0 || SoftwareService.isBusy) return;
+    function _cancelPendingFocusModal() {
+        revealModalTimer.stop();
+        _pendingRevealToModal = false;
+        _pendingModalModuleId = "";
+        _pendingModalToken = 0;
+    }
+
+    function _scrollToModule(moduleId) {
+        if (!modulesPageLoader.item || typeof modulesPageLoader.item.itemYForModule !== "function") return;
+        const relY = modulesPageLoader.item.itemYForModule(moduleId);
+        if (relY < 0) return;
+        const loaderTop = modulesPageLoader.y;
+        const maxScroll = Math.max(0, contentFlick.contentHeight - contentFlick.height);
+        const targetY = Math.max(0, Math.min(maxScroll, loaderTop + relY - 24));
+        focusScrollAnim.stop();
+        if (Theme.reduceMotion) {
+            contentFlick.contentY = targetY;
+        } else {
+            focusScrollAnim.from = contentFlick.contentY;
+            focusScrollAnim.to = targetY;
+            focusScrollAnim.restart();
+        }
+    }
+
+    function _applyFocusRequest(req) {
+        if (!req) return;
+        const id = String(req.id || "").trim();
+        const intent = String(req.intent || "browse");
+        const token = Number(req.token || 0);
+        if (id === "") return;
+
         const mod = ModuleService.getCatalogModule(id);
         if (!mod) {
-            pendingFocusModalId = id;
+            highlightedModuleId = "";
+            SoftwareService.lastMessage = "";
+            SoftwareService.lastError = "Module '" + id + "' is unavailable.";
             return;
         }
-        pendingFocusModalId = "";
-        if (mod.installed) return;
-        const hasMissing = Array.isArray(mod.missingPackages) && mod.missingPackages.length > 0;
-        modalItem = Object.assign({ source: "modules" }, mod);
-        modalKind = hasMissing ? "deps" : "install";
-        modalDetailsOpen = false;
-        modalPurgeData = false;
-        modalOpen = true;
+
+        if (searchQuery.trim() !== "") {
+            const visible = filteredModules.some(function(m) { return m && m.id === id; });
+            if (!visible) {
+                _clearingFilterForFocus = true;
+                searchInput.text = "";
+                searchQuery = "";
+                _clearingFilterForFocus = false;
+            }
+        }
+
+        highlightedModuleId = id;
+        Qt.callLater(function() { root._scrollToModule(id); });
+
+        if (intent !== "install") return;
+        if (mod.installed || ModuleService.isInstalled(id)) return;
+
+        if (modalOpen || SoftwareService.isBusy || SoftwareService.authPromptOpen) {
+            SoftwareService.lastError = "";
+            SoftwareService.lastMessage = SoftwareService.isBusy
+                ? "Installer is busy. Finish the current task first."
+                : ("Close the open dialog before installing " + (mod.name || id) + ".");
+            return;
+        }
+
+        _pendingRevealToModal = true;
+        _pendingModalModuleId = id;
+        _pendingModalToken = token;
+        revealModalTimer.interval = Theme.reduceMotion ? 16 : Math.min(260, Theme.smoothMs);
+        revealModalTimer.restart();
+    }
+
+    function handleFocusRequest(req) {
+        if (!req) return;
+        const token = Number(req.token || 0);
+        const id = String(req.id || "").trim();
+        if (id === "" || (token > 0 && token <= _lastHandledFocusToken)) return;
+        if (token > 0) _lastHandledFocusToken = token;
+        _cancelPendingFocusModal();
+        _pendingFocusReq = null;
+
+        if (id === "__section:executable") {
+            highlightedModuleId = "";
+            activeSection = "executable";
+            return;
+        }
+        activeSection = "modules";
+        if (ModuleService.loading) {
+            _pendingFocusReq = { id: id, intent: String(req.intent || "browse"), token: token };
+            return;
+        }
+        _applyFocusRequest({ id: id, intent: String(req.intent || "browse"), token: token });
     }
 
     function confirmModal() {
@@ -294,20 +376,20 @@ FocusScope {
         SoftwareService.refreshInfo();
         SoftwareService.refreshLocalApps();
         ModuleService.refresh(null);
-        if (root.shellState && root.shellState.softwareFocusModule !== "") {
-            if (root.shellState.softwareFocusModule === "__section:executable") {
-                activeSection = "executable";
-            } else {
-                activeSection = "modules";
-                tryOpenFocusedModuleModal(root.shellState.softwareFocusModule);
-            }
+        if (root.shellState && root.shellState.softwareFocusRequest) {
+            handleFocusRequest(root.shellState.softwareFocusRequest);
+        } else if (root.shellState && root.shellState.softwareFocusModule !== "") {
+            handleFocusRequest({ id: root.shellState.softwareFocusModule, intent: "browse", token: 0 });
         }
     }
 
     Component.onDestruction: {
         if (root.shellState && root.shellState._vtestSoftwareView === root) root.shellState._vtestSoftwareView = null;
         searchDebounce.stop();
-        pendingFocusModalId = "";
+        focusScrollAnim.stop();
+        _cancelPendingFocusModal();
+        _pendingFocusReq = null;
+        highlightedModuleId = "";
         modalOpen = false;
         modalItem = null;
         SoftwareService.releaseViewCaches();
@@ -315,23 +397,64 @@ FocusScope {
 
     Connections {
         target: root.shellState
-        function onSoftwareFocusModuleChanged() {
-            if (root.shellState.softwareFocusModule === "__section:executable") {
-                root.activeSection = "executable";
-            } else if (root.shellState.softwareFocusModule !== "") {
-                root.activeSection = "modules";
-                root.tryOpenFocusedModuleModal(root.shellState.softwareFocusModule);
+        function onSoftwareFocusRequestChanged() {
+            if (root.shellState && root.shellState.softwareFocusRequest) {
+                root.handleFocusRequest(root.shellState.softwareFocusRequest);
             }
+        }
+        function onSoftwareFocusModuleChanged() {
+            const req = root.shellState ? root.shellState.softwareFocusRequest : null;
+            const fid = root.shellState ? String(root.shellState.softwareFocusModule || "").trim() : "";
+            if (fid === "") return;
+            if (req && req.id === fid && Number(req.token || 0) === root._lastHandledFocusToken) return;
+            root.handleFocusRequest({ id: fid, intent: "browse", token: 0 });
         }
     }
 
     Connections {
         target: ModuleService
-        function onCatalogChanged() {
-            if (root.pendingFocusModalId !== "") {
-                root.tryOpenFocusedModuleModal(root.pendingFocusModalId);
+        function onLoadingChanged() {
+            if (!ModuleService.loading && root._pendingFocusReq !== null) {
+                const req = root._pendingFocusReq;
+                root._pendingFocusReq = null;
+                root._applyFocusRequest(req);
             }
         }
+    }
+
+    Timer {
+        id: revealModalTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            if (!root._pendingRevealToModal) return;
+            if (root._pendingModalToken > 0 && root._pendingModalToken !== root._lastHandledFocusToken) {
+                root._cancelPendingFocusModal();
+                return;
+            }
+            if (root.activeSection !== "modules" || root.modalOpen || SoftwareService.isBusy || SoftwareService.authPromptOpen) {
+                root._cancelPendingFocusModal();
+                return;
+            }
+            const id = root._pendingModalModuleId;
+            root._pendingRevealToModal = false;
+            const mod = ModuleService.getCatalogModule(id);
+            if (!mod || mod.installed || ModuleService.isInstalled(id)) return;
+            const hasMissing = Array.isArray(mod.missingPackages) && mod.missingPackages.length > 0;
+            root.modalItem = Object.assign({ source: "modules" }, mod);
+            root.modalKind = hasMissing ? "deps" : "install";
+            root.modalDetailsOpen = false;
+            root.modalPurgeData = false;
+            root.modalOpen = true;
+        }
+    }
+
+    NumberAnimation {
+        id: focusScrollAnim
+        target: contentFlick
+        property: "contentY"
+        duration: Theme.smoothMs
+        easing.type: Easing.OutCubic
     }
 
     Timer {
@@ -349,6 +472,11 @@ FocusScope {
 
     onActiveSectionChanged: {
         contentFlick.contentY = 0;
+        if (activeSection !== "modules") {
+            _cancelPendingFocusModal();
+            _pendingFocusReq = null;
+            highlightedModuleId = "";
+        }
         if (activeSection === "discover") {
             const q = searchQuery.trim();
             if (q !== "" && SoftwareService.lastQuery !== q) {
@@ -637,6 +765,10 @@ FocusScope {
                     radius: 9
                     onLiveTextChanged: {
                         root.searchQuery = liveText;
+                        if (!root._clearingFilterForFocus && root.activeSection === "modules") {
+                            root._cancelPendingFocusModal();
+                            root.highlightedModuleId = "";
+                        }
                         if (root.activeSection === "discover") {
                             searchDebounce.restart();
                         }
@@ -1040,6 +1172,17 @@ FocusScope {
             width: parent ? parent.width : 0
             spacing: 12
 
+            function itemYForModule(moduleId) {
+                const target = String(moduleId || "");
+                for (let i = 0; i < modGroupCol.children.length; ++i) {
+                    const child = modGroupCol.children[i];
+                    if (child && child.modelData && child.modelData.id === target) {
+                        return child.y;
+                    }
+                }
+                return -1;
+            }
+
             Rectangle {
                 visible: root.filteredModules.length > 0
                 Layout.fillWidth: true
@@ -1062,10 +1205,22 @@ FocusScope {
                             required property var modelData
                             required property int index
                             readonly property bool isModBusy: SoftwareService.isBusy && SoftwareService.busySource === "modules" && SoftwareService.busyId === modelData.id
+                            readonly property bool isHighlighted: root.highlightedModuleId !== "" && root.highlightedModuleId === modelData.id
                             readonly property string depsNotice: root.formatMissingDepsText(modelData)
 
                             Layout.fillWidth: true
                             implicitHeight: Math.max(58, modRowInner.implicitHeight + 20)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 3
+                                radius: 9
+                                color: isHighlighted ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : "transparent"
+                                border.width: isHighlighted ? 1.5 : 0
+                                border.color: isHighlighted ? Theme.accent : "transparent"
+                                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            }
 
                             Rectangle {
                                 visible: index > 0
@@ -1997,6 +2152,9 @@ FocusScope {
                     return "Paithosh will install the required components below before activating this module.";
                 }
                 if (root.modalKind === "install") {
+                    if (root.modalItem && root.modalItem.source === "modules") {
+                        return root.modalItem.description || "Install this Paithosh module into your desktop.";
+                    }
                     return (root.modalItem && root.modalItem.summary)
                         ? root.modalItem.summary
                         : "Install this application from the selected software source.";
