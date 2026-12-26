@@ -1,10 +1,29 @@
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(1500);
+const MAX_STDIN_LINE_BYTES: usize = 4 * 1024 * 1024;
+
+fn sanitize_frame_field(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains(['\r', '\n']) {
+        std::borrow::Cow::Owned(s.replace(['\r', '\n'], ""))
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
+}
+
+fn write_frame<W: Write>(out: &mut W, id: &str, line: &str) -> io::Result<()> {
+    let cid = sanitize_frame_field(id);
+    let cline = sanitize_frame_field(line);
+    writeln!(out, "{cid}\t{cline}")?;
+    out.flush()
+}
 
 pub struct WorkerCtx {
     pub id: String,
@@ -16,8 +35,7 @@ pub struct WorkerCtx {
 impl WorkerCtx {
     pub fn emit(&self, line: &str) {
         if let Ok(mut out) = self.out.lock() {
-            let _ = writeln!(out, "{}\t{}", self.id, line);
-            let _ = out.flush();
+            let _ = write_frame(&mut *out, &self.id, line);
         }
     }
 
@@ -27,16 +45,33 @@ impl WorkerCtx {
 }
 
 struct ActiveWorker {
+    id: String,
     stop: Arc<AtomicBool>,
     tx: Option<mpsc::Sender<String>>,
+    done_rx: mpsc::Receiver<()>,
     handle: JoinHandle<()>,
 }
 
 impl ActiveWorker {
-    fn shutdown(self) {
+    fn shutdown_until(self, deadline: Instant) {
         self.stop.store(true, Ordering::SeqCst);
         drop(self.tx);
-        let _ = self.handle.join();
+        let wait = deadline.saturating_duration_since(Instant::now());
+        match self.done_rx.recv_timeout(wait) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = self.handle.join();
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                eprintln!(
+                    "paithosh daemon: worker '{}' did not stop within timeout; detaching",
+                    self.id
+                );
+            }
+        }
+    }
+
+    fn shutdown(self) {
+        self.shutdown_until(Instant::now() + SHUTDOWN_TIMEOUT);
     }
 }
 
@@ -73,6 +108,7 @@ fn spawn_worker(
 ) -> ActiveWorker {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel::<String>();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
     let worker_stop = Arc::clone(&stop);
     let worker_id = id.clone();
     let worker_out = Arc::clone(&out);
@@ -89,81 +125,157 @@ fn spawn_worker(
             let res = panic::catch_unwind(AssertUnwindSafe(|| {
                 dispatch_worker(&worker_id, &args, ctx)
             }));
-            if let Err(err) = res {
-                let msg = err
-                    .downcast_ref::<&str>()
-                    .copied()
-                    .or_else(|| err.downcast_ref::<String>().map(String::as_str))
-                    .unwrap_or("panic");
-                eprintln!("paithosh daemon: worker '{worker_id}' panicked: {msg}");
-                if let Ok(mut guard) = worker_out.lock() {
-                    let _ = writeln!(guard, "{worker_id}\t__PANIC__");
-                    let _ = guard.flush();
+            match res {
+                Ok(code) => {
+                    if let Ok(mut guard) = worker_out.lock() {
+                        let _ = write_frame(&mut *guard, &worker_id, &format!("__EXIT__\t{code}"));
+                    }
+                }
+                Err(err) => {
+                    let msg = err
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| err.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("panic");
+                    eprintln!("paithosh daemon: worker '{worker_id}' panicked: {msg}");
+                    if let Ok(mut guard) = worker_out.lock() {
+                        let _ = write_frame(&mut *guard, &worker_id, "__PANIC__");
+                    }
                 }
             }
+            let _ = done_tx.send(());
         })
         .expect("failed to spawn worker thread");
 
     ActiveWorker {
+        id,
         stop,
         tx: Some(tx),
+        done_rx,
         handle,
     }
 }
 
+fn handle_control_line(
+    line: &str,
+    workers: &mut HashMap<String, ActiveWorker>,
+    out: &Arc<Mutex<io::Stdout>>,
+) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Ok(msg) = serde_json::from_str::<ControlMsg>(trimmed) else {
+        eprintln!("paithosh daemon: invalid control JSON");
+        return false;
+    };
+    match msg.op.as_str() {
+        "start" => {
+            if let Some(prev) = workers.remove(&msg.id) {
+                prev.shutdown();
+            }
+            let worker = spawn_worker(msg.id.clone(), msg.args, Arc::clone(out));
+            workers.insert(msg.id, worker);
+        }
+        "stop" => {
+            if let Some(prev) = workers.remove(&msg.id) {
+                prev.shutdown();
+            }
+        }
+        "send" => {
+            if let Some(w) = workers.get(&msg.id)
+                && let Some(ref tx) = w.tx
+            {
+                let _ = tx.send(msg.line);
+            }
+        }
+        "quit" => return true,
+        other => {
+            eprintln!("paithosh daemon: unknown op '{other}'");
+        }
+    }
+    false
+}
+
 pub fn run(_args: &[String]) -> i32 {
+    let initial_ppid = unsafe { libc::getppid() };
     unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
     }
+    if unsafe { libc::getppid() } != initial_ppid {
+        return 0;
+    }
+    let term = crate::util::install_term_flag();
 
     let out = Arc::new(Mutex::new(io::stdout()));
     let mut workers: HashMap<String, ActiveWorker> = HashMap::new();
-    let stdin = io::stdin();
+    let mut line_buf: Vec<u8> = Vec::new();
+    let mut read_buf = [0u8; 4096];
 
-    for line_res in stdin.lock().lines() {
-        let Ok(line) = line_res else { break };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    'main: loop {
+        if term.load(Ordering::SeqCst) {
+            break;
+        }
+        let mut pfd = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let poll_rc = unsafe { libc::poll(&mut pfd, 1, 200) };
+        if poll_rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if poll_rc == 0 {
             continue;
         }
-        let Ok(msg) = serde_json::from_str::<ControlMsg>(trimmed) else {
-            eprintln!("paithosh daemon: invalid control JSON");
+        if (pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) == 0 {
             continue;
+        }
+        let n = unsafe {
+            libc::read(
+                libc::STDIN_FILENO,
+                read_buf.as_mut_ptr() as *mut libc::c_void,
+                read_buf.len(),
+            )
         };
-        match msg.op.as_str() {
-            "start" => {
-                if let Some(prev) = workers.remove(&msg.id) {
-                    prev.shutdown();
-                }
-                let worker = spawn_worker(msg.id.clone(), msg.args, Arc::clone(&out));
-                workers.insert(msg.id, worker);
+        if n < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
             }
-            "stop" => {
-                if let Some(prev) = workers.remove(&msg.id) {
-                    prev.shutdown();
-                }
+            break;
+        }
+        if n == 0 {
+            if !line_buf.is_empty() {
+                let line = String::from_utf8_lossy(&line_buf);
+                let _ = handle_control_line(&line, &mut workers, &out);
             }
-            "send" => {
-                if let Some(w) = workers.get(&msg.id)
-                    && let Some(ref tx) = w.tx
-                {
-                    let _ = tx.send(msg.line);
+            break;
+        }
+        for &b in &read_buf[..n as usize] {
+            if b == b'\n' {
+                let line = String::from_utf8_lossy(&line_buf).into_owned();
+                line_buf.clear();
+                if handle_control_line(&line, &mut workers, &out) {
+                    break 'main;
                 }
-            }
-            "quit" => break,
-            other => {
-                eprintln!("paithosh daemon: unknown op '{other}'");
+            } else if line_buf.len() < MAX_STDIN_LINE_BYTES {
+                line_buf.push(b);
             }
         }
     }
 
-    // Signal all workers to stop in parallel first, then join them.
+    // Signal all workers to stop in parallel first, then join with a bounded shared grace window.
+    let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
     for w in workers.values() {
         w.stop.store(true, Ordering::SeqCst);
     }
-    for (_, mut w) in workers {
-        drop(w.tx.take());
-        let _ = w.handle.join();
+    for (_, w) in workers {
+        w.shutdown_until(deadline);
     }
     0
 }
@@ -209,5 +321,16 @@ mod tests {
         let out = Arc::new(Mutex::new(io::stdout()));
         let w = spawn_worker("nonexistent".to_string(), vec![], out);
         w.shutdown();
+    }
+
+    #[test]
+    fn frame_sanitizes_newlines_and_formats_exit() {
+        let mut buf = Vec::new();
+        write_frame(&mut buf, "w\r1\n", "hello\nworld\r\n__EXIT__\t0").unwrap();
+        assert_eq!(String::from_utf8(buf).unwrap(), "w1\thelloworld__EXIT__\t0\n");
+
+        let mut exit_buf = Vec::new();
+        write_frame(&mut exit_buf, "search", "__EXIT__\t2").unwrap();
+        assert_eq!(String::from_utf8(exit_buf).unwrap(), "search\t__EXIT__\t2\n");
     }
 }

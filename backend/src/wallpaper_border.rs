@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -55,26 +55,7 @@ fn json_i64(m: &Value, key: &str, default: i64) -> i64 {
 }
 
 fn hypr_query(sock_path: &PathBuf, cmd: &[u8]) -> Option<String> {
-    let mut stream = UnixStream::connect(sock_path).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
-    stream.write_all(cmd).ok()?;
-    stream.flush().ok()?;
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                out.extend_from_slice(&buf[..n]);
-                if n < buf.len() {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    Some(String::from_utf8_lossy(&out).into_owned())
+    crate::util::hypr_query(sock_path, cmd, 300)
 }
 
 fn fetch_monitors(sock1: &PathBuf) -> Vec<MonitorRect> {

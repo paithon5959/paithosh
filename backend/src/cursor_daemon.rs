@@ -477,6 +477,7 @@ impl OtdPenMonitor {
         let mut latest_pressure = 0.0f64;
         let mut need_reenable = false;
 
+        const MAX_OTD_BODY_BYTES: usize = 4 * 1024 * 1024;
         while let Some(hdr_end) = self.buf.windows(4).position(|w| w == b"\r\n\r\n") {
             let hdr_str = String::from_utf8_lossy(&self.buf[..hdr_end]);
             let content_len = hdr_str
@@ -495,10 +496,18 @@ impl OtdPenMonitor {
                 self.buf.drain(..body_start);
                 continue;
             }
-            if self.buf.len() < body_start + content_len {
+            if content_len > MAX_OTD_BODY_BYTES {
+                self.buf.clear();
                 break;
             }
-            let body = &self.buf[body_start..body_start + content_len];
+            let Some(body_end) = body_start.checked_add(content_len) else {
+                self.buf.clear();
+                break;
+            };
+            if self.buf.len() < body_end {
+                break;
+            }
+            let body = &self.buf[body_start..body_end];
             if let Ok(val) = serde_json::from_slice::<Value>(body) {
                 if let Some(p) = parse_otd_device_report(&val, self.max_pressure) {
                     got_pen = true;
@@ -508,7 +517,7 @@ impl OtdPenMonitor {
                     need_reenable = true;
                 }
             }
-            self.buf.drain(..body_start + content_len);
+            self.buf.drain(..body_end);
         }
 
         if need_reenable {
@@ -996,26 +1005,7 @@ fn sample_luminance_at(x: f64, y: f64, monitors: &[Value]) -> Option<f64> {
 }
 
 fn hypr_query(sock_path: &PathBuf, cmd: &[u8]) -> Option<String> {
-    let mut stream = UnixStream::connect(sock_path).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
-    stream.write_all(cmd).ok()?;
-    stream.flush().ok()?;
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                out.extend_from_slice(&buf[..n]);
-                if n < buf.len() {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    Some(String::from_utf8_lossy(&out).into_owned())
+    crate::util::hypr_query(sock_path, cmd, 250)
 }
 
 fn monitor_refresh_at(x: f64, y: f64, monitors: &[Value]) -> f64 {

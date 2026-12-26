@@ -1,9 +1,11 @@
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 static TERM_FLAG: AtomicBool = AtomicBool::new(false);
 
@@ -13,10 +15,45 @@ extern "C" fn handle_term_signal(_sig: libc::c_int) {
 
 pub fn install_term_flag() -> &'static AtomicBool {
     unsafe {
-        libc::signal(libc::SIGTERM, handle_term_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, handle_term_signal as *const () as libc::sighandler_t);
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = handle_term_signal as *const () as usize;
+        libc::sigemptyset(&mut sa.sa_mask);
+        sa.sa_flags = 0; // No SA_RESTART so blocking syscalls wake cleanly on SIGTERM/SIGINT
+        libc::sigaction(libc::SIGTERM, &sa, std::ptr::null_mut());
+        libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
     }
     &TERM_FLAG
+}
+
+pub fn hypr_query(sock_path: &Path, cmd: &[u8], timeout_ms: u64) -> Option<String> {
+    const MAX_HYPR_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let timeout = Duration::from_millis(timeout_ms);
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    stream.write_all(cmd).ok()?;
+    stream.flush().ok()?;
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let remaining = MAX_HYPR_RESPONSE_BYTES.saturating_sub(out.len());
+                if remaining == 0 {
+                    break;
+                }
+                let take = n.min(remaining);
+                out.extend_from_slice(&buf[..take]);
+                if take < n {
+                    break;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
 }
 
 /// Match Python's `round(x)` banker's rounding (round half to even).
