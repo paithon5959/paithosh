@@ -622,12 +622,12 @@
           <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="api">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <span>ModuleApi</span>
-            <span class="ui-count">13</span>
+            <span class="ui-count">14</span>
           </button>
           <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="controls">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
             <span>UI Controls</span>
-            <span class="ui-count">10</span>
+            <span class="ui-count">12</span>
           </button>
           <button class="docs-nav-btn" role="tab" aria-selected="false" data-sec="layout">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
@@ -661,10 +661,13 @@ import qs.components.ui as UI</pre></div>
                 <span class="doc-name">Module props &amp; cleanup</span>
                 <span class="doc-desc">Paithosh passes these in automatically. Never import <code class="inline">qs.services</code> inside a module.</span>
               </div>
-              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>required property var api
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>// Passed to entryView (DynamicIsland / DetachedAppWindow)
+required property var api
 required property var shellState
+required property var moduleService
+required property string moduleDir
 
-// Clean up status, progress ring, split pill, and listeners on close
+// Clean up status, progress ring, split pill, media provider, and listeners on close
 Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
             </div>
 
@@ -722,8 +725,8 @@ Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre>modules/my-mod/
 ├── module.json        # App name, icon, and entry files
-├── MyModView.qml      # Main UI (receives api + shellState)
-└── MyModService.qml   # Optional background service (use Scope)</pre></div>
+├── MyModView.qml      # Main UI (api, shellState, moduleService, moduleDir)
+└── MyModService.qml   # Optional background service (Scope: api, moduleId, moduleDir)</pre></div>
             </div>
 
             <div class="doc-card" data-filter="getting started module.json manifest id name icon entryview entryservice island configfiles">
@@ -737,7 +740,7 @@ Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
   "version": "1.0.0",
   "description": "Short line about what this app does.",
   "category": "Utilities",
-  "icon": "widgets",
+  "icon": "packages",
   "entryView": "MyModView.qml",
   "entryService": "MyModService.qml",
   "allowBackground": false,
@@ -762,11 +765,12 @@ Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
 import Quickshell
 
 Scope {
-    property var api: null
-    property var shellState: null
+    required property var api
+    required property string moduleId
+    required property string moduleDir
 
     function ping() {
-        if (api) api.notify("My Mod", "Still running")
+        api.notify("My Mod", "Status", "Still running")
     }
 }</pre></div>
               <div class="doc-preview">
@@ -804,8 +808,8 @@ Scope {
               </div>
             </div>
 
-            <div class="doc-card" data-filter="setstatus clearstatus status island tone">
-              <div class="doc-card-head"><span class="doc-name">setStatus / clearStatus</span><span class="doc-desc">Shows a short message inside the Dynamic Island.</span></div>
+            <div class="doc-card" data-filter="setstatus clearstatus clearallstatuses activestatus hasstatus status island tone">
+              <div class="doc-card-head"><span class="doc-name">setStatus / clearStatus / clearAllStatuses</span><span class="doc-desc">Shows a short message inside the Dynamic Island. Reactive state: <code class="inline">api.activeStatus</code>, <code class="inline">api.hasStatus</code>.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn primary" onclick="triggerStatus()">Show status</button>
                 <button class="ui-btn" onclick="clearDemoStatus()">Clear</button>
@@ -820,8 +824,8 @@ Scope {
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-status" data-hl></pre></div>
             </div>
 
-            <div class="doc-card" data-filter="setsplitpill clearsplitpill split pill side">
-              <div class="doc-card-head"><span class="doc-name">setSplitPill / clearSplitPill</span><span class="doc-desc">Pops a side pill next to the Island with an optional action button.</span></div>
+            <div class="doc-card" data-filter="setsplitpill clearsplitpill activesplitpill hassplitpill split pill side">
+              <div class="doc-card-head"><span class="doc-name">setSplitPill / clearSplitPill</span><span class="doc-desc">Pops a side pill next to the Island with an optional action button. Reactive state: <code class="inline">api.activeSplitPill</code>, <code class="inline">api.hasSplitPill</code>.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn primary" onclick="triggerSplit(true)">Show split pill</button>
                 <button class="ui-btn" onclick="triggerSplit(false)">Clear</button>
@@ -835,8 +839,8 @@ Scope {
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-split" data-hl></pre></div>
             </div>
 
-            <div class="doc-card" data-filter="setprogress clearprogress progressisland ring">
-              <div class="doc-card-head"><span class="doc-name">setProgress / clearProgress</span><span class="doc-desc">Draws a clockwise progress ring around the Island.</span></div>
+            <div class="doc-card" data-filter="setprogress clearprogress clearallprogress activeprogress hasprogress progressisland ring">
+              <div class="doc-card-head"><span class="doc-name">setProgress / clearProgress / clearAllProgress</span><span class="doc-desc">Draws a clockwise progress ring around the Island. Reactive state: <code class="inline">api.activeProgress</code>, <code class="inline">api.hasProgress</code>.</span></div>
               <div class="doc-preview">
                 <div class="ui-slider-wrap">
                   <input class="ui-slider" id="ring-slider" type="range" min="0" max="100" value="65" oninput="updateRingDemo(this.value)">
@@ -856,8 +860,8 @@ Scope {
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-ring" data-hl></pre></div>
             </div>
 
-            <div class="doc-card" data-filter="confirm modal dialog">
-              <div class="doc-card-head"><span class="doc-name">confirm</span><span class="doc-desc">Opens a confirm popup without closing your app.</span></div>
+            <div class="doc-card" data-filter="confirm confirmopen modal dialog">
+              <div class="doc-card-head"><span class="doc-name">confirm</span><span class="doc-desc">Opens a confirm popup without closing your app. Reactive state: <code class="inline">api.confirmOpen</code>.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn danger" onclick="openModal('Reset cache?', 'This removes saved temporary files.', 'Reset', true)">Try confirm</button>
               </div>
@@ -889,7 +893,7 @@ api.notifyStatus("Saved!")</pre></div>
 
             <div class="doc-card" data-filter="playsound sound sfx audio">
               <div class="doc-card-head"><span class="doc-name">playSound</span><span class="doc-desc">Plays a built-in sound effect by name.</span></div>
-              <div class="doc-preview"><span class="ui-mono">"key" | "notify" | "done" | "success" | "bell" | "error" | "pop"</span></div>
+              <div class="doc-preview"><span class="ui-mono">"notify" (default) | "key" | "done" | "success" | "action-success" | "bell" | "alarm" | "reminder" | "error" | "action-error" | "vpn-on" | "vpn-off" | "network-connect" | "network-disconnect" | "device-pair" | "trash-empty" | "bubble-pop" | "bubble" | "pop"</span></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.playSound("success")</pre></div>
             </div>
 
@@ -911,9 +915,9 @@ api.writeConfig("my-mod", { volume: 90 }, (ok) => {})</pre></div>
                 <button class="ui-btn" onclick="demoStatus('Software: music', 'info', 'info')">openSoftware</button>
                 <button class="ui-btn" onclick="demoStatus('Reloaded my-app', 'ok', 'refresh')">reloadModule</button>
               </div>
-              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.openSettings("sound")
-api.openFiles("/home/user/Downloads")
-api.openModule("music")
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.openSettings("sound", "volume")
+api.openFiles("/home/user/Downloads", "/home/user/Downloads/file.zip")
+api.openModule("music", { section: "library" })
 api.closeModule("music")
 api.openSoftware("music")
 api.refreshModules((ok) => {})
@@ -945,19 +949,28 @@ api.emit("my:ping", { ok: true })
 api.offAll("my-mod")</pre></div>
             </div>
 
+            <div class="doc-card" data-filter="haswindowtitle isfullscreenactive activeworkspacewindowcount shelldir listdesktopapps window apps helpers">
+              <div class="doc-card-head"><span class="doc-name">hasWindowTitle / isFullscreenActive / activeWorkspaceWindowCount / shellDir / listDesktopApps</span><span class="doc-desc">Safe read-only helpers for inspecting open windows, shell directory, and installed desktop apps.</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>const hasTerm = api.hasWindowTitle("kitty")
+const isFull = api.isFullscreenActive()
+const count = api.activeWorkspaceWindowCount()
+const dir = api.shellDir
+const apps = api.listDesktopApps()</pre></div>
+            </div>
+
             <div class="doc-card" data-filter="cleanupmodule destroy">
               <div class="doc-card-head"><span class="doc-name">cleanupModule</span><span class="doc-desc">Clears your status, progress ring, split pill, media hook, and listeners on close.</span></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>Component.onDestruction: api.cleanupModule("my-mod")</pre></div>
             </div>
           </section>
 
-          <!-- UI CONTROLS (10) -->
+          <!-- UI CONTROLS (12) -->
           <section class="docs-section" id="sec-controls">
-            <h1 class="docs-h1">UI Controls (10)</h1>
+            <h1 class="docs-h1">UI Controls (12)</h1>
             <p class="docs-lead">Every control is live and wired to the QML code below it — click or drag to see the snippet update.</p>
 
             <!-- 1. UI.Button -->
-            <div class="doc-card" data-filter="button variant primary secondary subtle danger">
+            <div class="doc-card" data-filter="button variant primary secondary subtle danger iconname fillwidth fixedheight onclicked">
               <div class="doc-card-head"><span class="doc-name">1. UI.Button</span><span class="doc-desc">Standard action button in four styles.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn primary" id="demo-btn" onclick="bumpBtnClick()">Save</button>
@@ -971,10 +984,11 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-btn" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">text</code>, <code class="inline">iconName</code>, <code class="inline">iconSize</code>, <code class="inline">variant</code>, <code class="inline">active</code>, <code class="inline">subtle</code>, <code class="inline">danger</code>, <code class="inline">fixedWidth</code>, <code class="inline">fixedHeight</code>, <code class="inline">radius</code>, <code class="inline">fillWidth</code> · Signal: <code class="inline">onClicked()</code></span>
             </div>
 
             <!-- 2. UI.LargeButton -->
-            <div class="doc-card" data-filter="largebutton preset card">
+            <div class="doc-card" data-filter="largebutton preset card badge orientation cardheight wrapsubtitle ontriggered">
               <div class="doc-card-head"><span class="doc-name">2. UI.LargeButton</span><span class="doc-desc">Card-style button for presets and home shortcuts.</span></div>
               <div class="doc-preview">
                 <div class="ui-large-grid">
@@ -989,6 +1003,7 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-large" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">title</code>, <code class="inline">subtitle</code>, <code class="inline">badge</code>, <code class="inline">iconName</code>, <code class="inline">iconSize</code>, <code class="inline">active</code>, <code class="inline">orientation</code>, <code class="inline">cardHeight</code>, <code class="inline">wrapSubtitle</code>, <code class="inline">spotlightActive</code>, <code class="inline">spotlightMatched</code> · Signals: <code class="inline">onClicked()</code>, <code class="inline">onTriggered()</code></span>
             </div>
 
             <!-- 3. UI.Toggle -->
@@ -1011,10 +1026,11 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-slider" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">from</code>, <code class="inline">to</code>, <code class="inline">value</code>, <code class="inline">stepSize</code>, <code class="inline">unit</code>, <code class="inline">valueText</code>, <code class="inline">showValue</code>, <code class="inline">sliderWidth</code>, <code class="inline">fillSlider</code>, <code class="inline">decimals</code> · Signal: <code class="inline">onMoved(newVal)</code></span>
             </div>
 
             <!-- 5. UI.Dropdown -->
-            <div class="doc-card" data-filter="dropdown select menu">
+            <div class="doc-card" data-filter="dropdown select menu onselected menuref menuhost">
               <div class="doc-card-head"><span class="doc-name">5. UI.Dropdown</span><span class="doc-desc">Pick one option from a floating Paithosh menu.</span></div>
               <div class="doc-preview">
                 <div class="ui-dd" id="demo-dd">
@@ -1030,10 +1046,11 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-dd" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">options</code>, <code class="inline">currentValue</code>, <code class="inline">currentText</code>, <code class="inline">placeholder</code>, <code class="inline">menuRef</code>, <code class="inline">menuHost</code>, <code class="inline">maxMenuHeight</code>, <code class="inline">minMenuWidth</code> · Signal: <code class="inline">onSelected(value, label)</code></span>
             </div>
 
             <!-- 6. UI.MultiSelect -->
-            <div class="doc-card" data-filter="multiselect chips tags">
+            <div class="doc-card" data-filter="multiselect chips tags onselectionchanged">
               <div class="doc-card-head"><span class="doc-name">6. UI.MultiSelect</span><span class="doc-desc">Pick multiple options as chips (or dropdown mode).</span></div>
               <div class="doc-preview">
                 <div class="ui-chips" id="demo-chips">
@@ -1043,10 +1060,11 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-chips" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">mode</code>, <code class="inline">options</code>, <code class="inline">selectedValues</code>, <code class="inline">placeholder</code>, <code class="inline">maxVisibleLabels</code>, <code class="inline">menuRef</code>, <code class="inline">menuHost</code>, <code class="inline">maxMenuHeight</code>, <code class="inline">minMenuWidth</code> · Signal: <code class="inline">onSelectionChanged(values)</code></span>
             </div>
 
             <!-- 7. UI.InputField -->
-            <div class="doc-card" data-filter="inputfield input search error shake">
+            <div class="doc-card" data-filter="inputfield input search error shake onaccepted onescapepressed oncleared password typetosearch">
               <div class="doc-card-head"><span class="doc-name">7. UI.InputField</span><span class="doc-desc">Text box with search icon, clear button, and 4-beat error shake.</span></div>
               <div class="doc-preview" style="flex-direction:column;align-items:flex-start;gap:6px;">
                 <div style="display:flex;align-items:center;gap:8px;width:100%;max-width:340px;">
@@ -1062,6 +1080,7 @@ api.offAll("my-mod")</pre></div>
                 <span class="ui-error-msg" id="demo-input-err"></span>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-input" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">text</code>, <code class="inline">placeholder</code>, <code class="inline">iconName</code>, <code class="inline">clearable</code>, <code class="inline">password</code>, <code class="inline">typeToSearch</code>, <code class="inline">errorText</code>, <code class="inline">surface</code>, <code class="inline">readOnly</code>, <code class="inline">fieldHeight</code>, <code class="inline">radius</code> · Signals: <code class="inline">onAccepted()</code>, <code class="inline">onEscapePressed()</code>, <code class="inline">onCleared()</code> · Methods: <code class="inline">forceFocus()</code>, <code class="inline">clear()</code>, <code class="inline">selectAll()</code>, <code class="inline">shake()</code></span>
             </div>
 
             <!-- 8. UI.ProgressBar -->
@@ -1081,17 +1100,19 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-pb" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">value</code>, <code class="inline">maxValue</code>, <code class="inline">tone</code>, <code class="inline">indeterminate</code>, <code class="inline">label</code>, <code class="inline">showPercent</code>, <code class="inline">barHeight</code>, <code class="inline">trackColor</code></span>
             </div>
 
             <!-- 9. UI.ProgressIsland -->
-            <div class="doc-card" data-filter="progressisland ring island maxvalue">
+            <div class="doc-card" data-filter="progressisland ring island maxvalue strokewidth cornerradius">
               <div class="doc-card-head"><span class="doc-name">9. UI.ProgressIsland</span><span class="doc-desc">Perimeter ring around the Island. Optional <code class="inline">maxValue</code> (&gt; 0) scales <code class="inline">progress</code> explicitly. Drive it with <code class="inline">api.setProgress</code>.</span></div>
               <div class="doc-preview"><button class="ui-btn primary" onclick="switchSection('api'); showRingDemo()">Try it on the Island</button></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.setProgress("my-mod", { progress: 0.65, tone: "accent" })</pre></div>
+              <span class="doc-desc">Props: <code class="inline">progress</code>, <code class="inline">maxValue</code>, <code class="inline">active</code>, <code class="inline">indeterminate</code>, <code class="inline">cornerRadius</code>, <code class="inline">tone</code>, <code class="inline">activeColorOverride</code>, <code class="inline">strokeWidth</code>, <code class="inline">pad</code></span>
             </div>
 
             <!-- 10. UI.Modal -->
-            <div class="doc-card" data-filter="modal dialog popup">
+            <div class="doc-card" data-filter="modal dialog popup onconfirmed onclosed shake">
               <div class="doc-card-head"><span class="doc-name">10. UI.Modal</span><span class="doc-desc">Centered dialog hoisted to the view root. Smooth scale &amp; fade.</span></div>
               <div class="doc-preview">
                 <button class="ui-btn primary" onclick="openModal('Save changes?', 'You can always change this later in Settings.', 'Save', false)">Open Modal</button>
@@ -1101,38 +1122,14 @@ api.offAll("my-mod")</pre></div>
   title: "Save changes?"
   subtitle: "You can always change this later in Settings."
   confirmText: "Save"
+  onConfirmed: saveChanges()
   onClosed: modalOpen = false
 }</pre></div>
-            </div>
-
-            <!-- 12. UI.ContextHover -->
-            <div class="doc-card" data-filter="contexthover tooltip hover media video image">
-              <div class="doc-card-head"><span class="doc-name">12. UI.ContextHover</span><span class="doc-desc">Non-blocking child-attach tooltip with image/GIF/video preview, mono key-value details, and smart edge flipping.</span></div>
-              <div class="doc-preview">
-                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                  <div style="background:var(--pill-bg);border:1px solid var(--border-subtle);border-radius:12px;padding:10px;max-width:260px;display:flex;flex-direction:column;gap:6px;">
-                    <strong style="font-size:13px;color:var(--text);">Approach Rate</strong>
-                    <span style="font-size:12px;color:var(--text-sub);line-height:1.3;">Affects how early objects appear on screen relative to their hit time.</span>
-                    <div style="border-top:1px solid var(--border-subtle);padding-top:6px;display:flex;justify-content:space-between;font-size:11px;">
-                      <span style="color:var(--text-muted);">Approach time</span>
-                      <span style="font-family:var(--font-mono);color:var(--text);">584 ms</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.Button {
-  text: "Approach Rate 9.1"
-  UI.ContextHover {
-    title: "Approach Rate"
-    description: "Affects how early objects appear on screen."
-    mediaSource: "file:///path/to/preview.mp4"
-    details: [{ label: "Approach time", value: "584 ms" }]
-  }
-}</pre></div>
+              <span class="doc-desc">Props: <code class="inline">open</code>, <code class="inline">title</code>, <code class="inline">subtitle</code>, <code class="inline">cardWidth</code>, <code class="inline">cancelText</code>, <code class="inline">confirmText</code>, <code class="inline">confirmDanger</code>, <code class="inline">confirmEnabled</code>, <code class="inline">showFooter</code>, <code class="inline">dismissOnBackdrop</code>, <code class="inline">errorText</code>, <code class="inline">footer</code> · Signals: <code class="inline">onConfirmed()</code>, <code class="inline">onClosed()</code> · Method: <code class="inline">shake()</code></span>
             </div>
 
             <!-- 11. UI.SegmentTab -->
-            <div class="doc-card" data-filter="segmenttab segment tab switcher">
+            <div class="doc-card" data-filter="segmenttab segment tab switcher onselected">
               <div class="doc-card-head"><span class="doc-name">11. UI.SegmentTab</span><span class="doc-desc">Sliding segmented tab bar with optional icons, mono tag, and accent thumb.</span></div>
               <div class="doc-preview" style="flex-direction:column;align-items:flex-start;gap:10px;">
                 <div class="ui-seg-track" id="demo-seg">
@@ -1146,6 +1143,41 @@ api.offAll("my-mod")</pre></div>
                 </label>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-seg" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">options</code>, <code class="inline">currentValue</code>, <code class="inline">tabHeight</code>, <code class="inline">trackPadding</code>, <code class="inline">segmentSpacing</code>, <code class="inline">fontSize</code>, <code class="inline">iconSize</code>, <code class="inline">accentThumb</code>, <code class="inline">hideIconsWhenNarrow</code> · Signal: <code class="inline">onSelected(value, label)</code></span>
+            </div>
+
+            <!-- 12. UI.ContextHover -->
+            <div class="doc-card" data-filter="contexthover tooltip hover media video image placement followcursor forceopen">
+              <div class="doc-card-head"><span class="doc-name">12. UI.ContextHover</span><span class="doc-desc">Non-blocking child-attach tooltip with image/GIF/video preview, mono key-value details, and smart edge flipping.</span></div>
+              <div class="doc-preview" style="flex-direction:column;align-items:flex-start;gap:10px;">
+                <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:84px;">
+                  <button class="ui-btn primary" type="button" onmouseenter="setHoverOpen(true)" onmouseleave="setHoverOpen(false)" onclick="toggleHoverPin()">Approach Rate 9.1</button>
+                  <div id="demo-ch-card" style="background:var(--pill-bg);border:1px solid var(--border-subtle);border-radius:12px;padding:10px;max-width:260px;display:flex;flex-direction:column;gap:6px;transition:opacity var(--smooth-ms) var(--ease-smooth), transform var(--smooth-ms) var(--ease-spring);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <strong style="font-size:13px;color:var(--text);">Approach Rate</strong>
+                      <span class="ui-mono" id="demo-ch-side" style="font-size:10px;">auto</span>
+                    </div>
+                    <span style="font-size:12px;color:var(--text-sub);line-height:1.3;">Affects how early objects appear on screen relative to their hit time.</span>
+                    <div style="border-top:1px solid var(--border-subtle);padding-top:6px;display:flex;justify-content:space-between;font-size:11px;">
+                      <span style="color:var(--text-muted);">Approach time</span>
+                      <span style="font-family:var(--font-mono);color:var(--text);">584 ms</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="doc-preview-controls">
+                  <span class="mini-label">placement:</span>
+                  <button class="ui-btn seg is-on" data-ch-pos="auto" onclick="pickChPlacement(this)">auto</button>
+                  <button class="ui-btn seg" data-ch-pos="top" onclick="pickChPlacement(this)">top</button>
+                  <button class="ui-btn seg" data-ch-pos="bottom" onclick="pickChPlacement(this)">bottom</button>
+                  <button class="ui-btn seg" data-ch-pos="left" onclick="pickChPlacement(this)">left</button>
+                  <button class="ui-btn seg" data-ch-pos="right" onclick="pickChPlacement(this)">right</button>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-sub);cursor:pointer;margin-left:6px;">
+                    <input type="checkbox" id="demo-ch-follow" onchange="toggleChFollow(this.checked)"> followCursor
+                  </label>
+                </div>
+              </div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-ch" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">target</code>, <code class="inline">enabled</code>, <code class="inline">title</code>, <code class="inline">description</code>, <code class="inline">details</code>, <code class="inline">mediaSource</code>, <code class="inline">mediaType</code>, <code class="inline">mediaHeight</code>, <code class="inline">placement</code>, <code class="inline">followCursor</code>, <code class="inline">delayMs</code>, <code class="inline">maxWidth</code>, <code class="inline">contentItem</code>, <code class="inline">forceOpen</code></span>
             </div>
           </section>
 
@@ -1188,12 +1220,14 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-sb" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">compact</code>, <code class="inline">navItems</code>, <code class="inline">footerNavItems</code>, <code class="inline">currentKey</code>, <code class="inline">openGroups</code>, <code class="inline">searchable</code>, <code class="inline">searchPlaceholder</code>, <code class="inline">searchQuery</code>, <code class="inline">emptySearchText</code>, <code class="inline">customBodyEnabled</code>, <code class="inline">header</code>, <code class="inline">body</code>, <code class="inline">footer</code> · Signals: <code class="inline">onItemClicked(item)</code>, <code class="inline">onGroupToggled(groupKey)</code>, <code class="inline">onSearchEscapePressed()</code></span>
             </div>
 
-            <div class="doc-card" data-filter="sectionlabel heading">
+            <div class="doc-card" data-filter="sectionlabel heading spotlightdimmed">
               <div class="doc-card-head"><span class="doc-name">UI.SectionLabel</span><span class="doc-desc">Quiet label above a setting group.</span></div>
               <div class="doc-preview"><span class="docs-label" style="margin:0;">Audio &amp; Sounds</span></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>UI.SectionLabel { text: "Audio & Sounds" }</pre></div>
+              <span class="doc-desc">Props: <code class="inline">text</code>, <code class="inline">spotlightDimmed</code></span>
             </div>
 
             <div class="doc-card" data-filter="settinggroup settingrow row group">
@@ -1224,6 +1258,7 @@ api.offAll("my-mod")</pre></div>
     UI.Toggle { checked: true }
   }
 }</pre></div>
+              <span class="doc-desc">Group: <code class="inline">animateHeight</code> · Row: <code class="inline">iconName</code>, <code class="inline">iconColor</code>, <code class="inline">title</code>, <code class="inline">subtitle</code>, <code class="inline">monoSubtitle</code>, <code class="inline">searchKeywords</code>, <code class="inline">showDivider</code>, <code class="inline">unsupportedReason</code>, <code class="inline">spotlightActive</code>, <code class="inline">spotlightMatched</code></span>
             </div>
 
             <div class="doc-card" data-filter="advancedsection accordion collapse">
@@ -1243,6 +1278,7 @@ api.offAll("my-mod")</pre></div>
                 </div>
               </div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre id="code-adv" data-hl></pre></div>
+              <span class="doc-desc">Props: <code class="inline">expanded</code>, <code class="inline">title</code>, <code class="inline">subtitle</code>, <code class="inline">iconName</code>, <code class="inline">monoSubtitle</code></span>
             </div>
 
             <div class="doc-card" data-filter="checkbox tick">
@@ -1276,6 +1312,7 @@ api.offAll("my-mod")</pre></div>
   subtitle: "Default speakers"
   pillText: "75%"
 }</pre></div>
+              <span class="doc-desc">Props: <code class="inline">iconName</code>, <code class="inline">title</code>, <code class="inline">subtitle</code>, <code class="inline">pillText</code>, <code class="inline">searchKeywords</code>, <code class="inline">activeHighlight</code>, <code class="inline">spotlightActive</code>, <code class="inline">spotlightMatched</code> · Signals: <code class="inline">onClicked()</code>, <code class="inline">onTriggered()</code></span>
             </div>
           </section>
         </div>
@@ -1514,7 +1551,7 @@ api.offAll("my-mod")</pre></div>
     // 4. UI.Slider
     function updateSliderDemo(v) {
       document.getElementById('sl-val').textContent = v + '%';
-      setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: ${v}; unit: "%"\n}`, true);
+      setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: ${v}; unit: "%"\n  onMoved: (v) => level = v\n}`, true);
     }
 
     // 5. UI.Dropdown
@@ -1528,7 +1565,7 @@ api.offAll("my-mod")</pre></div>
       document.getElementById('demo-dd-val').textContent = ddVal;
       item.parentElement.querySelectorAll('.ui-dd-item').forEach(i => i.classList.toggle('is-selected', i === item));
       document.getElementById('demo-dd').classList.remove('is-open');
-      setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "${ddVal}"\n}`, true);
+      setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "${ddVal}"\n  onSelected: (v, label) => mode = v\n}`, true);
     }
     document.addEventListener('click', () => document.getElementById('demo-dd').classList.remove('is-open'));
 
@@ -1550,10 +1587,43 @@ api.offAll("my-mod")</pre></div>
       updateSegCode(true);
     }
 
+    // 12. UI.ContextHover
+    let chPlacement = 'auto', chFollow = false, chPinned = true;
+    function updateChCode(flash) {
+      const followLine = chFollow ? `\n    followCursor: true` : '';
+      const placeLine = chPlacement !== 'auto' ? `\n    placement: "${chPlacement}"` : '';
+      setCode('code-ch', `UI.Button {\n  text: "Approach Rate 9.1"\n  UI.ContextHover {\n    title: "Approach Rate"\n    description: "Affects how early objects appear on screen."${placeLine}${followLine}\n    mediaSource: "file:///path/to/preview.mp4"\n    details: [{ label: "Approach time", value: "584 ms" }]\n  }\n}`, flash);
+    }
+    function setHoverOpen(on) {
+      const card = document.getElementById('demo-ch-card');
+      if (!card || chPinned) return;
+      card.style.opacity = on ? '1' : '0.35';
+      card.style.transform = on ? 'scale(1)' : 'scale(0.97)';
+    }
+    function toggleHoverPin() {
+      chPinned = !chPinned;
+      const card = document.getElementById('demo-ch-card');
+      if (card) { card.style.opacity = '1'; card.style.transform = 'scale(1)'; }
+    }
+    function pickChPlacement(btn) {
+      btn.parentElement.querySelectorAll('.seg').forEach(b => b.classList.remove('is-on'));
+      btn.classList.add('is-on');
+      chPlacement = btn.dataset.chPos;
+      document.getElementById('demo-ch-side').textContent = chPlacement;
+      const shifts = { auto: '0, 0', top: '0, -4px', bottom: '0, 4px', left: '-4px, 0', right: '4px, 0' };
+      const card = document.getElementById('demo-ch-card');
+      if (card) card.style.transform = `translate(${shifts[chPlacement] || '0, 0'})`;
+      updateChCode(true);
+    }
+    function toggleChFollow(on) {
+      chFollow = Boolean(on);
+      updateChCode(true);
+    }
+
     // 6. UI.MultiSelect
     function updateChipsCode(flash) {
       const vals = [...document.querySelectorAll('#demo-chips .ui-chip.is-on')].map(c => `"${c.dataset.val}"`).join(', ');
-      setCode('code-chips', `UI.MultiSelect {\n  mode: "chips"\n  options: ["Clock", "Media", "Weather"]\n  selectedValues: [${vals}]\n}`, flash);
+      setCode('code-chips', `UI.MultiSelect {\n  mode: "chips"\n  options: ["Clock", "Media", "Weather"]\n  selectedValues: [${vals}]\n  onSelectionChanged: (vals) => selected = vals\n}`, flash);
     }
     function toggleChip(el) {
       el.classList.toggle('is-on');
@@ -1570,7 +1640,7 @@ api.offAll("my-mod")</pre></div>
       if (!errText) { box.classList.remove('is-error'); err.classList.remove('is-visible'); }
       const errLine = errText ? `\n  errorText: "${errText}"` : '';
       const textLine = inp.value ? `\n  text: "${inp.value.replace(/"/g, '\\"')}"` : '';
-      setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."${textLine}${errLine}\n}`, true);
+      setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."${textLine}${errLine}\n  onAccepted: submit()\n  onEscapePressed: clear()\n  onCleared: resetFilter()\n}`, true);
     }
     function clearDemoInput() { document.getElementById('demo-input').value = ''; updateInputDemo(); document.getElementById('demo-input').focus(); }
     function shakeInput() {
@@ -1693,11 +1763,12 @@ api.offAll("my-mod")</pre></div>
     updateBtnCode(false);
     setCode('code-large', `UI.LargeButton {\n  title: "OLED Pure"\n  subtitle: "True black monochrome"\n  active: true\n}`);
     setCode('code-toggle', `UI.Toggle {\n  checked: true\n  onToggled: (v) => enabled = v\n}`);
-    setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: 72; unit: "%"\n}`);
-    setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "Balanced"\n}`);
+    setCode('code-slider', `UI.Slider {\n  from: 0; to: 100; value: 72; unit: "%"\n  onMoved: (v) => level = v\n}`);
+    setCode('code-dd', `UI.Dropdown {\n  options: ["Balanced", "Performance", "Battery Saver"]\n  currentValue: "Balanced"\n  onSelected: (v, label) => mode = v\n}`);
     updateChipsCode(false);
     updateSegCode(false);
-    setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."\n}`);
+    updateChCode(false);
+    setCode('code-input', `UI.InputField {\n  iconName: "search"\n  placeholder: "Search settings..."\n  onAccepted: submit()\n  onEscapePressed: clear()\n  onCleared: resetFilter()\n}`);
     updatePbCode(false);
     updateSbCode(false);
     updateMagicCode(false);
