@@ -85,6 +85,12 @@ FocusScope {
 
     Component.onCompleted: initFromState()
 
+    Component.onDestruction: {
+        if (!submitted && shellState && shellState.pickerResultPath !== "") {
+            writePortalResult({ status: "cancel" });
+        }
+    }
+
     FilesView {
         id: filesView
         anchors.fill: parent
