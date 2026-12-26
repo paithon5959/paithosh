@@ -291,9 +291,12 @@ Singleton {
     }
 
     function _runOtdApply(settingsObj, persist, cb) {
-        const tmpFile = _runtimeDir + "/paithosh-otd-apply.json";
         const payload = JSON.stringify(settingsObj, null, 2);
-        const args = ["sh", "-c", 'printf "%s" "$1" > "$2" && exec python3 "$3" otd-apply "$2"' + (persist ? " --persist" : ""), "_", payload, tmpFile, _scriptPath];
+        const args = [
+            "sh", "-c",
+            'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; f="$d/apply.json"; printf "%s" "$2" > "$f" && python3 "$3" otd-apply "$f"' + (persist ? " --persist" : ""),
+            "_", _runtimeDir, payload, _scriptPath
+        ];
         _runScript(args, (code, outBuf, errBuf) => {
             if (typeof cb === "function") cb(code === 0, code === 0 ? "" : _parseErr(errBuf, "Apply failed"));
         });
@@ -541,15 +544,14 @@ Singleton {
     function saveProfile(name) {
         if (!draftSettings) return;
         const clean = String(name || "").trim() || "default";
-        const tmpFile = _runtimeDir + "/paithosh-otd-prof-save.json";
         const tab = activeTablet();
         const tname = tab ? tab.name : "";
         const payload = JSON.stringify(draftSettings);
         activeProfileName = clean;
         _runProfileOp("save", [
             "sh", "-c",
-            'printf "%s" "$1" > "$2" && exec python3 "$3" tablet-profile-save "$4" "$2" --tablet "$5"',
-            "_", payload, tmpFile, _scriptPath, clean, tname
+            'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; f="$d/prof-save.json"; printf "%s" "$2" > "$f" && python3 "$3" tablet-profile-save "$4" "$f" --tablet "$5"',
+            "_", _runtimeDir, payload, _scriptPath, clean, tname
         ]);
     }
 
@@ -567,27 +569,22 @@ Singleton {
     function exportProfileToFile(name) {
         if (!draftSettings || fileDialogProc.running) return;
         const clean = String(name || activeProfileName || "paithosh-tablet").trim();
-        const tmpFile = _runtimeDir + "/paithosh-otd-export-src.json";
-        const payload = JSON.stringify(draftSettings);
         fileDialogProc._mode = "export-profile";
-        fileDialogProc._pendingSrc = tmpFile;
+        fileDialogProc._pendingPayload = JSON.stringify(draftSettings);
         fileDialogProc.command = [
-            "sh", "-c",
-            'printf "%s" "$1" > "$2" && exec zenity --file-selection --save --confirm-overwrite --title="Export Tablet Config" --filename="$3.json"',
-            "_", payload, tmpFile, clean
+            "zenity", "--file-selection", "--save", "--confirm-overwrite",
+            "--title=Export Tablet Config", "--filename=" + clean + ".json"
         ];
         fileDialogProc.running = true;
     }
 
     function copyProfileJson(name) {
         if (!draftSettings) return;
-        const tmpFile = _runtimeDir + "/paithosh-otd-copy-src.json";
-        const destFile = _runtimeDir + "/paithosh-otd-copy-out.json";
         const payload = JSON.stringify(draftSettings);
         Quickshell.execDetached([
             "sh", "-c",
-            'printf "%s" "$1" > "$2" && python3 "$3" tablet-profile-export "$2" "$4" >/dev/null && wl-copy < "$4"',
-            "_", payload, tmpFile, _scriptPath, destFile
+            'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; src="$d/copy-src.json"; dst="$d/copy-out.json"; printf "%s" "$2" > "$src" && python3 "$3" tablet-profile-export "$src" "$dst" >/dev/null && wl-copy < "$dst"',
+            "_", _runtimeDir, payload, _scriptPath
         ]);
         profileStatus = "Config JSON copied to clipboard";
         profileStatusClearTimer.restart();
@@ -601,14 +598,13 @@ Singleton {
     }
 
     function _runProfileImport(srcPath, rawJson) {
-        const tmpAct = _runtimeDir + "/paithosh-otd-import-act.json";
         const monW = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].width || 1920) : 1920;
         const monH = (CompositorService.monitorDetails && CompositorService.monitorDetails.length > 0) ? Number(CompositorService.monitorDetails[0].height || 1080) : 1080;
         const tabJson = activeTablet() ? JSON.stringify(activeTablet()) : "{}";
         const actJson = JSON.stringify(draftSettings || appliedSettings || {});
         const cmd = srcPath
-            ? ["sh", "-c", 'printf "%s" "$1" > "$2" && exec python3 "$3" tablet-profile-import "$4" --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", actJson, tmpAct, _scriptPath, srcPath, tabJson, String(monW), String(monH)]
-            : ["sh", "-c", 'printf "%s" "$1" > "$2" && printf "%s" "$3" | exec python3 "$4" tablet-profile-import - --active-settings "$2" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", actJson, tmpAct, String(rawJson || ""), _scriptPath, tabJson, String(monW), String(monH)];
+            ? ["sh", "-c", 'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; f="$d/import-act.json"; printf "%s" "$2" > "$f" && python3 "$3" tablet-profile-import "$4" --active-settings "$f" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", _runtimeDir, actJson, _scriptPath, srcPath, tabJson, String(monW), String(monH)]
+            : ["sh", "-c", 'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; f="$d/import-act.json"; printf "%s" "$2" > "$f" && printf "%s" "$3" | python3 "$4" tablet-profile-import - --active-settings "$f" --tablet-json "$5" --monitor-w "$6" --monitor-h "$7"', "_", _runtimeDir, actJson, String(rawJson || ""), _scriptPath, tabJson, String(monW), String(monH)];
         _runScript(cmd, (code, outBuf, errBuf) => {
             if (code === 0) {
                 try {
@@ -844,17 +840,23 @@ Singleton {
     Process {
         id: fileDialogProc
         property string _mode: ""
-        property string _pendingSrc: ""
+        property string _pendingPayload: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 const chosen = (text || "").trim();
+                const payload = fileDialogProc._pendingPayload;
+                fileDialogProc._pendingPayload = "";
                 if (!chosen) return;
                 if (fileDialogProc._mode === "plugin-zip") {
                     root.installPlugin(chosen);
                 } else if (fileDialogProc._mode === "import-profile") {
                     root._runImportFromPath(chosen);
                 } else if (fileDialogProc._mode === "export-profile") {
-                    root._runScript(["python3", root._scriptPath, "tablet-profile-export", fileDialogProc._pendingSrc, chosen], (code) => {
+                    root._runScript([
+                        "sh", "-c",
+                        'd="$(mktemp -d "$1/paithosh-otd.XXXXXX")" || exit 1; trap \'rm -rf "$d"\' EXIT; chmod 700 "$d"; f="$d/export-src.json"; printf "%s" "$2" > "$f" && python3 "$3" tablet-profile-export "$f" "$4"',
+                        "_", root._runtimeDir, payload, root._scriptPath, chosen
+                    ], (code) => {
                         if (code === 0) {
                             root.profileStatus = "Config exported";
                             profileStatusClearTimer.restart();
