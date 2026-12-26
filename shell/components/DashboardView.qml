@@ -10,7 +10,25 @@ Item {
     required property var shellState
 
     readonly property string activeTab: shellState.dashboardTab
+    readonly property var tabKeys: ["mission", "tasks", "power"]
     readonly property int targetWidth: (activeTab === "tasks" || (activeTab === "mission" && NotificationService.unreadCount > 0)) ? 720 : 408
+
+    function cycleTab(delta) {
+        const idx = tabKeys.indexOf(activeTab);
+        const next = (Math.max(0, idx) + delta + tabKeys.length) % tabKeys.length;
+        shellState.dashboardTab = tabKeys[next];
+    }
+
+    focus: true
+    Keys.onEscapePressed: root.shellState.closePopovers()
+    Keys.onLeftPressed: if (tabBar.activeFocus || root.activeFocus) cycleTab(-1)
+    Keys.onRightPressed: if (tabBar.activeFocus || root.activeFocus) cycleTab(1)
+    Keys.onPressed: function(event) {
+        if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+            cycleTab(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
+            event.accepted = true;
+        }
+    }
 
     implicitWidth: targetWidth
     implicitHeight: tabBar.height + 12 + activeContentHeight

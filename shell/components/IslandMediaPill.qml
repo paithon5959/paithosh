@@ -62,10 +62,20 @@ LiquidSplitSlot {
                     property real pct: Math.max(0, Math.min(1, Number(MediaService.progress || 0)))
                     property color ringColor: MediaService.isPlaying ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
                     property color trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                    onPctChanged: requestPaint()
-                    onRingColorChanged: requestPaint()
-                    onTrackColorChanged: requestPaint()
-                    onWidthChanged: requestPaint()
+                    onPctChanged: if (mediaSlot.open && mediaSlot.visible) requestPaint()
+                    onRingColorChanged: if (mediaSlot.open && mediaSlot.visible) requestPaint()
+                    onTrackColorChanged: if (mediaSlot.open && mediaSlot.visible) requestPaint()
+                    onWidthChanged: if (mediaSlot.open && mediaSlot.visible) requestPaint()
+                    Component.onCompleted: if (mediaSlot.open && mediaSlot.visible) requestPaint()
+                    Connections {
+                        target: mediaSlot
+                        function onOpenChanged() {
+                            if (mediaSlot.open && mediaSlot.visible) progressRing.requestPaint();
+                        }
+                        function onVisibleChanged() {
+                            if (mediaSlot.open && mediaSlot.visible) progressRing.requestPaint();
+                        }
+                    }
 
                     SequentialAnimation {
                         id: mixRingPulse
@@ -131,7 +141,7 @@ LiquidSplitSlot {
                         asynchronous: true
                         smooth: true
                         visible: false
-                        layer.enabled: true
+                        layer.enabled: mediaSlot.open && mediaSlot.visible && artImg.status === Image.Ready
                     }
 
                     Rectangle {
@@ -140,7 +150,7 @@ LiquidSplitSlot {
                         radius: width / 2
                         color: "white"
                         visible: false
-                        layer.enabled: true
+                        layer.enabled: artImg.layer.enabled
                     }
 
                     MultiEffect {
@@ -164,7 +174,7 @@ LiquidSplitSlot {
             }
 
             // Dual-line track info with strict containment & animated mix sequence
-            // _displayMixPhase: 0 = current track, 1 = "Next to track...", 2 = next title & artist
+            // _displayMixPhase: 0 = current track, 1 = "Next track...", 2 = next title & artist
             ColumnLayout {
                 id: mediaTextCol
                 Layout.fillWidth: true
@@ -253,7 +263,7 @@ LiquidSplitSlot {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: mediaTextCol._displayMixPhase === 1
-                        ? "Next to track..."
+                        ? "Next track..."
                         : (mediaTextCol._displayMixPhase === 2 && MediaService.nextTrackTitle !== ""
                             ? MediaService.nextTrackTitle
                             : MediaService.trackTitle)

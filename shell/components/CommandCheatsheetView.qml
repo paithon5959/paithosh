@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 import "../services"
@@ -28,7 +29,36 @@ Item {
         return out;
     }
 
+    property int selectedIndex: -1
+    readonly property var flatCommands: {
+        const out = [];
+        for (let g = 0; g < groups.length; ++g) {
+            const cmds = commandsFor(groups[g].cats);
+            for (let c = 0; c < cmds.length; ++c) out.push(cmds[c]);
+        }
+        return out;
+    }
+
+    function _activateCommand(cmd) {
+        if (!cmd) return;
+        if (cmd.name === "cmd") {
+            root.shellState.closePopovers();
+            return;
+        }
+        if (cmd.argHint && cmd.argHint.startsWith("<")) {
+            root.shellState.togglePopover("search", CompositorService.focusedScreen());
+            root.shellState.searchQuery = "." + cmd.name + " ";
+            return;
+        }
+        CommandPaletteService.execute({
+            name: cmd.name,
+            argStr: "",
+            isPort: false
+        }, root.shellState);
+    }
+
     function resetAndFocus() {
+        selectedIndex = -1;
         sheetFocus.forceActiveFocus();
         sheetFlick.contentY = 0;
     }
@@ -46,6 +76,10 @@ Item {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: root.shellState.closePopovers()
+        Keys.onUpPressed: if (root.flatCommands.length > 0) root.selectedIndex = root.selectedIndex <= 0 ? root.flatCommands.length - 1 : root.selectedIndex - 1
+        Keys.onDownPressed: if (root.flatCommands.length > 0) root.selectedIndex = root.selectedIndex >= root.flatCommands.length - 1 ? 0 : root.selectedIndex + 1
+        Keys.onReturnPressed: if (root.selectedIndex >= 0 && root.selectedIndex < root.flatCommands.length) root._activateCommand(root.flatCommands[root.selectedIndex])
+        Keys.onEnterPressed: if (root.selectedIndex >= 0 && root.selectedIndex < root.flatCommands.length) root._activateCommand(root.flatCommands[root.selectedIndex])
     }
 
     // Header
@@ -147,6 +181,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         Layout.leftMargin: 4
                         text: modelData.title
                         color: Theme.textMuted
@@ -154,6 +189,7 @@ Item {
                         font.pixelSize: 9
                         font.weight: Font.Bold
                         font.letterSpacing: 0.6
+                        elide: Text.ElideRight
                     }
 
                     GridLayout {
@@ -167,15 +203,16 @@ Item {
                             delegate: Rectangle {
                                 id: cmdCard
                                 required property var modelData
+                                readonly property bool isSelected: root.selectedIndex >= 0 && root.selectedIndex < root.flatCommands.length && root.flatCommands[root.selectedIndex].name === modelData.name
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 height: 38
                                 radius: 10
                                 clip: true
-                                color: cmdMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                                color: (cmdMouse.containsMouse || isSelected) ? Theme.cardHover : Theme.cardBg
                                 border.width: 1
-                                border.color: cmdMouse.containsMouse
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                                border.color: (cmdMouse.containsMouse || isSelected)
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, isSelected ? 0.65 : 0.42)
                                     : Theme.borderSubtle
                                 scale: cmdMouse.pressed ? 0.97 : 1.0
 
@@ -266,22 +303,7 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.ArrowCursor
-                                    onClicked: {
-                                        if (cmdCard.modelData.name === "cmd") {
-                                            root.shellState.closePopovers();
-                                            return;
-                                        }
-                                        if (cmdCard.modelData.argHint && cmdCard.modelData.argHint.startsWith("<")) {
-                                            root.shellState.togglePopover("search", CompositorService.focusedScreen());
-                                            root.shellState.searchQuery = "." + cmdCard.modelData.name + " ";
-                                            return;
-                                        }
-                                        CommandPaletteService.execute({
-                                            name: cmdCard.modelData.name,
-                                            argStr: "",
-                                            isPort: false
-                                        }, root.shellState);
-                                    }
+                                    onClicked: root._activateCommand(cmdCard.modelData)
                                 }
                             }
                         }
@@ -290,17 +312,8 @@ Item {
             }
         }
 
-        // Minimal 4px scrollbar
-        Rectangle {
-            visible: sheetFlick.contentHeight > sheetFlick.height + 2
-            anchors.right: parent.right
-            anchors.rightMargin: 1
-            width: 4
-            radius: 2
-            y: sheetFlick.visibleArea.yPosition * sheetFlick.height
-            height: Math.max(24, sheetFlick.visibleArea.heightRatio * sheetFlick.height)
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, sheetFlick.moving ? 0.34 : 0.18)
-            Behavior on color { ColorAnimation { duration: root.animFastMs; easing.type: Easing.OutCubic } }
+        ScrollBar.vertical: StyledScrollBar {
+            policy: sheetFlick.contentHeight > sheetFlick.height + 2 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         }
     }
 

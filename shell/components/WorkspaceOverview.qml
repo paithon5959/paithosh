@@ -926,8 +926,12 @@ Item {
         // Transient "+ Workspace N" drop card (only visible while dragging a window)
         Rectangle {
             id: newWsDropCard
-            visible: root.showNewWsDrop
+            opacity: root.showNewWsDrop ? 1.0 : 0.0
+            visible: opacity > 0.01
             readonly property bool isTarget: root.isDragging && root.dropTargetWsId === root.nextEmptyWsId
+            Behavior on opacity {
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
 
             Layout.fillWidth: true
             Layout.preferredHeight: 154
@@ -970,13 +974,11 @@ Item {
                         ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
                     }
 
-                    Text {
+                    SvgIcon {
                         anchors.centerIn: parent
-                        text: "+"
+                        sourceName: "plus"
+                        iconSize: 16
                         color: newWsDropCard.isTarget ? Theme.accentFg : Theme.textSub
-                        font.family: Theme.fontMono
-                        font.pixelSize: 16
-                        font.weight: Font.Bold
                     }
                 }
 
@@ -1004,7 +1006,7 @@ Item {
     Rectangle {
         id: dragGhost
         z: 100
-        visible: root.isDragging
+        visible: opacity > 0.01
         width: Math.min(220, ghostRow.implicitWidth + 20)
         height: 30
         radius: 10

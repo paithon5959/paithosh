@@ -12,6 +12,9 @@ Item {
 
     property int selectedIndex: 0
 
+    focus: true
+    Keys.onEscapePressed: root.shellState.collapseIslandApp()
+
     readonly property bool isMonochrome: Theme.accent.hslSaturation < 0.08
     readonly property color iconAccent: isMonochrome ? Theme.text : Theme.accent
     readonly property var forecastList: WeatherService.dailyForecast || []
@@ -133,7 +136,7 @@ Item {
                 Layout.minimumWidth: 0
                 text: root.showingToday
                     ? WeatherService.conditionText
-                    : (root.selectedDay.dayLabel + " · " + root.selectedDay.condition)
+                    : (root.selectedDay.dayLabel + " • " + root.selectedDay.condition)
                 color: Theme.textSub
                 font.family: Theme.fontSans
                 font.pixelSize: 15
@@ -255,7 +258,7 @@ Item {
                     if (root.forecastList.length === 0) return "";
                     if (root.showingToday) {
                         const t = root.forecastList[0];
-                        return "High " + t.tempMax + "°  ·  Low " + t.tempMin + "°";
+                        return "High " + t.tempMax + "° • Low " + t.tempMin + "°";
                     }
                     return "Select Today for live conditions";
                 }
@@ -312,6 +315,7 @@ Item {
             Text {
                 visible: root.forecastList.length === 0
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -319,6 +323,7 @@ Item {
                 color: Theme.textMuted
                 font.family: Theme.fontSans
                 font.pixelSize: 12
+                elide: Text.ElideRight
             }
 
             // 7-Day Rows
@@ -429,6 +434,7 @@ Item {
                                     radius: 2
                                     color: dayRow.isEmphasized ? root.iconAccent : Theme.textSub
                                     opacity: dayRow.isEmphasized ? 0.95 : 0.45
+                                    clip: true
 
                                     Behavior on x {
                                         enabled: !Theme.reduceMotion

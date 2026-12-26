@@ -17,6 +17,18 @@ Item {
     property int selectedIdx: 0
     property bool submitted: false
 
+    focus: true
+    Keys.onEscapePressed: {
+        writeResult("CANCEL");
+        shellState.collapseIslandApp();
+    }
+    Keys.onLeftPressed: if (portalSources.length > 0) selectedIdx = Math.max(0, selectedIdx - 1)
+    Keys.onRightPressed: if (portalSources.length > 0) selectedIdx = Math.min(portalSources.length - 1, selectedIdx + 1)
+    Keys.onUpPressed: if (portalSources.length > 0) selectedIdx = Math.max(0, selectedIdx - 3)
+    Keys.onDownPressed: if (portalSources.length > 0) selectedIdx = Math.min(portalSources.length - 1, selectedIdx + 3)
+    Keys.onReturnPressed: submitSelection()
+    Keys.onEnterPressed: submitSelection()
+
     Component.onCompleted: refreshSources()
 
     Component.onDestruction: {
@@ -77,7 +89,7 @@ Item {
         selectedIdx = 0;
         submitted = false;
         portalSources = buildMonitorSources().concat([
-            { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Drag area with slurp", thumb: "Region" }
+            { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Select screen area", thumb: "Region" }
         ]);
         if (shellState.portalWindowsPath !== "") {
             xdphWinProc.command = ["cat", shellState.portalWindowsPath];
@@ -100,7 +112,7 @@ Item {
                 });
             }
             portalSources = buildMonitorSources().concat(wins).concat([
-                { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Drag area with slurp", thumb: "Region" }
+                { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Select screen area", thumb: "Region" }
             ]);
         }
     }
@@ -138,7 +150,7 @@ Item {
                 const mons = root.buildMonitorSources();
                 const wins = root.parseXdphWindows(data);
                 root.portalSources = mons.concat(wins).concat([
-                    { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Drag area with slurp", thumb: "Region" }
+                    { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Select screen area", thumb: "Region" }
                 ]);
             }
         }
@@ -167,7 +179,7 @@ Item {
                         });
                     }
                     root.portalSources = root.buildMonitorSources().concat(wins).concat([
-                        { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Drag area with slurp", thumb: "Region" }
+                        { kind: "region", id: "region", cls: "", title: "", name: "Select Region", sub: "Select screen area", thumb: "Region" }
                     ]);
                 } catch (e) {}
             }
@@ -206,7 +218,7 @@ Item {
             ColumnLayout {
                 spacing: 2
                 Text {
-                    text: "XDG Desktop Portal • Screen Share"
+                    text: "Screen Share"
                     color: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -252,13 +264,15 @@ Item {
                         Layout.preferredHeight: 156
                         implicitHeight: 156
                         radius: 12
-                        color: sel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                        color: sel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : (cardMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
                         border.width: 1.5
-                        border.color: sel ? Theme.accent : Theme.borderSubtle
+                        border.color: sel ? Theme.accent : (cardMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.26) : Theme.borderSubtle)
+                        scale: cardMouse.pressed ? 0.97 : 1.0
                         clip: true
 
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Behavior on border.color { ColorAnimation { duration: 150 } }
+                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -270,9 +284,9 @@ Item {
                                 Layout.fillHeight: true
                                 Layout.minimumHeight: 80
                                 radius: 8
-                                color: "#060607"
+                                color: Theme.pillBg
                                 border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.12)
+                                border.color: Theme.borderSubtle
                                 clip: true
 
                                 ScreencopyView {
@@ -289,7 +303,7 @@ Item {
                                     width: 30
                                     height: 5
                                     radius: 2.5
-                                    color: Qt.rgba(1, 1, 1, 0.35)
+                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.35)
                                     anchors.top: parent.top
                                     anchors.topMargin: 8
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -299,6 +313,7 @@ Item {
                                     anchors.centerIn: parent
                                     text: modelData.thumb
                                     color: Theme.textSub
+                                    font.family: modelData.kind === "screen" ? Theme.fontMono : Theme.fontSans
                                     font.pixelSize: 12
                                 }
                             }
@@ -328,7 +343,9 @@ Item {
                         }
 
                         MouseArea {
+                            id: cardMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.ArrowCursor
                             onClicked: root.selectedIdx = index
                             onDoubleClicked: {
