@@ -183,6 +183,14 @@ Singleton {
         return out;
     }
 
+    function _shellSingleQuote(val) {
+        return "'" + String(val ?? "").replace(/[\r\n\0]/g, "").replace(/'/g, "'\\''") + "'";
+    }
+
+    function _btoaUtf8(str) {
+        return Qt.btoa(unescape(encodeURIComponent(String(str ?? ""))));
+    }
+
     function saveConfigText(rawName, content) {
         const name = sanitizeName(rawName);
         if (!name) {
@@ -194,11 +202,11 @@ Singleton {
             return false;
         }
         lastError = "";
-        const b64 = Qt.btoa(normalizeConfig(content));
+        const b64 = _btoaUtf8(normalizeConfig(content));
         const dest = userWgDir + "/" + name + ".conf";
         saveConfigProc.command = [
             "bash", "-c",
-            "mkdir -p \"$1\" && printf '%s' \"$2\" | base64 -d > \"$3\" && chmod 600 \"$3\"",
+            "mkdir -p \"$1\" && (umask 077 && printf '%s' \"$2\" | base64 -d > \"$3\") && chmod 600 \"$3\"",
             "sh", userWgDir, b64, dest
         ];
         saveConfigProc.running = true;
@@ -233,12 +241,12 @@ Singleton {
         proxyBusy = true;
         const mode = proxyEnabled ? "manual" : "none";
         const envContent = proxyEnabled
-            ? ("export HTTP_PROXY=\"http://" + proxyHost + ":" + proxyPort + "\"\n" +
-               "export HTTPS_PROXY=\"http://" + proxyHost + ":" + proxyPort + "\"\n" +
-               "export ALL_PROXY=\"socks5://" + socksHost + ":" + socksPort + "\"\n" +
-               "export NO_PROXY=\"" + noProxy + "\"\n")
+            ? ("export HTTP_PROXY=" + _shellSingleQuote("http://" + proxyHost + ":" + proxyPort) + "\n" +
+               "export HTTPS_PROXY=" + _shellSingleQuote("http://" + proxyHost + ":" + proxyPort) + "\n" +
+               "export ALL_PROXY=" + _shellSingleQuote("socks5://" + socksHost + ":" + socksPort) + "\n" +
+               "export NO_PROXY=" + _shellSingleQuote(noProxy) + "\n")
             : "# Proxy disabled\n";
-        const b64Env = Qt.btoa(envContent);
+        const b64Env = _btoaUtf8(envContent);
 
         proxyWriteProc.command = [
             "bash", "-c",
