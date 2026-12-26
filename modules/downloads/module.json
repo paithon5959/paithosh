@@ -15,7 +15,30 @@
     "preferredWidth": 920,
     "preferredHeight": 626
   },
-  "dependencies": [],
+  "dependencies": [
+    {
+      "id": "cargo",
+      "label": "Rust Cargo Toolchain",
+      "probe": "bin:cargo",
+      "required": true,
+      "packages": {
+        "arch": "rust",
+        "fedora": "cargo",
+        "debian": "cargo"
+      }
+    },
+    {
+      "id": "wl-clipboard",
+      "label": "Wayland Clipboard (wl-paste)",
+      "probe": "bin:wl-paste",
+      "required": false,
+      "packages": {
+        "arch": "wl-clipboard",
+        "fedora": "wl-clipboard",
+        "debian": "wl-clipboard"
+      }
+    }
+  ],
   "configFiles": [
     "appconfig/downloads/downloads.json",
     "appconfig/downloads/history.json"

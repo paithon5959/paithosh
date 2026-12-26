@@ -466,11 +466,12 @@ Scope {
     }
 
     Process {
-        id: clipProc
-        command: ["wl-paste", "--no-newline", "--type", "text/plain"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const txt = String(text || "").trim();
+        id: clipWatchProc
+        command: ["wl-paste", "--type", "text/plain", "--watch", "sh", "-c", "head -c 4096 | tr '\\r\\n' '  '; printf '\\n'"]
+        running: !root._destroying && root.clipboardMonitor && root.daemonReady && !root.previewMode
+        stdout: SplitParser {
+            onRead: function(line) {
+                const txt = String(line || "").trim();
                 if (txt === "" || txt === root._lastClipboardSeen) return;
                 root._lastClipboardSeen = txt;
                 if (root._downloadableUrlRe.test(txt)) {
@@ -479,18 +480,6 @@ Scope {
                         root.api.notifyStatus("Download link detected — open Downloads");
                     }
                 }
-            }
-        }
-    }
-
-    Timer {
-        id: clipTimer
-        interval: 2200
-        repeat: true
-        running: root.clipboardMonitor && root.daemonReady && !root.previewMode
-        onTriggered: {
-            if (!clipProc.running) {
-                clipProc.running = true;
             }
         }
     }
@@ -507,8 +496,7 @@ Scope {
     Component.onDestruction: {
         root._destroying = true;
         restartTimer.stop();
-        clipTimer.stop();
-        if (clipProc.running) clipProc.running = false;
+        if (clipWatchProc.running) clipWatchProc.running = false;
         if (daemonProc.running) {
             try { daemonProc.write("{\"cmd\":\"quit\"}\n"); } catch (e) {}
             daemonProc.running = false;
