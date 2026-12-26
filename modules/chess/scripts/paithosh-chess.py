@@ -2654,11 +2654,48 @@ def start_extension_bridge(session, port=47821):
                 self.send_response(404)
                 self.end_headers()
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(min(length, 262144))
+            origin = self.headers.get("Origin")
+            if origin is not None:
+                origin_l = origin.strip().lower()
+                if not (
+                    origin_l.startswith("chrome-extension://")
+                    or origin_l.startswith("moz-extension://")
+                ):
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+            content_type = (self.headers.get("Content-Type") or "").strip().lower()
+            if content_type.split(";", 1)[0].strip() != "application/json":
+                self.send_response(415)
+                self.end_headers()
+                return
+            cl_header = self.headers.get("Content-Length")
+            if cl_header is None:
+                self.send_response(400)
+                self.end_headers()
+                return
+            try:
+                length = int(cl_header.strip())
+            except ValueError:
+                self.send_response(400)
+                self.end_headers()
+                return
+            if length < 0:
+                self.send_response(400)
+                self.end_headers()
+                return
+            if length > 262144:
+                self.send_response(413)
+                self.end_headers()
+                return
+            raw = self.rfile.read(length)
             try:
                 payload = json.loads(raw.decode("utf-8", errors="replace"))
             except Exception:
+                self.send_response(400)
+                self.end_headers()
+                return
+            if not isinstance(payload, dict):
                 self.send_response(400)
                 self.end_headers()
                 return
