@@ -18,6 +18,13 @@ use crate::store::{
 };
 use crate::torrent::{self, TorrentManager};
 
+static NEXT_DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_download_id(prefix: &str) -> String {
+    let seq = NEXT_DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{}-{seq}", store::now_ms())
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DaemonEvent {
@@ -280,7 +287,7 @@ impl DownloadEngine {
                     cfg.torrent_vpn_interface
                 ));
             }
-            let id = format!("bt-{}", store::now_ms());
+            let id = next_download_id("bt");
             let mut item = torrent::make_initial_torrent_item(id.clone(), trimmed.clone(), &cfg);
             if let Some(custom) = custom_filename.filter(|s| !s.trim().is_empty()) {
                 item.filename = sanitize_filename(&custom);
@@ -353,7 +360,7 @@ impl DownloadEngine {
         let max_conns = custom_connections
             .unwrap_or(cfg.max_connections)
             .clamp(1, 16);
-        let id = format!("dl-{}", store::now_ms());
+        let id = next_download_id("dl");
         let custom_name = custom_filename
             .filter(|s| !s.trim().is_empty())
             .map(|s| sanitize_filename(&s));

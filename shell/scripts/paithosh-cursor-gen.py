@@ -381,13 +381,15 @@ def render_svg(shape: str, style: str, fill: str, outline: str, frame: int = 0) 
             "M 16 4.2 L 20.6 9.5 L 17.6 9.5 L 17.6 22.5 L 20.6 22.5 L 16 27.8 "
             "L 11.4 22.5 L 14.4 22.5 L 14.4 9.5 L 11.4 9.5 Z"
         )
-        body = f'<g transform="rotate(-45 16 16)">{_layered_shape(f"<path d=\"{d}\"/>", fill, outline, join, stroke_w=2.2)}</g>'
+        inner = _layered_shape(f'<path d="{d}"/>', fill, outline, join, stroke_w=2.2)
+        body = f'<g transform="rotate(-45 16 16)">{inner}</g>'
     elif shape == "nesw-resize":
         d = (
             "M 16 4.2 L 20.6 9.5 L 17.6 9.5 L 17.6 22.5 L 20.6 22.5 L 16 27.8 "
             "L 11.4 22.5 L 14.4 22.5 L 14.4 9.5 L 11.4 9.5 Z"
         )
-        body = f'<g transform="rotate(45 16 16)">{_layered_shape(f"<path d=\"{d}\"/>", fill, outline, join, stroke_w=2.2)}</g>'
+        inner = _layered_shape(f'<path d="{d}"/>', fill, outline, join, stroke_w=2.2)
+        body = f'<g transform="rotate(45 16 16)">{inner}</g>'
     else:
         body = _layered_shape(f'<path d="{ptr_d}"/>', fill, outline, ptr_join)
 
