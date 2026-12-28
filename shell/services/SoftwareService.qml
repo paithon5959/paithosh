@@ -33,6 +33,9 @@ Singleton {
     property string localAppSuccess: ""
     property bool loadingFeatured: false
     property bool searching: false
+    property bool loadingDetails: false
+    property var selectedDetails: null
+    property string selectedDetailsKey: ""
     property string busyId: ""
     property string busySource: ""
     property string busyAction: "" // "" | "install" | "remove"
@@ -157,6 +160,66 @@ Singleton {
     function launchLocalApp(item) {
         if (!item || !item.execPath) return;
         Quickshell.execDetached([String(item.execPath)]);
+    }
+
+    function launchItem(item, details) {
+        if (!item) return;
+        if (item.source === "modules") {
+            ModuleApi.openModule(item.id, null);
+            return;
+        }
+        if (item.source === "local") {
+            launchLocalApp(item);
+            return;
+        }
+        if (item.source === "flatpak") {
+            Quickshell.execDetached(["flatpak", "run", String(item.id)]);
+            return;
+        }
+        const execCmd = (details && details.exec) ? String(details.exec).trim() : "";
+        if (execCmd !== "") {
+            Quickshell.execDetached(["sh", "-c", execCmd]);
+        } else {
+            Quickshell.execDetached(["gtk-launch", String(item.id)]);
+        }
+    }
+
+    function clearDetails() {
+        _abortListProc("details");
+        loadingDetails = false;
+        selectedDetails = null;
+        selectedDetailsKey = "";
+    }
+
+    function fetchDetails(item) {
+        if (!item || !item.id || !BackendService.ready) return;
+        const src = String(item.source || "system");
+        const id = String(item.id);
+        const key = src + ":" + id;
+        selectedDetailsKey = key;
+        selectedDetails = {
+            id: id,
+            source: src,
+            name: item.name || id,
+            summary: item.summary || "",
+            description: item.summary || "",
+            version: item.version || "",
+            size: item.sizeBytes ? (Number(item.sizeBytes) / (1024 * 1024)).toFixed(1) + " MB" : "",
+            license: "",
+            origin: item.origin || "",
+            homepage: "",
+            location: item.execPath || item.id || "",
+            exec: item.execPath || "",
+            installed: Boolean(item.installed),
+            dependencies: []
+        };
+        loadingDetails = true;
+        const args = ["details", "--source", src, id, "--repo", BackendService.repoRoot];
+        if (item.origin) {
+            args.push("--origin");
+            args.push(String(item.origin));
+        }
+        _runListQuery("details", 0, args);
     }
 
     function refreshFeatured(source, sort, limit) {
@@ -384,6 +447,7 @@ Singleton {
                 if (root._listProcs[qp.kind] === qp) delete root._listProcs[qp.kind];
                 if (qp.kind === "list") root.loadingInstalled = false;
                 else if (qp.kind === "local-list") root.loadingLocalApps = false;
+                else if (qp.kind === "details") root.loadingDetails = false;
                 else if (qp.kind === "search") {
                     if (qp.seq !== root._searchSeq) { qp.destroy(); return; }
                     root.searching = false;
@@ -393,8 +457,12 @@ Singleton {
                 }
                 if (code === 0) {
                     try {
-                        const parsed = JSON.parse((qp.outBuf || "").trim() || "[]");
-                        if (Array.isArray(parsed)) {
+                        const parsed = JSON.parse((qp.outBuf || "").trim() || (qp.kind === "details" ? "{}" : "[]"));
+                        if (qp.kind === "details") {
+                            if (parsed && typeof parsed === "object" && (parsed.source + ":" + parsed.id) === root.selectedDetailsKey) {
+                                root.selectedDetails = parsed;
+                            }
+                        } else if (Array.isArray(parsed)) {
                             if (qp.kind === "list") root.installedItems = parsed;
                             else if (qp.kind === "local-list") root.localApps = parsed;
                             else if (qp.kind === "search") root.searchResults = parsed;

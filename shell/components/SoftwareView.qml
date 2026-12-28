@@ -18,8 +18,61 @@ FocusScope {
     // "modules" | "discover" | "installed" | "executable"
     property string activeSection: "modules"
     property string sourceFilter: "all" // "all" | "modules" | "flatpak" | "system" | "local"
+    property string discoverCategory: "all" // "all" | "Utilities" | "Media" | "Productivity" | "Network" | "Modules"
+    property int spotlightIndex: 0
     property string searchQuery: ""
-    property bool sourcesExpanded: true
+    property bool inspectorOpen: false
+    property var inspectorItem: null
+
+    readonly property var spotlightItems: {
+        const list = SoftwareService.featuredItems || [];
+        return list.filter(function(item) {
+            return item && item.source !== "modules";
+        }).slice(0, 3);
+    }
+
+    readonly property var activeSpotlight: {
+        if (spotlightItems.length === 0) return null;
+        const idx = ((spotlightIndex % spotlightItems.length) + spotlightItems.length) % spotlightItems.length;
+        return spotlightItems[idx];
+    }
+
+    readonly property var filteredFeatured: {
+        const list = SoftwareService.featuredItems || [];
+        const cat = discoverCategory;
+        if (cat === "all") return list;
+        if (cat === "Modules") {
+            return list.filter(function(item) { return item && item.source === "modules"; });
+        }
+        const low = cat.toLowerCase();
+        return list.filter(function(item) {
+            if (!item) return false;
+            const c = String(item.category || "").toLowerCase();
+            return c.indexOf(low) !== -1;
+        });
+    }
+
+    function openInspector(item) {
+        if (!item) return;
+        inspectorItem = item;
+        inspectorOpen = true;
+        SoftwareService.fetchDetails(item);
+    }
+
+    function closeInspector() {
+        inspectorOpen = false;
+        SoftwareService.clearDetails();
+    }
+
+    function countInstalledBySource(src) {
+        const list = SoftwareService.installedItems || [];
+        if (src === "all") return list.length;
+        let n = 0;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].source === src) n++;
+        }
+        return n;
+    }
 
     // Root-hoisted confirmation modal state (z: 82, r: 14)
     property bool modalOpen: false
@@ -578,7 +631,7 @@ FocusScope {
         }
     }
 
-    // Settings Home PresetCard-matched featured software card (3-column grid)
+    // Settings Home PresetCard-matched featured software card (2-column airy grid)
     component FeaturedAppCard: Rectangle {
         id: fac
         required property var itemData
@@ -587,67 +640,97 @@ FocusScope {
         readonly property bool isItemBusy: SoftwareService.isBusy
             && SoftwareService.busySource === itemData.source
             && SoftwareService.busyId === itemData.id
+        readonly property bool isSelected: root.inspectorOpen && root.inspectorItem
+            && root.inspectorItem.source === itemData.source
+            && root.inspectorItem.id === itemData.id
 
         Layout.fillWidth: true
-        implicitHeight: 78
-        radius: 11
+        implicitHeight: 96
+        radius: 12
         clip: true
-        color: facMouse.containsMouse ? Theme.cardHover : Theme.cardBg
-        border.width: itemData.installed ? 1.5 : 1
-        border.color: facMouse.containsMouse
-            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.50)
-            : (itemData.installed ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : Theme.borderSubtle)
+        color: facMouse.containsMouse || isSelected ? Theme.cardHover : Theme.cardBg
+        border.width: isSelected ? 1.5 : 1
+        border.color: isSelected
+            ? Theme.accent
+            : (facMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42) : Theme.borderSubtle)
         scale: (enabled && facMouse.pressed) ? 0.98 : 1.0
 
         Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: Theme.springOvershoot } }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 11
-            spacing: 5
+            anchors.margins: 12
+            spacing: 7
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 7
+                spacing: 10
 
-                SoftAppIcon {
-                    itemData: fac.itemData
-                    accentTint: Boolean(fac.itemData && fac.itemData.installed)
+                Rectangle {
+                    width: 32
+                    height: 32
+                    radius: 8
+                    color: Theme.surfaceRaised
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    SoftAppIcon {
+                        anchors.centerIn: parent
+                        itemData: fac.itemData
+                        accentTint: false
+                    }
                 }
 
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: (fac.itemData && (fac.itemData.name || fac.itemData.id)) || ""
-                    color: Theme.text
-                    font.family: Theme.fontSans
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    spacing: 1
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: (fac.itemData && (fac.itemData.name || fac.itemData.id)) || ""
+                        color: Theme.text
+                        font.family: Theme.fontSans
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: root.sourceDisplayName(fac.itemData ? fac.itemData.source : "")
+                            + ((fac.itemData && fac.itemData.version) ? (" • " + fac.itemData.version) : "")
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
                 }
 
                 Rectangle {
-                    visible: Boolean(fac.itemData && (fac.itemData.installed || fac.itemData.source === "modules" || fac.isItemBusy))
-                    implicitWidth: facBadge.implicitWidth + 10
-                    height: 18
-                    radius: 9
+                    implicitWidth: facBadge.implicitWidth + 14
+                    height: 22
+                    radius: 6
                     clip: true
                     color: fac.isItemBusy
-                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.18)
-                        : (fac.itemData && fac.itemData.installed
-                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                            : Theme.pillBg)
+                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.16)
+                        : (fac.itemData && fac.itemData.installed ? Theme.pillBg : Theme.accent)
+                    border.width: (fac.itemData && fac.itemData.installed && !fac.isItemBusy) ? 1 : 0
+                    border.color: Theme.borderSubtle
 
                     Text {
                         id: facBadge
                         anchors.centerIn: parent
-                        text: fac.isItemBusy ? "..." : (fac.itemData && fac.itemData.installed ? "Installed" : "Module")
-                        color: fac.isItemBusy ? Theme.info : (fac.itemData && fac.itemData.installed ? Theme.accent : Theme.textMuted)
+                        text: fac.isItemBusy ? "..." : (fac.itemData && fac.itemData.installed ? "Installed" : "Install")
+                        color: fac.isItemBusy
+                            ? Theme.info
+                            : (fac.itemData && fac.itemData.installed ? Theme.textSub : Theme.accentFg)
                         font.family: Theme.fontSans
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
+                        font.pixelSize: 11
+                        font.weight: (fac.itemData && fac.itemData.installed) ? Font.Medium : Font.DemiBold
                     }
                 }
             }
@@ -659,7 +742,10 @@ FocusScope {
                 color: Theme.textSub
                 font.family: Theme.fontSans
                 font.pixelSize: 11
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
+                lineHeight: 1.25
             }
         }
 
@@ -793,48 +879,32 @@ FocusScope {
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     model: [
-                        { key: "modules", label: "Paithosh Modules", kind: "section", sub: false, hasChildren: false },
-                        { key: "discover", label: "Discover", kind: "section", sub: false, hasChildren: false },
-                        { key: "installed", label: "Installed", kind: "section", sub: false, hasChildren: false },
-                        { key: "executable", label: "Make app executable", kind: "section", sub: false, hasChildren: false },
-                        { key: "sources", label: "Sources", kind: "group", sub: false, hasChildren: true },
-                        { key: "all", label: "All Sources", kind: "source", sub: true, hasChildren: false },
-                        { key: "modules", label: "Paithosh", kind: "source", sub: true, hasChildren: false },
-                        { key: "flatpak", label: "Flatpak", kind: "source", sub: true, hasChildren: false },
-                        { key: "local", label: "Local Apps", kind: "source", sub: true, hasChildren: false },
-                        { key: "system", label: "System Apps", kind: "source", sub: true, hasChildren: false }
+                        { key: "modules", label: "Paithosh Modules" },
+                        { key: "discover", label: "Discover" },
+                        { key: "installed", label: "Installed" },
+                        { key: "executable", label: "Make app executable" }
                     ]
 
                     delegate: Item {
                         id: navDelegate
                         required property var modelData
-                        readonly property bool isSourceSub: modelData.kind === "source"
-                        readonly property bool isGroupRow: modelData.kind === "group"
-                        readonly property bool isVisible: isSourceSub ? root.sourcesExpanded : true
-                        readonly property bool isActive: {
-                            if (modelData.kind === "section") return root.activeSection === modelData.key;
-                            if (isSourceSub) return (root.activeSection === "discover" || root.activeSection === "installed") && root.sourceFilter === modelData.key;
-                            return false;
-                        }
+                        readonly property bool isActive: root.activeSection === modelData.key
                         readonly property string badgeText: {
-                            if (modelData.key === "modules" && modelData.kind === "section") {
+                            if (modelData.key === "modules") {
                                 return root.installedModuleCount + "/" + root.totalModuleCount;
                             }
-                            if (modelData.key === "installed" && modelData.kind === "section" && SoftwareService.installedItems.length > 0) {
+                            if (modelData.key === "installed" && SoftwareService.installedItems.length > 0) {
                                 return String(SoftwareService.installedItems.length);
                             }
-                            if (modelData.key === "executable" && modelData.kind === "section" && SoftwareService.localApps.length > 0) {
+                            if (modelData.key === "executable" && SoftwareService.localApps.length > 0) {
                                 return String(SoftwareService.localApps.length);
                             }
                             return "";
                         }
 
                         width: navList.width
-                        height: isVisible ? (modelData.sub ? 32 : 36) : 0
-                        visible: height > 0
+                        height: 36
                         clip: true
-
-                        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                         Rectangle {
                             anchors.fill: parent
@@ -849,29 +919,19 @@ FocusScope {
 
                             Rectangle {
                                 width: 3
-                                height: navDelegate.modelData.sub ? 16 : 18
+                                height: 18
                                 radius: 2
                                 anchors.left: parent.left
-                                anchors.leftMargin: navDelegate.modelData.sub ? 14 : 3
+                                anchors.leftMargin: 3
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.accent
                                 opacity: navDelegate.isActive ? 1.0 : 0.0
                                 Behavior on opacity { NumberAnimation { duration: 160 } }
                             }
 
-                            Rectangle {
-                                visible: navDelegate.modelData.sub
-                                width: 1
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.left: parent.left
-                                anchors.leftMargin: 15
-                                color: Theme.borderSubtle
-                            }
-
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: navDelegate.modelData.sub ? 26 : 12
+                                anchors.leftMargin: 12
                                 anchors.rightMargin: 8
                                 spacing: 6
 
@@ -880,7 +940,7 @@ FocusScope {
                                     Layout.minimumWidth: 0
                                     text: navDelegate.modelData.label
                                     font.family: Theme.fontSans
-                                    font.pixelSize: navDelegate.modelData.sub ? 12 : 13
+                                    font.pixelSize: 13
                                     font.weight: navDelegate.isActive ? Font.DemiBold : Font.Normal
                                     color: navDelegate.isActive ? Theme.text : Theme.textSub
                                     elide: Text.ElideRight
@@ -893,15 +953,6 @@ FocusScope {
                                     font.family: Theme.fontMono
                                     font.pixelSize: 11
                                 }
-
-                                SvgIcon {
-                                    visible: navDelegate.modelData.hasChildren === true
-                                    sourceName: "chevron-right"
-                                    iconSize: 13
-                                    color: Theme.textMuted
-                                    rotation: root.sourcesExpanded ? 90 : 0
-                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                }
                             }
 
                             MouseArea {
@@ -910,16 +961,8 @@ FocusScope {
                                 hoverEnabled: true
                                 cursorShape: Qt.ArrowCursor
                                 onClicked: {
-                                    if (navDelegate.isGroupRow) {
-                                        root.sourcesExpanded = !root.sourcesExpanded;
-                                    } else if (navDelegate.isSourceSub) {
-                                        root.sourceFilter = navDelegate.modelData.key;
-                                        if (root.activeSection === "modules") {
-                                            root.activeSection = "discover";
-                                        }
-                                    } else {
-                                        root.activeSection = navDelegate.modelData.key;
-                                    }
+                                    root.closeInspector();
+                                    root.activeSection = navDelegate.modelData.key;
                                 }
                             }
                         }
@@ -982,6 +1025,9 @@ FocusScope {
                 contentHeight: contentCol.implicitHeight + 16
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
+                opacity: root.inspectorOpen ? 0.0 : 1.0
+                enabled: !root.inspectorOpen
+                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
                 ScrollBar.vertical: StyledScrollBar {
                     policy: ScrollBar.AsNeeded
@@ -1155,6 +1201,405 @@ FocusScope {
                         active: root.activeSection === "executable"
                         visible: active
                         sourceComponent: executablePageComp
+                    }
+                }
+            }
+
+            // ============================================================
+            // Full-Width Package & App Detail Page (replaces narrow side drawer)
+            // ============================================================
+            Item {
+                id: inspectorPage
+                readonly property var detail: SoftwareService.selectedDetails || root.inspectorItem
+                readonly property bool isOpen: root.inspectorOpen && root.inspectorItem !== null
+                readonly property bool isInstalled: Boolean(detail && detail.installed)
+
+                anchors.fill: parent
+                opacity: isOpen ? 1.0 : 0.0
+                visible: opacity > 0.01
+                clip: true
+
+                Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.surfaceBg
+                }
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    contentWidth: width
+                    contentHeight: inspPageCol.implicitHeight + 20
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+
+                    ScrollBar.vertical: StyledScrollBar { policy: ScrollBar.AsNeeded }
+
+                    ColumnLayout {
+                        id: inspPageCol
+                        width: parent.width
+                        spacing: 16
+                        transform: Translate {
+                            y: inspectorPage.isOpen ? 0 : 10
+                            Behavior on y { NumberAnimation { duration: Theme.smoothMs; easing.type: Easing.OutCubic } }
+                        }
+
+                        // Top Back Bar
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            UI.Button {
+                                iconName: "arrow-left"
+                                iconSize: 13
+                                text: "Back"
+                                variant: "subtle"
+                                fixedHeight: 28
+                                onClicked: root.closeInspector()
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Text {
+                                visible: SoftwareService.loadingDetails
+                                text: "Loading package details..."
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                            }
+
+                            Rectangle {
+                                visible: Boolean(inspectorPage.detail && inspectorPage.detail.source)
+                                implicitWidth: srcChipTxt.implicitWidth + 14
+                                height: 22
+                                radius: 6
+                                color: Theme.cardBg
+                                border.width: 1
+                                border.color: Theme.borderSubtle
+
+                                Text {
+                                    id: srcChipTxt
+                                    anchors.centerIn: parent
+                                    text: root.sourceDisplayName((inspectorPage.detail && inspectorPage.detail.source) || "")
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                            }
+                        }
+
+                        // Hero Header
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: heroRow.implicitHeight + 28
+                            radius: 14
+                            clip: true
+                            color: Theme.cardBg
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            RowLayout {
+                                id: heroRow
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 16 }
+                                spacing: 14
+
+                                Rectangle {
+                                    width: 56
+                                    height: 56
+                                    radius: 14
+                                    color: Theme.surfaceRaised
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+                                    SoftAppIcon {
+                                        anchors.centerIn: parent
+                                        itemData: root.inspectorItem
+                                        accentTint: false
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 3
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: (inspectorPage.detail && (inspectorPage.detail.name || inspectorPage.detail.id)) || ""
+                                        color: Theme.text
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 20
+                                        font.weight: Font.Bold
+                                        elide: Text.ElideRight
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            Layout.minimumWidth: 0
+                                            text: (inspectorPage.detail && inspectorPage.detail.id) || ""
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                            elide: Text.ElideMiddle
+                                        }
+
+                                        Text {
+                                            visible: Boolean(inspectorPage.detail && inspectorPage.detail.version)
+                                            text: "• v" + ((inspectorPage.detail && inspectorPage.detail.version) || "")
+                                            color: Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+                                    }
+                                }
+
+                                RowLayout {
+                                    spacing: 8
+
+                                    UI.Button {
+                                        visible: inspectorPage.isInstalled
+                                        variant: "danger"
+                                        text: "Remove"
+                                        fixedHeight: 32
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: {
+                                            const it = root.inspectorItem;
+                                            if (!it) return;
+                                            root.requestRemoveItem(it.source, it);
+                                        }
+                                    }
+
+                                    UI.Button {
+                                        variant: "primary"
+                                        text: inspectorPage.isInstalled
+                                            ? ((inspectorPage.detail && inspectorPage.detail.source === "modules") ? "Open" : "Launch")
+                                            : "Install"
+                                        fixedHeight: 32
+                                        enabled: !SoftwareService.isBusy
+                                        onClicked: {
+                                            const it = root.inspectorItem;
+                                            if (!it) return;
+                                            if (inspectorPage.isInstalled) {
+                                                SoftwareService.launchItem(it, SoftwareService.selectedDetails);
+                                            } else {
+                                                root.requestInstallGeneric(it);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // About / Description
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "About"
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: (inspectorPage.detail && (inspectorPage.detail.description || inspectorPage.detail.summary)) || "No description available."
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                                lineHeight: 1.45
+                            }
+                        }
+
+                        // 3-Column Metadata Tiles
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 3
+                            rowSpacing: 8
+                            columnSpacing: 8
+
+                            Repeater {
+                                model: {
+                                    const d = inspectorPage.detail;
+                                    if (!d) return [];
+                                    return [
+                                        { k: "Source", v: root.sourceDisplayName(d.source || ""), mono: false },
+                                        { k: "Version", v: String(d.version || "—"), mono: true },
+                                        { k: "Installed Size", v: String(d.size || (SoftwareService.loadingDetails ? "..." : "—")), mono: true },
+                                        { k: "License", v: String(d.license || "—"), mono: true },
+                                        { k: "Origin", v: String(d.origin || "—"), mono: true },
+                                        { k: "Status", v: d.installed ? "Installed" : "Available", mono: false }
+                                    ];
+                                }
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 54
+                                    radius: 10
+                                    color: Theme.cardBg
+                                    border.width: 1
+                                    border.color: Theme.borderSubtle
+
+                                    ColumnLayout {
+                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 12 }
+                                        spacing: 2
+
+                                        Text {
+                                            text: modelData.k
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: 11
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: modelData.v
+                                            color: Theme.text
+                                            font.family: modelData.mono ? Theme.fontMono : Theme.fontSans
+                                            font.pixelSize: 12
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Location / Exec + Copy
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: locBoxCol.implicitHeight + 20
+                            radius: 12
+                            color: Theme.cardBg
+                            border.width: 1
+                            border.color: Theme.borderSubtle
+
+                            ColumnLayout {
+                                id: locBoxCol
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Location / Exec"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 11
+                                    }
+
+                                    UI.Button {
+                                        text: "Copy"
+                                        variant: "subtle"
+                                        fixedHeight: 24
+                                        radius: 6
+                                        onClicked: {
+                                            const loc = (inspectorPage.detail && (inspectorPage.detail.exec || inspectorPage.detail.location)) || "";
+                                            if (loc !== "") ModuleApi.copyToClipboard(loc, "Copied path");
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: (inspectorPage.detail && (inspectorPage.detail.exec || inspectorPage.detail.location)) || "—"
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                            }
+                        }
+
+                        // Homepage link (if available)
+                        RowLayout {
+                            visible: Boolean(inspectorPage.detail && inspectorPage.detail.homepage)
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                text: "Homepage"
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: (inspectorPage.detail && inspectorPage.detail.homepage) || ""
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.ArrowCursor
+                                    onClicked: {
+                                        const url = (inspectorPage.detail && inspectorPage.detail.homepage) || "";
+                                        if (url !== "") Quickshell.execDetached(["xdg-open", url]);
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dependencies
+                        ColumnLayout {
+                            visible: Boolean(inspectorPage.detail && Array.isArray(inspectorPage.detail.dependencies) && inspectorPage.detail.dependencies.length > 0)
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                text: "Dependencies & runtime"
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Repeater {
+                                    model: (inspectorPage.detail && Array.isArray(inspectorPage.detail.dependencies))
+                                        ? inspectorPage.detail.dependencies
+                                        : []
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        implicitWidth: depChipLbl.implicitWidth + 14
+                                        height: 24
+                                        radius: 6
+                                        color: Theme.cardBg
+                                        border.width: 1
+                                        border.color: Theme.borderSubtle
+
+                                        Text {
+                                            id: depChipLbl
+                                            anchors.centerIn: parent
+                                            text: String(modelData)
+                                            color: Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1367,30 +1812,86 @@ FocusScope {
     }
 
     // ============================================================
-    // LAZY PAGE 2: Discover (Featured 3-Column Cards + Sort + Search)
+    // LAZY PAGE 2: Discover (Underline Categories + Trending Spotlight + 2-Col Grid)
     // ============================================================
     Component {
         id: discoverPageComp
 
         ColumnLayout {
             width: parent ? parent.width : 0
-            spacing: 10
+            spacing: 12
 
-            // Featured & Popular header + compact sort pills (when search is empty)
+            // Clean Underline Category Tab Strip + Sort Control
             RowLayout {
                 visible: root.searchQuery.trim() === ""
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 12
 
-                Text {
+                Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: "Featured & popular"
-                    color: Theme.textSub
-                    font.family: Theme.fontSans
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
+                    implicitHeight: 28
+
+                    Row {
+                        id: catStrip
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        spacing: 14
+
+                        Repeater {
+                            model: [
+                                { key: "all", label: "All" },
+                                { key: "Utilities", label: "Utilities" },
+                                { key: "Media", label: "Media" },
+                                { key: "Productivity", label: "Productivity" },
+                                { key: "Network", label: "Network" },
+                                { key: "Modules", label: "Modules" }
+                            ]
+                            delegate: Item {
+                                id: catTab
+                                required property var modelData
+                                readonly property bool isSel: root.discoverCategory === modelData.key
+                                implicitWidth: catLbl.implicitWidth
+                                height: 28
+
+                                Text {
+                                    id: catLbl
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 2
+                                    text: catTab.modelData.label
+                                    color: catTab.isSel ? Theme.text : (catMouse.containsMouse ? Theme.textSub : Theme.textMuted)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: catTab.isSel ? Font.DemiBold : Font.Normal
+                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                }
+
+                                Rectangle {
+                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                    height: 2
+                                    radius: 1
+                                    color: Theme.accent
+                                    opacity: catTab.isSel ? 1.0 : 0.0
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                }
+
+                                MouseArea {
+                                    id: catMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.ArrowCursor
+                                    onClicked: root.discoverCategory = catTab.modelData.key
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: 1
+                        color: Theme.borderSubtle
+                        z: -1
+                    }
                 }
 
                 Rectangle {
@@ -1418,7 +1919,7 @@ FocusScope {
                                 required property var modelData
                                 readonly property bool isSel: SoftwareService.discoverSort === modelData.key
 
-                                implicitWidth: sortLbl.implicitWidth + 16
+                                implicitWidth: sortLbl.implicitWidth + 14
                                 height: 22
                                 radius: 6
                                 clip: true
@@ -1444,6 +1945,7 @@ FocusScope {
                                     cursorShape: Qt.ArrowCursor
                                     onClicked: {
                                         if (SoftwareService.discoverSort !== sortPill.modelData.key) {
+                                            root.spotlightIndex = 0;
                                             SoftwareService.refreshFeatured(root.sourceFilter, sortPill.modelData.key, 18);
                                         }
                                     }
@@ -1454,31 +1956,209 @@ FocusScope {
                 }
             }
 
-            // 3-Column Featured App Cards (matching Settings Home PresetCard grid)
-            GridLayout {
-                visible: root.searchQuery.trim() === "" && SoftwareService.featuredItems.length > 0
+            // Trending Package Spotlight (strictly non-module packages)
+            Rectangle {
+                id: spotlightCard
+                visible: root.searchQuery.trim() === "" && root.activeSpotlight !== null && root.discoverCategory !== "Modules"
                 Layout.fillWidth: true
-                columns: 3
+                implicitHeight: spotLayout.implicitHeight + 24
+                radius: 12
+                clip: true
+                color: spotMouse.containsMouse ? Theme.cardHover : Theme.cardBg
+                border.width: 1
+                border.color: spotMouse.containsMouse ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.borderSubtle
+                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                MouseArea {
+                    id: spotMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.ArrowCursor
+                    onClicked: {
+                        if (root.activeSpotlight) root.openInspector(root.activeSpotlight);
+                    }
+                }
+
+                RowLayout {
+                    id: spotLayout
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                    spacing: 14
+
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 11
+                        color: Theme.surfaceRaised
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+                        SoftAppIcon {
+                            anchors.centerIn: parent
+                            itemData: root.activeSpotlight
+                            accentTint: false
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+
+                        RowLayout {
+                            spacing: 6
+                            Text {
+                                text: "Trending"
+                                color: Theme.text
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                text: "• " + (root.activeSpotlight ? root.sourceDisplayName(root.activeSpotlight.source) : "")
+                                    + ((root.activeSpotlight && root.activeSpotlight.origin) ? (" • " + root.activeSpotlight.origin) : "")
+                                    + ((root.activeSpotlight && root.activeSpotlight.version) ? (" • v" + root.activeSpotlight.version) : "")
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: (root.activeSpotlight && (root.activeSpotlight.name || root.activeSpotlight.id)) || ""
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: (root.activeSpotlight && (root.activeSpotlight.summary || root.activeSpotlight.id)) || ""
+                            color: Theme.textSub
+                            font.family: Theme.fontSans
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    ColumnLayout {
+                        spacing: 6
+                        Layout.alignment: Qt.AlignVCenter
+
+                        RowLayout {
+                            spacing: 6
+
+                            UI.Button {
+                                variant: "secondary"
+                                text: "Details"
+                                fixedHeight: 28
+                                onClicked: {
+                                    if (root.activeSpotlight) root.openInspector(root.activeSpotlight);
+                                }
+                            }
+
+                            UI.Button {
+                                variant: "primary"
+                                text: (root.activeSpotlight && root.activeSpotlight.installed) ? "Launch" : "Install"
+                                fixedHeight: 28
+                                enabled: !SoftwareService.isBusy
+                                onClicked: {
+                                    const s = root.activeSpotlight;
+                                    if (!s) return;
+                                    if (s.installed) SoftwareService.launchItem(s, null);
+                                    else root.requestInstallGeneric(s);
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: root.spotlightItems.length > 1
+                            Layout.alignment: Qt.AlignRight
+                            spacing: 4
+
+                            UI.Button {
+                                text: "‹"
+                                variant: "subtle"
+                                fixedWidth: 22
+                                fixedHeight: 20
+                                radius: 5
+                                onClicked: root.spotlightIndex = (root.spotlightIndex - 1 + root.spotlightItems.length) % root.spotlightItems.length
+                            }
+
+                            Text {
+                                text: (root.spotlightIndex + 1) + " / " + root.spotlightItems.length
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                            }
+
+                            UI.Button {
+                                text: "›"
+                                variant: "subtle"
+                                fixedWidth: 22
+                                fixedHeight: 20
+                                radius: 5
+                                onClicked: root.spotlightIndex = (root.spotlightIndex + 1) % root.spotlightItems.length
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section label + count
+            RowLayout {
+                visible: root.searchQuery.trim() === "" && root.filteredFeatured.length > 0
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Available & popular"
+                    color: Theme.textSub
+                    font.family: Theme.fontSans
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+
+                Text {
+                    text: root.filteredFeatured.length + " items"
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                }
+            }
+
+            // 2-Column Airy Featured App Cards
+            GridLayout {
+                visible: root.searchQuery.trim() === "" && root.filteredFeatured.length > 0
+                Layout.fillWidth: true
+                columns: 2
                 rowSpacing: 8
                 columnSpacing: 8
 
                 Repeater {
-                    model: root.searchQuery.trim() === "" ? SoftwareService.featuredItems : []
+                    model: root.searchQuery.trim() === "" ? root.filteredFeatured : []
                     delegate: FeaturedAppCard {
                         required property var modelData
                         itemData: modelData
-                        onTriggered: root.requestInstallCard(modelData)
+                        onTriggered: root.openInspector(modelData)
                     }
                 }
             }
 
             Item {
-                visible: root.searchQuery.trim() === "" && SoftwareService.featuredItems.length === 0
+                visible: root.searchQuery.trim() === "" && root.filteredFeatured.length === 0
                 Layout.fillWidth: true
                 implicitHeight: 160
                 Text {
                     anchors.centerIn: parent
-                    text: SoftwareService.loadingFeatured ? "Loading featured apps..." : "No featured apps available for this source"
+                    text: SoftwareService.loadingFeatured ? "Loading featured apps..." : "No featured apps match this category"
                     color: Theme.textSub
                     font.family: Theme.fontSans
                     font.pixelSize: 13
@@ -1624,7 +2304,7 @@ FocusScope {
     }
 
     // ============================================================
-    // LAZY PAGE 3: Installed
+    // LAZY PAGE 3: Installed (Summary Strip + Underline Source Tabs + Clean Rows)
     // ============================================================
     Component {
         id: installedPageComp
@@ -1632,6 +2312,128 @@ FocusScope {
         ColumnLayout {
             width: parent ? parent.width : 0
             spacing: 12
+
+            // Compact Summary Strip
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3
+                columnSpacing: 8
+
+                Repeater {
+                    model: [
+                        { label: "Total", val: String(root.countInstalledBySource("all")) },
+                        { label: "Modules", val: String(root.countInstalledBySource("modules")) },
+                        { label: "System & Flatpak", val: String(root.countInstalledBySource("system") + root.countInstalledBySource("flatpak")) }
+                    ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        radius: 10
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.borderSubtle
+
+                        ColumnLayout {
+                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 12 }
+                            spacing: 1
+
+                            Text {
+                                text: modelData.label
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                            }
+
+                            Text {
+                                text: modelData.val
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Underline Source Tab Strip
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: 28
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    spacing: 16
+
+                    Repeater {
+                        model: [
+                            { key: "all", label: "All" },
+                            { key: "system", label: "System" },
+                            { key: "modules", label: "Modules" },
+                            { key: "flatpak", label: "Flatpak" },
+                            { key: "local", label: "Local" }
+                        ]
+                        delegate: Item {
+                            id: srcTab
+                            required property var modelData
+                            readonly property bool isSel: root.sourceFilter === modelData.key
+                            readonly property int cnt: root.countInstalledBySource(modelData.key)
+                            implicitWidth: srcTabRow.implicitWidth
+                            height: 28
+
+                            Row {
+                                id: srcTabRow
+                                anchors.top: parent.top
+                                anchors.topMargin: 2
+                                spacing: 5
+
+                                Text {
+                                    text: srcTab.modelData.label
+                                    color: srcTab.isSel ? Theme.text : (srcTabMouse.containsMouse ? Theme.textSub : Theme.textMuted)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: srcTab.isSel ? Font.DemiBold : Font.Normal
+                                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: String(srcTab.cnt)
+                                    color: srcTab.isSel ? Theme.textSub : Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                            }
+
+                            Rectangle {
+                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                height: 2
+                                radius: 1
+                                color: Theme.accent
+                                opacity: srcTab.isSel ? 1.0 : 0.0
+                                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            }
+
+                            MouseArea {
+                                id: srcTabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.ArrowCursor
+                                onClicked: root.sourceFilter = srcTab.modelData.key
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    height: 1
+                    color: Theme.borderSubtle
+                    z: -1
+                }
+            }
 
             Rectangle {
                 visible: root.filteredInstalled.length > 0
@@ -1652,22 +2454,40 @@ FocusScope {
                     ListView {
                         id: instListView
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(448, count * 56)
+                        Layout.preferredHeight: Math.min(480, count * 56)
                         clip: true
                         reuseItems: true
                         model: root.filteredInstalled
                         delegate: Item {
+                            id: instRow
                             required property var modelData
                             required property int index
+                            readonly property bool isSel: root.inspectorOpen && root.inspectorItem
+                                && root.inspectorItem.source === modelData.source
+                                && root.inspectorItem.id === modelData.id
 
                             width: instListView.width
                             height: 56
+
+                            Rectangle {
+                                anchors.fill: parent
+                                color: instRow.isSel ? Theme.cardHover : (instMouse.containsMouse ? Theme.surfaceRaised : "transparent")
+                                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                            }
 
                             Rectangle {
                                 visible: index > 0
                                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 14; rightMargin: 14 }
                                 height: 1
                                 color: Theme.borderSubtle
+                            }
+
+                            MouseArea {
+                                id: instMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.ArrowCursor
+                                onClicked: root.openInspector(instRow.modelData)
                             }
 
                             RowLayout {
@@ -1683,8 +2503,8 @@ FocusScope {
                                     border.color: Theme.borderSubtle
                                     SoftAppIcon {
                                         anchors.centerIn: parent
-                                        itemData: modelData
-                                        accentTint: modelData.source === "modules"
+                                        itemData: instRow.modelData
+                                        accentTint: instRow.modelData.source === "modules"
                                     }
                                 }
 
@@ -1699,7 +2519,7 @@ FocusScope {
 
                                         Text {
                                             Layout.minimumWidth: 0
-                                            text: modelData.name || modelData.id
+                                            text: instRow.modelData.name || instRow.modelData.id
                                             color: Theme.text
                                             font.family: Theme.fontSans
                                             font.pixelSize: 13
@@ -1708,7 +2528,7 @@ FocusScope {
                                         }
 
                                         Text {
-                                            text: root.sourceDisplayName(modelData.source) + (modelData.version ? (" • " + modelData.version) : "")
+                                            text: root.sourceDisplayName(instRow.modelData.source) + (instRow.modelData.version ? (" • " + instRow.modelData.version) : "")
                                             color: Theme.textMuted
                                             font.family: Theme.fontMono
                                             font.pixelSize: 10
@@ -1720,7 +2540,7 @@ FocusScope {
                                     Text {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        text: (modelData.summary || modelData.id) + (modelData.origin ? (" • " + modelData.origin) : "")
+                                        text: (instRow.modelData.summary || instRow.modelData.id) + (instRow.modelData.origin ? (" • " + instRow.modelData.origin) : "")
                                         color: Theme.textSub
                                         font.family: Theme.fontSans
                                         font.pixelSize: 11
@@ -1728,20 +2548,13 @@ FocusScope {
                                     }
                                 }
 
-                                RowLayout {
-                                    spacing: 6
-
-                                    SoftBtn {
-                                        visible: modelData.source === "modules"
-                                        text: "Open"
-                                        onClicked: ModuleApi.openModule(modelData.id, null)
-                                    }
-
-                                    SoftBtn {
-                                        text: "Remove"
-                                        danger: true
-                                        enabled: !SoftwareService.isBusy
-                                        onClicked: root.requestRemoveItem(modelData.source, modelData)
+                                UI.Button {
+                                    variant: "secondary"
+                                    text: instRow.modelData.source === "modules" ? "Open" : "Info"
+                                    fixedHeight: 28
+                                    onClicked: {
+                                        if (instRow.modelData.source === "modules") ModuleApi.openModule(instRow.modelData.id, null);
+                                        else root.openInspector(instRow.modelData);
                                     }
                                 }
                             }

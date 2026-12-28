@@ -15,8 +15,11 @@ use local::*;
 use modules::*;
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -244,6 +247,7 @@ fn print_help() {
            featured [--source ...] [--sort popular|updated|name] [--limit N]\n\
                                                              List featured/popular apps for Discover\n\
            search <query> [--source ...] [--limit N]         Search modules, Flatpak, and system packages\n\
+           details --source <src> <id>                       Show detailed metadata for a package or app\n\
            install --source <src> <id> [OPTIONS]             Install module, Flatpak app, or system package\n\
            remove --source <src> <id> [OPTIONS]              Remove module, Flatpak app, system package, or local app\n\
            --self-test                                       Run built-in validation & parser checks"
@@ -515,10 +519,66 @@ fn action_search(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     }
 }
 
+fn curated_system_packages(
+    distro: &DistroInfo,
+    installed_ids: &HashSet<String>,
+    sort: &str,
+    limit: usize,
+) -> Vec<SoftwareItem> {
+    // Popular cross-distro desktop packages so Discover & Spotlight always work even without Flatpak
+    let catalog: &[(&str, &str, &str, &str, &str)] = &[
+        ("obs-studio", "OBS Studio", "Free and open source software for video recording and live streaming.", "Media", "video stream record"),
+        ("vlc", "VLC Media Player", "Cross-platform multimedia player for audio, video, and network streams.", "Media", "video audio player"),
+        ("gimp", "GIMP", "GNU Image Manipulation Program for photo editing and graphic design.", "Media", "image editor photo"),
+        ("audacity", "Audacity", "Multi-track audio editor and recorder for podcasts and music.", "Media", "audio sound edit"),
+        ("blender", "Blender", "3D creation suite for modeling, animation, rendering, and VFX.", "Media", "3d render animation"),
+        ("neovim", "Neovim", "Hyperextensible Vim-based text editor with built-in LSP support.", "Utilities", "editor code vim terminal"),
+        ("btop", "btop", "Modern resource monitor showing CPU, memory, disks, and network.", "Utilities", "monitor system cpu"),
+        ("fastfetch", "Fastfetch", "Fast, customizable system information tool for the terminal.", "Utilities", "system info terminal"),
+        ("flameshot", "Flameshot", "Powerful yet simple screenshot software with in-place annotations.", "Utilities", "screenshot capture"),
+        ("firefox", "Firefox", "Fast, private, and extensible web browser from Mozilla.", "Network", "browser web internet"),
+        ("qbittorrent", "qBittorrent", "Open source BitTorrent client with built-in search and RSS.", "Network", "torrent download"),
+        ("thunderbird", "Thunderbird", "Free email, calendar, and contacts client by Mozilla.", "Network", "email mail client"),
+        ("obsidian", "Obsidian", "Local-first markdown knowledge base and linked note editor.", "Productivity", "notes markdown knowledge"),
+        ("libreoffice", "LibreOffice", "Full-featured open source office suite for docs, sheets, and slides.", "Productivity", "office docs writer calc"),
+        ("inkscape", "Inkscape", "Vector graphics editor for SVG illustrations, logos, and diagrams.", "Productivity", "vector svg design"),
+    ];
+
+    let mut items: Vec<SoftwareItem> = catalog
+        .iter()
+        .map(|(id, name, summary, category, keywords)| {
+            let is_inst = installed_ids.contains(*id)
+                || installed_ids.iter().any(|k| k.starts_with(&format!("{id}-")))
+                || util::which(id).is_some();
+            SoftwareItem {
+                id: (*id).to_string(),
+                name: (*name).to_string(),
+                summary: (*summary).to_string(),
+                version: String::new(),
+                source: "system".to_string(),
+                origin: distro.pkg_mgr.clone(),
+                installed: is_inst,
+                icon: "packages".to_string(),
+                category: (*category).to_string(),
+                missing_packages: Vec::new(),
+                keywords: (*keywords).to_string(),
+            }
+        })
+        .collect();
+
+    if sort == "name" {
+        items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    } else if sort == "updated" {
+        items.reverse();
+    }
+    items.truncate(limit);
+    items
+}
+
 fn action_featured(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     let mut source = "all".to_string();
     let mut sort = "popular".to_string();
-    let mut limit: usize = 18;
+    let mut limit: usize = 24;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -542,32 +602,57 @@ fn action_featured(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32
 
     let distro = detect_distro();
     let mut results = Vec::new();
-
-    if source == "all" || source == "modules" {
-        let mods = collect_modules(repo_root, runtime_dir, &distro);
-        results.extend(modules_to_items(&mods, false));
-    }
+    let mut seen_ids: HashSet<String> = HashSet::new();
 
     if source == "all" || source == "flatpak" {
         let fp_installed: HashSet<String> = list_installed_flatpaks()
             .into_iter()
             .map(|it| it.id)
             .collect();
-        let remaining = limit.saturating_sub(results.len()).max(1);
-        results.extend(featured_flatpaks(&fp_installed, &sort, remaining));
+        let fp_limit = if source == "all" { limit.min(10) } else { limit };
+        for it in featured_flatpaks(&fp_installed, &sort, fp_limit) {
+            seen_ids.insert(it.id.to_lowercase());
+            results.push(it);
+        }
     }
 
-    if source == "system" {
-        let mut sys = list_installed_system_apps(&distro);
-        sys.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        sys.truncate(limit);
-        results.extend(sys);
+    if source == "all" || source == "system" {
+        let sys_apps = list_installed_system_apps(&distro);
+        let sys_installed: HashSet<String> = sys_apps.iter().map(|it| it.id.clone()).collect();
+        let curated_limit = if source == "all" { 12 } else { limit };
+        for it in curated_system_packages(&distro, &sys_installed, &sort, curated_limit) {
+            if seen_ids.insert(it.id.to_lowercase()) {
+                results.push(it);
+            }
+        }
+        if source == "system" {
+            let mut extra = sys_apps;
+            extra.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            for it in extra {
+                if results.len() >= limit {
+                    break;
+                }
+                if seen_ids.insert(it.id.to_lowercase()) {
+                    results.push(it);
+                }
+            }
+        }
+    }
+
+    if source == "all" || source == "modules" {
+        let mods = collect_modules(repo_root, runtime_dir, &distro);
+        for it in modules_to_items(&mods, false) {
+            if seen_ids.insert(it.id.to_lowercase()) {
+                results.push(it);
+            }
+        }
     }
 
     if sort == "name" {
         results.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     }
-    results.truncate(limit);
+    let cap = if source == "all" { limit.max(results.len().min(30)) } else { limit };
+    results.truncate(cap);
 
     match serde_json::to_string(&results) {
         Ok(s) => {
@@ -809,6 +894,290 @@ fn action_remove(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
     }
 }
 
+fn format_size_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return String::new();
+    }
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    let mut total = 0u64;
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    for ent in entries.flatten() {
+        total = total.saturating_add(dir_size_bytes(&ent.path()));
+    }
+    total
+}
+
+fn parse_kv_output(raw: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let mut last_key: Option<String> = None;
+    for line in raw.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim().to_lowercase();
+            let val = v.trim();
+            if !key.is_empty() && !key.contains("  ") && !line.starts_with(' ') && !line.starts_with('\t') {
+                if !val.is_empty() {
+                    map.entry(key.clone()).or_insert_with(|| val.to_string());
+                } else {
+                    map.entry(key.clone()).or_default();
+                }
+                last_key = Some(key);
+                continue;
+            }
+        }
+        if (line.starts_with(' ') || line.starts_with('\t')) && !line.trim().is_empty() {
+            if let Some(ref k) = last_key {
+                let entry = map.entry(k.clone()).or_default();
+                if !entry.is_empty() {
+                    entry.push('\n');
+                }
+                entry.push_str(line.trim());
+            }
+        }
+    }
+    map
+}
+
+fn split_dep_list(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c == ' ' || c == ',' || c == '\n')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && *s != "None" && *s != "none")
+        .map(|s| s.to_string())
+        .take(24)
+        .collect()
+}
+
+fn run_text(prog: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new(prog);
+    cmd.args(args);
+    let out = run_command_bounded(cmd, Duration::from_secs(6)).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn action_details(args: &[String], repo_root: &Path, runtime_dir: &Path) -> i32 {
+    let mut source = String::new();
+    let mut id = String::new();
+    let mut origin = String::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--source" if i + 1 < args.len() => {
+                source = args[i + 1].clone();
+                i += 2;
+            }
+            "--origin" if i + 1 < args.len() => {
+                origin = args[i + 1].clone();
+                i += 2;
+            }
+            val if !val.starts_with('-') && id.is_empty() => {
+                id = val.to_string();
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    if source.is_empty() || id.is_empty() {
+        eprintln!("paithosh software details: usage: details --source <src> <id>");
+        return 2;
+    }
+
+    let distro = detect_distro();
+    let payload = match source.as_str() {
+        "modules" => {
+            let modules = collect_modules(repo_root, runtime_dir, &distro);
+            let Some(m) = modules.into_iter().find(|x| x.id == id) else {
+                eprintln!("paithosh software details: module '{id}' not found");
+                return 1;
+            };
+            let loc = if m.installed && !m.install_dir.is_empty() {
+                m.install_dir.clone()
+            } else {
+                m.catalog_path.clone()
+            };
+            let size = format_size_bytes(dir_size_bytes(Path::new(&loc)));
+            let deps: Vec<String> = m
+                .deps
+                .iter()
+                .map(|d| {
+                    if !d.resolved_pkg.is_empty() {
+                        d.resolved_pkg.clone()
+                    } else {
+                        d.label.clone()
+                    }
+                })
+                .collect();
+            json!({
+                "id": m.id,
+                "source": "modules",
+                "name": m.name,
+                "summary": m.description,
+                "description": m.description,
+                "version": m.version,
+                "size": size,
+                "license": "MIT",
+                "origin": "paithosh",
+                "homepage": "",
+                "location": loc,
+                "exec": "",
+                "installed": m.installed,
+                "dependencies": deps,
+            })
+        }
+        "local" => {
+            let locals = list_local_apps_in(&local_apps_dir(), &user_applications_dir());
+            let Some(l) = locals.into_iter().find(|x| x.id == id) else {
+                eprintln!("paithosh software details: local app '{id}' not found");
+                return 1;
+            };
+            json!({
+                "id": l.id,
+                "source": "local",
+                "name": l.name,
+                "summary": l.summary,
+                "description": l.summary,
+                "version": "local",
+                "size": format_size_bytes(l.size_bytes),
+                "license": "",
+                "origin": "local-app",
+                "homepage": "",
+                "location": l.exec_path,
+                "exec": l.exec_path,
+                "installed": true,
+                "dependencies": [],
+            })
+        }
+        "flatpak" => {
+            let raw_local = run_text("flatpak", &["info", &id]);
+            let installed = raw_local.is_some();
+            let raw = raw_local.or_else(|| {
+                let remote = if origin.is_empty() { "flathub" } else { origin.as_str() };
+                run_text("flatpak", &["remote-info", remote, &id])
+            }).unwrap_or_default();
+            let kv = parse_kv_output(&raw);
+            let mut deps = Vec::new();
+            if let Some(rt) = kv.get("runtime").filter(|s| !s.is_empty()) {
+                deps.push(rt.clone());
+            }
+            if let Some(sdk) = kv.get("sdk").filter(|s| !s.is_empty()) {
+                deps.push(sdk.clone());
+            }
+            let loc = kv
+                .get("location")
+                .cloned()
+                .unwrap_or_else(|| id.clone());
+            json!({
+                "id": id,
+                "source": "flatpak",
+                "name": kv.get("name").cloned().unwrap_or_else(|| id.clone()),
+                "summary": kv.get("subject").cloned().unwrap_or_default(),
+                "description": kv.get("subject").cloned().unwrap_or_default(),
+                "version": kv.get("version").cloned().unwrap_or_default(),
+                "size": kv.get("installed").or_else(|| kv.get("download")).cloned().unwrap_or_default(),
+                "license": kv.get("license").cloned().unwrap_or_default(),
+                "origin": kv.get("origin").cloned().unwrap_or_else(|| if origin.is_empty() { "flathub".to_string() } else { origin }),
+                "homepage": "",
+                "location": loc,
+                "exec": if installed { format!("flatpak run {id}") } else { String::new() },
+                "installed": installed,
+                "dependencies": deps,
+            })
+        }
+        _ => {
+            let (raw, installed) = match distro.family.as_str() {
+                "arch" => match run_text("pacman", &["-Qi", &id]) {
+                    Some(s) => (s, true),
+                    None => (run_text("pacman", &["-Si", &id]).unwrap_or_default(), false),
+                },
+                "debian" => match run_text("dpkg", &["-s", &id]) {
+                    Some(s) => (s, true),
+                    None => (run_text("apt-cache", &["show", &id]).unwrap_or_default(), false),
+                },
+                _ => match run_text("rpm", &["-qi", &id]) {
+                    Some(s) => (s, true),
+                    None => (run_text(distro.pkg_mgr.as_str(), &["info", &id]).unwrap_or_default(), false),
+                },
+            };
+            let kv = parse_kv_output(&raw);
+            let deps_raw = kv
+                .get("depends on")
+                .or_else(|| kv.get("depends"))
+                .cloned()
+                .unwrap_or_default();
+            let raw_size = kv
+                .get("installed size")
+                .or_else(|| kv.get("size"))
+                .or_else(|| kv.get("installed-size"))
+                .cloned()
+                .unwrap_or_default();
+            let size = match raw_size.trim().parse::<u64>() {
+                Ok(bytes) => format_size_bytes(bytes),
+                Err(_) => raw_size,
+            };
+            let desc = kv
+                .get("description")
+                .or_else(|| kv.get("summary"))
+                .cloned()
+                .unwrap_or_default();
+            let summary = kv
+                .get("summary")
+                .cloned()
+                .unwrap_or_else(|| desc.lines().next().unwrap_or("").to_string());
+            let pkg_origin = kv
+                .get("repository")
+                .or_else(|| kv.get("from repo"))
+                .or_else(|| kv.get("packager"))
+                .cloned()
+                .unwrap_or_else(|| distro.pkg_mgr.clone());
+            json!({
+                "id": id,
+                "source": "system",
+                "name": kv.get("name").cloned().unwrap_or_else(|| id.clone()),
+                "summary": summary,
+                "description": desc,
+                "version": kv.get("version").cloned().unwrap_or_default(),
+                "size": size,
+                "license": kv.get("licenses").or_else(|| kv.get("license")).cloned().unwrap_or_default(),
+                "origin": pkg_origin,
+                "homepage": kv.get("url").or_else(|| kv.get("homepage")).cloned().unwrap_or_default(),
+                "location": id,
+                "exec": "",
+                "installed": installed,
+                "dependencies": split_dep_list(&deps_raw),
+            })
+        }
+    };
+    println!("{payload}");
+    0
+}
+
 fn self_test() -> i32 {
     assert!(is_valid_module_id("music"));
     assert!(is_valid_module_id("my-mod_2"));
@@ -889,6 +1258,7 @@ pub fn run(args: &[String]) -> i32 {
         "local-add" => action_local_add(&forwarded[1..]),
         "featured" => action_featured(&forwarded[1..], &repo_root, &runtime_dir),
         "search" => action_search(&forwarded[1..], &repo_root, &runtime_dir),
+        "details" => action_details(&forwarded[1..], &repo_root, &runtime_dir),
         "install" => action_install(&forwarded[1..], &repo_root, &runtime_dir),
         "remove" => action_remove(&forwarded[1..], &repo_root, &runtime_dir),
         other => {
