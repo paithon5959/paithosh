@@ -216,7 +216,7 @@ audit_json() {
         "optional|all|opentabletdriver|bin:otd-daemon|OpenTabletDriver (Only for osu! players)"
     )
 
-    python3 -P - "$distro_id" "$family" "$pkg_mgr" "$pretty_name" "$hypr_exists" "$hypr_files" "$hypr_kind" "$hypr_managed" "$hypr_lua_supported" "$paithosh_exists" "$polkit_active" "$sudo_not_required" "$copr_enabled_flag" "$target_wm" "$config_home" "${specs[@]}" <<'PY'
+    PYTHONSAFEPATH=1 python3 - "$distro_id" "$family" "$pkg_mgr" "$pretty_name" "$hypr_exists" "$hypr_files" "$hypr_kind" "$hypr_managed" "$hypr_lua_supported" "$paithosh_exists" "$polkit_active" "$sudo_not_required" "$copr_enabled_flag" "$target_wm" "$config_home" "${specs[@]}" <<'PY'
 import glob, json, os, shutil, subprocess, sys
 
 distro_id, family, pkg_mgr, pretty, hypr_exists, hypr_files, hypr_kind, hypr_managed, hypr_lua_supported, paithosh_exists, polkit_active, sudo_not_required, copr_enabled_flag, target_wm, config_home = sys.argv[1:16]

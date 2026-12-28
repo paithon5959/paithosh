@@ -75,8 +75,10 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo test --all-targets --manifest-path installer/gui/Cargo.toml
 
-      - name: Build release backend for Python E2E tests
-        run: cargo build --release --manifest-path backend/Cargo.toml
+      - name: Build release binaries for Python E2E tests
+        run: |
+          cargo build --release --manifest-path backend/Cargo.toml
+          cargo build --release --manifest-path installer/gui/Cargo.toml
 
       - name: Run Python backend test suite
         run: python3 -m unittest discover -s tests/backend -p 'test_*.py' -v

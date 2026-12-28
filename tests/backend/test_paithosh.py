@@ -1251,6 +1251,7 @@ class Test10AgentHelper(unittest.TestCase):
                 assert hook_proc.stdin is not None
                 hook_proc.stdin.write(q_payload)
                 hook_proc.stdin.close()
+                hook_proc.stdin = None
 
                 pending_state = None
                 for _ in range(5):
