@@ -1,0 +1,19 @@
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "version": "1.0.0",
+  "description": "Compact keyboard-first calculator with live preview and quick history.",
+  "category": "Utilities",
+  "icon": "calculator",
+  "keywords": "calc calculator math arithmetic expression compute keyboard may tinh",
+  "entryView": "CalculatorView.qml",
+  "entryService": "",
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 380,
+    "preferredHeight": 516
+  },
+  "dependencies": [],
+  "configFiles": []
+}

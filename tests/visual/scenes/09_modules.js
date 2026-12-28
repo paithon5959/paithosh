@@ -74,6 +74,19 @@ var SUITE = {
             ]
         },
         {
+            id: "mod.calculator-view",
+            title: "Calculator Module (Compact Keyboard)",
+            source: "modules/calculator/CalculatorView.qml",
+            description: "Opens compact Calculator module inside Dynamic Island and detaches it.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Calculator Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["calculator", ""] }], afterMs: 480 },
+                { type: "assert", label: "Verify islandApp === calculator", prop: "islandApp", expect: "calculator", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Detach Calculator -> FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["calculator"] }], afterMs: 480 },
+                { type: "reset", label: "Collapse Calculator", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "mod.tasks-alarm-split",
             title: "Tasks Timed Reminder Split Pill",
             source: "modules/tasks/TasksService.qml",
