@@ -46,16 +46,14 @@ Item {
     readonly property bool multiMonitor: Quickshell.screens.length > 1
 
     readonly property var keyHints: [
-        { key: "Drag", label: "Move" },
         { key: "1–0", label: "Jump" },
-        { key: "↑↓←→", label: "Select" },
-        { key: "↵", label: "Focus" },
+        { key: "Drag", label: "Move" },
         { key: "Esc", label: "Close" }
     ]
 
     implicitWidth: workspaces.length === 0
-        ? 560
-        : Math.max(560, Math.min(1060, gridCols * 204 + (gridCols - 1) * 10))
+        ? 640
+        : Math.max(640, Math.min(1060, gridCols * 248 + (gridCols - 1) * 10))
     implicitHeight: headerRow.implicitHeight + 12
         + (workspaces.length > 0 ? grid.implicitHeight : emptyState.implicitHeight)
 
@@ -484,7 +482,7 @@ Item {
                     && root.dragFromWsId !== modelData.id
 
                 Layout.fillWidth: true
-                Layout.preferredHeight: 154
+                Layout.preferredHeight: 184
                 radius: 16
                 clip: true
 
@@ -550,10 +548,10 @@ Item {
                         radius: 8
                         clip: true
                         color: Theme.surfaceBg
-                        border.width: 1
+                        border.width: wsCard.isDropTarget ? 1 : 0
                         border.color: wsCard.isDropTarget
                             ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
-                            : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+                            : "transparent"
 
                         Behavior on border.color {
                             ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
@@ -567,16 +565,21 @@ Item {
                                 id: winTile
                                 required property var modelData
 
-                                readonly property real pad: 3
+                                readonly property bool isSingle: wsCard.winList.length === 1
+                                readonly property real pad: isSingle ? 0 : 3
                                 readonly property real areaW: Math.max(1, previewArea.width - pad * 2)
                                 readonly property real areaH: Math.max(1, previewArea.height - pad * 2)
                                 readonly property bool isBeingDragged: root.isDragging && root.dragAddr === modelData.address
 
-                                x: pad + modelData.relX * areaW
-                                y: pad + modelData.relY * areaH
-                                width: Math.max(22, Math.min(areaW - (x - pad), modelData.relW * areaW))
-                                height: Math.max(18, Math.min(areaH - (y - pad), modelData.relH * areaH))
-                                radius: 5
+                                x: isSingle ? 0 : pad + modelData.relX * areaW
+                                y: isSingle ? 0 : pad + modelData.relY * areaH
+                                width: isSingle
+                                    ? previewArea.width
+                                    : Math.max(22, Math.min(areaW - (x - pad), modelData.relW * areaW))
+                                height: isSingle
+                                    ? previewArea.height
+                                    : Math.max(18, Math.min(areaH - (y - pad), modelData.relH * areaH))
+                                radius: isSingle ? 8 : 5
                                 clip: true
                                 opacity: isBeingDragged ? 0.35 : 1.0
 
@@ -585,9 +588,9 @@ Item {
                                     if (modelData.focused) return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.15);
                                     return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.09);
                                 }
-                                border.width: 1
+                                border.width: isSingle && !winMouse.containsMouse ? 0 : 1
                                 border.color: {
-                                    if (modelData.focused) return Theme.accent;
+                                    if (modelData.focused && !isSingle) return Theme.accent;
                                     if (winMouse.containsMouse) return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45);
                                     return Theme.borderSubtle;
                                 }
@@ -742,9 +745,12 @@ Item {
                                     }
                                 }
 
-                                // Bottom compact app label pill
+                                // Bottom compact app label pill (only when multi-window, hovered, or no live preview)
                                 Rectangle {
-                                    visible: winTile.width >= 38 && winTile.height >= 24
+                                    readonly property bool shouldShow: winTile.width >= 38 && winTile.height >= 24
+                                        && (!winTile.isSingle || winMouse.containsMouse || !liveThumb.visible)
+                                    opacity: shouldShow ? 1.0 : 0.0
+                                    visible: opacity > 0.01
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
@@ -755,6 +761,10 @@ Item {
                                     color: liveThumb.visible
                                         ? Qt.rgba(Theme.pillBg.r, Theme.pillBg.g, Theme.pillBg.b, 0.78)
                                         : "transparent"
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                    }
 
                                     Text {
                                         anchors.fill: parent
@@ -934,7 +944,7 @@ Item {
             }
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 154
+            Layout.preferredHeight: 184
             radius: 16
             clip: true
             color: isTarget
