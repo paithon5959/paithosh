@@ -80,15 +80,16 @@ Item {
                     fallbackSvg: a.fallbackSvg,
                     score: a.score || 0,
                     highlightRanges: a.highlightRanges || [],
-                    action: (function(appKey) {
+                    action: (function(appKey, appId) {
                         return function() {
+                            AppService.recordLaunch(appId);
                             if (appKey === "settings") {
                                 root.shellState.settingsSpotlight = "";
                                 root.shellState.settingsPage = "home";
                             }
                             root.shellState.openIslandApp(appKey, null);
                         };
-                    })(a.islandApp)
+                    })(a.islandApp, a.id)
                 });
             } else {
                 combined.push(a);
@@ -117,7 +118,11 @@ Item {
             combined.sort(function(a, b) { return (b.score || 0) - (a.score || 0); });
         }
         filteredApps = combined;
-        if (sel >= filteredApps.length) sel = Math.max(0, filteredApps.length - 1);
+        if (q !== "") {
+            sel = 0;
+        } else if (sel >= filteredApps.length) {
+            sel = Math.max(0, filteredApps.length - 1);
+        }
     }
 
     function refreshApps() {
@@ -154,17 +159,20 @@ Item {
     }
 
     function resetAndFocus() {
-        query = "";
-        searchField.clear();
-        selectedCategory = "All";
+        const alreadyDefault = (query === "" && selectedCategory === "All" && filteredApps.length > 0);
         sel = 0;
-        refreshApps();
+        if (!alreadyDefault) {
+            query = "";
+            searchField.clear();
+            selectedCategory = "All";
+            refreshApps();
+        }
         focusTimer.restart();
     }
 
     Timer {
         id: focusTimer
-        interval: 40
+        interval: 16
         repeat: false
         onTriggered: searchField.forceFocus()
     }
@@ -389,13 +397,36 @@ Item {
                             anchors.rightMargin: 8
                             spacing: 7
 
-                            // Frameless larger icon
+                            // Frameless larger icon (lazy-resolved so popup opens instantaneously)
                             Item {
+                                id: iconBox
                                 Layout.alignment: Qt.AlignHCenter
                                 width: 34
                                 height: 34
 
-                                readonly property string resolvedIcon: modelData.iconName ? Quickshell.iconPath(modelData.iconName, true) : ""
+                                property string resolvedIcon: ""
+                                readonly property string iconKey: modelData.iconName || ""
+
+                                onIconKeyChanged: {
+                                    resolvedIcon = "";
+                                    if (iconKey !== "") {
+                                        Qt.callLater(function() {
+                                            if (iconBox && iconBox.iconKey !== "") {
+                                                iconBox.resolvedIcon = Quickshell.iconPath(iconBox.iconKey, true);
+                                            }
+                                        });
+                                    }
+                                }
+
+                                Component.onCompleted: {
+                                    if (iconKey !== "") {
+                                        Qt.callLater(function() {
+                                            if (iconBox && iconBox.iconKey !== "") {
+                                                iconBox.resolvedIcon = Quickshell.iconPath(iconBox.iconKey, true);
+                                            }
+                                        });
+                                    }
+                                }
 
                                 IconImage {
                                     anchors.centerIn: parent
@@ -403,8 +434,8 @@ Item {
                                     height: 32
                                     implicitSize: 32
                                     mipmap: true
-                                    source: parent.resolvedIcon
-                                    visible: parent.resolvedIcon !== ""
+                                    source: iconBox.resolvedIcon
+                                    visible: iconBox.resolvedIcon !== ""
                                 }
 
                                 SvgIcon {
@@ -412,7 +443,7 @@ Item {
                                     sourceName: modelData.fallbackSvg || "settings"
                                     iconSize: 28
                                     color: tileWrap.isSelected ? Theme.accent : Theme.text
-                                    visible: parent.resolvedIcon === ""
+                                    visible: iconBox.resolvedIcon === ""
                                     Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
                                 }
                             }

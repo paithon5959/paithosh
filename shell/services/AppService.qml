@@ -55,6 +55,19 @@ Singleton {
         return builtins.filter(function(b) { return b.category === catFilter; });
     }
 
+    property var recentAppIds: []
+
+    function recordLaunch(appId) {
+        if (!appId) return;
+        const key = String(appId).split("#")[0];
+        const next = [key];
+        for (let i = 0; i < recentAppIds.length; ++i) {
+            if (recentAppIds[i] !== key) next.push(recentAppIds[i]);
+        }
+        if (next.length > 12) next.length = 12;
+        recentAppIds = next;
+    }
+
     function allApps(category, includeBuiltins) {
         const catFilter = category || "All";
         const out = includeBuiltins ? builtinApps(catFilter).slice() : [];
@@ -76,6 +89,23 @@ Singleton {
                     entry: e
                 });
             }
+        }
+        if (recentAppIds.length > 0) {
+            const rankMap = {};
+            for (let r = 0; r < recentAppIds.length; ++r) {
+                rankMap[recentAppIds[r]] = r;
+            }
+            out.sort(function(a, b) {
+                const aBuiltin = Boolean(a.islandApp);
+                const bBuiltin = Boolean(b.islandApp);
+                if (aBuiltin !== bBuiltin) return aBuiltin ? -1 : 1;
+                if (aBuiltin && bBuiltin) return 0;
+                const ka = String(a.id || "").split("#")[0];
+                const kb = String(b.id || "").split("#")[0];
+                const ra = rankMap.hasOwnProperty(ka) ? rankMap[ka] : 9999;
+                const rb = rankMap.hasOwnProperty(kb) ? rankMap[kb] : 9999;
+                return ra - rb;
+            });
         }
         return out;
     }
@@ -132,6 +162,7 @@ Singleton {
 
     function openApp(appItem, shellState) {
         if (!appItem) return;
+        recordLaunch(appItem.id);
         if (appItem.islandApp && shellState) {
             if (appItem.islandApp === "settings") {
                 shellState.settingsSpotlight = "";
@@ -151,6 +182,7 @@ Singleton {
 
     function launchApp(appItem) {
         if (!appItem) return;
+        recordLaunch(appItem.id);
         if (appItem.entry && typeof appItem.entry.execute === "function") {
             appItem.entry.execute();
         }
