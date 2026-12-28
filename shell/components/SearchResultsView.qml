@@ -164,7 +164,25 @@ Item {
         property string subtitle: ""
         property bool warnSubtitle: false
         property string tag: ""
+        property string iconName: ""
         property string iconPath: ""
+
+        function _resolveIcon() {
+            if (iconName !== "") {
+                Qt.callLater(function() {
+                    if (rowRoot && rowRoot.iconName !== "") {
+                        rowRoot.iconPath = Quickshell.iconPath(rowRoot.iconName, true);
+                    }
+                });
+            } else {
+                iconPath = "";
+            }
+        }
+        onIconNameChanged: {
+            iconPath = "";
+            _resolveIcon();
+        }
+        Component.onCompleted: _resolveIcon()
         property string fallbackSvg: "settings"
         property bool external: false
         property bool accentIcon: false
@@ -457,7 +475,7 @@ Item {
                     highlightRanges: modelData.highlightRanges || []
                     subtitle: modelData.category || "Application"
                     tag: modelData.islandApp ? "Paithosh" : ""
-                    iconPath: modelData.iconName ? Quickshell.iconPath(modelData.iconName, true) : ""
+                    iconName: modelData.iconName || ""
                     fallbackSvg: modelData.fallbackSvg || "settings"
                     accentIcon: !!modelData.islandApp
                     onActivated: {

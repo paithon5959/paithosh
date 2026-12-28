@@ -229,16 +229,19 @@ PanelWindow {
             }
         }
 
-        PopoverSlot { id: launcherLoader; mode: "launcher"; qmlSource: "LauncherView.qml"; focusOnLoad: true }
+        PopoverSlot { id: launcherLoader; mode: "launcher"; qmlSource: "LauncherView.qml"; focusOnLoad: true; keepWarm: true }
         PopoverSlot { id: clipboardLoader; mode: "clipboard"; qmlSource: "ClipboardView.qml"; focusOnLoad: true }
         PopoverSlot { id: dashboardLoader; mode: "dashboard"; qmlSource: "DashboardView.qml" }
-        PopoverSlot { id: searchResultsLoader; mode: "search"; qmlSource: "SearchResultsView.qml" }
-        PopoverSlot { id: cheatsheetLoader; mode: "cheatsheet"; qmlSource: "CommandCheatsheetView.qml"; focusOnLoad: true }
+        PopoverSlot { id: searchResultsLoader; mode: "search"; qmlSource: "SearchResultsView.qml"; keepWarm: true }
+        PopoverSlot { id: cheatsheetLoader; mode: "cheatsheet"; qmlSource: "CommandCheatsheetView.qml"; focusOnLoad: true; keepWarm: true }
         PopoverSlot { id: overviewLoader; mode: "overview"; qmlSource: "WorkspaceOverview.qml"; focusOnLoad: true; keepWarm: true }
 
         Connections {
             target: root.shellState
             function onGcRequested() {
+                launcherLoader._everActive = false;
+                searchResultsLoader._everActive = false;
+                cheatsheetLoader._everActive = false;
                 overviewLoader._everActive = false;
             }
         }
