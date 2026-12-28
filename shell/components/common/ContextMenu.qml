@@ -179,7 +179,7 @@ Item {
         transform: Translate {
             id: menuTrans
             y: root.isOpen ? 0 : (root.openFlipY ? 4 : -4)
-            Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: !Theme.reduceMotion; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         }
 
         Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
@@ -366,8 +366,10 @@ Item {
                                 cursorShape: Qt.ArrowCursor
                                 onEntered: if (isEnabled) root.highlightedIndex = index
                                 onClicked: {
-                                    if (modelData.keepOpen !== true) root.close();
-                                    if (modelData.action) modelData.action();
+                                    const action = modelData.action;
+                                    const keepOpen = modelData.keepOpen === true;
+                                    if (!keepOpen) root.close();
+                                    if (action) action();
                                 }
                             }
                         }
