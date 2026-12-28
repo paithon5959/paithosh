@@ -43,7 +43,9 @@ TextInput {
 
     function _syncLiveText() {
         _liveTextSyncQueued = false;
-        const next = composedText;
+        const next = preeditText.length > 0
+            ? (text.slice(0, cursorPosition) + preeditText + text.slice(cursorPosition))
+            : text;
         _hadPreedit = preeditText.length > 0;
         if (_liveText !== next) {
             _liveText = next;
@@ -51,14 +53,7 @@ TextInput {
     }
 
     function _scheduleLiveTextSync() {
-        if (preeditText.length > 0 || _hadPreedit) {
-            if (!_liveTextSyncQueued) {
-                _liveTextSyncQueued = true;
-                Qt.callLater(_syncLiveText);
-            }
-        } else {
-            _syncLiveText();
-        }
+        _syncLiveText();
     }
 
     function clearWithIme() {

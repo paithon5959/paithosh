@@ -7,6 +7,26 @@ Singleton {
     id: root
 
     property var islandAppHits: []
+    property string islandSearchQuery: ""
+    property var _catalogCache: ({})
+    property var _reqCache: ({})
+    property int _cacheRevision: 0
+
+    function _invalidateCache() {
+        _catalogCache = ({});
+        _reqCache = ({});
+        _cacheRevision += 1;
+    }
+
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() { root._invalidateCache(); }
+    }
+
+    Connections {
+        target: ModuleService
+        function onRevisionChanged() { root._invalidateCache(); }
+    }
 
     function mapCategory(cats) {
         if (!cats || cats.length === 0) return "System";
@@ -66,10 +86,14 @@ Singleton {
         }
         if (next.length > 12) next.length = 12;
         recentAppIds = next;
+        _invalidateCache();
     }
 
     function allApps(category, includeBuiltins) {
+        void _cacheRevision;
         const catFilter = category || "All";
+        const key = catFilter + "|" + (includeBuiltins ? "1" : "0");
+        if (_catalogCache[key]) return _catalogCache[key];
         const out = includeBuiltins ? builtinApps(catFilter).slice() : [];
         const entries = DesktopEntries.applications ? DesktopEntries.applications.values : [];
         if (entries) {
@@ -107,18 +131,15 @@ Singleton {
                 return ra - rb;
             });
         }
+        _catalogCache[key] = out;
         return out;
     }
 
-    function rankApps(channel, query, category, includeBuiltins, limit, cb) {
-        const q = String(query || "").trim();
-        const catalog = allApps(category, includeBuiltins);
-        if (q === "") {
-            SearchService.cancel(channel);
-            const slice = (typeof limit === "number" && limit > 0) ? catalog.slice(0, limit) : catalog.slice(0, 24);
-            if (cb) cb(slice);
-            return;
-        }
+    function _getReqBundle(category, includeBuiltins) {
+        const catFilter = category || "All";
+        const key = catFilter + "|" + (includeBuiltins ? "1" : "0");
+        if (_reqCache[key]) return _reqCache[key];
+        const catalog = allApps(catFilter, includeBuiltins);
         const byId = {};
         const reqItems = [];
         for (let i = 0; i < catalog.length; ++i) {
@@ -131,7 +152,43 @@ Singleton {
                 keywords: (it.keywords || "") + " " + (it.category || "") + " " + (it.comment || "")
             });
         }
-        SearchService.rank(channel, q, reqItems, limit || 24, function(hits) {
+        const bundle = { byId: byId, reqItems: reqItems };
+        _reqCache[key] = bundle;
+        return bundle;
+    }
+
+    function quickMatchSync(query, limit) {
+        const q = String(query || "").trim().toLowerCase();
+        if (q === "") return [];
+        const catalog = allApps("All", true);
+        const prefix = [];
+        const contains = [];
+        for (let i = 0; i < catalog.length; ++i) {
+            const it = catalog[i];
+            const nameLow = String(it.name || "").toLowerCase();
+            if (nameLow.startsWith(q)) {
+                prefix.push(it);
+            } else if (nameLow.indexOf(q) !== -1 || String(it.keywords || "").toLowerCase().indexOf(q) !== -1) {
+                contains.push(it);
+            }
+        }
+        const merged = prefix.concat(contains);
+        const maxN = (typeof limit === "number" && limit > 0) ? limit : 4;
+        return merged.slice(0, maxN);
+    }
+
+    function rankApps(channel, query, category, includeBuiltins, limit, cb) {
+        const q = String(query || "").trim();
+        if (q === "") {
+            SearchService.cancel(channel);
+            const catalog = allApps(category, includeBuiltins);
+            const slice = (typeof limit === "number" && limit > 0) ? catalog.slice(0, limit) : catalog.slice(0, 24);
+            if (cb) cb(slice);
+            return;
+        }
+        const bundle = _getReqBundle(category, includeBuiltins);
+        const byId = bundle.byId;
+        SearchService.rank(channel, q, bundle.reqItems, limit || 24, function(hits) {
             const ranked = [];
             for (let i = 0; i < hits.length; ++i) {
                 const h = hits[i];
@@ -155,7 +212,14 @@ Singleton {
 
     function updateIslandSearch(query) {
         const q = String(query || "").trim();
-        rankApps("island-apps", q, "All", q !== "", 4, function(hits) {
+        root.islandSearchQuery = q;
+        if (q === "") {
+            SearchService.cancel("island-apps");
+            root.islandAppHits = [];
+            return;
+        }
+        rankApps("island-apps", q, "All", true, 4, function(hits) {
+            if (root.islandSearchQuery !== q) return;
             root.islandAppHits = hits;
         });
     }

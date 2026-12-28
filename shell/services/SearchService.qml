@@ -10,7 +10,16 @@ Singleton {
     property int _seq: 0
     property var _pending: ({})
     property var _channelLatest: ({})
+    property var _channelPendingId: ({})
     property var _bootQueue: ({})
+
+    function _dropPendingForChannel(ch) {
+        const oldId = _channelPendingId[ch];
+        if (oldId !== undefined) {
+            delete _pending[oldId];
+            delete _channelPendingId[ch];
+        }
+    }
 
     Component.onCompleted: _ensureDaemon()
 
@@ -37,6 +46,9 @@ Singleton {
         const entry = root._pending[id];
         if (!entry) return;
         delete root._pending[id];
+        if (root._channelPendingId[entry.channel] === id) {
+            delete root._channelPendingId[entry.channel];
+        }
         // Drop stale responses if a newer query was already issued on this channel
         if (root._channelLatest[entry.channel] !== id) return;
         if (entry.cb) entry.cb(Array.isArray(data.hits) ? data.hits : []);
@@ -71,6 +83,7 @@ Singleton {
 
     function cancel(channel) {
         const ch = String(channel || "default");
+        _dropPendingForChannel(ch);
         _seq += 1;
         _channelLatest[ch] = _seq;
         if (_bootQueue[ch]) delete _bootQueue[ch];
@@ -79,12 +92,14 @@ Singleton {
     function rank(channel, query, items, limit, cb) {
         const ch = String(channel || "default");
         const q = String(query || "").trim();
+        _dropPendingForChannel(ch);
         _seq += 1;
         const id = _seq;
         _channelLatest[ch] = id;
 
         const list = Array.isArray(items) ? items : [];
         if (q === "" || list.length === 0) {
+            if (_bootQueue[ch]) delete _bootQueue[ch];
             if (cb) cb([]);
             return id;
         }
@@ -100,6 +115,7 @@ Singleton {
         }
         const payload = JSON.stringify(req);
         _pending[id] = { channel: ch, cb: cb };
+        _channelPendingId[ch] = id;
 
         _ensureDaemon();
         if (!BackendService.sendWorker("search", payload)) {

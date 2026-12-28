@@ -87,6 +87,14 @@ PanelWindow {
             root.shellState.togglePopover("search", root.modelData);
             root.shellState.searchQuery = prefix;
             searchInput.text = prefix;
+            searchInput.forceActiveFocus();
+            searchInput.cursorPosition = searchInput.text.length;
+            Qt.callLater(function() {
+                if (root.isSearchOnThisScreen) {
+                    searchInput.forceActiveFocus();
+                    searchInput.cursorPosition = searchInput.text.length;
+                }
+            });
             searchFocusTimer.restart();
         }
     }
@@ -302,6 +310,14 @@ PanelWindow {
     onIsSearchOnThisScreenChanged: {
         if (isSearchOnThisScreen) {
             searchInput.text = shellState.searchQuery;
+            searchInput.forceActiveFocus();
+            searchInput.cursorPosition = searchInput.text.length;
+            Qt.callLater(function() {
+                if (root.isSearchOnThisScreen) {
+                    searchInput.forceActiveFocus();
+                    searchInput.cursorPosition = searchInput.text.length;
+                }
+            });
             searchFocusTimer.restart();
         } else {
             searchInput.focus = false;
@@ -331,9 +347,10 @@ PanelWindow {
 
     Timer {
         id: searchFocusTimer
-        interval: 60
+        interval: 16
         repeat: false
         onTriggered: {
+            if (!root.isSearchOnThisScreen) return;
             searchInput.forceActiveFocus();
             searchInput.cursorPosition = searchInput.text.length;
         }
@@ -1129,8 +1146,14 @@ PanelWindow {
                                 onLiveTextChanged: {
                                     shellState.searchQuery = liveText;
                                     shellState.searchSel = 0;
-                                    AppService.updateIslandSearch(liveText);
-                                    SettingsSearchService.updateIslandSearch(liveText);
+                                    const trimmed = liveText.trim();
+                                    if (trimmed.startsWith(".") || trimmed.startsWith("/")) {
+                                        AppService.updateIslandSearch("");
+                                        SettingsSearchService.updateIslandSearch("");
+                                    } else {
+                                        AppService.updateIslandSearch(liveText);
+                                        SettingsSearchService.updateIslandSearch(liveText);
+                                    }
                                 }
                                 Keys.onTabPressed: event => {
                                     if (searchInput.ghostSuffix !== "") {
@@ -1183,7 +1206,7 @@ PanelWindow {
                                         SoundService.play("volume-down.wav", 0.34, false);
                                     }
                                 }
-                                Keys.onReturnPressed: {
+                                function activateSearchSelection() {
                                     const q = composedText.trim();
                                     if (q.startsWith("/")) {
                                         SoundService.play("volume-up.wav", 0.56, false);
@@ -1197,8 +1220,11 @@ PanelWindow {
                                         CommandPaletteService.execute(hits[idx], shellState);
                                         return;
                                     }
-                                    const apps = q === "" ? AppService.allApps("All", false).slice(0, 4) : AppService.islandAppHits;
-                                    const settings = q !== "" ? SettingsSearchService.islandSettingsHits : [];
+                                    const hasFreshHits = (q === "" || AppService.islandSearchQuery === q);
+                                    const apps = q === ""
+                                        ? AppService.allApps("All", false).slice(0, 4)
+                                        : (hasFreshHits ? AppService.islandAppHits : AppService.quickMatchSync(q, 4));
+                                    const settings = (q !== "" && hasFreshHits) ? SettingsSearchService.islandSettingsHits : [];
                                     const idx = shellState.searchSel;
                                     if (idx < apps.length) {
                                         SoundService.play("volume-up.wav", 0.56, false);
@@ -1221,11 +1247,13 @@ PanelWindow {
                                         shellState.closePopovers();
                                     }
                                 }
+                                Keys.onReturnPressed: searchInput.activateSearchSelection()
+                                Keys.onEnterPressed: searchInput.activateSearchSelection()
 
                                 Text {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
-                                    text: "Search files, apps, web..."
+                                    text: "Search apps, settings, .cmd, /path..."
                                     color: Theme.textMuted
                                     font.family: Theme.fontSans
                                     font.pixelSize: 13
