@@ -1,0 +1,22 @@
+{
+  "id": "shell-quest",
+  "name": "Shell Quest",
+  "version": "1.3.0",
+  "description": "Zero-player Linux-flavored idle RPG with sidebar navigation, dynamic 2D map, skills, shop, curve optimizer, background pill, and persistent save data.",
+  "category": "Games",
+  "icon": "shell-quest",
+  "keywords": "shell quest progress idle rpg game mining forging hunting shop formula settings",
+  "entryView": "ShellQuestView.qml",
+  "entryService": "ShellQuestService.qml",
+  "allowBackground": true,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 820,
+    "preferredHeight": 600
+  },
+  "dependencies": [],
+  "configFiles": [
+    "appconfig/shell-quest/state.json"
+  ]
+}
