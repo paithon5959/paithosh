@@ -1,12 +1,32 @@
 import QtQuick
 import "../.."
+import "../../services"
 import "../common"
 
 Rectangle {
     id: root
 
     property bool checked: false
+    property bool soundEnabled: true
+    property string soundOnFile: ""
+    property string soundOffFile: ""
     signal toggled(bool nextVal)
+
+    function _triggerToggle() {
+        if (!root.enabled) return;
+        const nextVal = !root.checked;
+        const custom = nextVal ? root.soundOnFile : root.soundOffFile;
+        if (root.soundEnabled && custom !== "") {
+            SoundService.playFile(custom, 0.68, false);
+            root.toggled(nextVal);
+            return;
+        }
+        SoundService._customSfxPlayed = false;
+        root.toggled(nextVal);
+        if (root.soundEnabled && !SoundService._customSfxPlayed) {
+            SoundService.playToggle(nextVal);
+        }
+    }
 
     width: Theme.toggleWidth
     height: Theme.toggleHeight
@@ -31,19 +51,19 @@ Rectangle {
 
     Keys.onSpacePressed: (event) => {
         if (root.enabled) {
-            root.toggled(!root.checked);
+            root._triggerToggle();
             event.accepted = true;
         }
     }
     Keys.onReturnPressed: (event) => {
         if (root.enabled) {
-            root.toggled(!root.checked);
+            root._triggerToggle();
             event.accepted = true;
         }
     }
     Keys.onEnterPressed: (event) => {
         if (root.enabled) {
-            root.toggled(!root.checked);
+            root._triggerToggle();
             event.accepted = true;
         }
     }
@@ -90,6 +110,6 @@ Rectangle {
         enabled: root.enabled
         hoverEnabled: root.enabled
         cursorShape: Qt.ArrowCursor
-        onClicked: root.toggled(!root.checked)
+        onClicked: root._triggerToggle()
     }
 }

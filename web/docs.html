@@ -891,10 +891,11 @@ api.notifyStatus("Saved!")</pre></div>
               <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.copyToClipboard("hello from paithosh", "Copied!")</pre></div>
             </div>
 
-            <div class="doc-card" data-filter="playsound sound sfx audio">
-              <div class="doc-card-head"><span class="doc-name">playSound</span><span class="doc-desc">Plays a built-in sound effect by name.</span></div>
-              <div class="doc-preview"><span class="ui-mono">"notify" (default) | "key" | "done" | "success" | "action-success" | "bell" | "alarm" | "reminder" | "error" | "action-error" | "vpn-on" | "vpn-off" | "network-connect" | "network-disconnect" | "device-pair" | "trash-empty" | "bubble-pop" | "bubble" | "pop"</span></div>
-              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.playSound("success")</pre></div>
+            <div class="doc-card" data-filter="playsound sound sfx audio custom">
+              <div class="doc-card-head"><span class="doc-name">playSound</span><span class="doc-desc">Plays a built-in sound effect or a local audio file (<code>.wav/.ogg/.flac/.mp3</code>).</span></div>
+              <div class="doc-preview"><span class="ui-mono">"notify" (default) | "click" | "button-click" | "slider-tick" | "slider-up" | "slider-down" | "toggle-on" | "toggle-off" | "key" | "done" | "success" | "action-success" | "bell" | "alarm" | "reminder" | "error" | "action-error" | "vpn-on" | "vpn-off" | "network-connect" | "network-disconnect" | "device-pair" | "trash-empty" | "bubble-pop" | "bubble" | "pop" | file://...</span></div>
+              <div class="doc-code"><button class="copy-btn" data-copy>Copy</button><pre data-hl>api.playSound("click")
+api.playSound(Qt.resolvedUrl("sounds/custom.wav"), 0.8)</pre></div>
             </div>
 
             <div class="doc-card" data-filter="readconfig writeconfig json storage config">

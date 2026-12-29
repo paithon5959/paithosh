@@ -132,11 +132,8 @@ Scope {
     function playLabsSfx(name, volScale) {
         if (labsSettings && labsSettings.sfxEnabled === false) return;
         if (!moduleDir || !name) return;
-        if (name === "ui-click") {
-            const now = Date.now();
-            if (now - _lastUiSfxMs < 45) return;
-            _lastUiSfxMs = now;
-        }
+        // Skip generic click/toggle SFX now played globally by UI.Button/UI.Toggle
+        if (name === "ui-click" || name === "ui-toggle-on" || name === "ui-toggle-off") return;
         const v = Math.max(0.0, Math.min(1.0, 0.72 * (volScale !== undefined ? volScale : 1.0)));
         if (v <= 0.001) return;
         Quickshell.execDetached(["pw-play", "--volume=" + v.toFixed(2), moduleDir + "/sounds/" + name + ".wav"]);

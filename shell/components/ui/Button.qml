@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "../.."
+import "../../services"
 import "../common"
 
 Item {
@@ -23,12 +24,28 @@ Item {
     property int fontSize: 12
     property string fontFamily: Theme.fontSans
     property bool fillWidth: false
+    property bool soundEnabled: true
+    property string soundFile: ""
 
     readonly property bool _isDanger: danger || variant === "danger"
     readonly property bool _isPrimary: (variant === "primary" || active) && !subtle
     readonly property bool _isSubtle: subtle || (variant === "subtle" && !active)
 
     signal clicked()
+
+    function _triggerClick() {
+        if (!root.enabled) return;
+        if (root.soundEnabled && root.soundFile !== "") {
+            SoundService.playFile(root.soundFile, 0.62, false);
+            root.clicked();
+            return;
+        }
+        SoundService._customSfxPlayed = false;
+        root.clicked();
+        if (root.soundEnabled && !SoundService._customSfxPlayed) {
+            SoundService.playButtonClick();
+        }
+    }
 
     implicitWidth: fixedWidth > 0 ? fixedWidth : (contentRow.implicitWidth + horizontalPadding * 2)
     implicitHeight: fixedHeight > 0 ? fixedHeight : Math.max(Theme.controlHeight - 2, contentRow.implicitHeight + verticalPadding * 2)
@@ -40,19 +57,19 @@ Item {
 
     Keys.onSpacePressed: (event) => {
         if (root.enabled) {
-            root.clicked();
+            root._triggerClick();
             event.accepted = true;
         }
     }
     Keys.onReturnPressed: (event) => {
         if (root.enabled) {
-            root.clicked();
+            root._triggerClick();
             event.accepted = true;
         }
     }
     Keys.onEnterPressed: (event) => {
         if (root.enabled) {
-            root.clicked();
+            root._triggerClick();
             event.accepted = true;
         }
     }
@@ -181,6 +198,6 @@ Item {
         enabled: root.enabled
         hoverEnabled: true
         cursorShape: Qt.ArrowCursor
-        onClicked: root.clicked()
+        onClicked: root._triggerClick()
     }
 }

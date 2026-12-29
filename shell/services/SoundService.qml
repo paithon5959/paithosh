@@ -284,6 +284,15 @@ Singleton {
         "key-creamy-2.wav",
         "key-creamy-3.wav"
     ]
+    readonly property var _sliderTickFiles: [
+        "slider-tick-1.wav",
+        "slider-tick-2.wav",
+        "slider-tick-3.wav"
+    ]
+    property int _sliderTickIdx: 0
+    property double _lastSliderTickMs: 0
+    property double _lastButtonClickMs: 0
+    property bool _customSfxPlayed: false
 
     on_DuckGainChanged: {
         for (const id in _savedStreams) {
@@ -777,6 +786,7 @@ Singleton {
 
     function play(file, volScale, duck) {
         if (!enabled) return;
+        _customSfxPlayed = true;
         const v = Math.max(0.0, Math.min(1.0, volume * (volScale !== undefined ? volScale : 1.0)));
         if (v <= 0.001) return;
         const path = _soundPath(file);
@@ -977,5 +987,39 @@ Singleton {
         _lastKeyMs = now;
         _keyIdx = (_keyIdx + 1) % _keyFiles.length;
         play(_keyFiles[_keyIdx], 0.42, false);
+    }
+
+    function playSliderTick(goingUp) {
+        const now = Date.now();
+        if (now - _lastSliderTickMs < 28) return;
+        _lastSliderTickMs = now;
+        _sliderTickIdx = (_sliderTickIdx + 1) % _sliderTickFiles.length;
+        play(_sliderTickFiles[_sliderTickIdx], goingUp === false ? 0.50 : 0.58, false);
+    }
+
+    function playButtonClick() {
+        const now = Date.now();
+        if (now - _lastButtonClickMs < 28) return;
+        _lastButtonClickMs = now;
+        play("button-click.wav", 0.62, false);
+    }
+
+    function playToggle(checked) {
+        play(checked ? "toggle-on.wav" : "toggle-off.wav", 0.68, false);
+    }
+
+    function playFile(pathOrUrl, volScale, duck) {
+        if (!enabled || !pathOrUrl) return;
+        const clean = String(pathOrUrl).replace(/^file:\/\//, "");
+        if (!clean.startsWith("/") || clean.includes("..")) return;
+        if (!/\.(wav|ogg|flac|mp3)$/i.test(clean)) return;
+        const v = Math.max(0.0, Math.min(1.0, volume * (volScale !== undefined ? volScale : 0.72)));
+        if (v <= 0.001) return;
+        _customSfxPlayed = true;
+        if (!duckingEnabled || duck !== true || _sessionFadeActive) {
+            Quickshell.execDetached(_pwPlayCmd(v, clean));
+            return;
+        }
+        _spawnSfx(clean, v);
     }
 }

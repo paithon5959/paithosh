@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import "../.."
+import "../../services"
 import "../common"
 
 RowLayout {
@@ -17,8 +18,16 @@ RowLayout {
     property int sliderWidth: 136
     property bool fillSlider: false
     property int decimals: 0
+    property bool soundEnabled: true
+    property string soundFile: ""
+    property real _lastSfxValue: 0
 
     signal moved(real newVal)
+
+    Component.onCompleted: _lastSfxValue = value
+    onValueChanged: {
+        if (!sl.pressed) _lastSfxValue = value;
+    }
 
     spacing: 10
     opacity: enabled ? 1.0 : 0.38
@@ -27,19 +36,33 @@ RowLayout {
         id: sl
         Layout.preferredWidth: root.fillSlider ? -1 : root.sliderWidth
         Layout.fillWidth: root.fillSlider
-        implicitHeight: 22
+        implicitHeight: Math.max(22, Theme.sliderTrackHeight + 8)
         padding: 0
         from: root.from
         to: root.to
         value: root.value
         stepSize: root.stepSize
+        activeFocusOnTab: root.enabled
         onMoved: {
             const d = Math.max(0, root.decimals);
-            if (d > 0) {
-                const f = Math.pow(10, d);
-                root.moved(Math.round(value * f) / f);
-            } else {
-                root.moved(Math.round(value));
+            const nextVal = d > 0
+                ? Math.round(value * Math.pow(10, d)) / Math.pow(10, d)
+                : Math.round(value);
+            const range = Math.max(0.0001, Math.abs(root.to - root.from));
+            const threshold = root.stepSize > 0 ? root.stepSize * 0.5 : range * 0.02;
+            const crossed = Math.abs(nextVal - root._lastSfxValue) >= threshold;
+            const goingUp = nextVal > root._lastSfxValue;
+            if (crossed) root._lastSfxValue = nextVal;
+
+            if (root.soundEnabled && root.soundFile !== "") {
+                if (crossed) SoundService.playFile(root.soundFile, goingUp ? 0.58 : 0.50, false);
+                root.moved(nextVal);
+                return;
+            }
+            SoundService._customSfxPlayed = false;
+            root.moved(nextVal);
+            if (root.soundEnabled && crossed && !SoundService._customSfxPlayed) {
+                SoundService.playSliderTick(goingUp);
             }
         }
 
@@ -47,54 +70,105 @@ RowLayout {
             cursorShape: Qt.ArrowCursor
         }
 
-        background: Rectangle {
+        background: Item {
             x: sl.leftPadding
             y: sl.topPadding + sl.availableHeight / 2 - height / 2
             implicitWidth: root.sliderWidth
             implicitHeight: Theme.sliderTrackHeight
             width: sl.availableWidth
             height: Theme.sliderTrackHeight
-            radius: Math.round(height / 2)
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-            clip: true
 
             Rectangle {
-                width: Math.max(0, Math.min(parent.width, sl.visualPosition * parent.width))
-                height: parent.height
-                radius: parent.radius
+                id: trackRect
+                anchors.fill: parent
+                radius: Math.round(height / 2)
+                color: sl.hovered
+                    ? Qt.tint(Theme.surfaceRaised, Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06))
+                    : Theme.surfaceRaised
+                border.width: 1
+                border.color: sl.pressed
+                    ? Theme.accent
+                    : (sl.hovered
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                        : Theme.borderSubtle)
                 clip: true
-                color: Theme.accent
 
-                ThemeGradientFill {
+                transform: Scale {
+                    origin.x: trackRect.width / 2
+                    origin.y: trackRect.height / 2
+                    xScale: sl.pressed ? 1.01 : 1.0
+                    yScale: sl.pressed ? 1.14 : 1.0
+                    Behavior on xScale {
+                        NumberAnimation {
+                            duration: Theme.animMs(200, 90)
+                            easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                            easing.overshoot: Theme.springOvershoot
+                        }
+                    }
+                    Behavior on yScale {
+                        NumberAnimation {
+                            duration: Theme.animMs(200, 90)
+                            easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
+                            easing.overshoot: Theme.springOvershoot
+                        }
+                    }
+                }
+
+                Behavior on color {
+                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                }
+                Behavior on border.color {
+                    ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+                }
+
+                Item {
                     anchors.fill: parent
-                    enabled: Theme.effectiveAccentGradient
-                    color1: Theme.accent
-                    colorMid: Theme.accentMid
-                    color2: Theme.accent2
-                    cornerRadius: parent.radius
+                    anchors.margins: 2
+                    clip: true
+
+                    Rectangle {
+                        id: fillRect
+                        height: parent.height
+                        width: sl.visualPosition <= 0.001
+                            ? 0
+                            : Math.max(Math.min(parent.height, parent.width), Math.min(parent.width, sl.visualPosition * parent.width))
+                        radius: Math.max(2, Math.round(height / 2))
+                        clip: true
+                        color: Theme.accent
+
+                        ThemeGradientFill {
+                            anchors.fill: parent
+                            enabled: Theme.effectiveAccentGradient
+                            color1: Theme.accent
+                            colorMid: Theme.accentMid
+                            color2: Theme.accent2
+                            cornerRadius: fillRect.radius
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.fill: trackRect
+                anchors.margins: -2
+                radius: trackRect.radius + 2
+                color: "transparent"
+                border.width: 1.5
+                border.color: Theme.accent
+                opacity: (sl.activeFocus && sl.focusReason !== Qt.MouseFocusReason) ? 0.85 : 0.0
+                visible: opacity > 0.01
+                Behavior on opacity {
+                    NumberAnimation { duration: Theme.animMs(120, 90); easing.type: Easing.OutCubic }
                 }
             }
         }
 
-        handle: Rectangle {
-            x: sl.leftPadding + sl.visualPosition * (sl.availableWidth - width)
-            y: sl.topPadding + sl.availableHeight / 2 - height / 2
-            implicitWidth: Theme.sliderHandleSize
-            implicitHeight: Theme.sliderHandleSize
-            width: Theme.sliderHandleSize
-            height: Theme.sliderHandleSize
-            radius: Math.round(Theme.sliderHandleSize / 2)
-            color: Theme.accent
-            border.width: 1
-            border.color: Qt.rgba(0, 0, 0, 0.45)
-            scale: sl.pressed ? 1.18 : (sl.hovered ? 1.08 : 1.0)
-            Behavior on scale {
-                NumberAnimation {
-                    duration: Theme.animMs(140, 90)
-                    easing.type: Theme.reduceMotion ? Easing.OutCubic : Easing.OutBack
-                    easing.overshoot: Theme.springOvershoot
-                }
-            }
+        handle: Item {
+            implicitWidth: 0
+            implicitHeight: 0
+            width: 0
+            height: 0
+            visible: false
         }
     }
 
@@ -103,9 +177,14 @@ RowLayout {
         Layout.preferredWidth: root.valueText !== "" ? 64 : 44
         horizontalAlignment: Text.AlignRight
         text: root.valueText !== "" ? root.valueText : ((root.decimals > 0 ? Number(root.value).toFixed(root.decimals) : Math.round(root.value)) + root.unit)
-        color: Theme.textSub
+        color: (sl.pressed || sl.hovered) ? Theme.text : Theme.textSub
         font.family: Theme.fontMono
         font.pixelSize: 11
+        font.weight: (sl.pressed || sl.hovered) ? Font.DemiBold : Font.Normal
         elide: Text.ElideRight
+
+        Behavior on color {
+            ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic }
+        }
     }
 }

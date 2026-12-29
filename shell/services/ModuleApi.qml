@@ -468,9 +468,25 @@ Singleton {
         }
     }
 
-    function playSound(kind) {
-        const k = String(kind || "notify").toLowerCase();
-        if (k === "key") {
+    function playSound(kind, volScale) {
+        const raw = String(kind || "notify");
+        const cleanPath = raw.replace(/^file:\/\//, "");
+        if (cleanPath.startsWith("/") && /\.(wav|ogg|flac|mp3)$/i.test(cleanPath)) {
+            SoundService.playFile(raw, volScale, false);
+            return;
+        }
+        const k = raw.toLowerCase();
+        if (k === "click" || k === "button-click") {
+            SoundService.playButtonClick();
+        } else if (k === "slider-tick" || k === "slider-up") {
+            SoundService.playSliderTick(true);
+        } else if (k === "slider-down") {
+            SoundService.playSliderTick(false);
+        } else if (k === "toggle-on") {
+            SoundService.playToggle(true);
+        } else if (k === "toggle-off") {
+            SoundService.playToggle(false);
+        } else if (k === "key") {
             SoundService.playKey();
         } else if (k === "done") {
             SoundService.playTransferDone();

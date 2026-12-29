@@ -53,7 +53,7 @@ Singleton {
     property int rowMinHeight: 54
     property int sidebarWidth: 248
     property int sidebarCompactWidth: 224
-    property int sliderTrackHeight: 6
+    property int sliderTrackHeight: 14
     property int sliderHandleSize: 14
     property int progressHeight: 5
     property int toggleWidth: 38
