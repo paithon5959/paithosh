@@ -886,6 +886,68 @@ def test_auto_dj_scoring_and_watch_related() -> None:
     assert "125 BPM" in r_exact and "8A" in r_exact, f"Unexpected reason string: {r_exact}"
 
 
+def test_mixing_edge_case_fixes() -> None:
+    """Regression tests for half/double-time PLL, large BPM gap fallback, headroom, Goertzel C3, wide BPM & 3/4."""
+    base = {
+        "valid": True, "bpm": 140.0, "confidence": 0.90,
+        "beat_phase_s": 0.0, "bar_phase_s": 0.0, "bar_confidence": 0.65,
+        "beats_per_bar": 4, "tempo_unstable": False,
+        "rms_dbfs": -12.0, "lufs_est": -12.0, "active_start_s": 0.0,
+        "active_end_s": 180.0, "outro_cue_s": 175.0,
+        "camelot": "8A", "key_confidence": 0.75,
+        "outro_bands": {"low": 0.45, "mid": 0.35, "high": 0.20},
+        "intro_bands": {"low": 0.45, "mid": 0.35, "high": 0.20},
+    }
+    cfg = {"duration_s": 14.0, "eq_mode": "bass_swap", "curve": "progressive", "match_tempo": True, "max_tempo_shift_pct": 6.0}
+
+    # 1. Half-time (140 -> 72 BPM) & double-time (72 -> 140 BPM) scale beat_period_b so PLL phase error stays ~0ms
+    p_half = mod.compute_mix_plan(base, {**base, "bpm": 72.0}, cfg)
+    assert p_half["tempo_matched"] and p_half["tempo_scale"] == 0.5, p_half
+    per_a, per_b, spd_b = p_half["beat_period_a"], p_half["beat_period_b"], p_half["speed_b"]
+    # After 1 full beat of A, Deck B advances per_a * spd_b == per_b -> 0ms phase error
+    err_half = mod.compute_phase_error_s(per_a, 0.0, per_a, per_a * spd_b, 0.0, per_b)
+    assert abs(err_half) < 0.002, f"Half-time PLL phase error too large: {err_half * 1000:.2f}ms"
+
+    p_dbl = mod.compute_mix_plan({**base, "bpm": 72.0}, base, cfg)
+    assert p_dbl["tempo_matched"] and p_dbl["tempo_scale"] == 2.0, p_dbl
+    err_dbl = mod.compute_phase_error_s(p_dbl["beat_period_a"], 0.0, p_dbl["beat_period_a"], p_dbl["beat_period_a"] * p_dbl["speed_b"], 0.0, p_dbl["beat_period_b"])
+    assert abs(err_dbl) < 0.002, f"Double-time PLL phase error too large: {err_dbl * 1000:.2f}ms"
+
+    # 2. Large BPM gap (95 -> 128 BPM) triggers short equal_power + filter_sweep fallback (<=4.5s)
+    p_gap = mod.compute_mix_plan({**base, "bpm": 95.0}, {**base, "bpm": 128.0}, cfg)
+    assert p_gap["tempo_matched"] is False
+    assert p_gap["effective_duration_s"] <= 4.5, f"Expected short fallback on BPM gap: {p_gap}"
+    assert p_gap["effective_eq_mode"] == "filter_sweep" and p_gap["effective_curve"] == "equal_power", p_gap
+
+    # 3. Overlap headroom guard prevents dual-deck clipping & stays continuous at endpoints
+    ga0, gb0 = mod.apply_overlap_headroom(1.0, 0.0, 2.0)
+    assert ga0 == 1.0 and gb0 == 0.0
+    ga_mid, gb_mid = mod.apply_overlap_headroom(0.875, 0.875, 1.5)
+    assert ga_mid + gb_mid * 1.5 <= 1.03, f"Headroom guard failed: {ga_mid + gb_mid * 1.5}"
+
+    # 4. Goertzel 1024-win resolves C#3 Major (low octave) accurately without leakage to 4A
+    sr = 11025
+    n = int(4.0 * sr)
+    buf_cs3 = array.array("h", [0] * n)
+    freqs = [440.0 * (2.0 ** ((m - 69) / 12.0)) for m in (49, 53, 56)]
+    for i in range(n):
+        t = i / float(sr)
+        v = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / 3.0
+        buf_cs3[i] = int(round(v * 20000.0))
+    _, cam_cs3, conf_cs3 = mod.detect_key_chroma(buf_cs3, sr)
+    assert cam_cs3 == "3B" and conf_cs3 >= 0.40, f"Expected C#3 Major -> 3B, got {(cam_cs3, conf_cs3)}"
+
+    # 5. Wide BPM (186 BPM DnB) detected accurately without forced halving
+    pcm_186 = synth_beat_pcm(bpm=186.0, duration_s=12.0, amp=0.60)
+    an_186 = mod.analyze_pcm_s16le(pcm_186, 11025, -38.0)
+    assert abs(an_186["bpm"] - 186.0) <= 2.0, f"Expected ~186 BPM, got {an_186['bpm']}"
+
+    # 6. Vocal clash catches heavy-bass vocal with high=0.08
+    hbv = {**base, "outro_bands": {"low": 0.34, "mid": 0.57, "high": 0.09}, "intro_bands": {"low": 0.34, "mid": 0.57, "high": 0.09}}
+    p_voc = mod.compute_mix_plan(hbv, hbv, cfg)
+    assert "Vocal Pocket" in p_voc["note"] and p_voc["effective_eq_mode"] == "stem_eq", p_voc
+
+
 def main() -> None:
     test_pcm_analysis_and_mix_plan()
     test_crossfade_curves()
@@ -901,6 +963,7 @@ def main() -> None:
     test_ytdlp_browser_cookies_and_fallback()
     test_sidechain_ignores_filter_chains_and_normalizer()
     test_auto_dj_scoring_and_watch_related()
+    test_mixing_edge_case_fixes()
     print("PASS: All paithosh-mixcloud DSP, cubic volume, key, phrase, coupled-tempo, PLL, @mixtr, adaptive beat-grid, YT Music, browser cookies, sidechain filter-chain, Auto-DJ & mpv checks passed.")
 
 

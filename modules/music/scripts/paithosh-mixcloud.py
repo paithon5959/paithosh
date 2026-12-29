@@ -305,7 +305,7 @@ _CAMELOT_MAJOR = ("8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B",
 _CAMELOT_MINOR = ("5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A")
 _KS_MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
 _KS_MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
-_HANN_256 = tuple(0.5 - 0.5 * math.cos(2.0 * math.pi * k / 255.0) for k in range(256))
+_HANN_1024 = tuple(0.5 - 0.5 * math.cos(2.0 * math.pi * k / 1023.0) for k in range(1024))
 _GOERTZEL_BINS_CACHE: dict[int, list[tuple[int, float]]] = {}
 
 
@@ -343,14 +343,14 @@ def detect_key_chroma(samples: array.array, sample_rate: int = 11025) -> tuple[s
     """
     dec = samples[::4]
     n = len(dec)
-    win = 256
+    win = 1024
     if n < win or sample_rate < 4000:
         return "", "", 0.0
 
-    n_frames = min(24, max(8, n // win))
+    n_frames = min(10, max(4, n // win))
     step = max(1, (n - win) // max(1, n_frames - 1))
     bins = _get_goertzel_bins(sample_rate)
-    hann = _HANN_256
+    hann = _HANN_1024
     chroma = [0.0] * 12
     inv = 1.0 / 32768.0
     used_frames = 0
@@ -633,6 +633,8 @@ def analyze_pcm_s16le(
         "beat_phase_s": 0.0,
         "bar_phase_s": 0.0,
         "bar_confidence": 0.0,
+        "beats_per_bar": 4,
+        "tempo_unstable": False,
         "key_name": "",
         "camelot": "",
         "key_confidence": 0.0,
@@ -760,8 +762,12 @@ def analyze_pcm_s16le(
     trimmed_k = active_ke[lo_p:hi_p]
     med_e = trimmed[len(trimmed) // 2] if trimmed else 1e-6
     med_ke = trimmed_k[len(trimmed_k) // 2] if trimmed_k else 1e-6
+    p90_ke = active_ke[min(len(active_ke) - 1, int(len(active_ke) * 0.90))] if active_ke else med_ke
     rms_dbfs = 20.0 * log10(med_e if med_e > 1e-7 else 1e-7)
-    lufs_est = 20.0 * log10(med_ke if med_ke > 1e-7 else 1e-7)
+    lufs_med = 20.0 * log10(med_ke if med_ke > 1e-7 else 1e-7)
+    lufs_p90 = 20.0 * log10(p90_ke if p90_ke > 1e-7 else 1e-7)
+    # Guard against quiet-intro / loud-drop dynamic trap
+    lufs_est = max(lufs_med, lufs_p90 - 3.0) if (lufs_p90 - lufs_med) > 6.0 else lufs_med
 
     # Smart outro cue: skip quiet reverb tail falling sustainably >=9dB below body loudness
     outro_cue_s = active_end_s
@@ -892,6 +898,8 @@ def analyze_pcm_s16le(
         "beat_phase_s": 0.0,
         "bar_phase_s": 0.0,
         "bar_confidence": 0.0,
+        "beats_per_bar": 4,
+        "tempo_unstable": False,
         "key_name": key_name,
         "camelot": camelot,
         "key_confidence": key_conf,
@@ -900,11 +908,12 @@ def analyze_pcm_s16le(
         "cooldown_cue_s": cooldown_cue_s,
         "cooldown_found": cooldown_found,
     }
-    if seg_len < 120 or energy <= 1e-10:
+    max_seg_on = max(seg) if seg else 0.0
+    if seg_len < 120 or energy <= 1e-10 or max_seg_on < 0.08:
         return base_out
 
-    lag_min = max(10, int(math.floor(60.0 / (175.0 * hop_s))))
-    lag_max = min(seg_len // 2, int(math.ceil(60.0 / (65.0 * hop_s))))
+    lag_min = max(10, int(math.floor(60.0 / (200.0 * hop_s))))
+    lag_max = min(seg_len // 2, int(math.ceil(60.0 / (55.0 * hop_s))))
     if lag_max <= lag_min:
         return base_out
 
@@ -929,12 +938,31 @@ def analyze_pcm_s16le(
         ac_weighted[lag] = corr * (0.78 + 0.22 * prior)
 
     best_lag = max(ac_weighted, key=lambda k: ac_weighted[k])
-    # Harmonic check: prevent sub-harmonic 0.5x lock when double-tempo is strong
-    half_lag = int(round(best_lag / 2.0))
-    if half_lag in ac_raw and ac_raw[half_lag] >= 0.80 * ac_raw[best_lag]:
-        half_bpm = 60.0 / (half_lag * hop_s)
-        if 90.0 <= half_bpm <= 165.0:
-            best_lag = half_lag
+    # Harmonic check: prevent 0.5x / 0.33x sub-harmonic lock (incl. fractional-hop split)
+    cur_bpm0 = 60.0 / (best_lag * hop_s)
+    sub_ratio = 0.62 if cur_bpm0 < 88.0 else 0.78
+    for div in (2, 3):
+        base_sub = int(round(best_lag / float(div)))
+        sub_cands = [h for h in (base_sub - 1, base_sub, base_sub + 1) if h in ac_raw]
+        if sub_cands:
+            sub_lag = max(sub_cands, key=lambda h: ac_raw[h])
+            if ac_raw[sub_lag] >= sub_ratio * ac_raw[best_lag]:
+                sub_bpm = 60.0 / (sub_lag * hop_s)
+                if 90.0 <= sub_bpm <= 198.0:
+                    best_lag = sub_lag
+                    break
+
+    # Guard against 2/3 sub-harmonic lock (e.g. 120 BPM vocal/pad track locking to ~80 BPM)
+    cur_bpm_est = 60.0 / (best_lag * hop_s)
+    if cur_bpm_est < 95.0:
+        base_2_3 = int(round(best_lag * (2.0 / 3.0)))
+        cands_2_3 = [h for h in (base_2_3 - 1, base_2_3, base_2_3 + 1) if h in ac_raw]
+        if cands_2_3:
+            lag_2_3 = max(cands_2_3, key=lambda h: ac_raw[h])
+            if ac_raw[lag_2_3] >= 0.85 * ac_raw[best_lag]:
+                bpm_2_3 = 60.0 / (lag_2_3 * hop_s)
+                if 95.0 <= bpm_2_3 <= 165.0:
+                    best_lag = lag_2_3
 
     # Parabolic peak refinement around best_lag
     refined_lag = float(best_lag)
@@ -947,12 +975,46 @@ def analyze_pcm_s16le(
             shift = _clamp(0.5 * (y0 - y2) / denom, -0.5, 0.5)
             refined_lag += shift
 
-    bpm = _clamp(60.0 / (refined_lag * hop_s), 65.0, 175.0)
+    bpm = _clamp(60.0 / (refined_lag * hop_s), 55.0, 200.0)
     vals_sorted = sorted(ac_raw.values())
     med_ac = vals_sorted[len(vals_sorted) // 2]
     peak_ac = ac_raw[best_lag]
     contrast = (peak_ac - med_ac) / max(1e-6, 1.0 - med_ac)
-    confidence = _clamp(0.5 * peak_ac + 0.5 * contrast, 0.0, 1.0)
+    transient_scale = min(1.0, max_seg_on / 0.14)
+    confidence = _clamp((0.5 * peak_ac + 0.5 * contrast) * transient_scale, 0.0, 1.0)
+
+    # Check first-half vs second-half tempo stability for live/acoustic drift detection
+    tempo_unstable = False
+    if seg_len >= 900 and confidence >= 0.22:
+        half_n = seg_len // 2
+        lo_l = max(lag_min, int(round(best_lag * 0.85)))
+        hi_l = min(lag_max, half_n // 2, int(round(best_lag * 1.15)))
+        if hi_l > lo_l + 2:
+            def _best_local_lag(sub: list[float]) -> int:
+                bl = best_lag
+                bv = -1.0
+                sn = len(sub)
+                for lg in range(lo_l, hi_l + 1):
+                    sp = sn - lg
+                    if sp <= 10:
+                        continue
+                    nu = d1 = d2 = 0.0
+                    for jj in range(sp):
+                        xx = sub[jj]
+                        yy = sub[jj + lg]
+                        nu += xx * yy
+                        d1 += xx * xx
+                        d2 += yy * yy
+                    dn = sqrt(d1 * d2)
+                    cv = (nu / dn) if dn > 1e-12 else 0.0
+                    if cv > bv:
+                        bv = cv
+                        bl = lg
+                return bl
+            l1 = _best_local_lag(seg[:half_n])
+            l2 = _best_local_lag(seg[half_n:])
+            if abs(l1 - l2) / max(1.0, float(best_lag)) > 0.032:
+                tempo_unstable = True
 
     # Fold onset flux modulo beat period T into 32 circular phase bins
     period_s = 60.0 / bpm
@@ -977,9 +1039,11 @@ def analyze_pcm_s16le(
     frac_bin = (best_bin + (off_sum / w_sum if w_sum > 1e-12 else 0.0) + 0.5) % n_bins
     beat_phase_s = (frac_bin / float(n_bins)) * period_s
 
-    # 4-beat downbeat phrase anchor via bass + onset accent across mod-4 beat slots
+    # 4-beat and 3-beat downbeat phrase anchor via bass + onset accent
     bar_scores = [0.0, 0.0, 0.0, 0.0]
     bar_counts = [0, 0, 0, 0]
+    bar3_scores = [0.0, 0.0, 0.0]
+    bar3_counts = [0, 0, 0]
     k_start = math.ceil((s0 * hop_s - beat_phase_s) / period_s)
     k_end = math.floor(((s1 - 1) * hop_s - beat_phase_s) / period_s)
     for k in range(k_start, k_end + 1):
@@ -992,10 +1056,14 @@ def analyze_pcm_s16le(
         slot = k % 4
         bar_scores[slot] += peak_val
         bar_counts[slot] += 1
+        slot3 = k % 3
+        bar3_scores[slot3] += peak_val
+        bar3_counts[slot3] += 1
 
     total_beats = sum(bar_counts)
     bar_phase_s = beat_phase_s
     bar_conf = 0.0
+    beats_per_bar = 4
     if total_beats >= 6 and all(c > 0 for c in bar_counts):
         avgs = [bar_scores[i] / float(bar_counts[i]) for i in range(4)]
         best_slot = max(range(4), key=lambda i: avgs[i])
@@ -1003,6 +1071,16 @@ def analyze_pcm_s16le(
         mean_other = (sum(avgs) - best_avg) / 3.0
         bar_phase_s = (beat_phase_s + best_slot * period_s) % (4.0 * period_s)
         bar_conf = _clamp((best_avg - mean_other) / max(1e-6, best_avg), 0.0, 1.0)
+    if total_beats >= 6 and all(c > 0 for c in bar3_counts):
+        avgs3 = [bar3_scores[i] / float(bar3_counts[i]) for i in range(3)]
+        best_slot3 = max(range(3), key=lambda i: avgs3[i])
+        best_avg3 = avgs3[best_slot3]
+        mean_other3 = (sum(avgs3) - best_avg3) / 2.0
+        bar3_conf = _clamp((best_avg3 - mean_other3) / max(1e-6, best_avg3), 0.0, 1.0)
+        if bar3_conf > bar_conf + 0.12:
+            beats_per_bar = 3
+            bar_phase_s = (beat_phase_s + best_slot3 * period_s) % (3.0 * period_s)
+            bar_conf = bar3_conf
 
     base_out.update({
         "bpm": round(bpm, 2),
@@ -1010,6 +1088,8 @@ def analyze_pcm_s16le(
         "beat_phase_s": round(beat_phase_s, 4),
         "bar_phase_s": round(bar_phase_s, 4),
         "bar_confidence": round(bar_conf, 3),
+        "beats_per_bar": beats_per_bar,
+        "tempo_unstable": tempo_unstable,
     })
     return base_out
 
@@ -1048,12 +1128,18 @@ def compute_mix_plan(
     conf_b = float(analysis_b.get("confidence", 0.0)) if valid_b else 0.0
 
     speed_b = 1.0
+    tempo_scale = 1.0
     tempo_matched = False
     if match_tempo and bpm_a > 0.0 and bpm_b > 0.0 and conf_a >= 0.22 and conf_b >= 0.22:
-        cands = (bpm_a / bpm_b, bpm_a / (2.0 * bpm_b), (2.0 * bpm_a) / bpm_b)
-        best_r = min(cands, key=lambda r: abs(r - 1.0))
+        cands = (
+            (1.0, bpm_a / bpm_b),
+            (0.5, bpm_a / (2.0 * bpm_b)),
+            (2.0, (2.0 * bpm_a) / bpm_b),
+        )
+        best_scale, best_r = min(cands, key=lambda item: abs(item[1] - 1.0))
         if abs(best_r - 1.0) <= (max_shift_pct / 100.0) and best_r > 0.5:
             speed_b = round(best_r, 4)
+            tempo_scale = best_scale
             tempo_matched = True
 
     intro_offset_b = 0.0
@@ -1061,7 +1147,7 @@ def compute_mix_plan(
         intro_offset_b = max(0.0, float(analysis_b.get("active_start_s", 0.0)))
 
     period_a = (60.0 / bpm_a) if bpm_a > 0.0 else 0.0
-    period_b = (60.0 / bpm_b) if bpm_b > 0.0 else 0.0
+    period_b = ((60.0 / bpm_b) * tempo_scale) if bpm_b > 0.0 else 0.0
     phase_sync = bool(
         match_offset
         and tempo_matched
@@ -1069,9 +1155,33 @@ def compute_mix_plan(
         and period_b > 0.0
     )
 
+    beats_per_bar_a = int(analysis_a.get("beats_per_bar", 4)) if valid_a else 4
+    beats_per_bar_b = int(analysis_b.get("beats_per_bar", 4)) if valid_b else 4
     bar_conf_a = float(analysis_a.get("bar_confidence", 0.0)) if valid_a else 0.0
     bar_conf_b = float(analysis_b.get("bar_confidence", 0.0)) if valid_b else 0.0
-    phrase_sync = bool(phase_sync and want_phrase and bar_conf_a >= 0.20 and bar_conf_b >= 0.20)
+    phrase_sync = bool(
+        phase_sync
+        and want_phrase
+        and beats_per_bar_a == 4
+        and beats_per_bar_b == 4
+        and bar_conf_a >= 0.20
+        and bar_conf_b >= 0.20
+    )
+
+    bpm_mismatch = bool(
+        match_tempo
+        and valid_a
+        and valid_b
+        and bpm_a > 0.0
+        and bpm_b > 0.0
+        and conf_a >= 0.22
+        and conf_b >= 0.22
+        and not tempo_matched
+    )
+    tempo_unstable = bool(
+        (valid_a and analysis_a.get("tempo_unstable"))
+        or (valid_b and analysis_b.get("tempo_unstable"))
+    )
 
     cam_a = str(analysis_a.get("camelot", "")) if valid_a else ""
     cam_b = str(analysis_b.get("camelot", "")) if valid_b else ""
@@ -1091,11 +1201,11 @@ def compute_mix_plan(
     outro_high = float(outro_b.get("high", 0.33)) if isinstance(outro_b, dict) else 0.33
     intro_high = float(intro_b.get("high", 0.33)) if isinstance(intro_b, dict) else 0.33
 
-    # Vocal/lead presence spans both mid (180-1600Hz) and high (>1600Hz) harmonics
+    # Vocal/lead presence spans mid (180-1600Hz) + upper harmonics (>=0.07 high)
     vocal_clash = bool(
         valid_a and valid_b
         and outro_mid >= 0.48 and intro_mid >= 0.48
-        and outro_high >= 0.10 and intro_high >= 0.10
+        and outro_high >= 0.07 and intro_high >= 0.07
     )
     ambient_both = bool(valid_a and valid_b and outro_low < 0.22 and intro_low < 0.22)
     bass_delta = intro_low - outro_low
@@ -1107,9 +1217,14 @@ def compute_mix_plan(
         swap_center = 0.50
 
     eff_eq = req_eq_mode
+    eff_curve = str(cfg.get("curve", "progressive"))
     mid_depth_db: float | None = None
     key_clash = bool(harmonic_adapt and valid_a and valid_b and key_compat_label == "Clash")
-    if eff_eq != "clean":
+    if bpm_mismatch:
+        eff_curve = "equal_power"
+        if eff_eq != "clean":
+            eff_eq = "filter_sweep"
+    elif eff_eq != "clean":
         if vocal_clash or key_clash:
             if eff_eq in ("bass_swap", "stem_eq"):
                 eff_eq = "stem_eq"
@@ -1117,13 +1232,16 @@ def compute_mix_plan(
         elif ambient_both and eff_eq == "bass_swap":
             eff_eq = "filter_sweep"
 
-    # Adaptive Beat-Grid (4 / 8 / 16 / 32 beats) when BPM is reliable; fallback to base_dur
+    # Adaptive Beat-Grid (4 / 8 / 16 / 32 beats) when BPM is reliable; short cut on BPM mismatch
     eff_dur = base_dur
     mix_beats = 0
-    if period_a > 0.0 and conf_a >= 0.22:
+    if bpm_mismatch:
+        mix_beats = 4 if period_a > 0.0 else 0
+        eff_dur = round(_clamp(4.0 * period_a, 2.5, 4.5), 2) if period_a > 0.0 else 3.5
+    elif period_a > 0.0 and conf_a >= 0.22:
         if key_clash and vocal_clash:
             mix_beats = 4 if (4.0 * period_a) >= 2.8 else 8
-        elif key_clash or vocal_clash:
+        elif key_clash or vocal_clash or tempo_unstable:
             mix_beats = 8
         elif phrase_sync and bpm_a >= 118.0 and base_dur >= 14.0 and (32.0 * period_a) <= 28.0:
             mix_beats = 32
@@ -1171,7 +1289,11 @@ def compute_mix_plan(
         "gain_trim_db": round(gain_trim_db, 2),
         "loudness_trim_b": round(loudness_trim_b, 4),
         "speed_b": round(speed_b, 4),
+        "tempo_scale": tempo_scale,
         "tempo_matched": tempo_matched,
+        "tempo_unstable": tempo_unstable,
+        "beats_per_bar_a": beats_per_bar_a,
+        "beats_per_bar_b": beats_per_bar_b,
         "phase_sync": phase_sync,
         "phrase_sync": phrase_sync,
         "intro_offset_b": round(intro_offset_b, 3),
@@ -1189,6 +1311,7 @@ def compute_mix_plan(
         "key_compat_label": key_compat_label,
         "effective_duration_s": eff_dur,
         "effective_eq_mode": eff_eq,
+        "effective_curve": eff_curve,
         "mix_beats": mix_beats,
         "swap_center": swap_center,
         "mid_depth_db": mid_depth_db,
@@ -1239,6 +1362,71 @@ def crossfade_gains(u: float, curve: str = "progressive") -> tuple[float, float]
     ua = max(0.0, (t - 0.35) / 0.65)
     ga = 0.5 + 0.5 * math.cos(math.pi * ua)
     return ga, gb
+
+
+def apply_overlap_headroom(
+    ga: float,
+    gb: float,
+    loudness_trim_b: float = 1.0,
+) -> tuple[float, float]:
+    """Smoothly keep dual-deck summed gain within 0 dB headroom during overlap."""
+    ga_c = max(0.0, float(ga))
+    gb_c = max(0.0, float(gb))
+    trim = max(0.25, float(loudness_trim_b))
+    peak_sum = ga_c + gb_c * trim
+    if peak_sum <= 1.02:
+        return ga_c, gb_c
+    ov = min(1.0, 4.0 * min(ga_c, gb_c))
+    scale = 1.0 - ov * (1.0 - (1.02 / peak_sum))
+    return ga_c * scale, gb_c * scale
+
+
+def probe_track_b_adaptive(
+    ffmpeg_path: str,
+    stream_url: str,
+    win_s: float = 12.0,
+    silence_db: float = -38.0,
+    timeout_s: float = 8.5,
+) -> dict[str, Any]:
+    """Probe Track B intro; if ambient/quiet/beatless, probe body at +16s for true BPM/key/LUFS."""
+    pcm = probe_stream_pcm(ffmpeg_path, stream_url, 0.0, win_s, timeout_s=timeout_s)
+    if not pcm:
+        return {"valid": False}
+    an = analyze_pcm_s16le(pcm, 11025, silence_db)
+    if not an.get("valid"):
+        return an
+
+    intro_low = float((an.get("intro_bands") or {}).get("low", 0.33))
+    needs_body = (
+        float(an.get("confidence", 0.0)) < 0.35
+        or intro_low < 0.20
+        or float(an.get("lufs_est", -18.0)) < -22.0
+    )
+    if needs_body:
+        body_start = 16.0
+        pcm2 = probe_stream_pcm(ffmpeg_path, stream_url, body_start, win_s, timeout_s=min(6.0, timeout_s))
+        if pcm2:
+            an2 = analyze_pcm_s16le(pcm2, 11025, silence_db)
+            if an2.get("valid"):
+                if float(an2.get("confidence", 0.0)) > float(an.get("confidence", 0.0)) + 0.05 or float(an.get("confidence", 0.0)) < 0.35:
+                    bpm2 = float(an2.get("bpm", 0.0))
+                    if bpm2 > 0.0:
+                        per2 = 60.0 / bpm2
+                        bpb2 = int(an2.get("beats_per_bar", 4))
+                        an["bpm"] = an2["bpm"]
+                        an["confidence"] = an2["confidence"]
+                        an["beat_phase_s"] = round((body_start + float(an2.get("beat_phase_s", 0.0))) % per2, 4)
+                        an["bar_phase_s"] = round((body_start + float(an2.get("bar_phase_s", 0.0))) % (bpb2 * per2), 4)
+                        an["bar_confidence"] = an2.get("bar_confidence", 0.0)
+                        an["beats_per_bar"] = bpb2
+                        an["tempo_unstable"] = an2.get("tempo_unstable", False)
+                if float(an2.get("key_confidence", 0.0)) > float(an.get("key_confidence", 0.0)):
+                    an["key_name"] = an2.get("key_name", "")
+                    an["camelot"] = an2.get("camelot", "")
+                    an["key_confidence"] = an2.get("key_confidence", 0.0)
+                an["lufs_est"] = round(max(float(an.get("lufs_est", -60.0)), float(an2.get("lufs_est", -60.0))), 2)
+                an["rms_dbfs"] = round(max(float(an.get("rms_dbfs", -60.0)), float(an2.get("rms_dbfs", -60.0))), 2)
+    return an
 
 
 def probe_stream_pcm(
@@ -2800,9 +2988,8 @@ class MixcloudDaemon:
         def _probe_b() -> None:
             if not self._ffmpeg_path:
                 return
-            pcm = probe_stream_pcm(self._ffmpeg_path, stream_url_b, 0.0, win_s, timeout_s=8.5)
-            if pcm:
-                an = analyze_pcm_s16le(pcm, 11025, silence_db)
+            an = probe_track_b_adaptive(self._ffmpeg_path, stream_url_b, win_s, silence_db, timeout_s=8.5)
+            if an.get("valid"):
                 res_b.update(an)
 
         ta = threading.Thread(target=_probe_a, daemon=True)
@@ -2818,6 +3005,7 @@ class MixcloudDaemon:
         plan = compute_mix_plan(res_a, res_b, cfg)
         eff_blend_dur = float(plan.get("effective_duration_s", blend_dur))
         eff_eq_mode = str(plan.get("effective_eq_mode", cfg.get("eq_mode", "bass_swap")))
+        eff_curve = str(plan.get("effective_curve") or curve)
         bpm_a = float(plan["bpm_a"])
         bpm_b = float(plan["bpm_b"])
         gain_trim_db = float(plan["gain_trim_db"])
@@ -3055,7 +3243,8 @@ class MixcloudDaemon:
 
             elapsed_blend += dt
             u = min(1.0, elapsed_blend / eff_blend_dur)
-            ga, gb = crossfade_gains(u, curve)
+            raw_ga, raw_gb = crossfade_gains(u, eff_curve)
+            ga, gb = apply_overlap_headroom(raw_ga, raw_gb, staging.loudness_trim)
             primary.mix_gain = ga
             staging.mix_gain = gb
 
@@ -3064,8 +3253,8 @@ class MixcloudDaemon:
             else:
                 spd_a, spd_b = 1.0, 1.0
 
-            # Closed-loop micro-PLL corrects any decoder/unpause jitter early while Deck B is quiet
-            if plan["phase_sync"] and 0.15 <= elapsed_blend <= 1.80 and gb < 0.50:
+            # Closed-loop micro-PLL: fast lock early (<1.8s), gentle continuous tracking after
+            if plan["phase_sync"] and elapsed_blend >= 0.15:
                 err_s = compute_phase_error_s(
                     primary.interp_pos(now),
                     beat_a,
@@ -3075,8 +3264,12 @@ class MixcloudDaemon:
                     period_b,
                 )
                 last_phase_err_ms = round(err_s * 1000.0)
-                if abs(err_s) > 0.012:
-                    spd_b = round(spd_b + _clamp(-err_s * 0.45, -0.025, 0.025), 4)
+                early = elapsed_blend <= 1.80 and gb < 0.50
+                deadband = 0.012 if early else 0.015
+                gain_p = 0.45 if early else 0.22
+                cap_p = 0.025 if early else 0.012
+                if abs(err_s) > deadband:
+                    spd_b = round(spd_b + _clamp(-err_s * gain_p, -cap_p, cap_p), 4)
 
             if plan["tempo_matched"]:
                 self._send_deck_speed(primary, spd_a)
