@@ -3624,6 +3624,24 @@ ShellRoot {
         }
     }
 
+    // Fast Unix socket IPC for high-frequency repeating keys (volume/brightness)
+    SocketServer {
+        active: (Quickshell.env("PAITHOSH_VISUAL_TEST") || "") !== "1"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/paithosh-fast-ipc.sock"
+        handler: Socket {
+            parser: SplitParser {
+                onRead: (line) => {
+                    const parts = line.trim().split(/\s+/);
+                    const cmd = parts[0];
+                    const arg = parts.length > 1 ? parseInt(parts[1], 10) : 0;
+                    if (cmd === "adjustVolume" && !isNaN(arg)) AudioService.adjustVolume(arg);
+                    else if (cmd === "adjustBrightness" && !isNaN(arg)) BrightnessService.adjustBrightness(arg);
+                    else if (cmd === "toggleMute") AudioService.toggleMute();
+                }
+            }
+        }
+    }
+
     // Opt-in Visual Test Bridge (0 overhead in production; active only when PAITHOSH_VISUAL_TEST=1)
     Loader {
         id: visualTestBridgeLoader

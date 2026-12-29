@@ -936,14 +936,14 @@ Singleton {
 
     function playVolumeUp() {
         const now = Date.now();
-        if (now - _lastVolSfxMs < 35) return;
+        if (now - _lastVolSfxMs < 110) return;
         _lastVolSfxMs = now;
         play("volume-up.wav", 0.55, false);
     }
 
     function playVolumeDown() {
         const now = Date.now();
-        if (now - _lastVolSfxMs < 35) return;
+        if (now - _lastVolSfxMs < 110) return;
         _lastVolSfxMs = now;
         play("volume-down.wav", 0.55, false);
     }

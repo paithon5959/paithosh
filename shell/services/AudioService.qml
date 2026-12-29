@@ -60,6 +60,7 @@ Singleton {
 
     onAllNodesChanged: {
         if (root._visualTestMode) return;
+        const wasAlive = root.normalizeActive;
         const alive = Boolean(_findNormalizeNode(root._normalizeNodeName)) && Boolean(_findNormalizeNode(root._normalizePlaybackName));
         root.normalizeActive = alive;
         if (alive) {
@@ -68,7 +69,7 @@ Singleton {
             root._normRecoverAttempts = 0;
             if (root.normalizeEnabled && root.normalizeAvailable) {
                 root.normalizeError = "";
-                _applyLiveNormalizeParams();
+                if (!wasAlive) _applyLiveNormalizeParams();
             } else if (root._configLoaded && root._ladspaProbed && !normCtlProc.running) {
                 _syncNormalizeProcess(false);
             }
@@ -77,7 +78,11 @@ Singleton {
         }
     }
     readonly property var inputDevices: allNodes.filter(n => n && n.audio && !n.isSink && !n.isStream)
-    readonly property var playbackStreams: allNodes.filter(n => n && n.audio && n.isStream && n.isSink)
+    readonly property var playbackStreams: allNodes.filter(n => {
+        if (!n || !n.audio || !n.isStream || !n.isSink) return false;
+        const appName = (n.properties && n.properties["application.name"]) || "";
+        return n.name !== "pw-play" && appName !== "pw-play";
+    })
 
     readonly property var appPlaybackStreams: playbackStreams.filter(n => {
         const props = n.properties;
@@ -160,7 +165,10 @@ Singleton {
     }
 
     function adjustVolume(delta) {
-        setVolume(volumePct + delta, true);
+        const prev = volumePct;
+        const next = _clampPct(prev + delta);
+        setVolume(next, true);
+        if (next === prev) return;
         if (delta > 0) SoundService.playVolumeUp();
         else if (delta < 0) SoundService.playVolumeDown();
     }
