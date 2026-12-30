@@ -592,10 +592,11 @@ FocusScope {
         id: sai
         property var itemData: null
         property bool accentTint: false
-        implicitWidth: 22
-        implicitHeight: 22
-        width: 22
-        height: 22
+        property int size: 22
+        implicitWidth: size
+        implicitHeight: size
+        width: size
+        height: size
 
         readonly property bool isModule: Boolean(itemData && itemData.source === "modules")
         readonly property string rawIcon: (itemData && itemData.icon) ? String(itemData.icon) : ""
@@ -613,7 +614,7 @@ FocusScope {
 
         IconImage {
             anchors.fill: parent
-            implicitSize: 22
+            implicitSize: sai.size
             mipmap: true
             source: sai.resolvedPath
             visible: !sai.isFilePath && sai.resolvedPath !== ""
@@ -625,7 +626,7 @@ FocusScope {
                 ? (sai.rawIcon !== "" ? sai.rawIcon : "layers")
                 : (sai.itemData && sai.itemData.source === "flatpak" ? "grid"
                     : (sai.itemData && sai.itemData.source === "local" ? "terminal" : "settings"))
-            iconSize: 16
+            iconSize: Math.round(sai.size * 0.72)
             color: sai.accentTint ? Theme.accent : Theme.textSub
             visible: sai.resolvedPath === "" && !sai.isFilePath
         }
@@ -1304,18 +1305,10 @@ FocusScope {
                                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 16 }
                                 spacing: 14
 
-                                Rectangle {
-                                    width: 56
-                                    height: 56
-                                    radius: 14
-                                    color: Theme.surfaceRaised
-                                    border.width: 1
-                                    border.color: Theme.borderSubtle
-                                    SoftAppIcon {
-                                        anchors.centerIn: parent
-                                        itemData: root.inspectorItem
-                                        accentTint: false
-                                    }
+                                SoftAppIcon {
+                                    size: 56
+                                    itemData: root.inspectorItem
+                                    accentTint: false
                                 }
 
                                 ColumnLayout {
