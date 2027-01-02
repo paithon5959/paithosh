@@ -546,7 +546,7 @@ ColumnLayout {
                     : (root.healthOkCount === root.healthTotalCount ? "check" : "alert-triangle")
                 iconSize: 13
                 color: root.healthRunning
-                    ? Theme.info
+                    ? Theme.accent
                     : (root.healthOkCount === root.healthTotalCount ? Theme.accent : Theme.warn)
             }
             Text {
@@ -554,7 +554,7 @@ ColumnLayout {
                     ? "Checking..."
                     : (root.healthOkCount + "/" + root.healthTotalCount + " Passed • " + root.lastCheckTime)
                 color: root.healthRunning
-                    ? Theme.info
+                    ? Theme.text
                     : (root.healthOkCount === root.healthTotalCount ? Theme.accent : Theme.warn)
                 font.family: Theme.fontMono
                 font.pixelSize: 11

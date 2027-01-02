@@ -1697,7 +1697,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             sourceName: "archive"
                             iconSize: 16
-                            color: Theme.info
+                            color: Theme.accent
                         }
 
                         Item { width: 6; height: 1 }
@@ -1705,7 +1705,7 @@ PanelWindow {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: BackupService.activeStatusText
-                            color: Theme.info
+                            color: Theme.text
                             font.family: Theme.fontSans
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
@@ -1726,14 +1726,16 @@ PanelWindow {
                         open: ((PackageService.statusEventOpen || hasActiveOp) && !root.isSearchOnThisScreen) || (badgeCount > 0 && !root.anyTransientSlot && !root.isAppExpandedOnScreen)
                         maxSlotWidth: (PackageService.statusEventOpen || hasActiveOp) ? 340 : 76
 
+                        readonly property bool hasSemanticEvent: PackageService.statusEventOpen && (PackageService.statusEventKind === "ok" || PackageService.statusEventKind === "warn" || PackageService.statusEventKind === "danger")
                         readonly property color pkgTint: {
                             if (PackageService.statusEventOpen) {
                                 if (PackageService.statusEventKind === "ok") return Theme.ok;
                                 if (PackageService.statusEventKind === "warn") return Theme.warn;
                                 if (PackageService.statusEventKind === "danger") return Theme.dangerText;
                             }
-                            return Theme.info;
+                            return Theme.accent;
                         }
+                        readonly property color pkgTextColor: hasSemanticEvent ? pkgTint : Theme.text
 
                         Item { width: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 10; height: 1 }
 
@@ -1757,7 +1759,7 @@ PanelWindow {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: PackageService.statusEventOpen ? PackageService.statusEventText : (slotPkgUpdate.hasActiveOp ? PackageService.activeOpText : String(slotPkgUpdate.badgeCount))
-                                    color: slotPkgUpdate.pkgTint
+                                    color: slotPkgUpdate.pkgTextColor
                                     font.family: Theme.fontSans
                                     font.pixelSize: (PackageService.statusEventOpen || slotPkgUpdate.hasActiveOp) ? 14 : 14
                                     font.weight: Font.DemiBold
@@ -1936,14 +1938,16 @@ PanelWindow {
                         open: root.moduleRingActive && !ModuleApi.hasStatus && !root.isSearchOnThisScreen && Boolean(pr && pr.text !== "")
                         maxSlotWidth: 310
 
+                        readonly property bool hasSemanticTone: Boolean(pr && (pr.tone === "ok" || pr.tone === "warn" || pr.tone === "danger"))
                         readonly property color modTint: {
                             if (!pr) return Theme.accent;
                             if (pr.tone === "ok") return Theme.ok;
                             if (pr.tone === "warn") return Theme.warn;
                             if (pr.tone === "danger") return Theme.dangerText;
-                            if (pr.tone === "info") return Theme.info;
+                            if (pr.tone === "info") return Theme.accent;
                             return Theme.accent;
                         }
+                        readonly property color modTextColor: hasSemanticTone ? modTint : Theme.text
 
                         Item {
                             width: Math.min(310, modProgRow.implicitWidth + 24)
@@ -1965,7 +1969,7 @@ PanelWindow {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: slotModuleProgress.pr ? (slotModuleProgress.pr.text || "") : ""
-                                    color: slotModuleProgress.modTint
+                                    color: slotModuleProgress.modTextColor
                                     font.family: Theme.fontSans
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
@@ -1977,7 +1981,7 @@ PanelWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: slotModuleProgress.pr && !slotModuleProgress.pr.indeterminate
                                     text: slotModuleProgress.pr ? (Math.round(slotModuleProgress.pr.progress * 100) + "%") : ""
-                                    color: slotModuleProgress.modTint
+                                    color: slotModuleProgress.modTextColor
                                     font.family: Theme.fontMono
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
@@ -1993,13 +1997,15 @@ PanelWindow {
                         open: ModuleApi.hasStatus && !root.isSearchOnThisScreen
                         maxSlotWidth: 280
 
+                        readonly property bool hasSemanticTone: Boolean(st && (st.tone === "ok" || st.tone === "warn" || st.tone === "danger"))
                         readonly property color modTint: {
-                            if (!st) return Theme.info;
+                            if (!st) return Theme.accent;
                             if (st.tone === "ok") return Theme.ok;
                             if (st.tone === "warn") return Theme.warn;
                             if (st.tone === "danger") return Theme.dangerText;
-                            return Theme.info;
+                            return Theme.accent;
                         }
+                        readonly property color modTextColor: hasSemanticTone ? modTint : Theme.text
 
                         Item {
                             id: modStatusWrap
@@ -2034,7 +2040,7 @@ PanelWindow {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: slotModuleStatus.st ? (slotModuleStatus.st.text || "") : ""
-                                        color: slotModuleStatus.modTint
+                                        color: slotModuleStatus.modTextColor
                                         font.family: Theme.fontSans
                                         font.pixelSize: 14
                                         font.weight: Font.DemiBold

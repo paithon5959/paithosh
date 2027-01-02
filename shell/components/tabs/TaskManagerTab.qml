@@ -267,7 +267,7 @@ Item {
                             }
                             Text {
                                 text: "↑" + TelemetryService.netUpText
-                                color: Theme.info
+                                color: Theme.textSub
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
@@ -283,7 +283,7 @@ Item {
                             points: TelemetryService.netDownHistory
                             lineColor: Theme.accent
                             secondaryPoints: TelemetryService.netUpHistory
-                            secondaryLineColor: Theme.info
+                            secondaryLineColor: Theme.textSub
                         }
                     }
                 }

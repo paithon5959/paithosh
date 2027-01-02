@@ -129,7 +129,7 @@ ColumnLayout {
                     : (StorageService.scanning
                         ? "Scanning filesystem & user directories..."
                         : ("Last scan: " + StorageService.lastScanText + " • " + StorageService.mountPoint + " (" + StorageService.fsType + ")"))
-                color: StorageService.activeOpText !== "" ? Theme.info : Theme.textSub
+                color: StorageService.activeOpText !== "" ? Theme.text : Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -154,14 +154,14 @@ ColumnLayout {
         color: {
             const isBusy = StorageService.activeOpText !== "";
             const isErr = !isBusy && (StorageService.lastError !== "" || !StorageService.lastResultOk);
-            const c = isBusy ? Theme.info : (isErr ? Theme.danger : Theme.ok);
+            const c = isBusy ? Theme.accent : (isErr ? Theme.danger : Theme.ok);
             return Qt.rgba(c.r, c.g, c.b, 0.12);
         }
         border.width: 1
         border.color: {
             const isBusy = StorageService.activeOpText !== "";
             const isErr = !isBusy && (StorageService.lastError !== "" || !StorageService.lastResultOk);
-            const c = isBusy ? Theme.info : (isErr ? Theme.danger : Theme.ok);
+            const c = isBusy ? Theme.accent : (isErr ? Theme.danger : Theme.ok);
             return Qt.rgba(c.r, c.g, c.b, 0.40);
         }
 
@@ -177,7 +177,7 @@ ColumnLayout {
                     : ((StorageService.lastError !== "" || !StorageService.lastResultOk) ? "info" : "check")
                 iconSize: 14
                 color: StorageService.activeOpText !== ""
-                    ? Theme.info
+                    ? Theme.accent
                     : ((StorageService.lastError !== "" || !StorageService.lastResultOk) ? Theme.dangerText : Theme.ok)
             }
             Text {

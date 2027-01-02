@@ -717,7 +717,7 @@ FocusScope {
                     radius: 6
                     clip: true
                     color: fac.isItemBusy
-                        ? Qt.rgba(Theme.info.r, Theme.info.g, Theme.info.b, 0.16)
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                         : (fac.itemData && fac.itemData.installed ? Theme.pillBg : Theme.accent)
                     border.width: (fac.itemData && fac.itemData.installed && !fac.isItemBusy) ? 1 : 0
                     border.color: Theme.borderSubtle
@@ -727,7 +727,7 @@ FocusScope {
                         anchors.centerIn: parent
                         text: fac.isItemBusy ? "..." : (fac.itemData && fac.itemData.installed ? "Installed" : "Install")
                         color: fac.isItemBusy
-                            ? Theme.info
+                            ? Theme.text
                             : (fac.itemData && fac.itemData.installed ? Theme.textSub : Theme.accentFg)
                         font.family: Theme.fontSans
                         font.pixelSize: 11
@@ -1085,8 +1085,8 @@ FocusScope {
                         id: opBanner
                         readonly property bool bannerVisible: SoftwareService.isBusy || SoftwareService.lastError !== "" || SoftwareService.lastMessage !== ""
                         readonly property string bannerKind: SoftwareService.isBusy ? "info" : (SoftwareService.lastError !== "" ? "danger" : "ok")
-                        readonly property color bannerColor: bannerKind === "danger" ? Theme.danger : (bannerKind === "ok" ? Theme.ok : Theme.info)
-                        readonly property color bannerTextColor: bannerKind === "danger" ? Theme.dangerText : (bannerKind === "ok" ? Theme.ok : Theme.info)
+                        readonly property color bannerColor: bannerKind === "danger" ? Theme.danger : (bannerKind === "ok" ? Theme.ok : Theme.accent)
+                        readonly property color bannerTextColor: bannerKind === "danger" ? Theme.dangerText : (bannerKind === "ok" ? Theme.ok : Theme.text)
 
                         Layout.fillWidth: true
                         implicitHeight: bannerVisible ? (bannerInner.implicitHeight + 16) : 0

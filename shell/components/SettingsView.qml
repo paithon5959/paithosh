@@ -2528,7 +2528,7 @@ Item {
                     id: busyBadgeLbl
                     anchors.centerIn: parent
                     text: "Checking..."
-                    color: Theme.info
+                    color: Theme.text
                     font.family: Theme.fontSans
                     font.pixelSize: 11
                     font.weight: Font.DemiBold

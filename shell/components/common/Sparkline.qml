@@ -7,7 +7,7 @@ Item {
     property var points: []
     property color lineColor: Theme.ok
     property var secondaryPoints: []
-    property color secondaryLineColor: Theme.info
+    property color secondaryLineColor: Theme.textSub
     property real drawProgress: 1.0
 
     implicitHeight: 44

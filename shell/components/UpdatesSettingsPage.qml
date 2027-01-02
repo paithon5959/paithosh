@@ -621,7 +621,7 @@ ColumnLayout {
                                                             ? Theme.ok
                                                             : (modelData.type === "del"
                                                                 ? Theme.dangerText
-                                                                : (modelData.type === "hunk" ? Theme.info : Theme.textSub))
+                                                                : (modelData.type === "hunk" ? Theme.accent : Theme.textSub))
                                                         font.family: Theme.fontMono
                                                         font.pixelSize: 11
                                                         wrapMode: Text.WrapAnywhere
