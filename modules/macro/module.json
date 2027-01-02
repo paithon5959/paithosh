@@ -1,0 +1,23 @@
+{
+  "id": "macro",
+  "name": "Macro",
+  "version": "1.0.0",
+  "description": "Record and replay keyboard, mouse click, hold duration, and relative mouse movement profiles.",
+  "category": "Utilities",
+  "icon": "circle-dot",
+  "keywords": "macro record replay keyboard mouse automation profile evdev uinput hold",
+  "entryView": "MacroView.qml",
+  "entryService": "MacroService.qml",
+  "allowBackground": true,
+  "island": {
+    "attachable": true,
+    "detachable": true,
+    "preferredWidth": 820,
+    "preferredHeight": 560
+  },
+  "dependencies": [],
+  "configFiles": [
+    "appconfig/macro/macro.json",
+    "appconfig/macro/profiles"
+  ]
+}

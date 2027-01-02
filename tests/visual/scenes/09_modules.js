@@ -188,6 +188,19 @@ var SUITE = {
             ]
         },
         {
+            id: "mod.macro-view",
+            title: "Macro Module (View & Detach)",
+            source: "modules/macro/MacroView.qml",
+            description: "Opens Macro inside Dynamic Island, verifies layout, detaches to FloatingWindow, and resets cleanly.",
+            steps: [
+                { type: "setup", label: "Reset stage", cmds: [{ target: "visualtest", fn: "resetAll" }] },
+                { type: "action", label: "Open Macro Module", cmds: [{ target: "visualtest", fn: "openModule", args: ["macro", ""] }], afterMs: 560 },
+                { type: "assert", label: "Verify islandApp === macro", prop: "islandApp", expect: "macro", cmds: [{ target: "visualtest", fn: "getState" }] },
+                { type: "action", label: "Detach Macro → FloatingWindow", cmds: [{ target: "visualtest", fn: "detachApp", args: ["macro"] }], afterMs: 520 },
+                { type: "reset", label: "Close Macro", cmds: [{ target: "visualtest", fn: "resetAll" }] }
+            ]
+        },
+        {
             id: "mod.downloads-views",
             title: "Downloads Module (Queue / Chunks / History / Settings / Detach)",
             source: "modules/downloads/DownloadsView.qml",
